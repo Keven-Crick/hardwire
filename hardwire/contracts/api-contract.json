@@ -41,7 +41,7 @@
       "sim": {
         "type": "object", "required": ["t", "id", "session", "device", "op", "args"],
         "description": "Work for the virtual board that runs in the page. Sent to the page that opened the session last. Answer with sim_reply within 10 seconds. See sim_ops.",
-        "properties": {"t": {"const": "sim"}, "id": {"type": "string"}, "session": {"type": "string"}, "device": {"type": "string"}, "op": {"enum": ["load", "reset", "serial_read", "serial_write", "press", "set", "pins", "screenshot", "debug"]}, "args": {"type": "object"}}
+        "properties": {"t": {"const": "sim"}, "id": {"type": "string"}, "session": {"type": "string"}, "device": {"type": "string"}, "op": {"enum": ["load", "reset", "serial_read", "serial_write", "press", "set", "pins", "screenshot", "logic", "debug"]}, "args": {"type": "object"}}
       },
       "error": {"type": "object", "required": ["t", "op", "error"], "description": "A message from this page was refused.", "properties": {"t": {"const": "error"}, "op": {"type": ["string", "null"]}, "session": {"type": ["string", "null"]}, "error": {"$ref": "#/$defs/error"}}}
     },
@@ -66,6 +66,7 @@
       "set": "{part, value} -> {}. Set an input: a pin, a knob, a sensor.",
       "pins": "{} -> {pins: [{name, mode, value?}], parts: [{name, kind, value, pins, about}], unused?: [name], not_emulated?: [name], warnings?: [string]}. Only pins that the program or a part uses. value: 0 or 1, or how a pin keeps changing, such as '1 Hz, 50% high'; a pin on a bus and an analog input have none. unused: displays that the program doesn't use. warnings: what is wrong with the circuit. While nothing runs yet: {idle: string}.",
       "screenshot": "{} -> {png: base64, w, h, screens: {name: what it shows, in words}}",
+      "logic": "{channels?, decode?, window_ms?, baud?, mode?} -> timestamped virtual pin measurements and protocol events",
       "debug": "{action, address?, count?, value?} -> {registers}, {words} or {halted}. As the verb debug, for the chips whose engine can do it."
     },
 
@@ -207,6 +208,15 @@
       "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string"}, "board": {"type": "string"}}},
       "returns": "{board, map}, and of a virtual board that runs in the page {pins: [{name, mode, value?}], parts: [{name, kind, value, pins, about}], unused?, not_emulated?, warnings?}. Only pins that the program or a part uses. value: 0 or 1, or how the pin keeps changing, such as '1 Hz, 50% high'. unused: displays that the program doesn't use. not_emulated: parts of the wiring plan that the virtual board can't imitate. warnings: what is wrong with the circuit, such as a short circuit or an LED that gets too much current. While nothing runs on it yet, only {board, map, idle}: idle says so."
     },
+    "logic": {
+      "does": "Capture the next window on a running in-page virtual board. Give 1 to 8 distinct board pin names in order: I2C SDA,SCL; SPI SCK,MOSI,CS[,MISO] (active low, mode 0 to 3); UART TX (8N1; set baud for bit-banged). Omit channels to infer from wiring. Default PWM statistics, 50 ms.",
+      "arguments": {"type": "object", "additionalProperties": false, "properties": {
+        "device": {"type": "string"}, "channels": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string"}},
+        "decode": {"enum": ["i2c", "spi", "uart", "pwm"]}, "window_ms": {"type": "integer", "minimum": 1, "maximum": 2000},
+        "mode": {"type": "integer", "minimum": 0, "maximum": 3}, "baud": {"type": "integer", "minimum": 50, "maximum": 10000000}
+      }},
+      "returns": "{channels,start_ns,end_ns,signals,decode,events,total,omitted,errors,first_error?,warning?,wrapped,reconstructed}. First 64 events retained in answer. SPI clocks without data, such as the dummy phase of an ESP32, are one event DUMMY with dummy_bits; no byte contains them. Signals include frequency Hz and duty_pct over complete cycles. Hardware-peripheral waveforms are reconstructed from transfers; GPIO edges are measured."
+    },
     "screenshot": {
       "does": "A picture of the screen of a virtual board.",
       "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string"}}},
@@ -240,7 +250,7 @@
       "hint": "a tool of a skill",
       "does": "Run a Python script that comes with a skill. The skill says which ones there are and what they take. It runs in the folder of the chat.",
       "arguments": {"type": "object", "required": ["name"], "additionalProperties": false, "properties": {"name": {"type": "string", "pattern": "^[a-z0-9-]+/[a-z0-9_]+\\.py$", "description": "such as bare-metal/elf.py"}, "args": {"type": "array", "maxItems": 40, "items": {"type": "string", "maxLength": 1000}, "description": "paths are relative to the folder of the chat"}}},
-      "returns": "{lines}",
+      "returns": "{lines, pictures?}. pictures: ids of the .png files that it has drawn. You get them as images.",
       "stoppable": true
     },
     "wait": {

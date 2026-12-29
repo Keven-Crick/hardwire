@@ -11,7 +11,21 @@
   },
   "flash": [{"with": "esptool", "chip": "esp32", "address": "0x1000"}],
   "debug": {"openocd": ["board/esp32-wrover-kit-3.3v.cfg"]},
-  "sim": {"runner": "qemu", "machine": "esp32", "build": {"arduino": {"fqbn": "esp32:esp32:esp32:FlashMode=dio", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}}},
+  "sim": {
+    "runner": "browser",
+    "parts": {
+      "oled": "SSD1306 128x64, I2C 0x3C: SDA GPIO21, SCL GPIO22",
+      "lcd": "LCD 16x2 with an I2C backpack at 0x27: SDA GPIO21, SCL GPIO22",
+      "tft": "ST7789 240x240, SPI: SCK GPIO18, MOSI GPIO23, CS GPIO5, DC GPIO16, RST tied high",
+      "clock": "TM1637 with 4 digits: CLK GPIO25, DIO GPIO26",
+      "ring": "16 WS2812 LEDs: data GPIO4",
+      "led": "LED at GPIO2",
+      "A": "button from GPIO32 to ground, needs a pull-up",
+      "B": "button from GPIO33 to ground, needs a pull-up",
+      "knob": "GPIO34, 0 V to 3.3 V; set takes 0 to 100 percent",
+      "temp": "TMP36 at GPIO35, 0.5 V plus 10 mV per °C; set takes °C"
+    }
+  },
   "pins": {"I2C SDA": "21", "I2C SCL": "22", "SPI MOSI": "23", "SPI MISO": "19", "SPI SCK": "18", "SPI CS": "5", "serial TX": "1", "serial RX": "3", "DAC": "25, 26", "boot button": "0"},
   "facts": ["Wi-Fi 2.4 GHz, Bluetooth Classic and LE.", "3.3 V logic. No pin takes 5 V."],
   "traps": [
@@ -21,8 +35,8 @@
     "GPIO12 has to be low while the chip starts, or it doesn't start. GPIO0 low at that moment means boot loader.",
     "ADC2 (GPIO0, 2, 4, 12 to 15, 25 to 27) doesn't work while Wi-Fi is on. Use GPIO32 to 39.",
     "On modules with PSRAM (WROVER), GPIO16 and 17 are taken.",
-    "debug needs an adapter such as ESP-PROG on GPIO12 to 15. The chip has no USB of its own.",
-    "On the virtual ESP32 a timer from timerAlarm() stops for good once it is late by a whole period, which happens soon at 10 ms and less. esp_timer_start_periodic() works there. A real ESP32 catches up."
+    "debug on a real board needs an adapter such as ESP-PROG on GPIO12 to 15. The chip has no USB of its own.",
+    "The virtual ESP32 has no sound over I2S, no DAC, no PSRAM, no pulse counter and no MCPWM, and no button wakes it from deep sleep, only the clock. For sound or such a button, test on a virtual S3."
   ],
   "sources": ["https://documentation.espressif.com/esp32_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32"],
   "boards": [

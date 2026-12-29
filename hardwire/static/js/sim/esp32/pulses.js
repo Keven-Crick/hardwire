@@ -4,74 +4,114 @@
 import { Flags, Unit } from './unit.js';
 
 const MANY = 400; // periods between two looks. Beyond that nobody can tell them apart
+const QUICKEST = 2000; // ns between two edges that may interrupt the program. It couldn't answer more
 
-// PWM. Nobody waits for its edges, so they are only worked out when somebody looks, for the time since the last look, see catchUp(). A lamp on PWM
-// then costs a waiting chip next to nothing.
+// PWM. Its edges are only worked out when somebody looks at a pin, for the time since the last look, see catchUp(). A lamp on PWM then costs a waiting
+// chip next to nothing. Only while an interrupt waits on a pin with pulses, the chip stops at each edge, see wait().
 export class Ledc extends Unit {
   constructor(chip, name) {
     super(chip, name);
-    const { cpu } = this;
-    const { regs } = cpu;
-    const all = (count, make) => Array.from({ length: count }, (_, n) => make(n));
     this.source = this.field('CONF.APB_CLK_SEL');
-    this.timers = all(this.block.count('TIMER#_CONF'), (n) => ({
+    this.flags = new Flags(this);
+    this.edge = this.cpu.alarm(() => this.catchUp());
+    this.timers = [];
+    this.channels = [];
+    // The first ESP32 has two groups of everything. In the high-speed one a change counts at once, the other one is like that of all other chips.
+    for (const group of this.has('HSCH#_CONF0') ? ['HS', 'LS'] : ['']) this.addGroup(group);
+  }
+
+  addGroup(group) {
+    const { chip, cpu, timers, channels } = this;
+    const { regs } = cpu;
+    const [CH, TIMER] = [`${group}CH#`, `${group}TIMER#`];
+    const [firstTimer, first] = [timers.length, channels.length];
+    const all = (count, make) => Array.from({ length: count }, (_, n) => make(n));
+    timers.push(...all(this.block.count(`${TIMER}_CONF`), (n) => ({
+      group,
       since: 0, // when it began to count
-      ...this.fields('TIMER#_CONF', { resolution: 'DUTY_RES', divider: 'CLK_DIV', isPaused: 'PAUSE', restarts: 'RST' }, n),
-    }));
-    const ends = all(this.block.count('CH#_CONF0'), (n) => this.field(this.has(`DUTY_CHNG_END_CH${n}_INT_RAW`) ? `DUTY_CHNG_END_CH${n}_INT_RAW` : `DUTY_CHNG_END_LSCH${n}_INT_RAW`)); // the interrupt at the end of a fade
-    this.channels = all(this.block.count('CH#_CONF0'), (n) => ({
-      signal: chip.map.pins.signals[`LEDC${n}`],
+      isFast: this.maybe(`${TIMER}_CONF.TICK_SEL`, n), // else it counts with 1 MHz, in the first ESP32
+      ...this.fields(`${TIMER}_CONF`, { resolution: 'DUTY_RES', divider: group ? 'DIV_NUM' : 'CLK_DIV', isPaused: 'PAUSE', restarts: 'RST' }, n),
+    })));
+    const ends = all(this.block.count(`${CH}_CONF0`), (n) => this.field([`DUTY_CHNG_END_${group}CH${n}_INT_RAW`, `DUTY_CHNG_END_LSCH${n}_INT_RAW`].find((name) => this.has(name)))); // the interrupt at the end of a fade
+    const hasSlopes = this.has('CH#_GAMMA_WR');
+    channels.push(...all(ends.length, (n) => ({
+      n,
+      firstTimer,
+      signal: chip.map.pins.signals[`LEDC${first + n}`],
       wave: null, // while it makes pulses: { since: when the timer began, begin, period, tick, from: in ns, count: steps in a period }
       next: 0, // the number of the period that comes next, or of the one in progress
       rise: null, // of the period in progress: when its pulse begins and ends
       fall: 0,
+      due: 0, // when something happens again
       isHigh: false,
-      fade: null, // { first: the period in which it begins, start, step, cycles, steps } while its duty changes by itself. start and step in sixteenths, as in the register
+      fade: null, // { first: the period in which it begins, start, slopes } while its duty changes by itself. A slope: every `cycles` periods it changes by `step`, `steps` times
+      slopes: Array(16).fill(0), // what the program has written into the memory for them, which the chips from the C6 on have
       ended: cpu.alarm(() => this.flags.raise(ends[n].bits)),
-      from: this.field('HPOINT', n),
-      duty: this.field('CH#_DUTY.DUTY', n),
-      ...this.fields('CH#_CONF0', { timer: 'TIMER_SEL', isOn: 'SIG_OUT_EN', idle: 'IDLE_LV' }, n),
-      ...this.fields('CH#_CONF1', { starts: 'DUTY_START', scale: 'DUTY_SCALE', cycles: 'DUTY_CYCLE', steps: 'DUTY_NUM', rises: 'DUTY_INC' }, n),
-    }));
-    this.flags = new Flags(this);
-    const [updates, updatesTimer] = [this.field('CH#_CONF0.PARA_UP'), this.field('TIMER#_CONF.PARA_UP')];
-    this.on('CH#_CONF0', {
+      from: this.field(`${CH}_HPOINT.HPOINT`, n),
+      duty: this.field(`${CH}_DUTY.DUTY`, n),
+      ...this.fields(`${CH}_CONF0`, { timer: 'TIMER_SEL', isOn: 'SIG_OUT_EN', idle: 'IDLE_LV' }, n),
+      starts: this.field(`${CH}_CONF1.DUTY_START`, n),
+      ...(hasSlopes && { count: this.field('CH#_GAMMA_CONF.GAMMA_ENTRY_NUM', n) }),
+    })));
+    this.slope = hasSlopes
+      ? this.fields('CH#_GAMMA_WR', { rises: 'GAMMA_DUTY_INC', cycles: 'GAMMA_DUTY_CYCLE', scale: 'GAMMA_SCALE', steps: 'GAMMA_DUTY_NUM' })
+      : this.fields(`${CH}_CONF1`, { rises: 'DUTY_INC', cycles: 'DUTY_CYCLE', scale: 'DUTY_SCALE', steps: 'DUTY_NUM' });
+    if (hasSlopes) this.on('CH#_GAMMA_WR', { write: (value, n) => (channels[n].slopes[regs[this.at('CH#_GAMMA_WR_ADDR', n)] & 15] = value) });
+    const [updates, updatesTimer] = [this.maybe(`${CH}_CONF0.PARA_UP`), this.maybe(`${TIMER}_CONF.PARA_UP`)];
+    const change = (register, bits = 0) => {
+      this.on(register, {
+        write: (value, n) => {
+          this.catchUp();
+          regs[this.at(register, n)] = value & ~bits;
+          this.begin(channels[first + n]);
+        },
+      });
+    };
+    change(`${CH}_CONF0`, updates.bits);
+    if (!updates.bits) change(`${CH}_CONF1`);
+    this.on(`${TIMER}_CONF`, {
       write: (value, n) => {
         this.catchUp();
-        regs[this.at('CH#_CONF0', n)] = value & ~updates.bits;
-        this.begin(this.channels[n]);
-      },
-    });
-    this.on('TIMER#_CONF', {
-      write: (value, n) => {
-        this.catchUp();
-        const timer = this.timers[n];
-        regs[this.at('TIMER#_CONF', n)] = value & ~updatesTimer.bits;
+        const timer = timers[firstTimer + n];
+        regs[this.at(`${TIMER}_CONF`, n)] = value & ~updatesTimer.bits;
         if (timer.restarts.value) timer.since = cpu.now;
-        for (const channel of this.channels) if (channel.timer.value === n) this.begin(channel);
+        for (const channel of channels) if (channel.firstTimer + channel.timer.value === firstTimer + n) this.begin(channel);
       },
     });
     this.on('CONF', { write: (value) => (this.catchUp(), (regs[this.source.at] = value)) });
-    this.on('CH#_DUTY_R', {
+    this.on(`${CH}_DUTY_R`, {
       read: (n) => {
-        const channel = this.channels[n];
+        const channel = channels[first + n];
         return this.dutyAt(channel, channel.wave ? Math.floor((cpu.now - channel.wave.begin) / channel.wave.period) : Infinity);
       },
     });
   }
 
-  get hz() {
-    const { clocks } = this.chip;
-    return [0, 80e6, clocks.fast, clocks.xtal][this.source.value] || clocks.xtal;
+  // While there are pulses, the program may be somebody who looks.
+  watch() {
+    const { cpu, chip } = this;
+    this.looks ??= chip.unit.GPIO.IN.map((at) => {
+      cpu.hook(at, { read: () => (this.catchUp(), cpu.regs[at]) });
+      return [at, cpu.hooks[at]];
+    });
+    const isBusy = this.channels.some(({ wave }) => wave);
+    for (const [at, hook] of this.looks) cpu.hooks[at] = isBusy ? hook : 0;
+  }
+
+  hzOf({ group, isFast }) {
+    const { clocks, unit: { PCR: pcr } } = this.chip;
+    if (group) return !isFast.value ? 1e6 : group === 'HS' || this.source.value ? clocks.apb : clocks.fast;
+    return pcr?.hz('LEDC_SCLK_CONF') ?? ([0, 80e6, clocks.fast, clocks.xtal][this.source.value] || clocks.xtal);
   }
 
   // Something about a channel has changed. A period in progress goes on as it began, and what is new counts from the next one on.
   begin(channel) {
     const { cpu } = this;
-    const { timer, isOn, idle, from, duty, starts, scale, cycles, steps, rises, wave } = channel;
-    const { since, resolution, divider, isPaused } = this.timers[timer.value];
+    const { firstTimer, isOn, idle, from, duty, starts, wave } = channel;
+    const timer = this.timers[firstTimer + channel.timer.value];
+    const { since, resolution, divider, isPaused } = timer;
     const count = 2 ** resolution.value;
-    const period = (count * divider.value * 1e9) / 256 / this.hz;
+    const period = (count * divider.value * 1e9) / 256 / this.hzOf(timer);
     const tick = period / count;
     const after = () => channel.next + (channel.rise === null ? 0 : 1); // the number of the next period
     const isRunning = isOn.value && !isPaused.value && period > 0;
@@ -85,16 +125,34 @@ export class Ledc extends Unit {
       channel.next -= past;
       if (channel.fade) channel.fade.first -= past;
     }
-    if (!starts.value) return;
-    starts.value = 0;
-    const first = after();
-    channel.fade = scale.value ? { first, start: duty.value, step: rises.value ? 16 * scale.value : -16 * scale.value, cycles: Math.max(1, cycles.value), steps: steps.value } : null;
-    cpu.set(channel.ended, cpu.now + period * (channel.fade ? channel.fade.cycles * channel.fade.steps : 1));
+    if (starts.value) {
+      starts.value = 0;
+      const slopes = this.slopesOf(channel);
+      channel.fade = slopes.some(({ step }) => step) ? { first: after(), start: duty.value, slopes } : null;
+      cpu.set(channel.ended, cpu.now + period * Math.max(1, slopes.reduce((sum, { cycles, steps }) => sum + cycles * steps, 0)));
+    }
+    this.watch();
+    this.catchUp();
   }
 
-  // The duty in a certain period, in sixteenths of a step.
+  // How the program wants the duty to change by itself.
+  slopesOf({ starts, slopes, count }) {
+    const { rises, cycles, scale, steps } = this.slope;
+    const words = count ? slopes.slice(0, count.value) : [this.cpu.regs[starts.at]]; // of CONF1
+    return words.map((word) => ({ step: scale.of(word) * (rises.of(word) ? 16 : -16), cycles: Math.max(1, cycles.of(word)), steps: steps.of(word) }));
+  }
+
+  // The duty in a certain period, in sixteenths.
   dutyAt({ fade, duty }, period) {
-    return fade ? Math.max(0, fade.start + fade.step * Math.min(fade.steps, Math.floor(Math.max(0, period - fade.first) / fade.cycles))) : duty.value;
+    if (!fade) return duty.value;
+    let now = fade.start;
+    period = Math.max(0, period - fade.first);
+    for (const { step, cycles, steps } of fade.slopes) {
+      now += step * Math.min(steps, Math.floor(period / cycles));
+      period -= cycles * steps;
+      if (period < 0) break;
+    }
+    return Math.max(0, now);
   }
 
   level(channel, level, at) {
@@ -121,18 +179,20 @@ export class Ledc extends Unit {
             if (high < long) this.level(channel, 0, at + high);
             channel.next += missing - 8;
           }
-          const start = begin + channel.next * period;
-          if (start > now) break;
+          channel.due = begin + channel.next * period;
+          if (channel.due > now) break;
           const duty = this.dutyAt(channel, channel.next) / 16;
-          channel.rise = start + from;
+          channel.rise = channel.due + from;
           channel.fall = duty < count ? channel.rise + duty * tick : Infinity;
         }
         const { rise, fall } = channel;
         if (!channel.isHigh && fall > rise) {
+          channel.due = rise;
           if (rise > now) break;
           this.level(channel, 1, rise);
         }
         if (channel.isHigh && fall < Infinity) {
+          channel.due = fall;
           if (fall > now) break;
           this.level(channel, 0, fall);
         }
@@ -140,6 +200,14 @@ export class Ledc extends Unit {
         channel.rise = null;
       }
     }
+    this.wait();
+  }
+
+  // Lets the chip stop at the next edge that a program wants an interrupt for.
+  wait() {
+    const { cpu, chip: { unit: { GPIO: gpio } } } = this;
+    const heard = this.channels.filter(({ wave, signal }) => wave && gpio.interruptsBy(signal));
+    cpu.set(this.edge, Math.max(cpu.now + QUICKEST, Math.min(...heard.map(({ due }) => due))));
   }
 
   reset() {
@@ -149,6 +217,7 @@ export class Ledc extends Unit {
       channel.isHigh = false;
       this.cpu.set(channel.ended, Infinity);
     }
+    this.watch();
   }
 }
 
@@ -161,12 +230,17 @@ export class Rmt extends Unit {
     const { regs } = cpu;
     this.flags = new Flags(this);
     this.memory = this.base + chip.map.rmt.memory / 4;
-    this.common = this.fields('SYS_CONF', { source: 'SCLK_SEL', whole: 'SCLK_DIV_NUM', a: 'SCLK_DIV_A', b: 'SCLK_DIV_B' });
+    const isOld = this.has('CH#CONF1'); // the first ESP32 has the settings of a channel in two registers, and a clock for each
+    this.common = isOld ? null : this.fields('SYS_CONF', { source: 'SCLK_SEL', whole: 'SCLK_DIV_NUM', a: 'SCLK_DIV_A', b: 'SCLK_DIV_B' });
     const isRow = this.has('CH#_TX_CONF0'); // some chips have more channels, in rows
-    const count = isRow ? this.block.count('CH#_TX_CONF0') : [0, 1, 2, 3].filter((n) => this.has(`CH${n}_TX_CONF0`)).length;
+    const CONF0 = isRow || this.has('CH0_TX_CONF0') ? 'TX_CONF0' : 'CONF0';
+    const count = isOld ? this.block.count('CH#CONF0') : isRow ? this.block.count('CH#_TX_CONF0') : [0, 1, 2, 3].filter((n) => this.has(`CH${n}_TX_LIM`)).length;
+    const event = (...names) => this.maybe(`INT_RAW.${names.flatMap((name) => [name, `${name}_INT_RAW`]).find((name) => this.has(`INT_RAW.${name}`))}`).bits;
     this.channels = Array.from({ length: count }, (_, n) => {
-      const of = (register) => (isRow ? [`CH#_${register}`, n] : [`CH${n}_${register}`, 0]);
+      const of = (register) => (isOld ? [register === 'TX_LIM' ? 'CH#_TX_LIM' : `CH#${register}`, n] : isRow ? [`CH#_${register}`, n] : [`CH${n}${register === 'CONF0' ? '' : '_'}${register}`, 0]);
       const fields = (register, names) => this.fields(of(register)[0], names, of(register)[1]);
+      const maybe = (register, names) => Object.fromEntries(Object.entries(names).map(([name, field]) => [name, this.maybe(`${of(register)[0]}.${field}`, of(register)[1])]));
+      const STARTS = isOld ? 'CONF1' : CONF0; // the register that has the start and the stop
       const channel = {
         n,
         signal: chip.map.pins.signals[`RMT${n}`],
@@ -176,12 +250,17 @@ export class Rmt extends Unit {
         at: 0, // when the next pulse begins
         then: null, // what to do when all that was sent is over
         alarm: cpu.alarm(() => channel.then()),
-        ...fields('TX_CONF0', { divider: 'DIV_CNT', blocks: 'MEM_SIZE', wraps: 'MEM_TX_WRAP_EN', repeats: 'TX_CONTI_MODE', hasRest: 'IDLE_OUT_EN', rest: 'IDLE_OUT_LV' }),
-        ...fields('TX_LIM', { limit: 'TX_LIM', times: 'TX_LOOP_NUM', counts: 'TX_LOOP_CNT_EN' }),
-        events: this.fields('INT_RAW', { ended: `CH${n}_TX_END`, hasRoom: `CH${n}_TX_THR_EVENT`, looped: `CH${n}_TX_LOOP`, failed: `CH${n}_TX_ERR` }),
+        ...fields(CONF0, { divider: 'DIV_CNT', blocks: 'MEM_SIZE' }),
+        ...fields(STARTS, { repeats: 'TX_CONTI_MODE', hasRest: 'IDLE_OUT_EN', rest: 'IDLE_OUT_LV' }),
+        wraps: isOld ? this.field('APB_CONF.MEM_TX_WRAP_EN') : fields(CONF0, { wraps: 'MEM_TX_WRAP_EN' }).wraps,
+        isFast: isOld ? this.field('CH#CONF1.REF_ALWAYS_ON', n) : null,
+        ...fields('TX_LIM', { limit: 'TX_LIM' }),
+        ...maybe('TX_LIM', { times: 'TX_LOOP_NUM', counts: 'TX_LOOP_CNT_EN' }),
+        events: { ended: event(`CH${n}_TX_END`), hasRoom: event(`CH${n}_TX_THR_EVENT`), looped: event(`CH${n}_TX_LOOP`), failed: event(`CH${n}_TX_ERR`, `CH${n}_ERR`) },
       };
-      const { starts, stops, rewinds, updates } = fields('TX_CONF0', { starts: 'TX_START', stops: 'TX_STOP', rewinds: 'MEM_RD_RST', updates: 'CONF_UPDATE' });
-      const at = this.at(...of('TX_CONF0'));
+      const { starts, rewinds } = fields(STARTS, { starts: 'TX_START', rewinds: 'MEM_RD_RST' });
+      const { stops, updates } = maybe(STARTS, { stops: 'TX_STOP', updates: 'CONF_UPDATE' });
+      const at = this.at(...of(STARTS));
       cpu.hook(at, {
         write: (value) => {
           regs[at] = value & ~(starts.bits | stops.bits | updates.bits);
@@ -196,9 +275,11 @@ export class Rmt extends Unit {
     });
   }
 
-  get hz() {
+  hzOf({ isFast }) {
+    const { clocks, unit: { PCR: pcr } } = this.chip;
+    if (isFast) return isFast.value ? clocks.apb : 1e6;
+    if (pcr) return pcr.hz('RMT_SCLK_CONF');
     const { source, whole, a, b } = this.common;
-    const { clocks } = this.chip;
     const hz = [0, 80e6, clocks.fast, clocks.xtal][source.value] || clocks.xtal;
     return hz / (whole.value + 1 + (b.value ? a.value / b.value : 0));
   }
@@ -207,7 +288,7 @@ export class Rmt extends Unit {
   send(channel) {
     const { chip, cpu } = this;
     const { GPIO: gpio } = chip.unit;
-    const tick = ((channel.divider.value || 256) * 1e9) / this.hz;
+    const tick = ((channel.divider.value || 256) * 1e9) / this.hzOf(channel);
     const { block } = chip.map.rmt;
     const size = Math.max(1, channel.blocks.value) * block;
     const from = this.memory + channel.n * block;
@@ -234,7 +315,7 @@ export class Rmt extends Unit {
             channel.loops++;
             if (channel.counts.value && channel.loops >= channel.times.value) {
               channel.loops = 0;
-              this.flags.raise(channel.events.looped.bits);
+              this.flags.raise(channel.events.looped);
             }
             this.send(channel);
           });
@@ -244,7 +325,7 @@ export class Rmt extends Unit {
       if (++channel.sent < channel.limit.value) continue;
       channel.sent = 0;
       return wait(() => {
-        this.flags.raise(channel.events.hasRoom.bits);
+        this.flags.raise(channel.events.hasRoom);
         this.send(channel);
       });
     }
@@ -253,7 +334,7 @@ export class Rmt extends Unit {
   end(channel, event) {
     this.cpu.set(channel.alarm, Infinity);
     if (channel.hasRest.value) this.chip.unit.GPIO.put(channel.signal, channel.rest.value);
-    if (event) this.flags.raise(event.bits);
+    if (event) this.flags.raise(event);
   }
 
   reset() {

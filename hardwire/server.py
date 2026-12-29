@@ -104,7 +104,7 @@ class App:
         self.folder, self.media = self.store.folder, self.store.media
         boards.extra[:], skills.extra[:] = [self.folder / "boards"], [self.folder / "registers"]
         boards.all.cache_clear()
-        skills.here["print3d-enclosure"] = lambda: bench.for_print(self.settings()["bench"], probe.slicers())
+        skills.here["print3d-enclosure"] = lambda: bench.for_print(self.settings()["bench"], probe.slicers(), probe.cad())
         self.pages, self.chats, self.plans, self.ended, self.lock = set(), {}, {}, threading.Event(), threading.Lock()
         self.line = threading.Condition()           # helpers wait here until there is room for them
         self.devices, self.sims, self.rea = Devices(self), Sims(self), Rea(self)

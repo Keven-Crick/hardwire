@@ -94,13 +94,28 @@ class Guide {
       h(
         'header.guide-head',
         h('div', h('h1', plan.title ?? 'Build guide', example && h('span.pill', 'Demo')), this.tally),
-        h('div.guide-tools', button('Print', () => print(), { name: 'print' }), this.again),
+        h('div.guide-tools', drawn && !problems.some(isError) && this.kicad(plan, problems), button('Print', () => print(), { name: 'print' }), this.again),
         h('div.meter', this.bar),
       ),
       ...[problems.length > 0 && this.problemCard(problems, drawn), this.needs(), this.solder(), this.placing(), this.wiring(), this.switchOn()].filter(Boolean),
     );
     this.count();
     this.mark();
+  }
+
+  kicad(plan, problems) {
+    const save = (key, ext) => attempt(async () => {
+      const { exportKiCad } = await import('./kicad.js');
+      const data = exportKiCad(plan, problems)[key];
+      const href = URL.createObjectURL(new Blob([data], { type: 'text/plain;charset=utf-8' }));
+      h('a', { href, download: `Hardwire.${ext}` }).click();
+      setTimeout(() => URL.revokeObjectURL(href), 10000);
+    });
+    const schematic = button('Export KiCad (.kicad_sch)', () => save('schematic', 'kicad_sch'), { name: 'download', title: 'Review pad numbers before assigning footprints' });
+    const more = iconButton('down', 'Other KiCad formats', () => openMenu(more, [
+      { label: 'Export netlist (.net)', icon: icon('download', 14), pick: () => save('netlist', 'net') },
+    ]));
+    return h('div.guide-copy', schematic, more);
   }
 
   section(title, ...content) {
@@ -190,10 +205,10 @@ class Guide {
       const t = typeOf(part); // its name is that of the type; a module, chip or board of the user's own has only its own
       const detail = [t.kind !== 'board' && !t.name.includes(t.chip) && t.chip, part.size, part.color, part.count && `${part.count} pixels`, part.value, part.volts && `${part.volts} V`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
       const value = ['resistor', 'capacitor'].includes(part.type) && part.value;
-      const queries = value ? [`${t.name} ${value}`] : t.own ? [t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')];
+      const queries = value ? [`${t.name} ${value}`] : t.own ? [t.name] : part.type === 'led' && part.color ? [`${t.name} ${part.color}`, t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')];
       const kits = value && ['kit', 'assortment', 'assorted', 'set'].map((word) => `${t.name} ${word}`);
       const key = JSON.stringify([part.type, t.name, detail, part.item]);
-      add(key, { ...lookOf(part), name: t.name, detail, count: 1, queries, kits, item: part.item, called: [], printed: !!part.model && !hasPins(part) }); // such as a case that an agent drew
+      add(key, { ...lookOf(part), color: part.color, name: t.name, detail, count: 1, queries, kits, item: part.item, called: [], printed: !!part.model && !hasPins(part) }); // such as a case that an agent drew
       if (!t.own && part.name) lines.get(key).called.push(part.name);
     }
     for (const line of lines.values()) line.detail = [line.detail, line.called.join(', ')].filter(Boolean).join(': '); // 10k: Horizontal, Vertical
@@ -376,16 +391,25 @@ class Guide {
   }
 }
 
-// The part of yours for a line, out of what a search has found, or null. Its picture says what a thing is: a ring of 16 LEDs is no LED. But a kit can have
-// other kinds of parts in it, too, and no picture says what a module of your own is. What somebody has chosen for the line stays.
-export function mineOf({ type, item, count, packs }, found) {
+const LED_COLORS = new RegExp(`(?<![a-z0-9])(${[...TYPES.led.settings.color, 'amber', 'pink', 'purple', 'violet', 'cyan', 'uv', 'ultraviolet', 'ir', 'infrared'].join('|')})(?![a-z0-9])`, 'gi');
+const ledColors = (name) => [...new Set(String(name ?? '').toLowerCase().match(LED_COLORS) ?? [])];
+
+// The part of yours for a line, out of what a search has found, or null. Its picture says what a thing is: a ring of 16 LEDs is no LED, and a red LED is no green
+// one. But a kit can have other kinds of parts in it, too, and no picture says what a module of your own is. What somebody has chosen for the line stays.
+export function mineOf({ type, color, drawing, item, count, packs }, found) {
   const needed = TYPES[type]; // a cable has none
-  const isOther = ({ drawing, pack }) => {
-    const is = TYPES[typeOn(drawing)];
+  const want = type === 'led' ? (color || drawing?.match(/^\/static\/parts\/led-([a-z]+)\.webp$/)?.[1] || '').toLowerCase() : '';
+  const isOther = ({ drawing: pic, pack }) => {
+    const is = TYPES[typeOn(pic)];
     return is && is.name !== needed?.name && !needed?.own && !(pack && is.kind !== needed?.kind);
   };
-  const fits = ({ drawing }) => typeOn(drawing) === type;
-  const usable = found.filter((p) => p.status !== 'broken' && (item || !isOther(p))).sort((a, b) => fits(b) - fits(a));
+  const wrongColor = ({ name }) => {
+    if (!want) return false;
+    const named = ledColors(name);
+    return named.length > 0 && !named.includes(want);
+  };
+  const fits = ({ drawing: pic, name }) => (typeOn(pic) === type ? 1 : 0) + (want && ledColors(name).includes(want) ? 2 : 0);
+  const usable = found.filter((p) => p.status !== 'broken' && (item || (!isOther(p) && !wrongColor(p)))).sort((a, b) => fits(b) - fits(a));
   return usable.find((p) => p.status === 'in_stock' && p.qty >= (packs || p.pack ? 1 : count)) ?? usable.find((p) => p.qty > 0) ?? null;
 }
 

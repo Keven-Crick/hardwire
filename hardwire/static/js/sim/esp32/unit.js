@@ -26,6 +26,18 @@ export class Unit {
     return new Field(this.cpu.regs, this.base + at, low, mask);
   }
 
+  // The same for one that some chips don't have. There it always reads 0.
+  maybe(name, n = 0) {
+    return this.has(name) ? this.field(name, n) : NOTHING;
+  }
+
+  // A field of another unit.
+  fieldOf(unit, name) {
+    const block = this.chip.registers.blocks[unit];
+    const { at, low, mask } = block.field(name);
+    return new Field(this.cpu.regs, this.cpu.index(block.base) + at, low, mask);
+  }
+
   // Several fields of one register under other names: { name: 'FIELD' }.
   fields(register, names, n = 0) {
     return Object.fromEntries(Object.entries(names).map(([name, field]) => [name, this.field(`${register}.${field}`, n)]));
@@ -34,6 +46,13 @@ export class Unit {
   // Calls read(n) or write(value, n) instead of using the register as memory, for each one of its row.
   on(register, { read, write }) {
     for (let n = 0; n < this.block.count(register); n++) this.cpu.hook(this.at(register, n), { read: read && (() => read(n)), write: write && ((value) => write(value, n)) });
+  }
+
+  // An order that is carried out at once: as long as the program sets the field `order`, `done` is set too. Both are in one register.
+  atOnce(order, done) {
+    const { regs } = this.cpu;
+    const [start, end] = [this.field(order), this.field(done)];
+    this.cpu.hook(start.at, { write: (value) => (regs[start.at] = start.of(value) ? value | end.bits : value & ~end.bits) });
   }
 
   // Power on, and when a program resets just this unit.
@@ -67,6 +86,8 @@ class Field {
     return (this.mask << this.low) >>> 0;
   }
 }
+
+const NOTHING = { get value() { return 0; }, set value(_) {}, bits: 0, of: () => 0 };
 
 // Most units have four registers for their interrupts: what has happened, which of it may interrupt, both together, and forget it.
 export class Flags {

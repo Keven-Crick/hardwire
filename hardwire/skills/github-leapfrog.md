@@ -56,7 +56,7 @@ The best match comes first, with &sort=stars the best known. Each item has full_
 - **Pins.** Put them all in one place. Check each against the traps of the board card, then change the wiring plan. That also finds 5 V on a 3.3 V pin.
 - **Version.** platformio.ini, idf_component.yml or the date of the last commit say what it was written for. In version 3 of Arduino's ESP32 core ledcAttach replaced ledcSetup and ledcAttachPin, and I2S and RMT are new. ESP-IDF 6 no longer has the old ADC driver driver/adc.h.
 - **Flash and memory.** A partitions.csv for 16 MB doesn't fit into 4 MB. On an Uno the picture of a 128x64 display takes half of the RAM.
-- **Radio.** A virtual board has none. Put fixed values in the place of what comes over the air, and tell the user.
+- **Radio.** The virtual ESP32, S3 and C3 have Wi-Fi and ESP-NOW inside the page, without the Internet. Their board card says how. No virtual board has Bluetooth, LoRa or any other radio. Put fixed values in the place of what comes over the air, and tell the user.
 - **Passwords** of the user's Wi-Fi go into a file of their own that .gitignore names.
 
 **At the top of each file with code from it:**

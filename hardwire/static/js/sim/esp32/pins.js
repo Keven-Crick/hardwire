@@ -4,12 +4,13 @@
 import { ROLE } from '../bench.js';
 import { Unit } from './unit.js';
 
-const MATRIX = 1; // the function of a pad that leads to the matrix. The others connect it with one certain unit
+const MATRIX = 1; // the function of a pad that leads to the matrix, in most chips. The others connect it with one certain unit
+const BOTH = [{ allowed: 1, due: 'PCPU_INT' }]; // which bit of a pin allows interrupts, and where the program sees them. The first ESP32 has that for each core
 const [RISES, FALLS, CHANGES, IS_LOW, IS_HIGH] = [1, 2, 3, 4, 5]; // when a pin interrupts
 const CSR = 0xffff0000; // where rv32.c has the registers of the CPU that reach pins
 
 // How the names of signals begin, and what a pin is for that is connected to one.
-const ROLES = [[/^U\d/, ROLE.uart], [/^LEDC/, ROLE.pwm], [/^I2C/, ROLE.i2c], [/^I2S/, ROLE.i2s], [/SPI/, ROLE.spi]];
+const ROLES = [[/^U\d/, ROLE.uart], [/^LEDC|^MCPWM/, ROLE.pwm], [/^I2C/, ROLE.i2c], [/^I2S/, ROLE.i2s], [/SPI/, ROLE.spi]];
 const RESTS_HIGH = /^U\d|^I2C|SPICS/; // while nothing goes on
 
 const lowest = (bits) => 31 - Math.clz32(bits & -bits); // the number of the lowest bit that is set
@@ -17,7 +18,6 @@ const lowest = (bits) => 31 - Math.clz32(bits & -bits); // the number of the low
 // GPIO and IO_MUX. A unit puts levels on its signals, and the matrix connects each pin with any signal.
 export class Gpio extends Unit {
   version = 0; // rises when something else is connected
-  strapped = 0; // what the pins said when the chip got its power, see latch()
 
   constructor(chip, name) {
     super(chip, name);
@@ -41,13 +41,25 @@ export class Gpio extends Unit {
 
     // Levels and directions, 32 pins in each register.
     const banks = ['', '1'].filter((bank, b) => this.has(`OUT${bank}`) && b * 32 < this.count);
-    [this.OUT, this.ENABLE, this.IN, this.STATUS, this.DUE] = ['OUT', 'ENABLE', 'IN', 'STATUS', 'PCPU_INT'].map((register) => banks.map((bank) => this.at(register + bank)));
+    this.plain = banks.map(() => 0); // bits of the pins that simply have the level in OUT, see follow()
+    this.readable = banks.map(() => 0); // and of those that the program can read
+    [this.OUT, this.ENABLE, this.IN, this.STATUS] = ['OUT', 'ENABLE', 'IN', 'STATUS'].map((register) => banks.map((bank) => this.at(register + bank)));
+    this.hearers = (chip.map.pins.hearers ?? BOTH).map(({ core, allowed, due }) => ({ core, allowed, due: banks.map((bank) => this.at(due + bank)) }));
+    this.source = chip.source(name);
     banks.forEach((bank, b) => {
       const real = 0xffffffff >>> Math.max(0, (b + 1) * 32 - this.count); // the bits that a pin belongs to. The others stay 0, whatever a program writes
       const settle = (changed) => {
         for (; changed; changed &= changed - 1) chip.settlePin(b * 32 + lowest(changed));
       };
-      for (const [register, done] of [['OUT', settle], ['ENABLE', settle], ['STATUS', () => this.check()]]) {
+      const follow = (changed) => {
+        this.follow(b, changed & this.plain[b]);
+        settle(changed & ~this.plain[b]);
+      };
+      const enable = (changed) => {
+        for (let rest = changed; rest; rest &= rest - 1) this.sort(b * 32 + lowest(rest));
+        settle(changed);
+      };
+      for (const [register, done] of [['OUT', follow], ['ENABLE', enable], ['STATUS', () => this.check()]]) {
         const at = this.at(register + bank);
         const change = (value) => {
           const changed = (regs[at] ^ value) & real;
@@ -94,6 +106,11 @@ export class Gpio extends Unit {
     return this.pins[n]?.signal === signal;
   }
 
+  // Does the program want an interrupt when this signal changes on a pin?
+  interruptsBy(signal) {
+    return (this.users.get(signal) ?? []).some((n) => this.when[n].value && this.pins[n].isRead);
+  }
+
   // The pin that a unit gets this signal from, or -1.
   pinOf(signal) {
     const { pin, isUsed } = this.inputs[signal];
@@ -113,11 +130,11 @@ export class Gpio extends Unit {
   // What the chip puts on a pin: true, false, or null while it only listens. In deep sleep its pins have no power.
   output(n) {
     if (this.kept.size && this.kept.has(n)) return this.kept.get(n);
-    if (this.chip.unit.RTC_CNTL.asleep?.cutsPins) return null;
+    if (this.chip.rtc?.asleep?.cutsPins) return null;
     const { regs } = this.cpu;
     const { signal, isInverted, isAlwaysOn, isEnableInverted, isOpenDrain } = this.pins[n];
     const [bank, bit] = [n >> 5, 1 << (n & 31)];
-    if (signal < 0 || (isAlwaysOn || (regs[this.ENABLE[bank]] & bit) !== 0) === isEnableInverted) return null;
+    if (signal < 0 || n >= this.inputOnly || (isAlwaysOn || (regs[this.ENABLE[bank]] & bit) !== 0) === isEnableInverted) return null;
     const level = (signal === this.signals.own ? (regs[this.OUT[bank]] & bit) !== 0 : this.levels[signal] === 1) !== isInverted;
     return level && isOpenDrain ? null : level;
   }
@@ -131,7 +148,7 @@ export class Gpio extends Unit {
       if (type === CHANGES || type === (level ? RISES : FALLS)) this.cpu.regs[this.STATUS[n >> 5]] |= 1 << (n & 31);
       this.hold(n);
     }
-    if (this.chip.unit.RTC_CNTL.asleep) this.chip.unit.RTC_CNTL.look();
+    if (this.chip.rtc?.asleep) this.watchOver();
   }
 
   settleAll() {
@@ -143,11 +160,14 @@ export class Gpio extends Unit {
     if (n >= this.count || isKept === this.kept.has(n)) return;
     if (isKept) this.kept.set(n, this.output(n));
     else this.kept.delete(n);
+    this.sort(n);
     this.chip.settlePin(n);
   }
 
   letGo() {
+    const held = [...this.kept.keys()];
     this.kept.clear();
+    for (const n of held) this.sort(n);
     this.settleAll();
   }
 
@@ -160,12 +180,43 @@ export class Gpio extends Unit {
 
   // ---- Inside ------------------------------------------------------------------------------
 
+  // Programs that move a whole bus by hand change many pins with each write. These have only a new level, so all of them get it before anybody hears of it.
+  follow(bank, changed) {
+    if (!changed) return;
+    const { chip, lines, cpu: { regs } } = this;
+    const value = regs[this.OUT[bank]];
+    regs[this.IN[bank]] = (regs[this.IN[bank]] & ~changed) | (value & changed & this.readable[bank]);
+    const now = chip.nanos;
+    let heard = 0;
+    for (let rest = changed; rest; rest &= rest - 1) {
+      const bit = lowest(rest);
+      const level = (value >>> bit) & 1;
+      const n = bank * 32 + bit;
+      lines[n] = level;
+      const pin = chip.pinAt[n];
+      if (!pin) continue;
+      pin.out = pin.line = level === 1;
+      pin.meter.set(level === 1, now);
+      if (pin.lead || pin.edges.length || pin.drives.length) heard |= 1 << bit;
+    }
+    for (; heard; heard &= heard - 1) chip.tell(chip.pinAt[bank * 32 + lowest(heard)], now);
+  }
+
+  // Is a pin one of those? It is if it only sends what the program puts into OUT, nothing holds it, and no interrupt waits for it.
+  sort(n) {
+    const { signal, isInverted, isOpenDrain, isEnableInverted, isRead } = this.pins[n];
+    const [bank, bit] = [n >> 5, 1 << (n & 31)];
+    const isPlain = signal === this.signals.own && !isInverted && !isOpenDrain && !isEnableInverted && (this.cpu.regs[this.ENABLE[bank]] & bit) !== 0 && !this.when[n].value && !this.kept.has(n);
+    this.plain[bank] = isPlain ? this.plain[bank] | bit : this.plain[bank] & ~bit;
+    this.readable[bank] = isRead ? this.readable[bank] | bit : this.readable[bank] & ~bit;
+  }
+
   // The registers of pin n have changed.
   connect(n) {
     const { fields, mux, users } = this;
     const pin = this.pins[n];
     const way = mux.function[n].value;
-    const isFree = way === MATRIX;
+    const isFree = way === mux.matrix || (way === 0 && !!this.alsoMatrix?.includes(n));
     const signal = isFree ? fields.signal[n].value : (this.direct[way]?.[n] ?? -1);
     if (users.has(pin.signal)) users.set(pin.signal, users.get(pin.signal).filter((other) => other !== n));
     users.set(signal, [...(users.get(signal) ?? []), n]);
@@ -176,11 +227,13 @@ export class Gpio extends Unit {
       isEnableInverted: isFree && !!fields.isEnableInverted[n].value,
       isOpenDrain: !!fields.isOpenDrain[n].value,
       isRead: !!mux.isRead[n].value,
-      pull: mux.up[n].value ? true : mux.down[n].value ? false : (this.chip.unit.RTC_IO?.pull(n) ?? null),
+      pull: mux.up[n].value ? true : mux.down[n].value ? false : (this.chip.unit.RTC_IO?.pull?.(n) ?? null),
     });
+    this.sort(n);
     this.show(n);
     this.chip.settlePin(n);
     this.assign();
+    if (this.when[n].value) this.chip.unit.LEDC?.wait();
   }
 
   // Says for each pin which unit it belongs to. The one that sends on it counts more than one that listens.
@@ -205,15 +258,18 @@ export class Gpio extends Unit {
   }
 
   check() {
-    const { regs } = this.cpu;
-    let any = 0;
-    this.STATUS.forEach((at, bank) => {
-      let due = 0;
-      for (let rest = regs[at]; rest; rest &= rest - 1) if (this.allowed[bank * 32 + lowest(rest)].value & 1) due |= rest & -rest;
-      regs[this.DUE[bank]] = due;
-      any |= due;
-    });
-    this.chip.interrupt(this.chip.source(this.name), any !== 0);
+    const { chip, source, cpu: { regs } } = this;
+    for (const { core, allowed, due } of this.hearers) {
+      let any = 0;
+      this.STATUS.forEach((at, bank) => {
+        let now = 0;
+        for (let rest = regs[at]; rest; rest &= rest - 1) if (this.allowed[bank * 32 + lowest(rest)].value & allowed) now |= rest & -rest;
+        regs[due[bank]] = now;
+        any |= now;
+      });
+      if (core === undefined) chip.interrupt(source, any !== 0);
+      else chip.matrix[core].set(source, any !== 0);
+    }
   }
 
   // Is this the level on a pin? type: IS_LOW or IS_HIGH.
@@ -226,9 +282,16 @@ export class Gpio extends Unit {
     return this.wakes.some((wakes, n) => wakes.value && this.isAt(n, this.when[n].value));
   }
 
+  watchOver() {
+    const { rtc } = this.chip;
+    if (!rtc?.asleep) return;
+    const cause = rtc.pinsThatWake?.(rtc.asleep.isDeep) ?? (this.wakesChip() ? 4 : 0);
+    if (cause) rtc.wake(cause);
+  }
+
   reset() {
     super.reset();
-    this.cpu.regs[this.at('STRAP')] = this.strapped;
+    this.cpu.regs[this.at('STRAP')] = this.strapped ?? 0;
     this.levels.fill(0);
     for (const [signal, number] of Object.entries(this.signals)) if (RESTS_HIGH.test(signal)) this.levels[number] = 1;
     this.mux.reset();
@@ -236,8 +299,7 @@ export class Gpio extends Unit {
     this.check();
   }
 
-  // The levels of some pins say what the chip does when it starts, but only those from when it gets its power. Afterwards it remembers them: a boot button that wakes it from deep
-  // sleep doesn't lead to the loader.
+  // The levels of some pins at the start say what the chip does then.
   latch() {
     this.cpu.regs[this.at('STRAP')] = this.strapped = Object.entries(this.boot).reduce((sum, [n, bit]) => sum | (this.lines[n] ? bit : 0), 0);
   }
@@ -248,14 +310,36 @@ class Mux extends Unit {
   constructor(chip, name, gpio) {
     super(chip, name);
     this.gpio = gpio;
-    this.pads = this.block.count('GPIO#');
-    const all = (field) => Array.from({ length: gpio.block.count('PIN#') }, (_, n) => (n < this.pads ? this.field(field, n) : { value: field === 'MCU_SEL' ? MATRIX : 0 }));
+    const { matrix = MATRIX, pads = {} } = chip.map.pins;
+    this.matrix = matrix;
+    const count = this.has('GPIO#') ? this.block.count('GPIO#') : 0;
+    this.pads = Array.from({ length: gpio.block.count('PIN#') }, (_, n) => (n < count ? ['GPIO#', n] : !count && this.has(`GPIO${n}`) ? [`GPIO${n}`, 0] : null)); // the register of each
+    const all = (field) => this.pads.map((pad) => (pad ? this.field(`${pad[0]}.${field}`, pad[1]) : { value: field === 'MCU_SEL' ? matrix : 0 }));
     [this.function, this.up, this.down, this.isRead] = ['MCU_SEL', 'FUN_WPU', 'FUN_WPD', 'FUN_IE'].map(all);
-    this.on('GPIO#', { write: (value, n) => ((this.cpu.regs[this.at('GPIO#', n)] = value), gpio.connect(n)) });
+    this.pads.forEach((pad, n) => pad && this.listen(this, pad[0], pad[1], n));
+    // In the first ESP32 the pull-ups of many pins are in the part of the chip that is always on.
+    const always = Object.keys(pads).length ? new Unit(chip, 'RTC_IO') : null;
+    for (const [n, name] of Object.entries(pads)) {
+      [this.up[n], this.down[n]] = ['RUE', 'RDE'].map((field) => (name ? always.field(name + field) : { value: 0 }));
+      if (name) this.listen(always, name.split('.')[0], 0, n);
+    }
+  }
+
+  // A write to this register can change something about pin n, and perhaps about others that are in it too.
+  listen(unit, register, row, n) {
+    const at = unit.at(register, row);
+    const pins = ((this.pinsOf ??= new Map()).get(at) ?? []).concat(+n);
+    this.pinsOf.set(at, pins);
+    this.cpu.hook(at, {
+      write: (value) => {
+        this.cpu.regs[at] = value;
+        for (const pin of pins) this.gpio.connect(pin);
+      },
+    });
   }
 
   reset() {
     super.reset();
-    for (let n = 0; n < this.pads; n++) this.up[n].value = +this.gpio.pulledUp.includes(n);
+    this.pads.forEach((pad, n) => pad && (this.up[n].value = +this.gpio.pulledUp.includes(n)));
   }
 }

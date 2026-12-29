@@ -178,6 +178,26 @@ const c3Devkit = {
   bottom: ['GND', '3V3', '3V3', '2', '3', 'GND', 'RST', 'GND', '0', '1', '10', 'GND', '5V', '5V', 'GND'],
 };
 
+// The first ESP32. GPIO6 to 11 belong to the flash.
+const first = {
+  ...esp32('esp32', 'xtensa'),
+  serial: ['UART0'],
+  pins: [...range('GPIO', 0, 5), ...range('GPIO', 12, 19), ...range('GPIO', 21, 23), ...range('GPIO', 25, 27), ...range('GPIO', 32, 36), 'GPIO39'],
+};
+const firstDevkit = {
+  ...first,
+  type: 'esp32-devkitc',
+  same: { ...printed(first.pins.map((name) => +name.slice(4))), TX: 'GPIO1', RX: 'GPIO3', VP: 'GPIO36', VN: 'GPIO39' },
+  parts: bench({
+    sda: 'GPIO21', scl: 'GPIO22', clk: 'GPIO25', dio: 'GPIO26', ring: 'GPIO4', led: 'GPIO2', a: 'GPIO32', b: 'GPIO33', knob: 'GPIO34', temp: 'GPIO35',
+    tft: { SCK: 'GPIO18', MOSI: 'GPIO23', CS: 'GPIO5', DC: 'GPIO16', RST: 'VCC' },
+  }),
+  print: 'ESP32',
+  usb: 'right',
+  top: ['6', '7', '8', '15', '2', '0', '4', '16', '17', '5', '18', '19', 'GND', '21', 'RX', 'TX', '22', '23', 'GND'],
+  bottom: ['5V', '11', '10', '9', '13', 'GND', '12', '14', '27', '26', '25', '33', '32', '35', '34', 'VN', 'VP', 'EN', '3V3'],
+};
+
 const S3_PINS = [...range('GPIO', 0, 21), ...range('GPIO', 35, 48)]; // GPIO26 to 34 belong to the memory
 const s3 = {
   ...esp32('esp32-s3', 'xtensa'),
@@ -375,6 +395,8 @@ export const BENCHES = {
     top: ['5V', 'GND', '3V3', 'D10', 'D9', 'D8', 'D7'],
     bottom: ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'],
   },
+  esp32: { ...firstDevkit, name: 'ESP32' },
+  'esp32-devkitc': { ...firstDevkit, name: 'ESP32-DevKitC' },
   'esp32-s3': { ...s3Devkit, name: 'ESP32-S3' },
   'esp32-s3-devkitc-1': { ...s3Devkit, name: 'ESP32-S3-DevKitC-1' }, // it has a socket for each of its serial ports
   'xiao-esp32-s3': {

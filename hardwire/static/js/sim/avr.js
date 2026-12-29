@@ -197,6 +197,7 @@ export class Avr extends Board {
     const [usb] = this.usarts;
     this.usb = usb;
     usb.onByteTransmit = (byte) => {
+      this.logic?.uart(this.pinFor(this.chip.serial[0][1]), byte, this.baud);
       this.serialOut.push(byte);
       this.traffic.uart++;
     };
@@ -347,6 +348,10 @@ export class Avr extends Board {
     return ends.every((end, i) => this.pin[end]?.chip.name === pins[i]);
   }
 
+  pinFor(name) {
+    return this.pins.find(pin => pin.chip.name === name)?.name;
+  }
+
   hardI2c({ SDA, SCL }, port) {
     if (this.are([SDA, SCL], this.chip.i2c)) this.i2cPorts.push(port);
   }
@@ -355,26 +360,34 @@ export class Avr extends Board {
   startI2c(twi) {
     let port = null;
     const after = (bits, done) => this.cpu.addClockEvent(done, (bits * HZ) / twi.sclFrequency);
+    const trace = (value, ack) => this.logic?.i2c(...this.chip.i2c.map(pin => this.pinFor(pin)), this.nanos, 1e9 / twi.sclFrequency, value, ack);
     twi.eventHandler = {
-      start: () => after(1, () => twi.completeStart()),
+      start: () => {
+        trace('start');
+        after(1, () => twi.completeStart());
+      },
       stop: () => {
+        trace('stop');
         port?.stop();
         port = null;
         after(1, () => twi.completeStop());
       },
       connectToSlave: (address, isWrite) => {
         port = this.i2cPorts.find((other) => other.address === address) ?? null;
+        trace((address << 1) | !isWrite, !!port);
         port?.start(!isWrite);
         after(9, () => twi.completeConnect(!!port));
       },
       writeByte: (byte) => {
+        trace(byte, !!port);
         port?.write(byte);
         this.traffic.i2c++;
         after(9, () => twi.completeWrite(!!port));
       },
-      readByte: () => {
+      readByte: (ack) => {
         this.traffic.i2c++;
         const byte = port?.read() ?? 0xff;
+        trace(byte, ack);
         after(9, () => twi.completeRead(byte));
       },
     };
@@ -392,6 +405,7 @@ export class Avr extends Board {
         const said = port.exchange(byte);
         if (answers) answer |= said;
       }
+      this.logic?.spi(...this.chip.spi.map(pin => this.pinFor(pin)), 8 * HZ / spi.transferCycles, ((spi.spiMode & 1) << 1) | (spi.spiMode >> 1), byte, answer);
       this.traffic.spi++;
       this.cpu.addClockEvent(() => spi.completeTransfer(answer), spi.transferCycles);
     };

@@ -147,7 +147,7 @@ void timer_start() {
 - The handler runs twice for one event on a fast Cortex-M: the flag was cleared at the very end. Clear it first.
 - ESP32: `Cache disabled but cached memory region accessed`: an interrupt used a function without IRAM_ATTR, or a constant in flash.
 - ESP32 and S3: no float in an interrupt.
-- On a virtual ESP32 this timer stops for good when it is one period late, at 1 or 10 ms very soon. Take esp_timer_start_periodic() there. A real chip catches up.
+- On a virtual board that runs in QEMU this timer stops for good when it is one period late, at 1 or 10 ms very soon. Take esp_timer_start_periodic() there. A real chip catches up.
 
 ## dma: Receive and send without the CPU
 DMA copies bytes between memory and a peripheral. For receiving, let it write in a circle: the CPU comes along when it has time and reads up to the place where the DMA is now.

@@ -1,4 +1,4 @@
-"""Sculta (https://github.com/wrong-nebula/sculta, GPL-3.0) makes 3D parts from a short text and says whether they are closed, so that they can be
+"""Sculta (https://github.com/wrong-nebula/sculta, MIT since v0.6.0) makes 3D parts from a short text and says whether they are closed, so that they can be
 printed. It is a program of its own that the user installs. Nothing of it is part of Hardwire.
 
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
@@ -22,7 +22,7 @@ class Sculta(outside.Outside):
 
     def introduction(self, folder):
         return [
-            "Sculta %s makes 3D parts from a short text: cases, mounts, knobs. WT=ok in its answer means that a part is closed and can be printed." % self.version,
+            "Sculta %s makes 3D parts from a short text: cases, mounts, knobs. WT=ok in its answer means that the mesh is closed. Check fit and overhangs before printing." % self.version,
             'run("sculta:eval", %s) makes one, saves it and shows it. find("sculta:eval") explains the language.' % CASE,
             "Files are in %s. Parts stay until the end of the chat, so change one without writing the others again." % folder,
-            "Its tools:", *("%s  %s" % row[:2] for row in self.rows())]
+            "For a base and lid see find(\"skill:print3d-enclosure/sculta\"). Its tools:", *("%s  %s" % row[:2] for row in self.rows())]

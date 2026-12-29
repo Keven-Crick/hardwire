@@ -25,6 +25,7 @@ export class Surface extends MeshStandardMaterial {
   constructor(given) {
     const { finish = [1, 1, 1, 0], relief = null, steep = 1, kind = '', ...look } = given;
     super({ vertexColors: true, dithering: true, ...look });
+    this.defaultAttributeValues = { color: [1, 1, 1] }; // of a shape without colours. A surface of its own for those would take one more shader, and each costs time when the view opens
     this.given = given;
     this.extra = { finish: { value: finish }, relief: { value: relief }, steep: { value: steep }, turn: Surface.dice };
     this.kind = kind;
@@ -663,7 +664,7 @@ export class Model {
   // A flat picture that lies on something. rough: of its ink. metal: is it one
   decal(x, y, w, d, up, draw, turn = 0, { rough = 0.55, metal = 0 } = {}) {
     const map = this.own(picture(w, d, draw));
-    const material = this.own(new Surface({ map, transparent: true, roughness: rough, metalness: metal, vertexColors: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    const material = this.own(new Surface({ map, transparent: true, roughness: rough, metalness: metal, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
     const mesh = this.mesh(new PlaneGeometry(w, d).rotateX(-Math.PI / 2), material, false);
     if (up === this.top) this.#prints.push({ x, y, w, d, turn });
     mesh.position.set(x, up + 0.01, y);
@@ -2562,7 +2563,7 @@ function tmp36(m) {
   m.legs().claim(new ExtrudeGeometry(outline, { depth: 4.8, bevelEnabled: false, curveSegments: 24 }).rotateX(-Math.PI / 2), x, y, up);
   m.trim(soften(new ExtrudeGeometry(outline, { depth: 4.5, bevelSize: 0.15, bevelThickness: 0.15, bevelOffset: -0.15, bevelSegments: 2, curveSegments: 24 }).rotateX(-Math.PI / 2)), paint(EPOXY, 0.58, 0, { finish: GRAIN }), x, y, up + 0.15, 0, 0.3);
   const print = m.own(picture(3.6, 3.4, (ink) => [['TMP36', 0.9, 0.95], ['GT9Z', 1.95, 0.72], ['#2548', 2.8, 0.6]].forEach(([line, at, size]) => ink.text(line, 1.8, at, size, { color: '#9a9ea5', font: SANS }))));
-  m.mesh(new PlaneGeometry(3.6, 3.4).translate(x, up + 2.5, y + 0.835), m.own(new Surface({ map: print, transparent: true, roughness: 0.7, vertexColors: false, depthWrite: false })), false);
+  m.mesh(new PlaneGeometry(3.6, 3.4).translate(x, up + 2.5, y + 0.835), m.own(new Surface({ map: print, transparent: true, roughness: 0.7, depthWrite: false })), false);
 }
 
 function lightSensor(m) {
@@ -2921,7 +2922,7 @@ function capacitor(m) {
     ink.text(m.part.value.replace(/u/i, '\u00b5'), 0.5 * around, 3.4, 1.9, { color: pale, font: SANS });
     ink.text('16V  105\u00b0C', 0.5 * around, 5.7, 1.2, { color: pale, font: SANS });
   });
-  const label = m.own(new Surface({ map: m.own(print), transparent: true, roughness: 0.3, vertexColors: false, depthWrite: false }));
+  const label = m.own(new Surface({ map: m.own(print), transparent: true, roughness: 0.3, depthWrite: false }));
   m.mesh(new CylinderGeometry(4.015, 4.015, high, 64, 1, true, -Math.PI, 2 * Math.PI).translate(4, m.top + 6.5, 4), label, false).receiveShadow = true;
 }
 

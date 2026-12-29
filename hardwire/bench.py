@@ -48,7 +48,7 @@ def words(bench):
     return "\n".join(filter(None, [printer and "The user's 3D printer: %s." % printer, " ".join(desk)]))
 
 
-def for_print(bench, slicers):
+def for_print(bench, slicers, cad):
     """What the skill print3d-enclosure leaves open -> {name: text}"""
     nozzle, filament = bench.get("nozzle_mm", 0.4), bench.get("filament", "PLA")
     more, air = dict(map(tuple, CHOICES["nozzles"]))[nozzle], CHOICES["filaments"][filament]
@@ -57,7 +57,8 @@ def for_print(bench, slicers):
     return {
         "printer": "%s These numbers are for a %s mm nozzle and %s." % ("The user's printer: %s." % printer if printer else "The user hasn't entered a printer under My Bench in the settings.", number(nozzle), filament),
         "walls": "walls of %s mm, which are whole lines. %s mm of room on each side of a board, %s for a lid that slides, 0.1 for one that clamps." % (" or ".join(map(number, walls)), number(air["room"] + more), number(air["lid"] + more)),
-        "slicer": " ".join("%s is on this computer. %s" % (s["name"], s["cli"]) for s in slicers) or "Hardwire finds none on this computer, so the user opens the file where theirs is."}
+        "slicer": " ".join("%s is on this computer. %s" % (s["name"], s["cli"]) for s in slicers) or "Hardwire finds none on this computer, so the user opens the file where theirs is.",
+        "cad": " ".join(cad)}
 
 
 # the case in the user's slicer

@@ -36,6 +36,9 @@ def skills():
         for id, name, text in zip(parts[::3], parts[1::3], parts[2::3]):
             needs = re.match(r"\s*Needs: (.+)\n", text)
             sections[id] = {"title": name, "needs": re.split(r"[,\s]+", needs[1].strip()) if needs else [], "text": text[needs.end() if needs else 0:].strip()}
+        for page in sorted(path.with_suffix("").glob("*.md")):
+            heading, text = page.read_text(encoding="utf-8").replace("\r", "").replace("{dir}", str(path.with_suffix(""))).partition("\n")[::2]
+            sections[page.stem] = {"title": heading.removeprefix("# "), "needs": [], "text": text.strip()}
         found[path.stem] = {"title": title, "when": when, "always": always.strip(), "sections": sections}
     return found
 

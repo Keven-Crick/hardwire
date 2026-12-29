@@ -8,6 +8,7 @@ import { gutter } from './gutter.js';
 import { icon } from './icons.js';
 import { JobView } from './job-view.js';
 import { boardFor, chooseTarget, logFor, runsHere, send } from './live.js';
+import { openLogic } from './logic-view.js';
 import { SerialView } from './serial-view.js';
 import { boardById, chipName, deviceById, isVirtual, remembered, state, targetName, watch } from './store.js';
 import { reopen, serialOf, UsbView } from './usb-view.js';
@@ -36,7 +37,8 @@ export class ScreenPane {
     this.remote = h('div.remote');
     this.stage = h('div.stage', { style: { '--stage': `${remembered('stage', 68)}%` } });
     this.serial = new SerialView(ask, () => this.wake());
-    this.strip = h('div.screen-strip', this.firmware, this.speed);
+    this.logic = h('button', { type: 'button', onclick: () => openLogic(this.board) }, 'Logic');
+    this.strip = h('div.screen-strip', this.firmware, this.speed, this.logic);
     this.element = h('div.screen', h('header.screen-head', this.kind, this.name, h('span.space'), this.make, this.pause, this.reset), this.strip, this.job.element, this.fault, this.wrong, this.stage, gutter({ across: true, name: 'stage', label: 'Height of the board', start: 68, apply: (share) => this.stage.style.setProperty('--stage', `${share}%`) }), this.serial.element);
     takeDrops(this.element, h('div.drop', icon('zap', 20), 'Drop firmware to run it'), ([file]) => attempt(() => useImage(state.target, file)));
     watch('online target session boards devices jobs sims', () => this.update());
@@ -59,6 +61,7 @@ export class ScreenPane {
     const name = target ? targetName(target) : 'No board yet';
     keep(this.name, name, () => [h('span.clip', name), icon('down', 14)]);
     this.strip.hidden = !isVirtual(target);
+    this.logic.hidden = !here;
     this.make.hidden = !isVirtual(target) || !canBuild(); // a real board has buttons of its own
     // What the user builds for a virtual board. What an agent does shows in its chat.
     const job = isVirtual(target) && state.jobs.findLast((j) => ['build', 'flash'].includes(j.verb) && j.session === session);
@@ -98,6 +101,7 @@ export class ScreenPane {
     if (this.board) {
       this.board.onchange = this.board.onpaint = () => {};
       this.board.keep({ visible: false });
+      if (this.board.panel) this.board.panel.element.hidden = true;
     }
     this.board = board;
     this.serialKey = null;
@@ -122,6 +126,7 @@ export class ScreenPane {
 
   updateHere() {
     const { board } = this;
+    if (board.panel) board.panel.element.hidden = !this.visible; // every ESP32 board has one for its radio, also those that only agents use
     this.pause.hidden = this.reset.hidden = false;
     this.pause.title = this.pause.ariaLabel = board.paused ? 'Go on' : 'Pause';
     keep(this.pause, board.paused, () => icon(board.paused ? 'play' : 'pause'));

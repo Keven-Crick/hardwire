@@ -7,7 +7,7 @@ Hardwire itself is under the MIT License. These parts are not ours and keep thei
 | [avr8js](https://github.com/wokwi/avr8js), Uri Shaked | 0.21.2 | `hardwire/static/vendor/avr8js.js` | [MIT](vendor/avr8js.LICENSE) |
 | [rp2350js](https://github.com/c1570/rp2350js), Uri Shaked and c1570, without its Arm processors | 52901bd1cb | `hardwire/static/vendor/rp2350js.js` | [MIT](vendor/rp2350js.LICENSE) |
 | [Boot ROM of the RP2350](https://github.com/raspberrypi/pico-bootrom-rp2350), Copyright (c) 2020 Raspberry Pi (Trading) Ltd. | A3 | in `hardwire/static/vendor/rp2350js.js` | [BSD-3-Clause](licenses/raspberry-pi.txt) |
-| [Boot ROMs of the ESP32-C3](https://github.com/espressif/esp-rom-elfs), revision 3, and the ESP32-S3, revision 0, Copyright Espressif Systems (Shanghai) Co. Ltd. | 20260528 | `hardwire/static/vendor/rom/` | [Apache-2.0](licenses/Apache-2.0.txt), and those of [the software in it](licenses/esp-rom.txt) |
+| [Boot ROMs of the ESP32 and ESP32-C3](https://github.com/espressif/esp-rom-elfs), revision 3, and the ESP32-S3, revision 0, Copyright Espressif Systems (Shanghai) Co. Ltd. | 20260528 | `hardwire/static/vendor/rom/` | [Apache-2.0](licenses/Apache-2.0.txt), and those of [the software in it](licenses/esp-rom.txt) |
 | Correction of the ADC of the ESP32-C3 and S3, the factors in `curve_fitting_coefficients.c` of [ESP-IDF](https://github.com/espressif/esp-idf), Copyright 2019-2023 Espressif Systems (Shanghai) CO LTD | 5.5 | `hardwire/static/js/sim/esp32/chips.js` | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [three.js](https://github.com/mrdoob/three.js) | 0.188.0 | `hardwire/static/vendor/three.js` | [MIT](vendor/three.LICENSE) |
 | [Inter](https://github.com/rsms/inter) | Fontsource 6.0.1 | `hardwire/static/vendor/fonts/inter.woff2` | [OFL 1.1](vendor/fonts/inter.LICENSE) |
@@ -48,3 +48,36 @@ some errors. Each file names its exact source, its version and every correction.
   the agents. You install those yourself, and each has its own licence.
 
 Arduino, ESP32, Raspberry Pi, STM32 and the other names of boards and chips belong to their owners. Hardwire is not connected with them.
+
+## Virtual Wi-Fi
+
+Radio, access point, guest, DHCP and DNS ported from [mikroverk/esp32sim, commit 60e94fc](https://github.com/mikroverk/esp32sim/tree/60e94fc) in `hardwire/static/js/sim/esp32/wifi.js` and `hardwire/static/js/sim/wifi/`. Original license:
+
+```
+MIT License
+
+Copyright (c) 2026 Joakim Eriksson (@joakimeriksson), Alice (@aliceisjustplaying) and Mattia Fiumara (@mfiumara)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Sculta (optional, not bundled)
+
+[Sculta](https://github.com/wrong-nebula/sculta) is a separate program. [MIT license since v0.6.0](https://github.com/wrong-nebula/sculta/blob/v0.6.0/LICENSE).
+Copyright (c) 2026 wrong-nebula and Sculta contributors.

@@ -7,7 +7,8 @@ There is no framework and no build step: change a file and reload.
 |---|---|
 | `css/tokens.css` | colours, sizes, type, base elements. Start here |
 | `css/ui.css` | controls that every tab shares: buttons, fields, menus, sheets, marks |
-| `css/shell.css` `chat.css` `screen.css` `dialogs.css` | the frame, the chat, the Virtual Screen, launch menu and settings |
+| `css/shell.css` `chat.css` `screen.css` `dialogs.css` | the frame, the chat, the Virtual Screen with its logic analyzer, launch menu and settings |
+| `css/wifi-panel.css` | the panel of the virtual Wi-Fi, which is in a shadow root |
 | `js/dom.js` | builds those controls, and writes numbers and times |
 | `js/icons.js` | icons and provider marks |
 
@@ -135,7 +136,7 @@ that is only a colour needs a word beside it.
 | Board | `js/board-art.js` | seen from above, pins where the real one has them, one trace per pin |
 | Pins | `js/signals.js`, and `data-state` and `--glow` in `css/screen.css` | green is high, amber changes faster than you can see, grey is a bus, an analog input or idle. Amber glows evenly as long as the pin is busy and then fades, and PWM is as bright as an LED on it. A pin that blinks slowly shows each change at once. Point at one and it says what it does, such as "1 Hz, 50% high". Agents get the same words, from `rhythm()` in `js/sim/board.js` |
 
-The Uno, the Nano, the Mega, the Picos, the ESP32-S3 and the ESP32-C3 run in the page, so all of this works. Boards that run on the server, in QEMU or Renode, have no pins and no display:
+The Uno, the Nano, the Mega, the Picos, the ESP32, the ESP32-S3 and the ESP32-C3 run in the page, so all of this works. Boards that run on the server, in QEMU or Renode, have no pins and no display:
 their view says how they are doing, and the monitor below shows what they print.
 
 Until something is flashed, the page runs a demo. It is for people only: an agent hears that nothing runs on the board yet, because it would take the

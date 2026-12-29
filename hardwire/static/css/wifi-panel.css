@@ -1,0 +1,125 @@
+/* The panel of the virtual radio, js/wifi-panel.js. It is in a shadow root, which links this file. From the other style sheets only the tokens
+   get in there. */
+
+:host {
+  /* It floats, so these two are lighter, as for .panel in ui.css */
+  --line-strong: rgb(255 255 255 / 20%);
+  --muted: #b7bdc7;
+  --below: calc(max(32px, var(--hit)) + 20px); /* room for the line that sends to the board, .serial-input in screen.css */
+
+  position: fixed;
+  z-index: 4; /* over the handles between the columns, under the agents that slide in on a narrow screen. See shell.css */
+  right: 16px;
+  bottom: var(--below);
+  color: var(--text);
+  font: 450 var(--fs-3) / 1.5 var(--sans);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+details {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - var(--below) - 16px);
+  padding: 10px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-frame);
+  background: var(--bg);
+  box-shadow: var(--shadow-float);
+}
+details[open] {
+  width: 362px;
+}
+summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+summary::marker {
+  color: var(--muted);
+}
+
+p,
+section {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+small {
+  color: var(--muted);
+  font-size: var(--fs-2);
+}
+output {
+  display: block;
+  font: 400 var(--fs-2) / 1.6 var(--mono);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+div {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+}
+input,
+select,
+button {
+  min-width: 0;
+  min-height: max(34px, var(--hit));
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+}
+input {
+  flex: 1;
+}
+input::placeholder {
+  color: var(--muted);
+}
+button {
+  border-color: transparent;
+  background: var(--lift-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+button.primary {
+  background: var(--accent);
+  color: var(--bg);
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+:focus-visible {
+  outline: 2px solid rgb(var(--accent-rgb) / 55%);
+  outline-offset: 2px;
+}
+
+/* A page without colours of its own is black on white */
+iframe {
+  width: 100%;
+  height: 180px;
+  margin-top: 8px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: #fff;
+}
+
+/* iPhones zoom into a field with small text */
+@media (max-width: 760px) {
+  input,
+  select {
+    font-size: 16px;
+  }
+}
+
+@media print {
+  :host {
+    display: none;
+  }
+}

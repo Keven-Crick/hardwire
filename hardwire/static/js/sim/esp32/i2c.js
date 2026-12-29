@@ -6,9 +6,10 @@ import { Flags, Unit } from './unit.js';
 const FIFO = 32; // bytes
 const MOST = 8 * 255; // bytes that one list of commands can read. Here they come all at once, so the program can't fetch any of them in between
 const [WRITE, STOP, READ, END, START] = [1, 2, 3, 4, 6]; // what a command does
+const OLD = [START, WRITE, READ, STOP, END]; // the same by the numbers that the first chips have for that
 const [RX_FULL, TX_LOW, PAUSED, DONE, NO_ANSWER] = [1, 2, 8, 0x80, 0x400]; // interrupts
 
-// It goes through a list of up to eight commands. All that they do reaches the parts at once, then the time passes that the wire would take.
+// It goes through a list of up to eight commands, or 16 in the first chips. All that they do reaches the parts at once, then the time passes that the wire would take.
 export class I2c extends Unit {
   version = -1; // of the pin matrix when it was last looked at
   reached = [];
@@ -22,8 +23,9 @@ export class I2c extends Unit {
     super(chip, name);
     const { cpu } = this;
     const { regs } = cpu;
-    [this.low, this.high, this.high2, this.fromFast, this.whole] = ['SCL_LOW_PERIOD.SCL_LOW_PERIOD', 'SCL_HIGH_PERIOD.SCL_HIGH_PERIOD', 'SCL_WAIT_HIGH_PERIOD', 'SCLK_SEL', 'SCLK_DIV_NUM'].map((field) => this.field(field));
-    const [rxMark, txMark] = [this.field('RXFIFO_WM_THRHD'), this.field('TXFIFO_WM_THRHD')];
+    this.isOld = !this.has('CONF_UPGATE');
+    [this.low, this.high, this.high2, this.fromFast, this.whole] = ['SCL_LOW_PERIOD.SCL_LOW_PERIOD', 'SCL_HIGH_PERIOD.SCL_HIGH_PERIOD', 'SCL_WAIT_HIGH_PERIOD', 'SCLK_SEL', 'SCLK_DIV_NUM'].map((field) => this.maybe(field));
+    const [rxMark, txMark] = (this.isOld ? ['RXFIFO_FULL_THRHD', 'TXFIFO_EMPTY_THRHD'] : ['RXFIFO_WM_THRHD', 'TXFIFO_WM_THRHD']).map((field) => this.field(field));
     this.flags = new Flags(this, { st: 'INT_STATUS', always: () => (this.got.length > rxMark.value ? RX_FULL : 0) | (this.sent.length < txMark.value ? TX_LOW : 0) });
     this.result = 0;
     this.done = cpu.alarm(() => this.flags.raise(this.result));
@@ -56,7 +58,7 @@ export class I2c extends Unit {
         return regs[busy.at];
       },
     });
-    const [starts, resets, updates] = [this.field('TRANS_START'), this.field('FSM_RST'), this.field('CONF_UPGATE')];
+    const [starts, resets, updates] = [this.field('TRANS_START'), this.maybe('FSM_RST'), this.maybe('CONF_UPGATE')];
     this.on('CTR', {
       write: (value) => {
         regs[starts.at] = value & ~(starts.bits | resets.bits | updates.bits);
@@ -64,41 +66,53 @@ export class I2c extends Unit {
         if (starts.of(value)) this.run();
       },
     });
-    const clears = this.field('SCL_RST_SLV_EN'); // nine clock pulses that free the bus. They are done at once
-    this.on('SCL_SP_CONF', { write: (value) => (regs[clears.at] = value & ~clears.bits) });
+    if (this.has('SCL_RST_SLV_EN')) {
+      const clears = this.field('SCL_RST_SLV_EN'); // nine clock pulses that free the bus. They are done at once
+      this.on('SCL_SP_CONF', { write: (value) => (regs[clears.at] = value & ~clears.bits) });
+    }
     this.on('INT_RAW', { read: () => (this.done.at < Infinity && cpu.hurry(this.done), regs[this.flags.raw]) });
   }
 
   // How long a bit takes, in ns.
   get bit() {
-    const { clocks } = this.chip;
-    const hz = (this.fromFast.value ? clocks.fast : clocks.xtal) / (this.whole.value + 1);
+    const { clocks, unit: { PCR: pcr } } = this.chip;
+    const hz = pcr?.hz(pcr.has('I2C_SCLK_CONF') ? 'I2C_SCLK_CONF' : `${this.name}_SCLK_CONF`) ?? (this.isOld ? clocks.apb : this.fromFast.value ? clocks.fast : clocks.xtal) / (this.whole.value + 1);
     return ((this.low.value + 1 + this.high.value + this.high2.value) * 1e9) / hz;
   }
 
   run() {
     const { regs } = this.cpu;
     let bits = 0;
+    const trace = (value, ack) => {
+      const gpio = this.chip.unit.GPIO;
+      const end = what => this.chip.pins.find(p => gpio.isOn(gpio.signals[`${this.name}_${what}`], p.chip))?.name;
+      this.chip.logic.i2c(end('SDA'), end('SCL'), this.chip.nanos + bits * this.bit, this.bit, value, ack);
+    };
     this.result = 0;
-    for (let n = 0; n < 8 && !this.result; n++) {
-      const at = this.at('COMD#', n);
+    for (let n = 0; n < (this.isOld ? 16 : 8) && !this.result; n++) {
+      const at = this.at('COMD0') + n; // some files have the eight of them as a row, others one by one
       const command = regs[at] & 0x3fff;
-      const [what, count, checks] = [command >> 11, command & 255, command & 0x100];
+      const [what, count, checks] = [this.isOld ? OLD[command >> 11] : command >> 11, command & 255, command & 0x100];
       regs[at] = command | 0x80000000; // done
       if (what === START) {
+        if (this.chip.logic) trace('start');
         this.isBusy = this.isFirst = true;
         bits++;
       } else if (what === WRITE) {
         for (let i = 0; i < count && !this.result; i++) {
+          const byte = this.sent.shift() ?? 0, ack = this.send(byte);
+          if (this.chip.logic) trace(byte, ack);
           bits += 9;
-          if (!this.send(this.sent.shift() ?? 0) && checks) this.result = NO_ANSWER;
+          if (!ack && checks) this.result = NO_ANSWER;
         }
       } else if (what === READ) {
         for (let i = 0; i < count; i++, bits += 9) {
           const byte = this.part ? this.part.read() : 0xff;
+          if (this.chip.logic) trace(byte, !(command & 0x400));
           if (this.got.length < MOST) this.got.push(byte); // else it is lost
         }
       } else if (what === STOP) {
+        if (this.chip.logic) trace('stop');
         this.leave();
         bits++;
         this.result = DONE;

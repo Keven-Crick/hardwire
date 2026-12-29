@@ -10,6 +10,7 @@ import { OWN } from './sim/own-parts.js';
 import { readImage } from './sim/image.js';
 import { takesTouch } from './sim/panels.js';
 import { remember, remembered } from './store.js';
+import { wifiPanel } from './wifi-panel.js';
 
 const LEVELS = { high: true, 1: true, true: true, low: false, 0: false, false: false, open: null };
 const words = (id) => id[0].toUpperCase() + id.slice(1).replaceAll(/[_-]/g, ' ');
@@ -109,12 +110,15 @@ export class VirtualBoard {
   renew() {
     this.dismiss();
     this.worker = new Worker(new URL('./sim/worker.js', import.meta.url), { type: 'module' });
-    const hear = { tick: (data) => this.ticked(data), picture: ({ part, look }) => this.show(part, look) && this.onchange(), fault: (data) => this.stopped(data), debug: (data) => this.answered(data) };
+    if (['esp32', 'esp32-c3', 'esp32-s3'].includes(this.bench.model) && typeof document !== 'undefined') this.panel = wifiPanel(this);
+    const hear = { tick: (data) => this.ticked(data), picture: ({ part, look }) => this.show(part, look) && this.onchange(), fault: (data) => this.stopped(data), debug: (data) => this.answered(data), logic: (data) => this.answered(data), page: (data) => this.panel?.show(data) };
     this.worker.onmessage = ({ data }) => data.life === this.life && hear[data.t](data);
     this.worker.onerror = (event) => this.stopped({ message: `The emulator could not start: ${event.message ?? 'its script did not load'}.` });
   }
 
   dismiss() {
+    this.panel?.remove();
+    this.panel = null;
     this.worker?.terminate();
     this.worker = null;
     this.running = false;
@@ -232,6 +236,7 @@ export class VirtualBoard {
   }
 
   reset() {
+    this.panel?.clear();
     const { fault } = this;
     this.restart();
     if (fault) {
@@ -312,6 +317,7 @@ export class VirtualBoard {
     let appeared = !this.tick;
     this.tick = tick;
     this.signals.follow(tick);
+    if (tick.radio) this.panel?.update(tick.radio);
     for (const [id, look] of Object.entries(tick.parts)) appeared = this.show(id, look) || appeared;
     if (tick.serial) this.log.push(tick.serial);
     const wrong = [...(this.netlist?.unknown ?? []), ...(tick.circuit?.warnings ?? []).map(({ message }) => message)];
@@ -439,6 +445,15 @@ export class VirtualBoard {
 
   op_serial_write({ data }) {
     this.write(Uint8Array.fromBase64(data));
+  }
+
+  // Records what its pins do from now on. waveform: every edge, for the page. An agent gets a summary.
+  op_logic(options, waveform = false) {
+    if (!this.running || !this.worker) throw new Error(this.halted || 'Run the virtual board first.');
+    const id = ++this.asks;
+    const answer = new Promise((resolve, reject) => this.questions.set(id, { resolve, reject }));
+    this.tell({ op: 'logic', id, options, waveform });
+    return answer;
   }
 
   // Stops the processor, lets it go on, or looks inside. What it shows of a running chip is one moment.

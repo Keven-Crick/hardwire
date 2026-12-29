@@ -87,12 +87,12 @@ export class SysTimer extends Unit {
     this.flags.raise(1 << n);
   }
 
-  // It stands still while the chip sleeps.
-  fallAsleep() {
+  // The chip falls asleep, and wakes after `ns`.
+  pause() {
     for (const { alarm } of this.targets) this.cpu.set(alarm, Infinity);
   }
 
-  wakeUp(ns) {
+  resume(ns) {
     for (const counter of this.counters) counter.since += ns;
     this.arm();
   }
@@ -130,15 +130,37 @@ export class Watchdog {
     this.arm();
   }
 
-  // Without its clock it stands still, and goes on afterwards with the time that was left.
-  fallAsleep() {
+  // While the chip sleeps.
+  pause() {
     this.left = this.alarm.at - this.cpu.now;
     this.cpu.set(this.alarm, Infinity);
   }
 
-  wakeUp() {
+  resume() {
     this.cpu.set(this.alarm, this.cpu.now + this.left);
   }
+}
+
+// The watchdog that runs on the slow clock, also while the rest of the chip sleeps. holds: the numbers of the registers that say how long each stage lasts.
+// interrupt: its bit in the flags of the unit. feed: the register that starts it over.
+export function slowDog(unit, holds, interrupt, feed = 'WDTFEED') {
+  const { chip, cpu } = unit;
+  const [isOn, guardsBoot] = [unit.field('WDT_EN'), unit.field('WDT_FLASHBOOT_MOD_EN')];
+  const actions = holds.map((_, n) => unit.field(`WDT_STG${n}`));
+  const dog = new Watchdog(
+    cpu,
+    () => ({ isOn: isOn.value || guardsBoot.value, tick: 1e9 / chip.clocks.slow[0], stages: holds.map((hold, n) => ({ hold: cpu.regs[hold] * (n ? 1 : chip.map.firstStage ?? 2), action: actions[n].value })) }),
+    (action) => {
+      if (action === 1) unit.flags.raise(interrupt);
+      else if (action in SLOW_CAUSES) chip.restart(SLOW_CAUSES[action]);
+    },
+  );
+  for (const at of [isOn.at, ...holds]) cpu.hook(at, { write: (value) => ((cpu.regs[at] = value), dog.arm()) });
+  unit.on(feed, { write: () => dog.feed() });
+  const pauses = unit.field('WDT_PAUSE_IN_SLP');
+  unit.pause = () => pauses.value && dog.pause();
+  unit.resume = () => pauses.value && dog.resume();
+  return dog;
 }
 
 // Counts up or down, and has an alarm.
@@ -146,21 +168,22 @@ class Timer {
   from = 0; // counts on from here
   since = 0; // since this time
 
-  constructor(group, n) {
-    Object.assign(this, { group, n, cpu: group.cpu });
+  // name: how its registers begin: T0, T1, or LACT, which has that in front of its fields too. bit: that of its interrupt.
+  constructor(group, name, bit) {
+    Object.assign(this, { group, cpu: group.cpu });
     const { cpu } = group;
     const { regs } = cpu;
-    const at = (register) => group.at(`T${n}${register}`);
-    const field = (name) => group.field(`T${n}CONFIG.${name}`);
+    const at = (register) => group.at(`${name}${register}`);
+    const field = (what) => group.field(group.has(`${name}CONFIG.${what}`) ? `${name}CONFIG.${what}` : `${name}CONFIG.${name}_${what}`);
     [this.isOn, this.goesUp, this.reloads, this.divider, this.hasAlarm] = ['EN', 'INCREASE', 'AUTORELOAD', 'DIVIDER', 'ALARM_EN'].map(field);
-    this.fromCrystal = field('USE_XTAL');
+    this.fromCrystal = group.has(`${name}CONFIG.USE_XTAL`) ? field('USE_XTAL') : null;
     this.due = [at('ALARMHI'), at('ALARMLO')];
     this.start = [at('LOADHI'), at('LOADLO')];
     const CONFIG = at('CONFIG');
     this.alarm = cpu.alarm(() => {
       this.hasAlarm.value = 0; // the program has to switch it on again
       if (this.reloads.value) this.load();
-      group.flags.raise(1 << n);
+      group.flags.raise(1 << bit);
     });
     cpu.hook(CONFIG, {
       write: (value) => {
@@ -182,8 +205,9 @@ class Timer {
   }
 
   get tick() {
-    const { clocks } = this.group.chip;
-    return ((this.divider.value || 65536) * 1e9) / (this.fromCrystal.value ? clocks.xtal : clocks.apb);
+    const { clocks, unit: { PCR: pcr } } = this.group.chip;
+    const hz = pcr ? pcr.hz(`TIMERGROUP${this.group.number}_TIMER_CLK_CONF`) : this.fromCrystal?.value ? clocks.xtal : clocks.apb;
+    return ((this.divider.value || 65536) * 1e9) / hz;
   }
 
   count() {
@@ -208,7 +232,8 @@ class Timer {
   }
 }
 
-const CAUSES = [[0xb, 7], [0x11, 8]]; // of a restart by the watchdog of group 0 and 1: only the CPU, or everything
+const CAUSES = [[0xb, 7], [0x11, 8]]; // of a restart by the watchdog of group 0 and 1: only the CPU, or everything. The first ESP32 has others
+const SLOW_CAUSES = { 2: 0xd, 3: 9, 4: 0x10 }; // and by the slow one: the CPU, everything but the part that stays on, or that too
 
 // General timers, a watchdog, and a unit that measures how fast the slow clock is.
 export class TimerGroup extends Unit {
@@ -216,39 +241,30 @@ export class TimerGroup extends Unit {
     super(chip, name);
     const { cpu } = this;
     const { regs } = cpu;
-    const number = +name.at(-1);
-    this.timers = [0, 1].filter((n) => this.has(`T${n}CONFIG`)).map((n) => new Timer(this, n));
-    const last = this.timers.length; // the bit of the watchdog comes after those of the timers
-    const sources = [...this.timers.map((timer, n) => `TG${number}_T${n}_LEVEL`), `TG${number}_WDT_LEVEL`];
+    const number = (this.number = +name.at(-1));
+    const names = ['T0', 'T1'].filter((timer) => this.has(`${timer}CONFIG`));
+    const last = names.length; // the bit of the watchdog comes after those of these timers
+    this.timers = names.map((timer, n) => new Timer(this, timer, n));
+    const sources = [...names, 'WDT'].map((what) => `TG${number}_${what}_LEVEL`);
+    if (this.has('LACTCONFIG')) {
+      this.timers.push(new Timer(this, 'LACT', last + 1)); // keeps the time for ESP-IDF, in chips without SYSTIMER
+      sources.push(`TG${number}_LACT_LEVEL`);
+    }
     this.flags = new Flags(this, { raw: 'INT_RAW_TIMERS', st: 'INT_ST_TIMERS', ena: 'INT_ENA_TIMERS', clr: 'INT_CLR_TIMERS', source: sources });
 
     const [isOn, guardsBoot, divider] = ['WDT_EN', 'WDT_FLASHBOOT_MOD_EN', 'WDT_CLK_PRESCALE'].map((field) => this.field(field));
-    const fromCrystal = this.has('WDT_USE_XTAL') ? this.field('WDT_USE_XTAL') : { value: 0 };
+    const fromCrystal = this.maybe('WDT_USE_XTAL');
     const stages = [0, 1, 2, 3].map((n) => ({ hold: this.at(`WDTCONFIG${n + 2}`), action: this.field(`WDT_STG${n}`) }));
     this.dog = new Watchdog(
       cpu,
-      () => ({ isOn: isOn.value || (guardsBoot.value && !number), tick: (Math.max(1, divider.value) * 1e9) / (fromCrystal.value ? chip.clocks.xtal : chip.clocks.apb), stages: stages.map(({ hold, action }) => ({ hold: regs[hold], action: action.value })) }),
-      (action) => (action === 1 ? this.flags.raise(1 << last) : chip.restart(CAUSES[number][action - 2])),
+      () => ({ isOn: isOn.value || (guardsBoot.value && !number), tick: (Math.max(1, divider.value) * 1e9) / (chip.unit.PCR?.hz(`TIMERGROUP${number}_WDT_CLK_CONF`) ?? (fromCrystal.value ? chip.clocks.xtal : chip.clocks.apb)), stages: stages.map(({ hold, action }) => ({ hold: regs[hold], action: action.value })) }),
+      (action) => (action === 1 ? this.flags.raise(1 << last) : chip.restart((chip.map.causes ?? CAUSES)[number][action - 2])),
     );
     const update = this.has('WDT_CONF_UPDATE_EN') ? this.field('WDT_CONF_UPDATE_EN').bits : 0;
     for (let n = 0; n < 6; n++) cpu.hook(this.at(`WDTCONFIG${n}`), { write: (value, i) => ((regs[i] = n ? value : value & ~update), this.dog.arm()) });
     this.on('WDTFEED', { write: () => this.dog.feed() });
 
     this.measure();
-  }
-
-  // Timers and watchdog stand still while the chip sleeps.
-  fallAsleep() {
-    for (const { alarm } of this.timers) this.cpu.set(alarm, Infinity);
-    this.dog.fallAsleep();
-  }
-
-  wakeUp(ns) {
-    for (const timer of this.timers) {
-      timer.since += ns;
-      timer.arm();
-    }
-    this.dog.wakeUp();
   }
 
   // The program gives the chip another clock. What the timers have counted stays, and from then on they count at another speed.
@@ -264,7 +280,7 @@ export class TimerGroup extends Unit {
   measure() {
     const { chip, cpu } = this;
     const CONFIG = this.at('RTCCALICFG');
-    const [start, repeats, periods, which, ready, result, late] = ['RTC_CALI_START', 'RTC_CALI_START_CYCLING', 'RTC_CALI_MAX', 'RTC_CALI_CLK_SEL', 'RTC_CALI_RDY', 'RTC_CALI_VALUE', 'RTC_CALI_TIMEOUT'].map((field) => this.field(field));
+    const [start, repeats, periods, which, ready, result, late] = ['RTC_CALI_START', 'RTC_CALI_START_CYCLING', 'RTC_CALI_MAX', 'RTC_CALI_CLK_SEL', 'RTC_CALI_RDY', 'RTC_CALI_VALUE', 'RTC_CALI_TIMEOUT'].map((field) => this.maybe(field));
     const finish = () => {
       const slow = chip.clocks.slow[which.value];
       if (slow) result.value = Math.round((periods.value * chip.clocks.xtal) / slow);
@@ -285,6 +301,21 @@ export class TimerGroup extends Unit {
         return cpu.regs[CONFIG];
       },
     });
+    cpu.hook(result.at, { read: () => (repeats.value && finish(), cpu.regs[result.at]) }); // the boot ROM of the first ESP32 looks only here, to find out how fast its crystal is
+  }
+
+  // The chip falls asleep, and wakes after `ns`.
+  pause() {
+    for (const { alarm } of this.timers) this.cpu.set(alarm, Infinity);
+    this.dog.pause();
+  }
+
+  resume(ns) {
+    for (const timer of this.timers) {
+      timer.since += ns;
+      timer.arm();
+    }
+    this.dog.resume();
   }
 
   reset() {

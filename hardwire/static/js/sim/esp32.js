@@ -5,11 +5,13 @@
 import { ROLE } from './bench.js';
 import { Board, noRadio } from './board.js';
 import { Cpu } from './cpu.js';
+import { Aes } from './esp32/aes.js';
 import { Adc } from './esp32/analog.js';
 import { CHIPS } from './esp32/chips.js';
 import { Cache, FlashPort } from './esp32/flash.js';
 import { I2c } from './esp32/i2c.js';
 import { I2s } from './esp32/i2s.js';
+import { Mcpwm } from './esp32/mcpwm.js';
 import { Gpio } from './esp32/pins.js';
 import { Ledc, Rmt } from './esp32/pulses.js';
 import { Console, Uart, UsbSerial } from './esp32/serial.js';
@@ -17,16 +19,19 @@ import { Sha } from './esp32/sha.js';
 import { Dma, Spi } from './esp32/spi.js';
 import { AnalogBus, Efuse, Interrupts, Random, Rtc, System } from './esp32/system.js';
 import { SysTimer, TimerGroup } from './esp32/timers.js';
+import { Wifi } from './esp32/wifi.js';
 import { Hot } from './hot.js';
 import { Registers } from './registers.js';
 
 const MB = 0x100000;
 
 // The units that a chip has if its register file has them. They are made in this order: the others need the clocks. `units` in chips.js can add
-// some, or put another class in the place of one of these.
+// some, put another class in the place of one of these, or leave one out (null).
 const UNITS = {
   SYSTEM: System, INTERRUPT_CORE0: Interrupts, GPIO: Gpio, RTC_CNTL: Rtc, EFUSE: Efuse, RNG: Random, I2C_ANA_MST: AnalogBus, EXTMEM: Cache, SPI1: FlashPort, SYSTIMER: SysTimer, TIMG0: TimerGroup, TIMG1: TimerGroup,
   UART0: Uart, UART1: Uart, UART2: Uart, USB_DEVICE: UsbSerial, SHA: Sha, DMA: Dma, SPI2: Spi, SPI3: Spi, I2C0: I2c, I2C1: I2c, I2S0: I2s, I2S1: I2s, APB_SARADC: Adc, LEDC: Ledc, RMT: Rmt,
+  AES: Aes, WIFI: Wifi,
+  MCPWM0: Mcpwm, MCPWM1: Mcpwm,
 };
 const SAME = { I2C0: 'I2C_EXT0', I2C1: 'I2C_EXT1', APB_SARADC: 'APB_ADC' }; // units whose interrupt has another name
 const EVERYTHING = [1, 0xf, 0x10, 0x12, 0x13]; // causes of a restart that also reach the part that is always on
@@ -40,6 +45,11 @@ export class Esp32 extends Board {
   matrix = []; // the interrupts of each processor core
   ports = { spi: [], i2c: [], parallel: [], i2s: [], pdm: [] }; // where parts are connected: the numbers of their pins, and `port`, see buses.js
   pinAt = []; // the number of a GPIO -> its pin. Those that lead nowhere on this board are missing
+  // Three of the units are special for the whole chip, and don't have the same name in each:
+  rtc = null; // stays on while the rest sleeps: { cores: [{ cause }], asleep, holds(core), wake(cause) }
+  system = null; // has the clocks: { holds(core) }
+  converters = null; // for the analog inputs: { volts }
+  air = null; // what is around its radio, see wifi/air.js. Not every chip has one here
 
   // files: { wasm: the processor core, rom: the boot ROM, registers: the register file }
   constructor(bench, image, { wasm, rom, registers }) {
@@ -48,7 +58,7 @@ export class Esp32 extends Board {
     const size = flashSize(image, map, bench);
     this.registers = new Registers(registers);
     const units = { ...UNITS, ...map.units };
-    for (const [name, at] of Object.entries(map.more)) this.registers.add(name, at, units[name].LAYOUT);
+    for (const [name, [at, more = {}]] of Object.entries(map.more)) this.registers.add(name, at, { ...units[name].LAYOUT, ...more });
     Object.assign(this.registers.interrupts, map.sources);
     this.clocks = { ...map.clocks, apb: map.clocks.xtal, uart: [0, map.clocks.xtal, map.clocks.fast, map.clocks.xtal] };
 
@@ -72,8 +82,9 @@ export class Esp32 extends Board {
     cpu.core.controller_at?.(map.controller);
     if (map.hot) cpu.hot = new Hot(cpu, map.hot);
     this.console = new Console(this, bench.serial);
-    for (const [name, Kind] of Object.entries(units)) if (name in this.registers.blocks) new Kind(this, name);
-    if (map.radio) this.withoutRadio(...map.radio);
+    for (const [name, Kind] of Object.entries(units)) if (Kind && name in this.registers.blocks) new Kind(this, name);
+    if (map.radio) this.withoutRadio(map.radio);
+    if (map.ready) this.calibrated(map.ready);
     this.setPins(bench, (i) => bench.numbers?.[i] ?? Number(bench.pins[i].replace('GPIO', '')));
     for (const pin of this.pins) this.pinAt[pin.chip] = pin;
     this.power(1);
@@ -97,13 +108,24 @@ export class Esp32 extends Board {
     this.console.print(port, byte);
   }
 
-  withoutRadio(address, size) {
+  // A program that switches on the radio would wait for it forever.
+  withoutRadio({ does, at }) {
     const stop = () => {
-      this.fault = noRadio(this.bench.name);
+      this.fault = noRadio(this.bench.name, does);
       this.cpu.stop();
       return 0;
     };
-    this.cpu.hook(this.cpu.index(address), { read: stop, write: stop }, size / 4);
+    for (const [address, size] of at) this.cpu.hook(this.cpu.index(address), { read: stop, write: stop }, size / 4);
+  }
+
+  // Registers in which the software of the radio waits until one of its parts is calibrated: [address, bits that are set then, bits that are not, bits that start it].
+  // Here that takes no time.
+  calibrated(all) {
+    const { cpu, cpu: { regs } } = this;
+    for (const [address, isSet, isClear = 0, start = 0] of all) {
+      const at = cpu.index(address);
+      cpu.hook(at, { read: () => (regs[at] & ~(isSet | isClear)) | ((regs[at] & start) === start ? isSet : 0) });
+    }
   }
 
   // The chip starts again, or one of its cores, as soon as the instruction that wants this is done.
@@ -114,23 +136,23 @@ export class Esp32 extends Board {
 
   // cause: the number that the program reads as the reason for the start. It also says how much of the chip starts over. pc: where that core was.
   power(cause, core = 0, pc = 0) {
-    const { cpu, unit, map, registers: { blocks } } = this;
-    const { cores } = unit.RTC_CNTL;
-    unit.RTC_CNTL.asleep = null;
+    const { cpu, unit, map, rtc, registers: { blocks } } = this;
+    const { cores } = rtc;
     if (ONLY_CPU.includes(cause)) {
       cores[core].cause.value = cause;
       if (core) return this.startCore(core);
       for (const [address, size] of map.ofCpu) cpu.regs.fill(0, cpu.index(address), cpu.index(address) + size / 4);
     } else {
-      const always = cpu.regs.subarray(unit.RTC_CNTL.base, unit.RTC_CNTL.base + 0x100);
-      const kept = EVERYTHING.includes(cause) ? null : always.slice();
+      const [first, last] = [cpu.index(map.always[0]), cpu.index(map.always[0]) + map.always[1] / 4];
+      const kept = EVERYTHING.includes(cause) ? null : cpu.regs.slice(first, last);
       cpu.regs.fill(0);
       for (const { base, resets } of Object.values(blocks)) for (const [at, value] of resets) cpu.regs[cpu.index(base) + at] = value;
-      for (const one of Object.values(unit)) if (one !== unit.RTC_CNTL || !kept) one.reset();
-      if (kept) always.set(kept);
+      for (const one of Object.values(unit)) if (!kept || one.base < first || one.base >= last) one.reset();
+      if (kept) cpu.regs.set(kept, first);
       for (const one of cores) one.cause.value = cause;
     }
     if (map.stoppedAt) cpu.regs[cpu.index(map.stoppedAt)] = pc;
+    rtc.asleep = null;
     this.console.reset();
     if (EVERYTHING.includes(cause)) this.isFresh = true;
     this.startCore(0);
@@ -142,18 +164,29 @@ export class Esp32 extends Board {
     this.settleCores();
   }
 
+  // The chip falls asleep, and wakes after `ns`. What runs on the fast clocks stands still in between.
+  pause() {
+    for (const unit of Object.values(this.unit)) unit.pause?.();
+    this.settleCores();
+  }
+
+  resume(ns) {
+    for (const unit of Object.values(this.unit)) unit.resume?.(ns);
+    this.settleCores();
+  }
+
   // Decides which cores run now.
   settleCores() {
-    const { RTC_CNTL: rtc, SYSTEM: system } = this.unit;
+    const { rtc, system } = this;
     for (let core = 0; core < rtc.cores.length; core++) this.cpu.core.stall(core, rtc.holds(core) || system.holds(core));
   }
 
   // ---- Pins --------------------------------------------------------------------------------
 
+  // One that leads nowhere on this board has the level that the chip itself gives it.
   settlePin(number) {
     const pin = this.pinAt[number];
     if (pin) return this.settle(pin);
-    // Nothing is on a pin that leads nowhere on this board. It follows the chip itself.
     const { GPIO: gpio } = this.unit;
     const level = +(gpio.output(number) ?? gpio.pins[number].pull === true);
     if (level !== gpio.lines[number]) gpio.input(number, level);
@@ -167,8 +200,18 @@ export class Esp32 extends Board {
     return this.unit.GPIO.pins[chip].pull === true;
   }
 
+  tell(pin, at) {
+    pin.lead?.drive(pin.out);
+    for (const fn of pin.drives) fn(at);
+    for (const fn of pin.edges) fn(pin.line, at);
+  }
+
   pullDown({ chip }) {
     return this.unit.GPIO.pins[chip].pull === false;
+  }
+
+  catchUp() {
+    for (const name of ['LEDC', 'MCPWM0', 'MCPWM1']) this.unit[name]?.catchUp();
   }
 
   input({ chip }, level) {
@@ -176,11 +219,7 @@ export class Esp32 extends Board {
   }
 
   analog(name, volts) {
-    this.unit.APB_SARADC?.volts.set(this.pin[name].chip, volts);
-  }
-
-  catchUp() {
-    this.unit.LEDC?.catchUp();
+    this.converters?.volts.set(this.pin[name].chip, volts);
   }
 
   role({ name, chip }) {
@@ -266,7 +305,7 @@ export class Esp32 extends Board {
       if (this.isFresh) this.unit.GPIO.latch();
       this.isFresh = false;
       cpu.run(end, deadline);
-      this.catchUp();
+      for (const name of ['LEDC', 'MCPWM0', 'MCPWM1']) this.unit[name]?.catchUp();
       if (!this.again.length) return;
       for (const [cause, core] of this.again.splice(0)) this.power(cause, core, cpu.core.get(core, this.map.debug.pc));
       if (performance.now() > deadline) return; // a chip can restart again and again, each time after a few microseconds
@@ -278,11 +317,12 @@ const PROGRAM = [0x32, 0x54, 0xcd, 0xab]; // how the description of a program be
 
 // How large the flash is: as on the board, but at least what the image was built for. With less, the program doesn't start.
 function flashSize(image, map, bench) {
-  if (image[0] !== 0xe9 || PROGRAM.every((byte, i) => image[32 + i] === byte)) {
+  const head = image.subarray(map.loaderAt ?? 0);
+  if (head[0] !== 0xe9 || PROGRAM.every((byte, i) => head[32 + i] === byte)) {
     throw new Error(`This file has no boot loader. The virtual ${bench.name} needs the whole image from address 0 on: boot loader, partition table and program in one file, such as the .merged.bin that Arduino makes.`);
   }
-  if (image[12] !== map.id) throw new Error(`This image is for another chip. The ${bench.name} has an ${bench.chip}.`);
-  const size = 2 ** Math.ceil(Math.log2(Math.max(bench.flash ?? 4 * MB, (image[3] >> 4 < 5 ? 1 << (image[3] >> 4) : 1) * MB, image.length)));
+  if (head[12] !== map.id) throw new Error(`This image is for another chip. The ${bench.name} has an ${bench.chip}.`);
+  const size = 2 ** Math.ceil(Math.log2(Math.max(bench.flash ?? 4 * MB, (head[3] >> 4 < 5 ? 1 << (head[3] >> 4) : 1) * MB, image.length)));
   if (size > 16 * MB) throw new Error(`This image is for a board with ${size / MB} MB of flash. The virtual one can have 16 MB at most.`);
   return size;
 }

@@ -1,11 +1,13 @@
 // Runs one virtual board off the main thread, in step with real time.
 //
 // In:  load {life, bench, parts, netlist, image, files, world, driven}   run   pause   reset {life}   set {part, value}   drive {pin, value}   serial {bytes}
-//      hear {part, sound, rate}   debug {id, action, address, count, value}
-// Out: tick {life, circuit, ...}   picture {life, part, look}   fault {life, message}   debug {life, id, result or error}
+//      hear {part, sound, rate}   debug {id, action, address, count, value}   logic {id, options, waveform}   radio {profile}   page {own, path}
+// Out: tick {life, circuit, radio, ...}   picture {life, part, look}   fault {life, message}   debug, logic {life, id, result or error}   page {life, status, body or error}
 import { LiveCircuit } from './analog-mna.js';
 import { BENCHES } from './bench.js';
+import { Logic, summary } from './logic.js';
 import { connect } from './parts.js';
+import { getPage } from './wifi/http.js';
 
 const SLICE_MS = 12; // longest stretch of emulation before input and output get a turn
 const REST_MS = 4; // between two stretches. The shorter, the more evenly the pictures come
@@ -37,6 +39,7 @@ const seconds = () => board.nanos / 1e9;
 
 // image: what is in the flash
 function start(image) {
+  finishLogic('Board restarted');
   board = null;
   const bench = BENCHES[source.bench];
   const chip = new Chip(bench, image, source.files);
@@ -49,6 +52,7 @@ function start(image) {
   for (const [id, value] of world) parts.get(id)?.set?.(value);
   for (const [pin, level] of driven) hold(chip, pin, level);
   board = chip;
+  if (profile) chip.air?.configure(...profile);
   resync();
   pace = { ...origin, value: pace.value };
   if (running) schedule(0);
@@ -82,6 +86,7 @@ function slice() {
   } catch (error) {
     board.fault = `The emulator stopped: ${error.message}`;
   }
+  if (capture && (board.fault || board.nanos >= capture.end)) finishLogic(board.fault);
   publish();
   if (board.fault) {
     running = false;
@@ -138,10 +143,54 @@ function publish() {
     board.serialOut.length = 0;
   }
   for (const bus of Object.keys(traffic)) traffic[bus] = 0;
+  if (board.air) {
+    const { networks, guest, echo: { count, last } } = board.air;
+    tick.radio = { networks: networks.map(({ name, ip, isOwn, net }) => ({ name, ip, isOwn, lease: net.lease?.ip.join('.') })), count, last, problem: guest.problem };
+  }
   postMessage(tick, transfer);
 }
 
+let profile; // of the virtual Wi-Fi: [name, passphrase, isOwn]
+let capture; // what the logic analyzer records now
+function finishLogic(error) {
+  if (!capture) return;
+  const { id, waveform, timer, options } = capture;
+  clearTimeout(timer);
+  try {
+    if (error) throw new Error(error);
+    const trace = capture.finish();
+    const result = waveform ? trace : summary(trace, options);
+    postMessage({ t: 'logic', life, id, result }, waveform ? [trace.times.buffer, trace.masks.buffer] : []);
+  } catch (e) {
+    postMessage({ t: 'logic', life, id, error: e.message });
+  } finally {
+    capture.detach();
+    capture = null;
+  }
+}
+
 const ops = {
+  logic({ id, options, waveform }) {
+    try {
+      if (!board || !running) throw new Error('Run the virtual board first.');
+      capture = new Logic(board, source.parts, options);
+      Object.assign(capture, { id, waveform, timer: setTimeout(() => finishLogic('Capture timed out; shorten window_ms'), 8000) });
+    } catch (error) {
+      postMessage({ t: 'logic', life, id, error: error.message });
+    }
+  },
+  radio(data) {
+    profile = data.profile;
+  },
+  page({ own, path }) {
+    const id = life;
+    const done = (result) => postMessage({ t: 'page', life: id, ...result });
+    try {
+      getPage(board?.air?.networks.find(n => n.isOwn === own), path, done);
+    } catch (error) {
+      done({ error: error.message });
+    }
+  },
   async load(data) {
     life = data.life;
     world = new Map(Object.entries(data.world));
@@ -161,6 +210,7 @@ const ops = {
     schedule(0);
   },
   pause() {
+    finishLogic('Board paused');
     running = false;
   },
   reset(data) {

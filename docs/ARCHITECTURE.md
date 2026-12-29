@@ -113,7 +113,8 @@ Everything is in `~/.hardwire` (or `HARDWIRE_HOME`), readable only by the user.
 Both databases use WAL: readers never wait, writes take turns and are short. Files are never stored in a database.
 
 The wiring plan is `wiring.json` in the project folder, next to the code, so it can go into git. The file is the truth: the 3D
-view, the build guide and the agent all read it, and the page is told when it changes, whoever changed it.
+view, the build guide and the agent all read it, and the page is told when it changes, whoever changed it. The build guide can also save it
+for KiCad: see [KICAD.md](KICAD.md).
 
 `.hardwire/refs/` in a project folder holds open-source projects that an agent fetched to learn from, as the skill `github-leapfrog` tells it
 to. Nothing else uses that folder, so it can be deleted at any time.
@@ -244,9 +245,14 @@ checks the arguments itself and says what is wrong with them.
 
 ## Sculta
 
-[Sculta](https://github.com/wrong-nebula/sculta) makes 3D parts from a short text, such as a case for a board, and says whether they can be printed.
+[Sculta](https://github.com/wrong-nebula/sculta) makes 3D parts from a short text, such as a case for a board, and checks whether their surfaces are closed.
 It works like REA: a program of its own that the user installs, with an MCP server that `find("sculta")` explains and `run("sculta:eval", ...)` uses.
-Each chat has one, and it reads and writes only in the folder of that chat. Sculta is under the GPL-3.0; nothing of it is part of Hardwire.
+Each chat has one, and it reads and writes only in the folder of that chat. Sculta uses the MIT license since v0.6.0; nothing of it is part of Hardwire.
+
+With a terminal, try `sculta` first, then build123d or OpenSCAD. `probe.cad()` says what this computer has, and the skill `print3d-enclosure` how to use it. Three
+scripts of that skill need nothing but Python: `stl.py` says whether a part can be printed, `render.py` draws it from all sides and cut open, and `pack3mf.py` puts several parts
+into one .3mf file. A picture that a script draws in the folder of the chat comes with the answer of `run("script", ...)`, because not every
+agent can open a file with one.
 
 Another program like these two is a class in a file of its own, with its name, how to install it and how to start it. The rest is in `outside.py`.
 
@@ -272,20 +278,21 @@ doesn't settle it, the user or the agent says which board it is, and Hardwire re
 
 ## Virtual boards
 
-`sim:uno` is a device like any other: `flash`, `monitor`, `reset`, `pins` and `screenshot` work on it. The firmware is the real
+`sim:uno` is a device like any other: `flash`, `monitor`, `reset`, `pins`, `logic` and `screenshot` work on it. The firmware is the real
 image, executed instruction by instruction.
 
 | Runs in | Boards |
 |---|---|
 | the page (avr8js) | Arduino Uno, Nano and Mega |
 | the page (rp2350js, with our own Arm processor) | Raspberry Pi Pico, Pico 2, Pico W and Pico 2 W; XIAO RP2040 and RP2350, Waveshare RP2040-Zero, Adafruit Feather RP2040 |
-| the page (our own engine, from the real boot ROM on) | ESP32-S3 and C3: processor, memory, timers, flash, both serial ports, pins, SPI, I2C, analog inputs, PWM, NeoPixels, sound over I2S; on the S3 both cores, displays on 8 lines, and PDM microphones |
+| the page (our own engine, from the real boot ROM on) | ESP32, S3 and C3: processor with all of its cores, memory, timers, flash, serial ports, pins, SPI, I2C, analog inputs, PWM, NeoPixels, and [Wi-Fi inside the page](#wi-fi-inside-the-page); on the S3 and C3 also sound over I2S and the serial port on USB; on the S3 also displays on 8 lines, PDM microphones and the motor unit MCPWM |
 | the page (our own engine) | XIAO CH32X035: processor with its interrupt controller, timers, DMA, serial ports, pins, SPI, I2C, analog inputs, PWM, NeoPixels |
-| Espressif's QEMU, if installed | ESP32, C5, C6, C61, H2, P4: processor, memory, timers, flash, serial port |
+| Espressif's QEMU, if installed | ESP32-C5, C6, C61, H2, P4: processor, memory, timers, flash, serial port |
 | Renode, if installed | STM32F4 Discovery: processor, memory, timers, serial port |
 
-No virtual board has Wi-Fi or Bluetooth: a program that switches them on stops with a message that says so. The ESP32 boards also lack cameras,
-displays on an RGB bus, touch pins, SD cards on SDMMC, the motor unit MCPWM and USB as a device. A program that waits for one of these hangs or starts again.
+No virtual board has Bluetooth, and apart from the ESP32, S3 and C3 none has Wi-Fi: a program that switches on what is missing stops with a message that says so. The ESP32
+boards also lack cameras, displays on an RGB bus, touch pins, SD cards on SDMMC and USB as a device. The first ESP32 has no I2S, DAC, PSRAM, pulse counter and MCPWM either, and there
+only the clock ends a deep sleep, not a button. A program that waits for one of these hangs or starts again.
 
 Each `flash` and each change of the wiring starts a virtual board with an empty memory. What a program has stored with `Preferences`, `EEPROM` or LittleFS is gone
 then. `reset` keeps it, and on a real board it stays.
@@ -316,8 +323,7 @@ In QEMU the watchdogs are off, as in Espressif's own `idf.py qemu`. The emulator
 restarts at random. A program that hangs just goes silent there.
 
 It has no USB port either. On a XIAO, for example, `Serial` is the USB port. So a board file can say under `sim.build` what a build for the virtual
-board does differently: there `Serial` goes to the pins. `build` and `flash` take care of it. The virtual ESP32 needs flash mode DIO in the same way.
-With Arduino's usual QIO a program can't read or write its flash there, and `Preferences` and `LittleFS` lose everything.
+board does differently: there `Serial` goes to the pins. `build` and `flash` take care of it.
 
 QEMU has no other hardware than the table says. We tried 25 calls of the Arduino core there one by one, on every chip that Arduino builds for. An input never
 changes, interrupts from pins never come, I2C finds no part, and I2S sends nothing. `analogRead`, `rgbLedWrite`, Wi-Fi, Bluetooth and both kinds of sleep never return
@@ -329,6 +335,22 @@ comes from the chat's `wiring.json`. Without that file it has the parts listed i
 A board with a screen of its own, such as the T-Display-S3, always has that one, and a plan adds to it.
 Either way the board card shows them, so the agent knows the pins.
 
+### Wi-Fi inside the page
+
+The program talks to the registers of its radio as on a real board, and Espressif's own Wi-Fi software runs unchanged. What it hears comes from `js/sim/wifi/`: an access point with
+WPA2, a guest who joins the network that a program opens, DHCP, DNS, the time, and a partner for ESP-NOW that sends back what it gets. The access point and the guest are ported from
+[esp32sim](https://github.com/mikroverk/esp32sim). All of that runs in the worker of the board and opens no connection. A program that asks for anything outside is refused.
+
+The user types the name and the password into the panel on the Virtual Screen. They stay in the worker until another program is loaded, and they are never read from the program. The
+panel also asks the program for a page on port 80 and shows it in a frame without scripts, links and pictures. TLS, encrypted ESP-NOW and more than one partner are missing.
+
+### Logic analyzer
+
+`js/sim/logic.js` records the edges of up to eight pins, for the next 1 to 2000 ms of the chip's time, and keeps 65,536 of them. A program that moves a pin by itself is measured. What a
+hardware unit sends, such as SPI or a serial port, is worked out from its transfers and named in `reconstructed`, so its edges are exactly on time and never ring. The page draws them and
+saves a `.vcd` file; an agent gets the events, the first error and a warning from the verb `logic`. A probe knows only high and low, SPI is read on one data line in each direction, and of the
+chip's serial ports it sees only the first one.
+
 ## Protections
 
 - It listens on 127.0.0.1 only and checks `Host`, `Origin` and a cookie on every request, the WebSocket too. Otherwise any web
@@ -339,6 +361,7 @@ Either way the board card shows them, so the agent knows the pins.
 - "Open in" below a case starts a slicer that Hardwire has found itself. The page can only choose one of those, and hand over a .3mf file with nothing in it but the case:
   one with settings could bring a script along that the slicer runs. The file goes into the folder of the chat.
 - Keys are in a file that only you can read. They never go to the page, the log or an agent that doesn't need them.
+- The virtual Wi-Fi has no way out: it is a part of the emulator, not a proxy. A page that a program serves there is shown in a sandboxed frame, as text with a few plain tags.
 - The microphone of your computer is on only while you have switched it on for a virtual microphone, and goes off as soon as that one is out of sight or its
   program stops. The virtual chip in the page hears it, and nobody else.
 - Looking up a part sends its name to The Pi Hut, Pimoroni, AZ-Delivery, Wikipedia and Wikimedia Commons, and to M5Stack or LILYGO for their own products.
@@ -366,7 +389,8 @@ that checks the first.
 
 ## Status
 
-What has been run, as of 29 December 2026. Everything else on this page is written but not tried.
+What has been run, as of 29 December 2026. Everything else on this page is written but not tried. Version 1.1 as a whole was run on Linux on both x86-64 and ARM64 (Python 3.11, 3.12 and 3.14; Node 22; Chromium and Chrome).
+It has not been run on macOS or Windows. A row that doesn't name 1.1 is from an earlier version, and only [the tests](#the-tests) were run again.
 
 | | Run and seen | Not tried |
 |---|---|---|
@@ -374,25 +398,34 @@ What has been run, as of 29 December 2026. Everything else on this page is writt
 | Updates | with the real uv (0.9 and 0.14) and releases from a server on the same computer: a newer version, a broken one that changed nothing, a restart, another port, the end, and `hardwire update`; on Linux (x86-64 and ARM), on macOS 26, and on Windows 11 in a virtual machine, there without the other port. Updating an older version from the public v1.0.0 release on GitHub worked on Linux and macOS | updating from GitHub on Windows |
 | The app for the tray, in `tray/` | on Linux, Ubuntu 24.04 on x86-64 and on ARM, each with its `.AppImage` on a virtual screen: in a home folder with neither uv nor Hardwire, one item of its menu got uv from astral.sh and installed Hardwire, once with curl and once with only wget. Then it opened Hardwire, stopped it, and started it again and updated it to a 1.0.1 when that was pressed in the page. It left Hardwire alone while a flash was played and while Hardwire stood still, and left nobody behind at Quit and at the end of the session. A script played GitHub | a release on GitHub, a desktop on a real screen, KDE. On macOS and Windows nobody has linked or started it, and there is no ready-made app for them: only the compiler and its lints have accepted the code |
 | Set up by an agent, with `SETUP_WITH_AGENT.md` | on Linux (x86-64), in an empty home folder, with Codex and Node.js there but not the adapter: GPT-6.2 Sol installed Hardwire, the adapter, arduino-cli and the core of the Uno, asked one question in between, and built a first program. 4 minutes. And without that: with Hardwire, Codex and its adapter, but no build program, "Make the LED blink, and show me the serial output." led to arduino-cli, the core and a blinking LED on the virtual Uno, four times in 72 to 99 seconds. On a new Mac with Apple silicon, the commands that Hardwire names led to a program for the Pico in 64 seconds, and for the Uno to the hint that Rosetta is missing. The repository came from a web server on the same computer, because it wasn't public yet | macOS, Windows, another agent |
-| Browsers | Chromium on Linux; Firefox 162 and WebKit 27.2, the engine of Safari, on macOS: virtual Uno and Pico with display and button, every tab. Firefox 162 and WebKitGTK 2.52.6 on Linux: the first start, every dialog, the 3D view with two builds and their cases, the build guide, the parts, and all demos of the Uno, Nano, Mega, Pico, Pico W, Pico 2, of the ESP32-S3 and C3 as DevKit and as XIAO, and of the XIAO CH32X035 | Safari itself, phones |
+| Browsers | Chromium on Linux; Firefox 162 and WebKit 27.2, the engine of Safari, on macOS: virtual Uno and Pico with display and button, every tab. Firefox 162 and WebKitGTK 2.52.6 on Linux: the first start, every dialog, the 3D view with two builds and their cases, the build guide, the parts, and all demos of the Uno, Nano, Mega, Pico, Pico W, Pico 2, of the ESP32-S3 and C3 as DevKit and as XIAO, and of the XIAO CH32X035 | Safari itself, phones; in Firefox and WebKit, what is new in 1.1 |
 | Agents | Codex, with GPT-6.3 Astra and GPT-6 Luna, from one request each: planned the wiring, wrote and built the program, turned the knobs, pressed the button and read the screen of the virtual board, on the Uno and on the ESP32-C3; found and fixed the cause of a crash; read a PDF invoice into the parts list; let helpers write and test two programs on two virtual boards at once; said what is in an unknown flash dump; took a game from an open-source project on GitHub, fitted it to the Uno and kept its licence. With GPT-6.2 Sol, from "I keep forgetting to water my plant. Make me something cute that tells me when it's thirsty." and nothing else: chose the parts, wired, programmed and tested a gadget on the virtual XIAO ESP32-S3, and then moved it to Waveshare's AMOLED board, once to the virtual one and twice to a real one. Claude with Opus 5.6 and Antigravity with Gemini 4 Neon did the same, from the same two messages, on the virtual XIAO and on the real AMOLED board. Claude, with Opus 5.5 on macOS: the first of these tasks, on the virtual Pico. The real Grok Build, 2.0.30 from its maker's script and 1.0.121 from npm, but with a scripted model in place of Grok: a whole task on the virtual Uno, from the plan to a picture of the display, then another model, a stop, a crash and a restart of Hardwire. Grok Build 2.0.30 with Grok 4.7 itself: the sentence about the plant on the virtual XIAO ESP32-S3, where it built three times, dried the soil, looked at its own screen five times and was done after 6 minutes; a small face for the desk that shows how warm and how humid it is, in 4 minutes, moved to the virtual AMOLED board in another 4; what is in a photo; a helper; a stop; and going on in the same session after a restart of Hardwire. And a blinking LED on the virtual Uno in 75 seconds, for which it installed the missing core by itself | what Grok made on a real board |
 | API keys, local models | our agent against a scripted model server; with a real Ollama 0.40.26 the list of models, the start of an answer, and a clear error when the server ended in the middle of it. Muse Glimmer 1.5 with 30 billion parameters, on a test version of our own model server: the first task above, on the virtual Uno, from one message. OpenRouter's own server refused a wrong key, and the page said so | a real API key |
-| Building | arduino-cli for AVR, RP2040, RP2350, ESP32 (versions 3.3.12 and 4.0.0 of its core), ESP8266, STM32 and nRF54L15, with libraries; PlatformIO for the Uno, the ESP32-C3, the ESP32-S3, the micro:bit V2, the XIAO SAMD21 and the XIAO RP2040; ESP-IDF 6.1.1 for the S3, C2, C3, C5, C61, H4, P4 and S31; Pico SDK 2.2.0 for the Pico and the Pico 2. The programs then ran on virtual boards, except the ones for chips that have none, such as the C2, H4 and S31, and the ones from PlatformIO for the Uno | ESP-IDF 5 |
-| `.elf` files | on Linux (x86-64): dropped on the page in Chromium, programs for the virtual Uno, Mega, Pico, Pico 2, ESP32-C3 and S3 ran, and after a reload the one on the Uno ran again. By `flash`: on the virtual ESP32 and C6 in QEMU and the STM32F4 Discovery in Renode. Files for another processor or chip, damaged ones and the usual one of an ESP32, which has no boot loader in it, were refused with the reason | a real board; macOS, Windows; for nRF52840, SAMD21, RA4M1, Teensy and CH32V the image was only compared with that of objcopy, not run |
+| Building | arduino-cli for AVR, RP2040, RP2350, ESP32 (versions 3.3.11, 3.3.12 and 4.0.0 of its core), ESP8266, STM32 and nRF54L15, with libraries; PlatformIO for the Uno, the ESP32-C3, the ESP32-S3, the micro:bit V2, the XIAO SAMD21 and the XIAO RP2040; ESP-IDF 6.1.1 for the S3, C2, C3, C5, C61, H4, P4 and S31; Pico SDK 2.2.0 for the Pico and the Pico 2. The programs then ran on virtual boards, except the ones for chips that have none, such as the C2, H4 and S31, and the ones from PlatformIO for the Uno | ESP-IDF 5 |
+| `.elf` files | on Linux (x86-64): dropped on the page in Chromium, programs for the virtual Uno, Mega, Pico, Pico 2, ESP32-C3 and S3 ran, and after a reload the one on the Uno ran again. By `flash`: on the virtual C6 in QEMU, on the ESP32 when it still ran there, and on the STM32F4 Discovery in Renode. Files for another processor or chip, damaged ones and the usual one of an ESP32, which has no boot loader in it, were refused with the reason | a real board; macOS, Windows; for nRF52840, SAMD21, RA4M1, Teensy and CH32V the image was only compared with that of objcopy, not run |
 | STM32WB07 | without the chip, on Linux (x86-64): the `.elf`, `.hex` and `.bin` file of ST's UART example for the Nucleo-WB07CC gave the same image, and a Bluetooth program of 227 KB passed the check before a flash. Files that are too large, and an `.elf` for another address or processor, were refused. probe-rs 0.32 and st-flash 1.9 understood their commands and then looked for a debug probe. OpenOCD 0.12 loaded its scripts for the chip. Hardwire found STM32CubeProgrammer 2.24, whose help has every option that it uses | a real chip: flashing, reading, erasing and debugging it |
-| Virtual boards | Uno, Mega, Pico, Pico 2, Pico W, Pico 2 W, ESP32, S3, C3, C5, C6, C61, H2, P4, STM32F4 Discovery: flash, serial output, restart; on the S3 and C3, in QEMU and in Renode also halt, registers and memory. QEMU also has an H4, but FreeRTOS doesn't get past its start there, so Hardwire doesn't offer it | |
+| Virtual boards | Uno, Mega, Pico, Pico 2, Pico W, Pico 2 W, ESP32, S3, C3, C5, C6, C61, H2, P4, STM32F4 Discovery: flash, serial output, restart; on the ESP32, S3 and C3, in QEMU and in Renode also halt, registers and memory. QEMU also has an H4, but FreeRTOS doesn't get past its start there, so Hardwire doesn't offer it | |
 | Other boards with an S3 or a Pico chip in the page | in Chromium on Linux, with Arduino programs: Nano ESP32, S3-Zero, ESP32-S3 SuperMini, Feather S3, XIAO RP2040, XIAO RP2350, RP2040-Zero and Feather RP2040 with an ST7789, an SSD1306, NeoPixels, two buttons and a knob; AtomS3, Cardputer and Heltec with their own screens, through the libraries that their cards name | a real ESP32-S3 SuperMini; the Cardputer's keyboard, which is missing |
 | ESP32-S3 and C3 in the page | in Chromium: Arduino sketches with an ST7789, an SSD1306, 16 NeoPixels, two buttons and a knob; the T-Display-S3, the CoreS3 and Waveshare's AMOLED board with their own screens, the last one also with LVGL 9.6.1 and touch; a gadget that goes into deep sleep and wakes up by its button and by the clock. The files of four plant gadgets for the AMOLED board ran on the virtual and on the real one, and printed the same, except that one of them finds no sound chip on the virtual one. In Node: our examples and seven plant gadgets with the newest libraries, built with version 4.0.0 of the Arduino core; 40 calls of the core, which gave the same with 4.0.0 as with 3.3.12; an ESP-IDF 6.1.1 program prints the same as in QEMU | any other program on a real board beside it, and the two pictures side by side; ESP-IDF in the page |
+| ESP32 in the page | new in 1.1; before, it ran in QEMU. In Chromium on Linux: the demo with an ST7789, 16 NeoPixels, two buttons and a knob, and a sketch that Hardwire built with arduino-cli, flashed and read, and whose crash it explained with the function and the line. In Node.js, with programs of the Arduino core: a timer, an OLED on I2C, stored values, light and deep sleep until the clock ends it, a servo, and each speed of the processor from 10 to 240 MHz | a real board beside it, ESP-IDF |
+| Wi-Fi and ESP-NOW in the page | new in 1.1, on the ESP32, S3 and C3 with programs of the Arduino core (versions 3.3.11 and 4.0.0). In Node.js: one program joined a WPA2 network, got an address and the time, got no connection to example.com, and served a page with a button that switched its lamp; another opened a network, and a guest joined it and got its page; a third sent a message over ESP-NOW and got it back. A wrong password, damaged frames and Bluetooth were refused. In Chromium on Linux, 1280 x 800 and 1440 x 900: the panel while the board changes, a program on an S3 that joined, served its page and printed ten lines a second meanwhile, and on a C3 a network of its own with a guest, and ESP-NOW | a real radio beside it; other programs with Wi-Fi, such as one with MQTT, and ESP-IDF |
+| Logic analyzer | new in 1.1. In Node.js: I2C of an OLED and a BME280, SPI of displays on the Pico, ESP32, S3 and C3, the serial port of the Uno, and that of the three ESP32 chips from the first letter of their boot ROM on, PWM, and a sensor that isn't there. PyVCD read the `.vcd` files. In Chromium on Linux: recorded, zoomed, measured and saved on the virtual Uno; the serial port of an S3 while it was in the virtual network. The verb `logic`: the serial port of an ESP32 | a real analyzer beside it, the files in PulseView or GTKWave, an agent that finds a mistake with it |
 | XIAO CH32X035 in the page | in Chromium, Firefox 162 and WebKitGTK 2.52.6 on Linux: our demo with an OLED, LEDs, a buzzer, a button and a knob. In Node.js also a display on SPI, a BME280 on I2C, and Seeed's own Blink and boot loader | a real board; a program built with the Arduino core for it |
 | Case | the .stl file for every board and for six builds has two closed bodies, the base and the lid, and no part is inside another or in a wall. In Chromium on Linux: planned for a keychain with six parts, shown in all four ways, made larger for a battery, saved; and for a plant gadget with a soil sensor, whose cable leaves through a notch. The .3mf file: lib3mf 2.5.0 reads it in strict mode without a warning. Bambu Studio 2.9.2 and OrcaSlicer 2.5.3 sliced two cases for a P1S with PETG, and SuperSlicer 2.5.59 sliced one. In Chromium on Linux, *Open in Bambu Studio* opened a case in the real Bambu Studio, with both parts on the plate | printing one; the numbers for other nozzles and filaments; a slicer on macOS and Windows; OrcaSlicer, PrusaSlicer, Cura and SuperSlicer started by the button |
-| Wires in a case | in Chromium on Linux (x86-64, without a graphics card): 21 builds with 398 wires, in the closed and in the exploded case. None goes through a part, a wall or the lid. A case with a wall between its two parts shows its wires as dashed lines | Firefox and WebKit; whether a real wire is soft enough for the way in the picture |
+| Wires in a case | in Chromium on Linux (x86-64, without a graphics card): 21 builds with 398 wires, in the closed and in the exploded case. None goes through a part, a wall or the lid. A case with a wall between its two parts shows its wires as dashed lines. With 1.1, six of these builds again, on ARM | Firefox and WebKit; whether a real wire is soft enough for the way in the picture |
+| The 3D view on a slow computer | new in 1.1, in Chromium on Linux, without a graphics card and with only two cores of the processor: the picture has half the pixels along each side while you turn it, and all of them when it rests | a laptop with a small graphics chip, a phone |
+| A part of any shape | new in 1.1, on Linux (x86-64): a stand for a XIAO ESP32-S3 and an OLED, which leans back and has a front that snaps on, drawn with build123d 0.13 and 0.15. Both its parts are closed, no part of it is where a board, the display or the plug is, and it stood around their models in the 3D view in Chromium. lib3mf 2.5.0 reads the .3mf file of `pack3mf.py` in strict mode without a warning, and Bambu Studio 2.9.2 and OrcaSlicer 2.5.3 sliced it without supports. The examples of the skill with build123d, with OpenSCAD 2021.01 and 2026.12.29, and with plain Python. `stl.py` read .3mf files of build123d, OpenSCAD, Bambu Studio and OrcaSlicer. On ARM the three scripts gave the same files, byte for byte | printing one; an agent that does all of it from one message; macOS and Windows |
+| KiCad | new in 1.1. The command line of KiCad 8.0.8 and 9.0.8 read 21 schematics with 284 parts, 15 of our 16 examples among them, and found the same nets as Hardwire. In Chromium on Linux: the schematic and the netlist saved from the build guide | a circuit board made from one, the netlist in KiCad itself |
 | The parts you own | GPT-6.2 Sol, from one message with an order as PDF, an Excel list, a mail, a photographed receipt, a photo of six boards (5 MB) and a sentence: 32 kinds of parts, every number right, in 60 and 62 seconds. Then it built something for the desk from them, and as a new agent something for the kitchen, both on the virtual XIAO ESP32-C3. Five other files, with a note and a photo of an Arduino kit: 33 entries in 56 seconds, all 27 numbers on the papers right, and then a gadget for a plant from these parts. A scan of four orders: 39 seconds, all right. Without an agent: order papers in nine layouts; on a tenth, a very narrow one, the numbers are right but the names garbled. The smaller copy of a photo in Chromium, Firefox and WebKitGTK | another model with these files; photos in the format of an iPhone (HEIC) |
-| The circuit of a wiring plan | in Chromium, Firefox 162 and WebKitGTK 2.52.6 on Linux: volts and milliamps in the 3D view while a program dims an LED on the virtual Uno, and the warning for an LED with a resistor that is too small. In Node.js, compared with formulas: dividers, LEDs, a capacitor that fills, on the Uno, the Pico and the ESP32-S3 | the same circuit with real parts beside it |
+| The circuit of a wiring plan | in Chromium, Firefox 162 and WebKitGTK 2.52.6 on Linux: volts and milliamps in the 3D view while a program dims an LED on the virtual Uno, and the warning for an LED with a resistor that is too small. In Node.js, compared with formulas: dividers, LEDs, a capacitor that fills, on the Uno, the Pico, the ESP32, S3 and C3 | the same circuit with real parts beside it |
 | E-paper, sensors, sound | in Chromium on Linux: the weather station with e-paper, BME280, MPU-6050 and ADS1115, and the parrots with INMP441 and MAX98357A on the Pico and the ESP32-S3, which hear a recorded voice through the microphone of the page | real parts beside them |
 | Crashes | the right line of code on virtual ESP32, S3, C3, C5, C6, C61, H2 and P4, and on a real S3 | |
-| Sculta 0.5.1 | on Linux: made a case, showed it, saved it as .stl, and refused a path outside the folder | macOS, Windows |
+| Sculta 0.6.0 | on Linux x86-64 and ARM64: drew two cases with lids with byte-identical .stl and .3mf outputs across both architectures, checked them strictly, showed them in Chromium and Chrome and tried the chat tools, including path escapes outside the folder which Sculta refused | printing and fitting the parts, macOS, Windows |
 | REA 7.2.0 | on Linux and macOS: what is in an ESP32-C3 flash image and the registers it uses; on Linux also: Codex found and used it unasked; two chats at once; decompiling with Ghidra 12.2, where setup() from the dump of a virtual C3 came out with the same calls and numbers as its source | decompiling on macOS, Windows |
 | Real boards | Waveshare's ESP32-S3-Touch-AMOLED-1.8, on Linux: `probe`, `dump` of the whole flash, `flash`, `monitor`, `reset` also into the boot loader, `fuses` (reading), `erase`; the old flash then went back without a difference. Codex found out why the board kept restarting, repaired the program and watched 121 readings come in. Codex, Claude and Antigravity also built four plant gadgets for this board, flashed them and read that their displays had started, and in Claude's that the touch and sound chips had, too. The soil sensor wasn't connected, and nobody has reported on touch and sound | `debug`, burning fuses, every other board |
 
-The tests: `python3 tests/test_core.py`, the same for `test_wiring.py` and `test_inventory_concurrency.py`, and
-`node tests/sim.test.mjs`. They need no board and no network.
+### The tests
+
+`python3 tests/test_core.py`, the same for `test_wiring.py`, `test_inventory_concurrency.py` and `test_kicad.py`, and `node tests/sim.test.mjs`, the same for
+`test_analog_mna.mjs`, `test_logic.mjs`, `logic-worker.mjs` and `test_kicad.mjs`. They need no board and no network. `test_kicad.py` also asks KiCad itself if `KICAD_CLI` names its program `kicad-cli`.
+`node tests/test_wifi_espnow.mjs FOLDER` runs the programs that `tests/build_radio.sh FOLDER` has built with arduino-cli.

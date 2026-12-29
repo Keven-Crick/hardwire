@@ -27,7 +27,7 @@ git fetch --quiet --tags origin
 [ -z "$(git tag --list "$tag")" ] || stop "$tag has been released already."
 
 for test in tests/test_*.py; do echo "== $test"; python3 -B "$test"; done
-for test in tests/*.test.mjs; do echo "== $test"; node "$test"; done
+for test in tests/*.test.mjs tests/test_analog_mna.mjs tests/test_logic.mjs tests/logic-worker.mjs tests/test_kicad.mjs; do echo "== $test"; node "$test"; done
 
 if [ -n "$dry" ]; then echo "All is well. Without --dry-run, $tag would be out now."; exit; fi
 git tag --annotate "$tag" --message "Hardwire $version"

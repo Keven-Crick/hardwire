@@ -5,6 +5,7 @@ f(call) -> the result as a dict. call is a Job, see tool_router.py. A device is 
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import pathlib
@@ -17,9 +18,11 @@ import time
 
 from . import adapters, boards, crashes, programs
 from .contract import Refused
+from .media import picture
 from .probe import slicers
 
 MOST_LINES = 200
+MOST_PICTURES, PICTURE = 8, 4 << 20                 # what comes back of all that a script draws, and the most bytes of each
 COLOUR = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
@@ -245,6 +248,11 @@ def pins(call):
     return result
 
 
+def logic(call):
+    sim = virtual(call, device_of(call), "Use the Logic panel on a virtual board that runs in the page.")
+    return sim.do("logic", **{k: v for k, v in call.args.items() if k != "device"})
+
+
 def screenshot(call):
     return virtual(call, device_of(call), "To see the screen of a real board, ask the user for a photo.").do("screenshot")
 
@@ -373,7 +381,7 @@ def helper(call):
 
 
 def script(call):
-    folder, here, args = pathlib.Path(__file__).with_name("skills"), call.path("."), []
+    folder, here, args, drawn = pathlib.Path(__file__).with_name("skills"), call.path("."), [], []
     path = folder / call.args["name"]               # the contract allows only <skill>/<name>.py
     if not path.is_file():
         raise Refused("not_found", "There is no script %s." % call.args["name"], 404, problems=[{"field": "name", "message": "does not exist", "accepted": sorted(p.relative_to(folder).as_posix() for p in folder.glob("*/*.py"))}])
@@ -385,9 +393,22 @@ def script(call):
             file = call.path(value)
             if not file.is_relative_to(here):       # an attached file. The script gets a copy, because it may write into what it is given
                 value = shutil.copy(file, lent) if file.is_file() else call.path(value, attached=False)
+            elif file.suffix.lower() == ".png":
+                drawn.append(file)
             args.append(flag + value)
         env = programs.environment(HARDWIRE_HOME=str(call.app.folder))      # there it finds the image and the ELF file of an artifact
-        return {"lines": adapters.run(call, [sys.executable, str(path), *args], "script_failed", cwd=here, env=env)[-MOST_LINES:]}
+        lines = adapters.run(call, [sys.executable, str(path), *args], "script_failed", cwd=here, env=env)[-MOST_LINES:]
+        ids = [call.app.media.add(data)["id"] for data in pictures(drawn, here)]        # not every agent can open a file with a picture
+        return {"lines": lines, **({"pictures": ids} if ids else {})}
 
 
-VERBS = {f.__name__: f for f in (probe, build, flash, monitor, reset, erase, dump, pins, screenshot, simulate, debug, fuses, helper, script)}
+def pictures(files, here):
+    """What a script has drawn -> the bytes of each picture. files: where, as call.path() let it through. By now a link can be there that leads out of the folder of the chat, so that is asked again."""
+    for file in list(dict.fromkeys(files))[:MOST_PICTURES]:
+        with contextlib.suppress(OSError, RuntimeError):       # no right to read it, or links in a ring
+            file = file.resolve()
+            if file.is_relative_to(here) and file.is_file() and file.stat().st_size <= PICTURE and picture(data := file.read_bytes()) == ".png":
+                yield data
+
+
+VERBS = {f.__name__: f for f in (probe, build, flash, monitor, reset, erase, dump, pins, logic, screenshot, simulate, debug, fuses, helper, script)}

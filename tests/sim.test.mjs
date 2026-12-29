@@ -196,15 +196,17 @@ for (const [id, screen, pin, more] of [['uno', 'oled', 'D9'], ['pico', 'tft', 'G
   console.log('ok   Raspberry Pi Pico: ILI9341 240x320, four multiplexed 7-segment digits');
 }
 
-// ESP32 chips, from their boot ROM on. knob: what the ADC of the chip reads for 1.65 V. word: the first one in its ROM. code: where the program is.
+// ESP32 chips, from their boot ROM on. rom: how it begins. knob: what the ADC of the chip reads for 1.65 V. word: the first one in its ROM. code: where the program is.
+// again: the register that starts the chip again, and what the ROM says then. bluetooth: a register of that. hash: where its SHA unit is.
 const faces = {
-  'esp32-c3-devkitm-1': { rom: 'esp32c3-api1-20210207', knob: 2421, word: '0x6910106f', code: '0x4038[0-9a-f]{4}' },
-  'esp32-s3-devkitc-1': { rom: 'esp32s3-20210327', knob: 2023, word: '0x1049c500', code: '0x4037[89a-f][0-9a-f]{3}' },
+  'esp32-devkitc': { rom: 'ets Jul 29 2019 12:21:46', knob: 1872, word: '0x1049c500', code: '0x4008[0-9a-f]{4}', again: ['0x3ff48000', 'SW_RESET'], bluetooth: '0x3ff71010', hash: 0x3ff03000 },
+  'esp32-c3-devkitm-1': { rom: 'ESP-ROM:esp32c3-api1-20210207', knob: 2421, word: '0x6910106f', code: '0x4038[0-9a-f]{4}', again: ['0x60008000', 'RTC_SW_SYS_RST'], bluetooth: '0x60031010', hash: 0x6003b000 },
+  'esp32-s3-devkitc-1': { rom: 'ESP-ROM:esp32s3-20210327', knob: 2023, word: '0x1049c500', code: '0x4037[89a-f][0-9a-f]{3}', again: ['0x60008000', 'RTC_SW_SYS_RST'], bluetooth: '0x60031010', hash: 0x6003b000 },
 };
-for (const [id, { rom, knob, word, code }] of Object.entries(faces)) {
+for (const [id, { rom, knob, word, code, again, bluetooth, hash }] of Object.entries(faces)) {
   const bench = new Bench(id, BENCHES[id].demos[0]).run(1500);
   const words = bench.log.text();
-  assert.match(words, new RegExp(`^ESP-ROM:${rom}\\n[^]*rst:0x1 \\(POWERON\\)[^]*entry 0x[^]*moods: calm happy`), 'the ROM starts the program');
+  assert.match(words, new RegExp(`^${rom}\\n[^]*rst:0x1 \\(POWERON(_RESET)?\\)[^]*entry 0x[^]*moods: calm happy`), 'the ROM starts the program');
   assert.doesNotMatch(words, /SHA-256 comparison failed/);
   assert.equal(bench.last('fps'), 60);
   near(bench.last('knob'), knob, 3, 'the knob in the middle: 1.65 V, by the calibration of the chip');
@@ -237,20 +239,34 @@ for (const [id, { rom, knob, word, code }] of Object.entries(faces)) {
   const { registers } = bench.board.debug({ action: 'registers' });
   assert.match(registers.pc, new RegExp(`^${code}$`));
   assert.equal(bench.board.debug({ action: 'read', address: '0x40000000' }).words[0], word);
-  bench.board.debug({ action: 'write', address: '0x60008000', value: '0x80000000' });
-  assert.match(bench.run(300).log.text(Infinity), new RegExp(`rst:0x3 \\(RTC_SW_SYS_RST\\)[^]*Saved PC:${code}\\n`));
+  bench.board.debug({ action: 'write', address: again[0], value: '0x80000000' });
+  const isFirst = id === 'esp32-devkitc'; // the ROM of the first ESP32 doesn't say where the program was, and its SHA unit is another one
+  assert.match(bench.run(300).log.text(Infinity), new RegExp(`rst:0x3 \\(${again[1]}\\)${isFirst ? '' : `[^]*Saved PC:${code}\\n`}`));
 
-  // SHA-256 over DMA. The unit can count 63 blocks of 64 bytes. A program that asks for more must not get a gigabyte: 65 are the same as one.
-  const sha = (blocks) => {
-    for (const [offset, value] of [[0, 2], [0xc, blocks], [0x1c, 1]]) bench.board.debug({ action: 'write', address: 0x6003b000 + offset, value });
-    return bench.board.debug({ action: 'read', address: 0x6003b040, count: 8 }).words;
-  };
-  assert.deepEqual(sha(65), sha(1));
-  assert.notDeepEqual(sha(2), sha(1));
+  const write = (offset, value) => bench.board.debug({ action: 'write', address: hash + offset, value });
+  const read = (offset, count) => bench.board.debug({ action: 'read', address: hash + offset, count }).words;
+  if (isFirst) {
+    // It has registers of its own for each kind: start, go on, show the digest. Here is one block with the text abc.
+    for (const [kind, start, size] of [['sha1', 0x80, 16], ['sha256', 0x90, 16], ['sha384', 0xa0, 32], ['sha512', 0xb0, 32]]) {
+      for (let i = 0; i < size; i++) write(i * 4, i === 0 ? 0x61626380 : i === size - 1 ? 24 : 0);
+      write(start, 1);
+      write(start + 8, 1);
+      const digest = createHash(kind).update('abc').digest('hex');
+      assert.equal(read(0, digest.length / 8).map((word) => word.slice(2)).join(''), digest, kind);
+    }
+  } else {
+    // SHA-256 over DMA. The unit can count 63 blocks of 64 bytes. A program that asks for more must not get a gigabyte: 65 are the same as one.
+    const sha = (blocks) => {
+      for (const [offset, value] of [[0, 2], [0xc, blocks], [0x1c, 1]]) write(offset, value);
+      return read(0x40, 8);
+    };
+    assert.deepEqual(sha(65), sha(1));
+    assert.notDeepEqual(sha(2), sha(1));
+  }
 
-  // Without this, a program that uses Wi-Fi would hang.
-  bench.board.debug({ action: 'write', address: '0x60033000', value: 1 });
-  assert.match(bench.board.fault, /no radio, so it stops here/);
+  // Without this, a program that uses Bluetooth would hang.
+  bench.board.debug({ action: 'write', address: bluetooth, value: 1 });
+  assert.match(bench.board.fault, /uses Bluetooth[^]*no radio, so it stops here/);
   console.log(`ok   ${BENCHES[id].name} from its boot ROM: display, ring, buttons, knob, serial both ways, debug, restart`);
 }
 
@@ -318,12 +334,13 @@ for (const id of Object.keys(faces)) {
 }
 console.log('ok   ESP32-C3 and S3: nonsense in every register, and the chip goes on');
 
-// Sleep, with the registers written as ESP-IDF does it. button: what lets button A wake the chip from deep sleep, and which bit of WAKEUP_ENA that is. dc: a pin that the face drives.
+// Sleep, with the registers written as ESP-IDF does it. button: what lets button A wake the chip from deep sleep, and which bit of WAKEUP_ENA that is. a: its pin. dc: a pin that the face drives.
+// free: two pins that nobody uses, and the registers that hold them.
 const naps = {
-  'esp32-c3-devkitm-1': { button: [['RTC_CNTL', 'GPIO_WAKEUP', (1 << 30) | (4 << 20)]], bit: 4, dc: 'GPIO5', boot: 'GPIO9' }, // GPIO1, by a low level
-  'esp32-s3-devkitc-1': { button: [['RTC_IO', 'EXT_WAKEUP0', 5 << 27], ['RTC_CNTL', 'EXT_WAKEUP_CONF', 0]], bit: 1, dc: 'GPIO14', boot: 'GPIO0' }, // GPIO5, the same
+  'esp32-c3-devkitm-1': { button: [['RTC_CNTL', 'GPIO_WAKEUP', (1 << 30) | (4 << 20)]], bit: 4, a: 1, dc: 'GPIO5', boot: 'GPIO9', free: { 2: ['PAD_HOLD', 1 << 2], 8: ['DIG_PAD_HOLD', 1 << 8] } }, // GPIO1, by a low level
+  'esp32-s3-devkitc-1': { button: [['RTC_IO', 'EXT_WAKEUP0', 5 << 27], ['RTC_CNTL', 'EXT_WAKEUP_CONF', 0]], bit: 1, a: 5, dc: 'GPIO14', boot: 'GPIO0', free: { 7: ['PAD_HOLD', 1 << 7], 38: ['DIG_PAD_HOLD', 1 << 17] } }, // GPIO5, the same
 };
-for (const [id, { button, bit, dc, boot }] of Object.entries(naps)) {
+for (const [id, { button, bit, a, dc, boot, free }] of Object.entries(naps)) {
   const bench = new Bench(id, BENCHES[id].demos[0]).run(1500);
   const { board } = bench;
   const { blocks } = JSON.parse(file(BENCHES[id].engine.registers));
@@ -349,6 +366,43 @@ for (const [id, { button, bit, dc, boot }] of Object.entries(naps)) {
   bench.run(2000);
   assert.equal(starts(), 'rst:0x1');
   assert.equal(bench.last('fps'), 60);
+  const { RTC_CNTL: rtc, TIMG1: group, GPIO: gpio } = board.unit;
+  if (group.has('WDT_USE_XTAL')) { // the C3 can take the crystal for this watchdog, and ESP-IDF does. That is half as fast
+    write('TIMG1', 'WDTCONFIG0', (7 << 29) | group.field('WDT_USE_XTAL').bits);
+    near((group.dog.alarm.at - board.nanos) / 1e6, 600, 1, 'when the watchdog bites');
+    write('TIMG1', 'WDTCONFIG0', 0);
+  }
+
+  // Text over the serial port ends a light sleep, if the program wants that. While the button that should end it is down already, the chip doesn't fall asleep, and says so.
+  sleep(0x40, false);
+  bench.run(200);
+  assert.ok(rtc.asleep, 'it waits for text');
+  board.serialIn(new TextEncoder().encode('hello'));
+  assert.deepEqual([rtc.asleep, rtc.field('WAKEUP_CAUSE').value], [null, 0x40]);
+  const pin = gpio.at('PIN#', a);
+  const before_ = board.cpu.regs[pin];
+  board.cpu.regs[pin] = (1 << 10) | (4 << 7); // a low level wakes it
+  board.drive(`GPIO${a}`, false);
+  write('RTC_CNTL', 'SLP_REJECT_CONF', (1 << 30) | (4 << 12));
+  sleep(4, false);
+  assert.deepEqual([rtc.asleep, rtc.field('REJECT_CAUSE').value, rtc.field('WAKEUP_CAUSE').value], [null, 4, 0x40]);
+  write('RTC_CNTL', 'SLP_REJECT_CONF', 0);
+  board.drive(`GPIO${a}`, null);
+  board.cpu.regs[pin] = before_;
+
+  // A pin that the program holds stays as it is, whatever comes: another level, deep sleep, and a new start.
+  const set = (n, level) => {
+    gpio.mux.function[n].value = 1;
+    gpio.connect(n);
+    const bank = n > 31 ? '1' : '';
+    write('GPIO', `OUT${bank}_${level ? 'W1TS' : 'W1TC'}`, 1 << (n & 31));
+    write('GPIO', `ENABLE${bank}_W1TS`, 1 << (n & 31));
+  };
+  const levels = () => Object.keys(free).map((n) => board.strong(`GPIO${n}`));
+  for (const n of Object.keys(free)) set(+n, true);
+  for (const [register, bits] of Object.values(free)) write('RTC_CNTL', register, bits);
+  for (const n of Object.keys(free)) set(+n, false);
+  assert.deepEqual(levels(), [true, true], 'held');
 
   // Deep sleep until somebody presses the button. The pins have no power then, and the program starts from the beginning. The boot button is down too: that only counts at power-on.
   for (const [unit, register, value] of button) write(unit, register, value);
@@ -356,12 +410,16 @@ for (const [id, { button, bit, dc, boot }] of Object.entries(naps)) {
   sleep(bit, true);
   bench.run(5000);
   assert.equal(board.strong(dc), null, 'no power on the pins');
+  assert.deepEqual(levels(), [true, true], 'held in deep sleep');
   assert.equal(starts(), 'rst:0x1');
   board.drive(boot, false);
   bench.tap('a');
   board.drive(boot, null);
   assert.equal(starts(), 'rst:0x1 rst:0x5');
   bench.run(1500);
+  assert.deepEqual(levels(), [true, true], 'held after a new start');
+  for (const [register] of Object.values(free)) write('RTC_CNTL', register, 0);
+  assert.deepEqual(levels(), [null, null], 'let go');
   assert.equal(bench.log.text(Infinity).match(/moods: calm/g).length, 2);
   assert.equal(bench.last('fps'), 60);
 
@@ -373,7 +431,7 @@ for (const [id, { button, bit, dc, boot }] of Object.entries(naps)) {
   write('TIMG0', 'T0UPDATE', 1 << 31);
   near(Number(board.debug({ action: 'read', address: at('TIMG0', 'T0LO') }).words[0]), 150_000, 100, 'what the timer has counted');
 }
-console.log('ok   ESP32-C3 and S3: light sleep, deep sleep until a button is pressed, and a timer while the clock changes');
+console.log('ok   ESP32-C3 and S3: light sleep that the clock or text ends, one that is refused, deep sleep until a button is pressed, pins that are held, and a timer while the clock changes');
 
 // A list of the DMA unit may lead back to itself. The real chip works on that in the background. Here it stops the program and says why, and the page goes on. As long as the
 // unit that gets the bytes takes only a certain number, nothing is wrong with such a list.

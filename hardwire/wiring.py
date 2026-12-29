@@ -577,7 +577,7 @@ def connected(c):
 
 def supplied(c):
     """The right voltage at each power pin, and not more current than the supply can give"""
-    draw, unknown = collections.defaultdict(list), collections.defaultdict(list)    # supply pin -> [(mA, part)]; supply pin -> [part] without ma
+    draw, unknown, fed = collections.defaultdict(list), collections.defaultdict(list), collections.defaultdict(set)     # supply -> [(mA, part)], [part]; part -> supplies
     for part in c.parts.values():
         for pin in (pin for pin, role in part.roles.items() if role == "power" and (part.id, pin) in c.field):
             n, takes = (part.id, pin), part.type.get("takes")
@@ -594,11 +594,12 @@ def supplied(c):
             elif c.role(level[1]) != "supply":
                 yield problem(field, "%s gets its power from %s, a signal pin. That is enough for a few mA only" % (name(n), name(level[1])), "warning")
             else:
+                fed[part.id].add(level[1])
                 ma = part.type["ma_each"] * pixels(part.row) if "ma_each" in part.type else part.type.get("ma")
                 if ma is None:
                     if part is not c.parts[level[1][0]] and part not in unknown[level[1]]:
                         unknown[level[1]].append(part)
-                elif pin == next(p for p, role in part.roles.items() if role == "power"):
+                elif (ma, part) not in draw[level[1]] if "own" in part.type else pin == next(p for p, role in part.roles.items() if role == "power"):
                     draw[level[1]].append((ma, part))
         if "links" in part.type and (c.level((part.id, "LV")) or [0])[0] > (c.level((part.id, "HV")) or [99])[0]:
             yield problem(part.field, "LV of %s must get the lower voltage and HV the higher one" % part.id)
@@ -613,8 +614,9 @@ def supplied(c):
             if total > gives[1]:
                 share = 100 * (gives[1] - total + most) / most
                 how = "Keep its brightness below %d %% in code, or give" % share if part.type.get("ma_each") and share > 5 else "Give"
-                yield problem(part.field, "%s can give %d mA, but up to %d mA are needed, %d of them for %s. %s it a supply of its own and join the grounds"
-                              % (name(source), gives[1], total, most, part.id, how), "warning")
+                note = ". If only the logic of %s runs on this pin, its share is much smaller, but everything on the pin together must stay under %d mA" % (part.id, gives[1]) if "own" in part.type and len(fed[part.id]) > 1 else ""
+                yield problem(part.field, "%s can give %d mA, but up to %d mA are needed, %d of them for %s. %s it a supply of its own and join the grounds%s"
+                              % (name(source), gives[1], total, most, part.id, how, note), "warning")
 
 
 def pixels(row):

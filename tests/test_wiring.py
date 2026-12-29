@@ -9,10 +9,14 @@ import concurrent.futures
 import contextlib
 import csv
 import importlib.util
+import io
+import itertools
 import json
+import os
 import pathlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -20,11 +24,13 @@ import types
 import unittest
 import xml.etree.ElementTree as ElementTree
 import zipfile
+import zlib
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hardwire import drawings, facts, wiring  # noqa: E402
+from hardwire import bench, drawings, facts, skills, wiring  # noqa: E402
 from hardwire.contract import Refused  # noqa: E402
 
 PICO, UNO = {"id": "mcu", "type": "pico"}, {"id": "mcu", "type": "uno"}
@@ -180,9 +186,39 @@ class Checks(unittest.TestCase):
                 for text, got in zip(want, about):
                     self.assertIn(text, got)
                     self.assertNotIn("drv and drv", got)
-        # known whole-part ma on a two-power-pin part is still counted once, not twice (300 mA <= 450 mA, whereas 2 * 300 mA > 450 mA)
+        # known whole-part ma on a two-power-pin part is still counted once per rail, independent of pin declaration order
         known_two_pin = look([UNO, {**driver, "ma": 300}], ["mcu:5V drv:VCC", "mcu:5V drv:VM", "mcu:GND drv:GND", "mcu:D6 drv:IN"])
         self.assertEqual([p for p in known_two_pin if p["level"] == "error" or " mA" in p["message"]], [])
+        for pins in (["VCC power", "VM power", "GND ground", "IN in"], ["VM power", "VCC power", "GND ground", "IN in"]):
+            for ma, want in ((300, None), (900, "5V of mcu can give 450 mA, but up to 900 mA are needed")):
+                with self.subTest(pins=pins[:2], ma=ma):
+                    found = look([UNO, {"id": "psu", "type": "supply"}, {**driver, "pins": pins, "ma": ma}], ["psu:+ drv:VCC", "mcu:5V drv:VM", *common])
+                    self.assertFalse([p for p in found if p["level"] == "error"], found)
+                    about = [p["message"] for p in found if " mA" in p["message"]]
+                    self.assertEqual(len(about), bool(want), about)
+                    if want:
+                        self.assertIn(want, about[0])
+                        self.assertIn("If only the logic of drv runs on this pin, its share is much smaller, but everything on the pin together must stay under 450 mA", about[0])
+        # every case, worked out a second way: a part of the user's own draws its ma from each rail that it hangs on, one of the catalogue only from that of its first power pin
+        limits, catalogue = {"5V": 450, "3V3": 50}, {"kind": "chip", "name": "Motor driver", "mm": [20, 12], "rows": [[2.5, 2.5, "right", "VCC VM GND IN"]]}
+        feeds = {"one rail": ("mcu:5V", "mcu:5V"), "two rails": ("mcu:3V3", "mcu:5V"), "a rail and a supply": ("psu:+", "mcu:5V")}
+        for own, order, feed, others, ma in itertools.product((True, False), ("VCC VM", "VM VCC"), feeds, ((100,), (250, 250)), (None, 0, 300, 900)):        # with 2 x 250 mA, the pin gives too much already
+            said, on = {} if ma is None else {"ma": ma}, dict(zip(("VCC", "VM"), feeds[feed]))
+            roles = {**dict.fromkeys(order.split(), "power"), "GND": "ground", "IN": "in"}
+            part = {**driver, "pins": [" ".join(pin) for pin in roles.items()], **said} if own else {"id": "drv", "type": "drv8833"}
+            fans = [{"id": "fan%d" % i, "type": "module", "name": "Fan", "ma": n, "pins": ["VCC power", "GND ground"]} for i, n in enumerate(others)]
+            counts, want = [on[pin].partition(":")[2] for pin in order.split()[:None if own or ma is None else 1]], []
+            for rail, limit in limits.items():
+                draws = [(fan["ma"], fan["id"]) for fan in fans if rail == "5V"] + [(ma, "drv")] * (ma is not None and rail in counts)
+                if ma is None and rail in counts:
+                    want.append("Hardwire doesn't know how much current drv can draw, and %s of mcu can give only %d mA. Look it up in the datasheet%s, or use another supply" % (rail, limit, " and put it into the plan as ma" * own))
+                if (total := sum(n for n, _ in draws)) > limit:
+                    most, who = max(draws, key=lambda one: one[0])
+                    want.append("%s of mcu can give %d mA, but up to %d mA are needed, %d of them for %s. Give it a supply of its own and join the grounds%s" % (
+                        rail, limit, total, most, who, ". If only the logic of drv runs on this pin, its share is much smaller, but everything on the pin together must stay under %d mA" % limit if who == "drv" and own and feed != "one rail" else ""))
+            with self.subTest(own=own, order=order, feed=feed, others=others, ma=ma), mock.patch.dict(wiring.TYPES, {"drv8833": {**catalogue, "pins": roles, **said}}):
+                found = look([UNO, {"id": "psu", "type": "supply"}, *fans, part], ["%s drv:%s" % (on[pin], pin) for pin in on] + common + [w for fan in fans for w in ("mcu:5V %s:VCC" % fan["id"], "mcu:GND %s:GND" % fan["id"])])
+                self.assertCountEqual([p["message"] for p in found if " mA" in p["message"]], want)
 
     def test_advice_for_a_crowded_pin_mends_it(self):
         parts, wires = WARNINGS["more wires than a pin can take"][:2]
@@ -552,13 +588,176 @@ class Checks(unittest.TestCase):
     def test_what_is_yours(self):
         """A search for an LED also finds a ring of 16 LEDs. The build guide doesn't take that for the LED, unless somebody has chosen it."""
         ring, led, lamp, kit, amp, air = "NeoPixel ring, 16 LEDs", "LED, green", "LEDs out of an old lamp", "LED and resistor assortment", "MAX98357A amplifier", "BME280 sensor"
+        red, generic, multi = "LED 5 mm red", "5 mm LED assortment", "LED 5 mm kit (red, green, yellow)"
         cases = [({"type": "led"}, [ring], None), ({"type": "led"}, [ring, led], led), ({"type": "led", "item": 1}, [ring], ring),
                  ({"type": "led"}, [lamp], lamp), ({"type": "module"}, [amp], amp), ({"type": "bme280-6pin"}, [air], air),           # their pictures don't say that they are something else
-                 ({"type": "resistor"}, [kit], kit), ({"type": "rgb-led"}, [kit], None), ({}, ["Arduino Uno R3"], None)]              # the last one is a cable, and a note on the Uno has the word
+                 ({"type": "resistor"}, [kit], kit), ({"type": "rgb-led"}, [kit], None), ({}, ["Arduino Uno R3"], None),              # the last one is a cable, and a note on the Uno has the word
+                 ({"type": "led", "color": "red"}, [red], red), ({"type": "led", "color": "green"}, [red], None), ({"type": "led", "color": "yellow"}, [red], None),
+                 ({"type": "led", "drawing": "/static/parts/led-green.webp"}, [red], None), ({"type": "led", "color": "green"}, [red, led], led),
+                 ({"type": "led", "color": "green"}, [generic], generic), ({"type": "led", "color": "green"}, [generic, led], led),
+                 ({"type": "led", "color": "green"}, [multi], multi), ({"type": "led", "color": "blue"}, [multi], None), ({"type": "led", "color": "green", "item": 1}, [red], red),
+                 ({"type": "led", "color": "green"}, ["LED 5mm ultraviolet"], None), ({"type": "led", "color": "green"}, ["LED_red"], None),
+                 ({"type": "led", "color": "", "drawing": "/static/parts/led-green.webp"}, [red], None)]
         found = [(line, [{"name": n, "qty": 1, "status": "in_stock", "drawing": drawings.drawing(n), "pack": facts.is_pack(n)} for n in names]) for line, names, _ in cases]
         script = "const { mineOf } = await import(process.argv[1]); console.log(JSON.stringify(JSON.parse(process.argv[2]).map(([line, found]) => mineOf({ count: 1, ...line }, found)?.name ?? null)))"
         ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(found)], capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(ran.stdout), [right for _, _, right in cases])
+
+
+class OwnShape(unittest.TestCase):
+    """A part that an agent designs itself, on its way to the printer: the example in plain Python from the skill print3d-enclosure, and the three scripts of that skill."""
+
+    def setUp(self):
+        self.tools = ROOT / "hardwire" / "skills" / "print3d-enclosure"
+        sys.path.append(str(self.tools))
+        self.addCleanup(sys.path.remove, str(self.tools))
+        self.folder = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        example = re.findall(r"```python\n(.*?)```", skills.open_skill("print3d-enclosure", "build123d"), re.S)[-1]
+        subprocess.run([sys.executable, "-c", example], cwd=self.folder, check=True)
+
+    def script(self, name, *args):
+        done = subprocess.run([sys.executable, "-B", self.tools / (name + ".py"), *args], cwd=self.folder, capture_output=True, encoding="utf-8", timeout=60, env={**os.environ, "PYTHONIOENCODING": "cp1252"})       # as on Windows
+        return done.returncode, done.stdout + done.stderr
+
+    def save(self, name, faces):
+        (self.folder / name).write_bytes(bytes(80) + struct.pack("<I", len(faces)) + b"".join(struct.pack("<12fH", 0, 0, 0, *(v for p in f for v in p), 0) for f in faces))
+
+    def model(self, name, text):
+        with zipfile.ZipFile(self.folder / name, "w") as z:
+            z.writestr("3D/3dmodel.model", text)
+
+    def pixels(self, name):
+        """-> the rows of a picture. Each pixel is the number of its colour"""
+        data = (self.folder / name).read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        wide, dots = struct.unpack_from(">I", data, 16)[0], zlib.decompress(data[data.index(b"IDAT") + 4:-16])
+        return [dots[k + 1:k + 1 + wide] for k in range(0, len(dots), wide + 1)]
+
+    def test_sculta_case(self):
+        from hardwire import probe
+        cli = probe.locate("sculta")
+        if not cli:
+            self.skipTest("needs Sculta")
+        recipe = skills.open_skill("print3d-enclosure", "sculta")
+        for name, code in zip(("base", "lid"), re.findall(r"```sculta\n(.*?)```", recipe, re.S), strict=True):
+            for command in ([cli, "lint", "-"], [cli, "eval", "-", "-o", name + ".stl"]):
+                result = subprocess.run(command, input=code, text=True, cwd=self.folder, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("WT=ok", result.stdout)
+            status, report = self.script("stl", name + ".stl", "--strict", "--bed=220x220x250")
+            self.assertEqual(status, 0, report)
+
+    def test_from_the_example_to_the_slicer(self):
+        """The tray and its lid pass the check, become one .3mf file that Hardwire would hand to a slicer, and are drawn from all sides and cut open."""
+        import render
+        import stl
+        code, said = self.script("stl", "base.stl", "lid.stl", "--bed=35x45x18", "--strict")              # there is room for them after a quarter turn
+        self.assertEqual((code, said.count("\nClosed. "), len(said.splitlines())), (0, 2, 6), said)
+        base, lid = [stl.parts(self.folder / name)[0][1] for name in ("base.stl", "lid.stl")]
+        self.save("\u84cb & 2.stl", [[(x, y, z + 7) for x, y, z in f] for f in lid])                         # it comes down to the bed, and keeps its name
+        pack = lambda: (*self.script("pack3mf", "base.stl", "\u84cb & 2.stl", "--out=case.3mf", "--bed=120x60"), (self.folder / "case.3mf").read_bytes())
+        code, said, packed = pack()
+        self.assertEqual((code, pack()[2]), (0, packed), said)                                              # the same parts give the same file
+        self.assertIsNone(bench.check(packed))
+        self.assertEqual([(name, *stl.box(faces), list(stl.report(faces))[1][:7]) for name, faces in stl.parts(self.folder / "case.3mf")],
+                         [("base", [11.2, 12.6, 0], [44.8, 34.8, 18], "Closed."), ("\u84cb & 2", [64, 12.6, 0], [44.8, 34.8, 6], "Closed.")])       # in the middle of the bed, 8 mm apart
+
+        self.save("both.stl", base + [[(x + 50, y, z) for x, y, z in f] for f in lid])                      # beside each other in one body, as Hardwire's own .stl file has them
+        for name in ("case.3mf", "both.stl"):
+            with self.subTest(name):
+                code, said = self.script("render", name, "--out=case.png")
+                self.assertEqual(code, 0, said)
+                rows, wide, high = self.pixels("case.png"), render.WIDE, render.HIGH
+                self.assertEqual((len(rows[0]), len(rows)), (5 * wide, 2 * (render.TITLE + 2 * high)))
+                views = [collections.Counter(b"".join(row[x:x + wide] for row in rows[top + render.TITLE + y:][:high])) for top in (0, len(rows) // 2) for y in (0, high) for x in range(0, 5 * wide, wide)]
+                self.assertEqual([view[render.ORANGE] > 0 for view in views], [view.startswith("CUT") for view in render.VIEWS] * 2)
+                self.assertGreater(min(sum(n for colour, n in view.items() if colour == render.ORANGE or colour >= render.SHADE) for view in views), 1000)
+                self.assertEqual(sum(view[render.RED] for view in views), 0)
+                scale = (wide - render.LEFT - render.RIGHT) / 44.8                                          # pixels in a mm
+                self.assertAlmostEqual(views[9][render.ORANGE] / scale ** 2 / (44.8 * 34.8 - 40 * 30 - 13 * 2.4), 1, delta=0.08)      # the walls of the tray, without the opening for USB
+
+    def test_triangles_without_area(self):
+        """One that is only a point can lie anywhere, here below the part and beside it. The part keeps its size, and stands on the bed and in the picture as without it. Two that are only a line
+        are no body either, so they get no picture."""
+        import stl
+        base, line = stl.parts(self.folder / "base.stl")[0][1], ((-90, 90, 0), (-80, 90, 0), (-70, 90, 0))
+        for name, more in (("stray", [((-90, 90, -40),) * 3]), ("line", [line, line[::-1]])):
+            (self.folder / name).mkdir()
+            self.save(name + "/base.stl", [*base, *more])
+        made = []
+        for path in ("base.stl", "stray/base.stl"):
+            self.assertIn(", 44.80 x 34.80 x 18.00 mm, from (0.00, 0.00, 0.00)", self.script("stl", path)[1])
+            for script, name in (("pack3mf", "one.3mf"), ("render", "one.png")):
+                (self.folder / name).unlink(missing_ok=True)
+                self.assertEqual(self.script(script, path, "--out=" + name)[0], 0)
+                made.append((self.folder / name).read_bytes())
+        self.assertEqual(made[:2], made[2:])
+        self.script("render", "line/base.stl", "--out=line.png")
+        self.assertEqual((self.folder / "line.png").read_bytes(), made[1])
+
+    def test_files_of_others(self):
+        """An .stl file as text, as OpenSCAD writes it, and a .3mf file in inches with a part that is put together from others, which are mirrored"""
+        import stl
+        base = stl.parts(self.folder / "base.stl")[0][1]
+        (self.folder / "text.stl").write_text("solid x\n%s\nendsolid" % "\n".join("facet normal 0 0 0\nouter loop\n%s\nendloop\nendfacet" % "\n".join("vertex %r %r %r" % p for p in f) for f in base))
+        self.assertEqual(stl.parts(self.folder / "text.stl"), [("text", base)])
+        self.script("pack3mf", "base.stl", "--out=case.3mf", "--bed=44.8x34.8")
+        text = zipfile.ZipFile(self.folder / "case.3mf").read("3D/3dmodel.model").decode().replace("millimeter", "inch").replace('<item objectid="1"/>', '<item objectid="2" transform="0.5 0 0 0 0.5 0 0 0 0.5 1 1 0"/>')
+        self.model("inch.3mf", text.replace("</resources>", '<object id="2" name="pair&#10;Closed."><components><component objectid="1" transform="-1 0 0 0 1 0 0 0 1 90 0 0"/><component objectid="1" transform="-1 0 0 0 1 0 0 0 1 -5 0 0"/></components></object></resources>'))
+        (name, faces), = stl.parts(self.folder / "inch.3mf")
+        low, size = stl.box(faces)
+        self.assertEqual((name, [round(n / 25.4, 3) for n in (*low, *size)], list(stl.report(faces))[1][:7]), ("pair Closed.", [-23.9, 1, 0, 69.9, 17.4, 9], "Closed."))
+
+    def test_what_cant_be_printed(self):
+        """Each script ends with an error and writes nothing. A surface that is only open or turned can be looked at, and what is wrong with it is red."""
+        import render
+        import stl
+        base = stl.parts(self.folder / "base.stl")[0][1]
+        self.save("open.stl", base[1:])
+        self.save("turned.stl", [f[::-1] for f in base])
+        (self.folder / "half.stl").write_bytes((self.folder / "base.stl").read_bytes()[:3000])
+        (self.folder / "empty.stl").touch()
+        self.script("pack3mf", "base.stl", "--out=case.3mf")
+        with zipfile.ZipFile(self.folder / "case.3mf", "a") as z:                                          # a slicer has saved its settings in it, so it stays as it is
+            text = z.read("3D/3dmodel.model").decode()
+            z.writestr("Metadata/project_settings.config", "{}")
+        self.model("entities.3mf", text.replace("<model", '<!DOCTYPE model [<!ENTITY a "b">]><model'))
+        self.model("cut.3mf", text[:3000])
+        self.model("index.3mf", text.replace('v3="', 'v3="9999'))
+        with zipfile.ZipFile(self.folder / "packed.3mf", "w", zipfile.ZIP_BZIP2) as z:
+            z.writestr("3D/3dmodel.model", text)
+        self.save("point.stl", [((5, 5, 5),) * 3])
+        self.save("far.stl", [[[n * 1e30 for n in p] for p in f] for f in base])
+        # a few lines that ask for millions of triangles, or for the same work again and again: each object is made of four times the one before
+        group = lambda id, *parts: '<object id="%d"><components>%s</components></object>' % (id, "".join('<component objectid="%d"/>' % part for part in parts))
+        whole = lambda text, *groups: text.replace("</resources>", "".join(groups) + "</resources>").replace('<item objectid="1"/>', '<item objectid="2"/>')
+        tower = lambda text, high: whole(text, *(group(n, *[n + 1 if n < high else 1] * 4) for n in range(2, high + 1)))
+        self.model("tower.3mf", tower(text, 8))
+        self.model("hollow.3mf", tower(re.sub("<triangles>.*</triangles>", "", text, flags=re.S), 40))
+        self.model("ring.3mf", whole(text, group(2, 3), group(3, 2)))
+        self.model("plates.3mf", text.replace('<item objectid="1"/>', '<item objectid="1"/>' * (stl.PARTS + 1)))
+        before = {p.name: p.read_bytes() for p in self.folder.iterdir()}
+        for script, args, why in (("stl", ["base.stl", "--bed=35x45x17", "--strict"], "TOO LARGE"), ("stl", ["base.stl", "--bed=44x44", "--strict"], "TOO LARGE"), ("pack3mf", ["base.stl", "lid.stl", "--out=new", "--bed=60x60"], "no room for all"),
+                                  ("pack3mf", ["base.stl", "--out=case.3mf"], "Choose another name"),
+                                  ("stl", ["base.stl", "--bed=infx220"], "invalid"),
+                                  *(("pack3mf", ["base.stl", "lid.stl", "--out=new", odd], "invalid") for odd in ("--gap=nan", "--gap=inf", "--gap=-50", "--gap=1e300", "--bed=infx220", "--bed=nanx220", "--bed=1e300x220", "--bed=0x220")),
+                                  *(("stl", [name], why) for name, why in (("tower.3mf", "more than 2000000 triangles"), ("hollow.3mf", "no whole surface"), ("ring.3mf", "made of itself"), ("plates.3mf", "wants 1001 parts"), ("packed.3mf", "no .3mf file is"))),
+                                  *((script, [name, more], why) for script, more in (("stl", "--strict"), ("pack3mf", "--out=new"), ("render", "--out=new"))
+                                    for name, why in (("open.stl", "NOT CLOSED: 3 edges"), ("turned.stl", "INSIDE OUT"), ("half.stl", "can't be read"), ("empty.stl", "can't be read"), ("entities.3mf", "a document type"), ("cut.3mf", "can't be read"),
+                                                      ("index.3mf", "can't be read"), ("none.stl", "No such file"), ("point.stl", "no whole surface"), ("far.stl", "1 km away")) if script != "render" or not why[1].isupper())):
+            with self.subTest(args, script=script):
+                code, said = self.script(script, *args)
+                self.assertEqual((code, why in said, "Traceback" in said), (2 if why == "invalid" else 1, True, False), said[-2000:])
+        self.assertEqual({p.name: p.read_bytes() for p in self.folder.iterdir()}, before)
+        with zipfile.ZipFile(self.folder / "two.3mf", "w") as z:                                           # its two models count together
+            z.writestr("3D/3dmodel.model", whole(text, group(2, 1)).replace('<component objectid', '<component xmlns:p="x" p:path="/3D/other.model" objectid'))
+            z.writestr("3D/other.model", text)
+        self.assertEqual(stl.parts(self.folder / "two.3mf")[0][1], stl.parts(self.folder / "case.3mf")[0][1])
+        with mock.patch.object(stl, "LARGEST", 2 * len(text)), self.assertRaisesRegex(SystemExit, "unpacks to more than"):
+            stl.parts(self.folder / "two.3mf")
+        for name in ("open.stl", "turned.stl"):
+            self.assertEqual((self.script("stl", name)[0], self.script("render", name, "--out=wrong.png")[0]), (0, 0))
+            self.assertIn(render.RED, b"".join(self.pixels("wrong.png")), name)
 
 
 class Verb(unittest.TestCase):

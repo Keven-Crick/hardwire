@@ -121,6 +121,7 @@ export class FlashPort extends Unit {
     const commandBits = this.field('USR_COMMAND_BITLEN');
     const isFlashOff = this.field('CS0_DIS');
     const twoBytes = this.field('WRSR_2B');
+    const { hasModeApart } = chip.map.flash; // the bits that some commands have behind the address are in another register
     const bytes = (isUsed, length) => (isUsed.value ? Math.min(ROOM, (length.value + 8) >> 3) : 0);
 
     // The unit knows some commands by itself. Address and length are in one register for them.
@@ -129,8 +130,9 @@ export class FlashPort extends Unit {
         const data = this.buffer.slice(0, bytes(sends, sent));
         const code = hasCommand.value ? command.value & (2 ** (commandBits.value + 1) - 1) : 0;
         if (isFlashOff.value) return this.buffer.set(psram ? psram.run(code, hasAddress.value ? regs[ADDR] : 0, data, bytes(reads, wanted)) : new Uint8Array(bytes(reads, wanted)));
+        const given = chip.map.flash.isLeft ? regs[ADDR] >>> (31 - addressBits.value) : regs[ADDR]; // in the first ESP32 it begins at the highest bit
         const missing = hasAddress.value ? 24 - (addressBits.value + 1) : 0; // bits of the address. Programs also send more, or its last byte as data
-        const address = missing > 0 ? data.slice(0, missing >> 3).reduce((sum, byte) => (sum << 8) | byte, regs[ADDR]) : regs[ADDR] >>> -missing;
+        const address = missing > 0 ? data.slice(0, missing >> 3).reduce((sum, byte) => (sum << 8) | byte, given) : given >>> (hasModeApart ? 0 : -missing);
         return this.buffer.set(memory.run(code & 255, address & 0xffffff, data.slice(Math.max(0, missing >> 3)), bytes(reads, wanted)));
       },
       FLASH_READ: (address, count) => this.buffer.set(memory.run(0x03, address, [], count)),

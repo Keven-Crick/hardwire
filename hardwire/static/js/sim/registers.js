@@ -3,6 +3,28 @@
 //
 // Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT
 
+// The files have two sources, which don't name everything alike: the ones of the older chips come from SVD files, those of the newer ones from C headers. Here
+// every chip gets the shorter names, without that of the unit, of the row or of the channel: FUNC#_OUT_SEL and OUT_SEL are the same, and so are CONF0_SYNC and
+// CONF0, or TX_START_CH0 and TX_START in a register of channel 0.
+const OWN = { SPI0: /^SPI_(MEM_)?/, SPI1: /^SPI_(MEM_)?/, SPI2: /^SPI_/, RMT: /^RMT_/, INTPRI: /^INTPRI_/ }; // in these units it is in front of some names
+const END = { DMA: /_INT_(RAW|ST|ENA|CLR)$/ }; // and in this one that of the register is behind those of the interrupts
+const ODD = { 'SIG#_IN_SEL': 'SEL', 'FUNC#_OUT_INV_SEL': 'INV_SEL', SLAVE_MODE: 'MODE' };
+class Names {
+  constructor(unit) {
+    this.unit = unit;
+  }
+
+  register(name) {
+    return name.replace(OWN[this.unit] ?? '', '').replace(/_SYNC$/, '');
+  }
+
+  field(name, register) {
+    const short = this.register(name);
+    const channel = register.match(/^CH\d/)?.[0];
+    return ODD[short] ?? short.replace(/^((FUNC|TIMER|CH)#|CH(?=_GAMMA)|T0(?=_(EN|INCREASE|AUTORELOAD|DIV|ALARM_EN|USE_XTAL)))_/, '').replace(/_(TIMER|CH)#/, '').replace(`_${channel}`, '').replace(END[this.unit] ?? '', '');
+  }
+}
+
 export class Registers {
   interrupts = {}; // name -> number
   blocks = {};
@@ -16,9 +38,9 @@ export class Registers {
     }
   }
 
-  // Also for units that the file doesn't have. registers: { NAME: offset } or as in the file.
+  // Also for what the file has left out: whole units, or single registers of one. registers: { NAME: offset } or as in the file.
   add(name, base, registers) {
-    this.blocks[name] = new Block(`${this.chip} ${name}`, Number(base), registers);
+    (this.blocks[name] ??= new Block(`${this.chip} ${name}`, Number(base))).add(registers);
   }
 }
 
@@ -28,17 +50,21 @@ class Block {
   #rows = {}; // name -> { at, count, step, first }. Most rows are only one register long
   #fields = {}; // 'FIELD' and 'REGISTER.FIELD' -> [register, lowest bit, how many]
 
-  constructor(name, base, registers) {
+  constructor(name, base) {
     this.name = name;
     this.base = base;
+  }
+
+  add(registers) {
+    const names = new Names(this.name.split(' ')[1]);
     for (const [full, about] of Object.entries(registers)) {
-      const register = full.replace(/^SPI_MEM_/, ''); // some chips have that in front of every name of the unit
+      const register = names.register(full);
       const { offset, row = [0, 1, 0], about: text = '', fields = {} } = typeof about === 'object' ? about : { offset: about };
       const [at, count, step] = [offset / 4, row[1], row[2] / 4];
       this.#rows[register] = { at, count, step, first: row[0] };
       const reset = Number(text.match(/After reset (0x[0-9a-f]+)/i)?.[1] ?? 0);
       if (reset) for (let n = 0; n < count; n++) this.resets.push([at + n * step, reset]);
-      for (const [field, [bits, meaning]] of Object.entries(fields)) this.#addField(register, field, bits, meaning);
+      for (const [field, [bits, meaning]] of Object.entries(fields)) this.#addField(register, names.field(field, register), bits, meaning);
     }
   }
 
@@ -60,6 +86,12 @@ class Block {
 
   has(name) {
     return name in this.#rows || name in this.#fields;
+  }
+
+  // The names of the fields that a register has.
+  fieldsOf(register) {
+    const start = `${register}.`;
+    return Object.keys(this.#fields).filter((name) => name.startsWith(start)).map((name) => name.slice(start.length));
   }
 
   // The number of a register. n: which one of its row.

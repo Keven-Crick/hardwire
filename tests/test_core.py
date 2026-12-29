@@ -37,7 +37,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hardwire import acp, adapters, bench, boards, chat, contract, enricher, outside, probe, programs, tool_router, updates      # noqa: E402
+from hardwire import acp, adapters, bench, boards, chat, contract, enricher, outside, probe, programs, tool_router, updates, verbs      # noqa: E402
 from hardwire.contract import Refused   # noqa: E402
 from hardwire.server import App         # noqa: E402
 from hardwire.store import Store        # noqa: E402
@@ -188,6 +188,8 @@ class Page:
             self.loaded = self.ask("GET", args["url"])[2]
         elif op == "serial_read":
             result = {"data": base64.b64encode(self.serial[args["since"]:]).decode(), "next": len(self.serial)}
+        elif op == "logic":
+            result = {"channels": args["channels"], "decode": args["decode"], "end_ns": args["window_ms"] * 1000000}
         elif op == "screenshot":
             result = {"png": base64.b64encode(b"\x89PNG\r\n\x1a\n picture").decode(), "w": 8, "h": 8}
         self.send("sim_reply", id=m["id"], result=result)
@@ -265,6 +267,11 @@ class Hardwire(unittest.TestCase):
         """-> (whether it failed, its content)"""
         r = self.mcp(session, "tools/call", {"name": name, "arguments": arguments})
         return r["isError"], json.loads(r["content"][-1]["text"]) if r["isError"] else r["content"]
+
+    def test_logic(self):
+        session = self.chat("sim:uno")
+        args = {"channels": ["A4", "A5"], "decode": "i2c", "window_ms": 20}
+        self.assertEqual(self.page.run("logic", args, session), {"channels": args["channels"], "decode": "i2c", "end_ns": 20000000})
 
     def test_a_turn(self):
         """The user asks, the model looks up the board, flashes it, reads its output, takes a picture and answers. Then Hardwire restarts and the chat goes on."""
@@ -408,6 +415,10 @@ class Hardwire(unittest.TestCase):
         self.assertIn("for a 0.6 mm nozzle and PETG", skill)
         self.assertIn("walls of 1.8 or 2.4 mm, which are whole lines. 0.45 mm of room on each side of a board, 0.3 for a lid that slides", skill)
         self.assertNotIn("{", re.sub(r'\{"[^)]*\)', "", skill))         # nothing is left open but the calls of run
+        for section in ("sculta", "build123d", "tolerances", "check-and-render"):
+            part = self.tool(id, "find", {"query": "skill:print3d-enclosure/" + section})[1][0]["text"]
+            self.assertTrue(part.startswith(skill.partition("\n")[2].partition("\n\nOpen the one")[0]), section)      # what this computer has and what the user prints with stands in each of them
+            self.assertNotRegex(part, r"\{[a-z]+\}")
         for wrong in ({"nozzle_mm": 0.5}, {"bed_mm": [250, 210]}, {"bed_mm": [250, 210, 1e9]}, {"filament": "Wood"}, {"tools": ["hammer"]}, {"printer": "A\nB"}, {"path": "/bin/sh"}):
             with self.subTest(wrong):
                 self.assertEqual(self.page.ask("PUT", "/api/settings", {"bench": wrong})[0], 400)
@@ -440,6 +451,34 @@ class Hardwire(unittest.TestCase):
         (self.tmp / "bin/prusa-slicer").unlink()
         self.assertEqual(start("win32"), {"orca": ["~/win/OrcaSlicer/orca-slicer.exe", "{}"], "bambu": ["~/local/Programs/Bambu Studio/bambu-studio.exe", "{}"], "prusa": ["~/win/Prusa3D/PrusaSlicer/prusa-slicer.exe", "{}"],
                                           "cura": ["~/win/UltiMaker Cura 5.14.1/UltiMaker-Cura.exe", "{}"]})
+
+        cad = lambda system: [line.replace(str(self.tmp), "~") for line in probe.cad(system)]       # what makes 3D parts
+        self.assertEqual([(len(cad(system)), "https://docs.astral.sh/uv/" in cad(system)[0]) for system in ("darwin", "linux", "win32")], [(2, True)] * 3)
+        for path in ("apps/OpenSCAD.app/x", "home/Applications/OpenSCAD-2021.01-x86_64.AppImage", "win/OpenSCAD (Nightly)/openscad.exe", "bin/uv", "bin/sculta-mcp"):
+            file(path)
+        for system, scad in (("darwin", "~/apps/OpenSCAD.app/Contents/MacOS/OpenSCAD"), ("linux", "~/home/Applications/OpenSCAD-2021.01-x86_64.AppImage"), ("win32", "~/win/OpenSCAD (Nightly)/openscad.exe")):
+            sculta, through_uv, *others = cad(system)
+            self.assertIn('find("sculta")', sculta)
+            self.assertIn('"~/bin/uv" run --python 3.13 --with build123d part.py', through_uv)
+            self.assertEqual(others, ['OpenSCAD is on this computer. In a terminal: "%s" -o part.stl part.scad' % scad])
+        (self.tmp / "bin/sculta-mcp").unlink()
+        file("bin/npx")
+        self.assertIn("npx -y sculta-3d", cad("linux")[-1])
+        file("bin/sculta-3d")
+        self.assertIn("~/bin/sculta-3d", cad("linux")[0])
+        file("home/.local/bin/sculta")
+        self.assertIn("~/home/.local/bin/sculta", cad("linux")[0])
+        self.assertNotIn('find("sculta")', cad("linux")[0])
+        file("local/sculta/bin/sculta-mcp")
+        self.assertIn('find("sculta")', cad("win32")[0])
+        with mock.patch.object(probe, "locate", lambda *names: "/usr/bin/python3" if "python3" in names else None), mock.patch.object(probe, "build123d", side_effect=AssertionError):
+            cad("darwin")                               # Apple's python3 isn't started, because it could open a window
+        for name, code, says in (("python3", 1, "build123d needs only uv, which is on this computer"), ("python", 0, 'build123d 0.15.0 is on this computer. In a terminal: "~/bin/python" part.py')):      # one doesn't have it, the other does
+            made = self.tmp / "bin" / name
+            made.write_text("#!/bin/sh\necho 0.15.0\nexit %d\n" % code)
+            made.chmod(0o755)
+            self.assertTrue(cad("linux")[1].startswith(says), cad("linux"))
+            made.unlink()
 
     @unittest.skipIf(os.name == "nt", "needs a program that is a script")
     def test_a_case_goes_to_the_slicer(self):
@@ -958,6 +997,23 @@ os.execv(sys.argv[2], sys.argv[2:])"""
         self.end()
         self.assertEqual(alive(), [])
         self.start()
+
+    @unittest.skipUnless(os.name != "nt" and probe.locate("sculta-mcp"), "needs Sculta and symlinks")
+    def test_sculta_live(self):
+        from hardwire.sculta import CASE
+        session = self.chat()
+        self.tool(session, "find", {"query": "sculta"})
+        args = json.loads(CASE)
+        failed, answer = self.tool(session, "run", {"name": "sculta:eval", "arguments": args})
+        self.assertFalse(failed, answer)
+        self.assertIn("WT=ok", answer[-1]["text"])
+        self.assertEqual(answer[0]["type"], "image")
+        (self.project / "outside").symlink_to(self.tmp, target_is_directory=True)
+        for path in ("../other.stl", str(self.tmp / "other.stl"), "outside/other.stl"):
+            failed, answer = self.tool(session, "run", {"name": "sculta:eval", "arguments": {**args, "out": [path]}})
+            self.assertTrue(failed)
+            self.assertEqual(answer["error"]["code"], "sculta_failed")
+            self.assertFalse((self.tmp / "other.stl").exists())
 
     @unittest.skipIf(os.name == "nt", "needs a program that is a script")
     def test_sculta(self):
@@ -1541,9 +1597,13 @@ print("Sketch uses 14774 bytes (45%%) of program storage space.")
         self.assertIn("INSIDE OUT", look("turned.stl", (ends, [face[::-1] for face in faces]))[1])
         self.assertIn("NOT ONE BODY: 18 edges", look("twice.stl", (ends, faces), (ends, faces))[1])
         self.assertIn("200 mm2 hang out by more than 45 degrees, the lowest at z = 9.00", look("plate.stl", (ends, faces), (plate, faces))[2])
+        refused = self.page.run("script", {"name": "print3d-enclosure/stl.py", "args": ["box.stl", "open.stl", "--strict"]}, id)
+        self.assertEqual((refused["code"], refused["message"]), ("script_failed", "Not ready to print: open.stl"))
+        failed, answer = self.tool(id, "run", {"name": "script", "arguments": {"name": "print3d-enclosure/render.py", "args": ["box.stl", "--out=box.png"]}})        # an agent sees what it draws
+        self.assertEqual((failed, [c["type"] for c in answer], base64.b64decode(answer[0].get("data", ""))), (False, ["image", "text"], (self.project / "box.png").read_bytes()))
 
     def test_scripts_stay_in_the_folder(self):
-        """The script of a skill writes only into the folder of the chat. Of an attached file it gets a copy."""
+        """The script of a skill writes only into the folder of the chat, and only from there a picture comes back. Of an attached file it gets a copy."""
         id = self.chat()
         (self.project / "tiny.svd").write_text("<device><name>T</name><peripherals><peripheral><name>A</name><baseAddress>0x0</baseAddress><registers><register>"
                                                "<name>R</name><addressOffset>0x0</addressOffset></register></registers></peripheral></peripherals></device>")
@@ -1558,6 +1618,25 @@ print("Sketch uses 14774 bytes (45%%) of program storage space.")
         self.assertEqual(kept.read_bytes(), made)
         self.assertEqual(self.page.run("script", {"name": "bare-metal/elf.py", "args": ["$(touch pwned)", "; touch pwned"]}, id)["code"], "script_failed")
         self.assertEqual([p for top in (self.tmp, pathlib.Path.cwd()) for p in top.rglob("pwned*")], [])
+
+        drawing, secret, late = lambda i: b"\x89PNG\r\n\x1a\n%d" % i, self.tmp / "secret.png", self.project / "late.png"
+        files = {"fake.png": b"not a picture", "large.png": drawing(0).ljust(verbs.PICTURE + 1), **{"%d.png" % i: drawing(i) for i in range(10)}}
+        for name, data in files.items():
+            (self.project / name).write_bytes(data)
+        secret.write_bytes(drawing(99))
+        photo = self.app.media.add(drawing(98), "photo.png")
+        seen = lambda *args: [self.app.media.find(i)["path"].read_bytes() for i in self.page.run("script", {"name": "bare-metal/tools.py", "args": args}, id).get("pictures", [])]
+        for word in ("x=%s" % secret, "x=../secret.png", "--out=a=%s" % secret, "../secret.png", str(secret), "fake.png", "large.png", str(photo["path"]), "/api/attachments/" + photo["id"]):
+            with self.subTest(word):
+                self.assertEqual(seen(word), [])                # this script takes any word, and draws nothing
+        with contextlib.suppress(OSError):              # Windows may not allow it
+            (self.project / "link.png").symlink_to(secret)
+            self.assertEqual([seen(word) for word in ("x=link.png", "link.png")], [[], []])
+            with mock.patch.object(adapters, "run", lambda *_, **__: late.symlink_to(secret) or []):       # a link takes the place of the picture while the script runs
+                self.assertEqual(seen("--out=late.png"), [])
+            self.assertTrue(late.is_symlink())
+        with mock.patch.object(adapters, "run", lambda *_, **__: []):         # each comes once and in order, but not more than eight
+            self.assertEqual(seen("--out=0.png", "0.png", "./0.png", *("%d.png" % i for i in range(10))), [drawing(i) for i in range(8)])
 
 
 if __name__ == "__main__":

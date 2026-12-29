@@ -8,8 +8,8 @@ const GND = { line: false, out: false };
 const OPEN = { line: null, out: null };
 
 // Why a program stops that switches on the radio of its board. It would wait for it forever.
-export const noRadio = (name) =>
-  `This program uses Wi-Fi or Bluetooth. The virtual ${name} has no radio, so it stops here. To test the rest, leave the radio out. To test the radio, take a real board.`;
+export const noRadio = (name, does = 'Wi-Fi or Bluetooth') =>
+  `This program uses ${does}. For that, the virtual ${name} has no radio, so it stops here. To test the rest, leave that out. To test the radio, take a real board.`;
 
 export class Board extends Buses {
   serialOut = [];

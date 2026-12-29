@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import contextlib
+import functools
 import glob
 import hashlib
 import os
@@ -68,6 +69,8 @@ SLICERS = {
     "cura": ("UltiMaker Cura", ["cura"], ["com.ultimaker.cura"], ["UltiMaker Cura", "Cura"], ["UltiMaker Cura*/UltiMaker-Cura.exe", "Ultimaker Cura*/Cura.exe"], None),
     "super": ("SuperSlicer", ["superslicer"], [], ["SuperSlicer"], ["SuperSlicer*/superslicer.exe"], PRUSA),
 }
+# the same for a program that makes 3D parts
+CAD = {"openscad": ("OpenSCAD", ["openscad"], ["org.openscad.OpenSCAD"], ["OpenSCAD"], ["OpenSCAD*/openscad.exe"], "-o part.stl part.scad")}
 APPS, FLATPAKS = ["/Applications/", "~/Applications/"], ["/var/lib/flatpak/app/", "~/.local/share/flatpak/app/"]
 PLATFORMIO = os.environ.get("PLATFORMIO_CORE_DIR") or os.path.expanduser("~/.platformio")
 ARDUINO = {"darwin": "~/Library/Arduino15", "win32": "~/AppData/Local/Arduino15"}.get(sys.platform, "~/.arduino15")
@@ -84,6 +87,9 @@ def locate(*names):
         found = shutil.which(name)
         if found:
             return found
+        if name in ("sculta", "sculta-mcp") and (local := os.environ.get("LOCALAPPDATA")):
+            if native := shutil.which(name, path=os.path.join(local, "sculta", "bin")):
+                return native
         for place in places:
             there = sorted(p for p in glob.glob(os.path.expanduser(place) + name + exe) if os.path.isfile(p) and os.access(p, os.X_OK))
             if there:
@@ -93,6 +99,46 @@ def locate(*names):
 
 def slicers(system=sys.platform):
     """The slicers on this computer -> [{id, name, path, start, cli}]. start: the command that opens a file, with {} in place of its path. cli: how to slice in a terminal, for an agent."""
+    return installed(SLICERS, system)
+
+
+def cad(system=sys.platform):
+    """What can make a part of any shape on this computer, and how -> a line about each, for an agent"""
+    python, uv = locate("python3", "python"), locate("uv")
+    if system == "darwin" and python == "/usr/bin/python3":        # Apple's own is too old for build123d, and without the developer tools it opens a window that offers them
+        python = None
+    if has := python and build123d(python):
+        first = 'build123d %s is on this computer. In a terminal: "%s" part.py' % (has, python)
+    else:
+        first = 'build123d needs only uv, which %s. In a terminal: "%s" run --python 3.13 --with build123d part.py. The first time this downloads the library, about 650 MB on the disk.' % (
+            "is on this computer" if uv else "installs without an administrator: https://docs.astral.sh/uv/", uv or "uv")
+    others = [first, *("%(name)s is on this computer. %(cli)s" % row for row in installed(CAD, system))]
+    cli, bridge = locate("sculta", "sculta-3d"), locate("sculta-mcp")
+    if cli or bridge:
+        how = ['Sculta:']
+        if bridge:
+            how.append('find("sculta") works without a terminal.')
+        if cli:
+            how.append('In a terminal: "%s" eval part.sculta -o part.stl' % cli)
+        return [" ".join(how), *others]
+    install = ("irm https://raw.githubusercontent.com/wrong-nebula/sculta/main/scripts/install.ps1 | iex" if system == "win32" else
+               "curl -fsSL https://raw.githubusercontent.com/wrong-nebula/sculta/main/scripts/install.sh | sh")
+    node = " Or with Node 18+: npx -y sculta-3d" if locate("npx") else ""
+    return [*others, "Sculta is optional. Ask before downloading. To install: " + install + node]
+
+
+@functools.cache
+def build123d(python):
+    """Its version, if this Python has it. It only looks, because to import it takes seconds."""
+    try:
+        ran = subprocess.run([python, "-c", "import importlib.metadata as m; print(m.version('build123d'))"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, env=programs.environment())
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return None if ran.returncode else ran.stdout.strip()
+
+
+def installed(table, system):
+    """The programs of a table like SLICERS that are on this computer, as slicers() gives them"""
     def version_in(path):
         """Many have it in the name of their file or folder, and 5.14.1 is newer than 5.9.0."""
         return [int(n) for n in (re.findall(r"\d+(?:\.\d+)+", path) or ["0"])[-1].split(".")]
@@ -107,10 +153,10 @@ def slicers(system=sys.platform):
         return max((p for p in files if p.lower().endswith(".appimage") and plain(p).startswith(plain(name)) and os.path.isfile(p) and os.access(p, os.X_OK)), key=version_in, default=None)
     local, rows = os.environ.get("LOCALAPPDATA"), []
     folders = [p + "/" for p in (os.environ.get("ProgramFiles"), local and local + "/Programs", local) if p]
-    for id, (name, commands, flatpaks, apps, installed, how) in SLICERS.items():
+    for id, (name, commands, flatpaks, apps, installers, how) in table.items():
         if path := system == "darwin" and newest(APPS, [app + ".app" for app in apps]):
             start, cli = ["open", "-a", path, "--", "{}"], '"%s/Contents/MacOS/%s"' % (path, pathlib.Path(path).stem)
-        elif path := locate(*commands) or (newest(folders, installed) if system == "win32" else appimage(name)):
+        elif path := locate(*commands) or (newest(folders, installers) if system == "win32" else appimage(name)):
             start, cli = [path, "{}"], '"%s"' % path
         elif path := system == "linux" and shutil.which("flatpak") and newest(FLATPAKS, flatpaks):
             path = os.path.basename(path)           # it sees only some folders of the user. What stands between @@ is passed in

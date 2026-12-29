@@ -907,3 +907,38 @@
     transform: translateX(260%);
   }
 }
+
+.sheet.logic {
+  --sheet-width: 1080px;
+  background: #000000;
+  border: 1px solid #34343a;
+  height: fit-content;
+  overflow: auto;
+  .logic-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px;
+  }
+  input, select, .logic-tools button {
+    font: inherit;
+    padding: 5px 9px;
+    color: inherit;
+    background: #000000;
+    border: 1px solid #39393e;
+    border-radius: 5px;
+  }
+  input[type='number'] { width: 90px; }
+  .logic-tools button:hover { border-color: #7adcca; }
+  .logic-tools button.arm { color: #63ebc2; }
+  canvas {
+    width: 100%;
+    display: block;
+    touch-action: none;
+    cursor: crosshair;
+    border-block: 1px solid #303037;
+  }
+  output { color: #d7d7e0; }
+  footer { padding: 0 12px 12px; color: #aaaab5; font: 12px monospace; }
+}

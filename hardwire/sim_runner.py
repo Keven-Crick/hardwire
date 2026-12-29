@@ -315,7 +315,9 @@ class Renode(Here):
 
 
 RUNNERS = {"browser": InPage, "qemu": Qemu, "renode": Renode}
-NOT_IN_PAGE = " It has no Wi-Fi and no Bluetooth: a program stops where it switches them on. Camera, displays on an RGB bus, touch pins, SD card on SDMMC and USB as a device are missing too, and a program that waits for one of them hangs or restarts."      # an ESP32
+NOT_IN_PAGE = (" Wi-Fi and ESP-NOW work inside the page, without the Internet. A program joins a network, or opens one, once the user has typed the same name and password into the panel "
+               "Virtual Wi-Fi on the Virtual Screen, so use test values and tell the user which. Bluetooth stops the program. Camera, displays on an RGB bus, touch pins, SD card on SDMMC and USB as "
+               "a device are missing, and a program that waits for one of them hangs or restarts.")     # an ESP32
 
 
 class Sims:

@@ -85,9 +85,9 @@ For any other board, look at its file in https://github.com/Keven-Crick/hardwire
 two parts of `fqbn`) and its index, and `flash` lists the programs that can write to it. If the user already works with PlatformIO, ESP-IDF or the
 Pico SDK, use that instead. Cores are large, up to several GB, so say so before you start.
 
-The virtual ESP32-S3 and C3 need nothing else. For the other virtual ESP32 boards get Espressif's build of QEMU:
-https://github.com/espressif/qemu/releases. Take the archive for this computer (`qemu-xtensa` for the ESP32, `qemu-riscv32` for C5, C6, C61, H2 and
-P4), unpack it, and put its `bin` folder on the `PATH`. The QEMU of a package manager doesn't have these chips.
+The virtual ESP32, S3 and C3 need nothing else. For the virtual ESP32-C5, C6, C61, H2 and P4 get Espressif's build of QEMU:
+https://github.com/espressif/qemu/releases. Take the archive `qemu-riscv32` for this computer, unpack it, and put its `bin` folder on the
+`PATH`. The QEMU of a package manager doesn't have these chips.
 
 **Only if the user wants to look into flash dumps, vendor libraries or programs:** REA, which needs Node.js 22.23.4 or later, 24.22.1 or later, or
 26.12.1 or later. With it, every agent in Hardwire can read any file of the user and start programs, so say that and ask first.
@@ -98,8 +98,13 @@ npm i -g rea-agents
 
 `hardwire --check` then shows REA and the decompilers that it can use. Everything but decompiling works without one.
 
-**Only if the user has a 3D printer or wants cases for their boards:** Sculta, which makes such parts. Its page says how to install it for this
-computer: https://github.com/wrong-nebula/sculta. `sculta-mcp` has to be on the `PATH`.
+**For a custom case:** offer [Sculta](https://github.com/wrong-nebula/sculta) first. Ask before installing or downloading anything. Its installer puts `sculta` and `sculta-mcp` in `~/.local/bin` or `%LOCALAPPDATA%\sculta\bin`. The second works even without a terminal.
+
+- Linux or macOS: `curl -fsSL https://raw.githubusercontent.com/wrong-nebula/sculta/main/scripts/install.sh | sh`
+- Windows PowerShell: `irm https://raw.githubusercontent.com/wrong-nebula/sculta/main/scripts/install.ps1 | iex`
+- Just the command line with Node 18+: `npx -y sculta-3d eval part.sculta -o part.stl`
+
+Or use build123d through uv or an installed OpenSCAD. The fitted box in the 3D view needs none of these.
 
 ## 5. Linux only: access to serial ports
 

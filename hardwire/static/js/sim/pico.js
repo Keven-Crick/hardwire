@@ -66,7 +66,10 @@ export class Pico extends Board {
       this.serialOut.push(byte);
       this.traffic.uart++;
     };
-    mcu.uart[0].onByte = print;
+    mcu.uart[0].onByte = byte => {
+      this.logic?.uart(this.pins.find(p => p.chip.functionSelect === 2 && this.number(p.name) % 4 === 0)?.name, byte, this.baud);
+      print(byte);
+    };
     this.plugIn(mcu.usbCtrl, print);
     this.serialAlarm = this.alarm(() => this.pumpSerial());
     mcu.i2c.forEach((unit, i) => this.startI2c(unit, this.i2cPorts[i]));
@@ -184,25 +187,38 @@ export class Pico extends Board {
       done = next;
       alarm.schedule((bits * (unit.sclLowPeriod + unit.sclHighPeriod) * 1e9) / this.mcu.clkSys);
     };
-    unit.onStart = () => after(1, () => unit.completeStart());
+    const trace = (value, ack) => {
+      if (!this.logic) return;
+      const index = this.mcu.i2c.indexOf(unit);
+      const end = parity => this.pins.find(p => p.chip.functionSelect === I2C && this.number(p.name) % 4 === index * 2 + parity)?.name;
+      this.logic.i2c(end(0), end(1), this.nanos, (unit.sclLowPeriod + unit.sclHighPeriod) * 1e9 / this.mcu.clkSys, value, ack);
+    };
+    unit.onStart = () => {
+      trace('start');
+      after(1, () => unit.completeStart());
+    };
     unit.onStop = () => {
+      trace('stop');
       port?.stop();
       port = null;
       after(1, () => unit.completeStop());
     };
     unit.onConnect = (address, mode) => {
       port = ports.find((p) => p.port.address === address && uses(p.pins, I2C))?.port ?? null;
+      trace((address << 1) | (mode === 1), !!port);
       port?.start(mode === 1);
       after(9, () => unit.completeConnect(!!port));
     };
     unit.onWriteByte = (byte) => {
+      trace(byte, !!port);
       port.write(byte);
       this.traffic.i2c++;
       after(9, () => unit.completeWrite(true));
     };
-    unit.onReadByte = () => {
+    unit.onReadByte = (ack) => {
       this.traffic.i2c++;
       const byte = port.read();
+      trace(byte, ack);
       after(9, () => unit.completeRead(byte));
     };
   }
@@ -219,6 +235,11 @@ export class Pico extends Board {
   startSpi(unit, ports) {
     let answer = 0;
     const alarm = this.alarm(() => unit.completeTransmit(answer));
+    const trace = (value, reply, bits) => {
+      const index = this.mcu.spi.indexOf(unit);
+      const end = role => this.pins.find(p => p.chip.functionSelect === SPI && ((this.number(p.name) >> 3) & 1) === index && this.number(p.name) % 4 === role)?.name;
+      this.logic.spi(end(2), end(3), end(0), unit.clockFrequency || 1e6, unit.spiMode, value, reply, bits);
+    };
     unit.onTransmit = (value) => {
       const bits = unit.dataBits;
       answer = 0;
@@ -227,12 +248,14 @@ export class Pico extends Board {
         const said = port.exchange(value, bits);
         if (answers && uses(answers, SPI)) answer |= said;
       }
+      if (this.logic) trace(value, answer, bits);
       this.traffic.spi++;
       alarm.schedule((bits * 1e9) / (unit.clockFrequency || 1e6));
     };
     unit.mayAnswer = () => ports.some(({ port, pins, answers }) => answers && port.speaks && uses(pins, SPI) && uses(answers, SPI));
     unit.onBlock = (bytes) => {
       for (const { port, pins } of ports) if (uses(pins, SPI)) port.block(bytes);
+      if (this.logic) trace(bytes);
       this.traffic.spi += bytes.length;
     };
   }

@@ -6,9 +6,12 @@ On your real board, or on a virtual one in the page. Free, open source, and on y
 <img src="docs/hardwire.png" width="100%" alt="Hardwire running locally: on the left, the chat where an agent plans, builds, and self-checks a thirsty-plant monitor from one sentence; on the right, the completed 3D circuit with a Seeed XIAO ESP32-S3, capacitive soil moisture sensor, round colour display, buzzer, push button, breadboard, and 17 wires.">
 
 - **Build from what you own.** Toss in your orders, receipts, spreadsheets and photos, and it knows what is in your drawers.
-- **No board needed.** Virtual Arduino, Pico and ESP32 boards run the same firmware image as the real ones, with displays, knobs, sensors and sound.
-- **Measure before you build.** While a virtual board runs, the 3D view shows the volts at a wire and the milliamps through an LED, and warns you if that is too much.
-- **All the way to the thing.** A build guide to print, a shopping list for what is missing, and a case that fits itself around the parts and opens in your slicer.
+- **No board needed.** Virtual Arduino, Pico and ESP32 boards run the same firmware image as the real ones, with displays, knobs, sensors and sound. Three kinds of ESP32
+  have Wi-Fi, too: inside the page, without a radio and without the Internet.
+- **Measure before you build.** While a virtual board runs, the 3D view shows the volts at a wire and the milliamps through an LED, and warns you if that is too much. A logic
+  analyzer reads I2C, SPI, serial and PWM from its pins.
+- **All the way to the thing.** A build guide to print, a schematic for KiCad, a shopping list for what is missing, and a case that fits itself around the parts and opens in your
+  slicer.
 - **Take over any time.** You see every step, and the buttons on the page do the same things by hand.
 
 **Hardwire is an alpha.** The [status table](docs/ARCHITECTURE.md#status) says what has been tried so far. Other things may break, and feedback is welcome so we
@@ -155,7 +158,8 @@ a Mac with Apple silicon, the compiler for the Uno, Nano and Mega also needs App
   enter under *My Bench*. No case has been printed yet, so measure your parts first.
 - **[REA](https://github.com/morluto/rea),** to take firmware apart: partitions, registers, symbols, and with a decompiler such as Ghidra also readable code. Install it
   with `npm i -g rea-agents`. Its tools can read any file that you can read, and you can turn it off in Settings.
-- **[Sculta](https://github.com/wrong-nebula/sculta),** for a case of any other shape. An agent designs it and shows it to you.
+- **For a stand, a wall mount or a custom case**, try [Sculta](https://github.com/wrong-nebula/sculta). It's a small download and `sculta-mcp` works even without a terminal.
+  With a terminal your agent can also use [build123d](https://github.com/gumyr/build123d) through uv or [OpenSCAD](https://openscad.org). For a fitted box, just open Enclosure in the 3D view. No install needed.
 
 `hardwire --check` shows what is there and how to get what is missing.
 
@@ -168,9 +172,10 @@ API key is your choice under that provider's terms.
 |---|---|---|
 | Arduino Uno, Nano, Mega | yes | in the page, with screens, buttons, LEDs and sensors |
 | Raspberry Pi Pico, Pico 2, Pico W, Pico 2 W; XIAO RP2040 and RP2350, Waveshare RP2040-Zero, Adafruit Feather RP2040 | yes | in the page, with screens, buttons, LEDs, sensors, loudspeaker and microphone; no Wi-Fi and no Bluetooth |
-| ESP32-S3, C3 | yes | in the page, with screens, buttons, LEDs, sensors, loudspeaker and microphone; no Wi-Fi and no Bluetooth |
+| ESP32-S3, C3 | yes | in the page, with screens, buttons, LEDs, sensors, loudspeaker, microphone and [Wi-Fi inside the page](#wi-fi-a-logic-analyzer-and-kicad); no Bluetooth |
+| ESP32 | yes | in the page, with screens, buttons, LEDs, sensors and Wi-Fi inside the page; no sound and no Bluetooth |
 | XIAO CH32X035 | yes | in the page, with screens, buttons, LEDs and sensors; no USB, so its serial port is the one on D6 and D7 |
-| ESP32, C5, C6, C61, H2, P4 | yes | processor and serial output, with [QEMU](https://github.com/espressif/qemu/releases) |
+| ESP32-C5, C6, C61, H2, P4 | yes | processor and serial output, with [QEMU](https://github.com/espressif/qemu/releases) |
 | STM32F4 Discovery | yes | processor and serial output, with [Renode](https://renode.io) |
 | ESP32-S2, S31, C2, H4, ESP8266, Leonardo, Nano Every, SAMD21, Uno R4, STM32F1, F4, G4, L4, H7 and WB07, micro:bit V2, nRF52840, nRF5340, nRF54L15, Teensy 3 and 4, CH32V | yes | no |
 | ATtiny85 (Digispark) | to build for; it is flashed from a terminal | no |
@@ -185,6 +190,19 @@ Waveshare's S3 with the 1.8 inch AMOLED.
 **A finished program?** Drop its file on *Virtual Screen*, and it runs there: a `.hex`, `.uf2` or `.bin`, or the `.elf` of an Arduino or Pico project.
 
 **Another chip or board?** Add a JSON file: see [Boards](docs/ARCHITECTURE.md#boards).
+
+## Wi-Fi, a logic analyzer and KiCad
+
+**Wi-Fi without a radio.** Open *Virtual Wi-Fi / Web Page* at the bottom right of the Virtual Screen, on an ESP32, S3 or C3. Type the name and the password of the network that are in your
+program, and press *Apply*. The board starts again and joins a network that exists only in the page, with an address, DNS and the time. *GET :80* shows the web page that your
+program serves. For a network that your program opens itself, choose *SoftAP*. ESP-NOW works, too, with a partner that sends back what it gets. There is no Internet in there, so
+make up a name and a password for the test.
+
+**A logic analyzer.** *Logic*, above a virtual board, records up to eight pins for up to two seconds, and reads I2C, SPI, serial or PWM from them. Zoom in, measure the time between two
+clicks, and save it all as a `.vcd` file for a waveform viewer. Your agent can use it, too, for example to find out whether a sensor answers.
+
+**KiCad.** *Export KiCad* in the Build Guide saves your wiring as a schematic for KiCad 8 or 9, or as a netlist. It is a start for a circuit board of your own, not a finished one:
+[docs/KICAD.md](docs/KICAD.md) says what to check first.
 
 ## Local-first & safety
 

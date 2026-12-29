@@ -36,8 +36,7 @@
     "GPIO0, 3, 45 and 46 are read when the chip starts. Parts that pull on them can stop it from starting.",
     "GPIO19 and 20 are the USB port. A program that uses them as pins cuts the connection.",
     "ADC2 (GPIO11 to 20) doesn't work well while Wi-Fi is on. Use GPIO1 to 10.",
-    "In an Arduino sketch for the general ESP32-S3, Serial prints to GPIO43 and 44. To print over the chip's own USB port, use HWCDCSerial instead of Serial.",
-    "ESP32Servo moves nothing on a virtual S3 with version 3 of Arduino's ESP32 core: it then needs the unit MCPWM, which is missing there. With version 4 it works. ledcAttach(pin, 50, 14) and ledcWrite move a servo with both, on a virtual and on a real one."
+    "In an Arduino sketch for the general ESP32-S3, Serial prints to GPIO43 and 44. To print over the chip's own USB port, use HWCDCSerial instead of Serial."
   ],
   "sources": ["https://documentation.espressif.com/esp32-s3_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32", "https://github.com/espressif/usb-pids"],
   "boards": [
@@ -297,7 +296,7 @@
         "The screen stays dark until GPIO36 is low. Then set GPIO21 low for 20 ms and high again, and start its bus with Wire.begin(17, 18). Its address is 0x3C.",
         "In RadioLib: SX1262 radio = new Module(8, 14, 12, 13). Before begin(), radio.tcxoVoltage = RadioLibTCXOVoltage_t::Voltage1V8; up to version 7 that voltage is an argument of begin(). After it, radio.setDio2AsRfSwitch(true).",
         "GPIO1 shows the battery's voltage divided by 4.9, but only while GPIO37 switches it on. Whether that is low or high depends on the version: read GPIO37 as an input first, then set it the other way round.",
-        "The virtual one has no radio: in RadioLib, begin() gives -2 there after a few seconds."
+        "The virtual one has no LoRa radio: in RadioLib, begin() gives -2 there after a few seconds."
       ],
       "sources": ["https://heltec.org/project/wifi-lora-32-v3/", "https://resource.heltec.cn/download/WiFi_LoRa_32_V3", "https://github.com/meshtastic/firmware/tree/master/variants/esp32s3/heltec_v3"]
     },

@@ -22,7 +22,8 @@ const ACES_FILMIC = 4; // our build of three.js has this tone mapping, and shado
 const PLAIN_DEPTH = 0;
 const LAMP = 0.2; // how large the soft box is for its distance
 const EXPOSURES = 16; // of a still view
-const PATIENCE = 1500; // ms: a slow computer makes fewer of them
+const SLOW = 150; // ms for a picture. After two in a row that took longer, a still view is exposed only once, and one that moves gets fewer pixels
+const ROUGH = 0.5; // of the pixels along each side
 const LENS = 0.8; // mm: its radius close up, where it blurs the background. From afar it is nearly closed, so that everything can be read
 const VIEWS = { angle: new Vector3(-0.16, 1.12, 0.72).normalize(), top: new Vector3(0, 1, 0.0001).normalize() };
 const CASE_VIEWS = { translucent: new Vector3(-0.42, 0.8, 0.86).normalize(), solid: new Vector3(-0.42, 0.8, 0.86).normalize(), exploded: new Vector3(-0.7, 0.34, 0.92).normalize() };
@@ -56,6 +57,10 @@ export class Desk {
   selected = null;
   visible = false;
   touched = false; // has the user moved the camera
+  share = 1; // of the pixels along each side that the picture has now
+  drawn = 0; // when the last picture was, if the next one follows at once
+  late = 2; // how many pictures in a row took too long. It begins as if two had, so that a slow computer shows the first one sooner
+  moves = false; // has the camera moved since the last picture
   exposed = -1; // how often the picture on the screen was exposed. The first time doesn't count: as long as something moves, nobody needs to keep it
   motions = []; // what is moving: { step, long, wait, from }
   casing = 'off'; // off, or how the case looks: translucent, solid or exploded
@@ -194,7 +199,10 @@ export class Desk {
     this.camera.position.copy(VIEWS.angle).multiplyScalar(400);
     this.controls = new OrbitControls(this.camera, this.canvas);
     Object.assign(this.controls, { enableDamping: !still.matches, dampingFactor: 0.14, maxPolarAngle: 1.5, minDistance: 50, maxDistance: 3000, screenSpacePanning: false, zoomToCursor: true });
-    this.controls.addEventListener('change', () => this.draw());
+    this.controls.addEventListener('change', () => {
+      this.moves = true;
+      this.draw();
+    });
     this.controls.addEventListener('start', () => {
       this.touched = true;
       this.flight = null;
@@ -242,10 +250,10 @@ export class Desk {
   coat(color, state = '', isGuide = false) {
     if (isGuide) return (this.coats[`${color}${state} guide`] ??= new MeshBasicMaterial({ color: color === 'black' ? '#9aa0ab' : WIRE_COLORS[color], transparent: true, opacity: { '': 0.7, dim: 0.16 }[state] ?? 1, depthTest: false, depthWrite: false, toneMapped: false }));
     return (this.coats[color + state] ??= {
-      '': () => new Surface({ vertexColors: false, color: WIRE_COLORS[color], roughness: 0.38 }),
-      dim: () => new Surface({ vertexColors: false, color: WIRE_COLORS[color], roughness: 0.38, transparent: true, opacity: 0.16, depthWrite: false }),
-      lit: () => new Surface({ vertexColors: false, color: WIRE_COLORS[color], roughness: 0.38, emissive: color === 'black' ? '#6a6e78' : WIRE_COLORS[color], emissiveIntensity: 0.75 }),
-      live: () => new Surface({ vertexColors: false, color: WIRE_COLORS[color], roughness: 0.38, emissive: WIRE_COLORS[color], emissiveIntensity: 0.42 }),
+      '': () => new Surface({ color: WIRE_COLORS[color], roughness: 0.38 }),
+      dim: () => new Surface({ color: WIRE_COLORS[color], roughness: 0.38, transparent: true, opacity: 0.16, depthWrite: false }),
+      lit: () => new Surface({ color: WIRE_COLORS[color], roughness: 0.38, emissive: color === 'black' ? '#6a6e78' : WIRE_COLORS[color], emissiveIntensity: 0.75 }),
+      live: () => new Surface({ color: WIRE_COLORS[color], roughness: 0.38, emissive: WIRE_COLORS[color], emissiveIntensity: 0.42 }),
     }[state]());
   }
 
@@ -907,13 +915,18 @@ export class Desk {
     this.tellMoment(live);
     this.wasLive = !!live;
     if (live || this.flight || this.motions.length) this.wake();
-    if (this.stale) {
-      this.exposed = -1;
-      this.since = now;
-    }
+    // Each picture waits for the one before, so the time between two tells how long one takes, or at most would take with all its pixels.
+    if (this.drawn) this.late = (now - this.drawn) / this.share ** 2 > SLOW ? this.late + 1 : 0;
+    this.drawn = 0;
+    const slow = this.late > 1;
+    if (this.stale) this.exposed = -1;
     this.stale = false;
-    if (this.exposed === EXPOSURES || now - this.since > PATIENCE) return;
+    if (slow ? this.exposed >= 0 && this.share === 1 : this.exposed === EXPOSURES) return;
+    const share = slow && (this.moves || this.motions.length) ? ROUGH : 1;
+    this.moves = false;
+    if (share !== this.share) this.sharpen(share);
     this.expose();
+    this.drawn = now;
     this.wake();
     if (this.exposed > 0) return; // nothing has moved
     for (const { at, element } of this.marks) this.pin(element, at);
@@ -979,10 +992,7 @@ export class Desk {
     const first = !this.wide;
     if (w !== this.wide || height !== this.high || devicePixelRatio !== this.ratio) {
       [this.wide, this.high, this.ratio] = [w, height, devicePixelRatio];
-      this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
-      this.renderer.setSize(w, height, false);
-      this.film.material.map.dispose();
-      this.film.material.map = filmFor(this.canvas);
+      this.sharpen(this.share);
       this.camera.aspect = w / height;
       this.camera.updateProjectionMatrix();
       if (this.plan && (first || !this.touched)) {
@@ -991,6 +1001,16 @@ export class Desk {
       }
     }
     this.draw();
+  }
+
+  // Makes the picture as large as its pane, with that share of the pixels along each side
+  sharpen(share) {
+    const { renderer, film, wide, high } = this;
+    this.share = share;
+    renderer.setPixelRatio(share * Math.min(2, devicePixelRatio));
+    renderer.setSize(wide, high, false);
+    film.material.map.dispose();
+    film.material.map = filmFor(this.canvas);
   }
 
   // [x, y] of a place in the picture, in pixels
@@ -2239,7 +2259,7 @@ function makeGround() {
     ctx.fillStyle = fade;
     ctx.fillRect(0, 0, 256, 256);
   });
-  const mesh = new Mesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new Surface({ map, alphaMap, transparent: true, roughness: 0.92, depthWrite: false, vertexColors: false }));
+  const mesh = new Mesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new Surface({ map, alphaMap, transparent: true, roughness: 0.92, depthWrite: false }));
   mesh.receiveShadow = true;
   mesh.renderOrder = -1;
   return mesh;

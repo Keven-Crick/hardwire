@@ -419,6 +419,42 @@ const registers = file(BENCHES.uno.engine.registers);
   console.log(`ok   ESP32-S3: LEDC gives an LED ${branches.led.i_ma.toFixed(2)} of ${full.toFixed(2)} mA, and a filter makes ${nodes['mcu:GPIO2'].v.toFixed(3)} V of it`);
 }
 
+// The same chips with digitalWrite(): such a pin only gets a new level, and its circuit has to hear of that. And with analogRead() of a capacitor that fills, which gives the voltage of that
+// moment, not the one when somebody last looked. out: a pin that no face uses. adc: an analog input of unit 1 without a pull-up, and its channel
+for (const [id, out, [adc, channel]] of [['esp32-c3-devkitm-1', 8, [2, 2]], ['esp32-s3-devkitc-1', 38, [1, 0]], ['esp32-devkitc', 26, [35, 7]]]) {
+  const { engine, demos: [face] } = BENCHES[id];
+  const parts = [{ id: 'mcu', type: id }, { id: 'r', type: 'resistor', value: '220' }, { id: 'led', type: 'led', color: 'red' }, { id: 'f', type: 'resistor', value: '10k' }, { id: 'c', type: 'capacitor', value: '10uF' }];
+  const plan = { schema, parts, wires: wires(`mcu:GPIO${out} r:1`, 'r:2 led:A', 'led:C mcu:GND', `mcu:GPIO${out} f:1`, 'f:2 c:+', 'c:- mcu:GND', `c:+ mcu:GPIO${adc}`) };
+  const board = new Esp32(BENCHES[id], readImage(face.name, file(face.url), BENCHES[id]), { wasm: file(engine.wasm), rom: file(engine.rom), registers: JSON.parse(file(engine.registers)) });
+  board.circuit = new LiveCircuit(circuitOf(plan, id), board);
+  const run = (ms) => board.run((board.nanos + ms * 1e6) / 1e9, Infinity);
+  const { GPIO: gpio } = board.unit;
+  const [bank, bit] = [out > 31 ? '1' : '', 1 << (out & 31)];
+  const write = (register, value) => board.debug({ action: 'write', address: gpio.block.base + gpio.block.at(register) * 4, value: value >>> 0 });
+  run(300);
+  gpio.mux.function[out].value = gpio.mux.matrix; // as gpio_config() does it
+  gpio.connect(out);
+  write(`ENABLE${bank}_W1TS`, bit);
+  const current_ = (level) => {
+    write(`OUT${bank}_${level ? 'W1TS' : 'W1TC'}`, bit);
+    board.circuit.look(board.nanos);
+    run(1000); // the capacitor is full or empty then
+    board.circuit.look(board.nanos);
+    run(1);
+    return board.circuit.look(board.nanos).branches.led.i_ma;
+  };
+  const [on, off] = [current_(true), current_(false)];
+  const full = current(3.3, 220 + 35, 1.8);
+  near(on, full, full * 0.01, `${id}: the LED on a pin that is high`);
+  near(off, 0, 0.01, `${id}: and on one that is low`);
+  write(`OUT${bank}_W1TS`, bit);
+  run(100); // about once 10k x 10uF
+  board.converters.read(1, channel, 3);
+  const top = 3.3 - (full / 1e3) * 35;
+  near(board.converters.volts.get(adc), top * (1 - Math.exp(-1)), 0.02, `${id}: what the ADC measures while the capacitor fills`);
+  console.log(`ok   ${BENCHES[id].name}: digitalWrite() gives an LED ${on.toFixed(2)} mA, and the ADC reads ${board.converters.volts.get(adc).toFixed(3)} V from a capacitor that fills`);
+}
+
 // A capacitor goes on filling while the chip starts over, and nobody looks at it. The pins of a Pico have a pull-down then, so it gets less and is faster. The program switches off that of
 // GP26, because it measures there.
 {

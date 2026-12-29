@@ -35,7 +35,7 @@ export class Case {
     this.halves = [this.#half(base, '#737983', down)];
     if (lid) this.halves.push(this.#half(lid, '#b2b6bf', above));
     if (screws) {
-      const [metal, bolt] = [this.#keep(new Surface({ color: '#d3d5d8', roughness: 0.26, metalness: 1, vertexColors: false })), this.#keep(boltOf(screws))];
+      const [metal, bolt] = [this.#keep(new Surface({ color: '#d3d5d8', roughness: 0.26, metalness: 1 })), this.#keep(boltOf(screws))];
       for (const [x, y] of screws.at) {
         const screw = new Mesh(bolt, metal);
         screw.castShadow = screw.receiveShadow = true;
@@ -63,7 +63,7 @@ export class Case {
   #half(mesh, color, lift) {
     const { surface, edges } = surfaceOf(mesh);
     const half = new Group();
-    const body = new Mesh(this.#keep(surface), this.#keep(new Surface({ color, roughness: 0.62, kind: 'PRINTED', vertexColors: false })));
+    const body = new Mesh(this.#keep(surface), this.#keep(new Surface({ color, roughness: 0.62, kind: 'PRINTED' })));
     const lines = new LineSegments(this.#keep(edges), this.#keep(new LineBasicMaterial({ color: '#e6e7ee', transparent: true, opacity: 0.34, depthWrite: false })));
     lines.raycast = () => {};
     body.receiveShadow = true;

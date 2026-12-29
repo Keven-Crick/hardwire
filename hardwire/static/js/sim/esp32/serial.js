@@ -69,6 +69,7 @@ export class Uart extends Unit {
   fifo = []; // received
   line = []; // on its way to the chip
   asked = 0; // when the program last looked how many bytes still wait
+  taken = 0; // how many bytes it has read
 
   constructor(chip, name) {
     super(chip, name);
@@ -79,10 +80,12 @@ export class Uart extends Unit {
     this.full = this.field('RXFIFO_FULL_THRHD');
     this.empty = this.field('TXFIFO_EMPTY_THRHD');
     this.listens = this.field('RX_TOUT_EN');
+    this.hearsItself = this.field('LOOPBACK');
     this.patience = this.field('RX_TOUT_THRHD');
     this.divider = this.field('CLKDIV.CLKDIV');
-    this.fraction = this.field('CLKDIV.FRAG');
-    this.clock = ['SCLK_SEL', 'SCLK_DIV_NUM', 'SCLK_DIV_A', 'SCLK_DIV_B'].map((field) => this.field(field));
+    this.fraction = this.field(this.has('CLKDIV.FRAG') ? 'CLKDIV.FRAG' : 'CLKDIV.CLKDIV_FRAG');
+    this.isFast = this.has('TICK_REF_ALWAYS_ON') ? this.field('TICK_REF_ALWAYS_ON') : null; // in chips where it can't choose anything else
+    if (this.has('SCLK_SEL')) this.clock = ['SCLK_SEL', 'SCLK_DIV_NUM', 'SCLK_DIV_A', 'SCLK_DIV_B'].map((field) => this.field(field));
 
     this.flags = new Flags(this, { always: () => (this.fifo.length >= this.full.value ? RX_FULL : 0) | (this.waiting() < this.few ? TX_EMPTY : 0), changed: () => this.progress() });
     this.drained = cpu.alarm(() => this.progress());
@@ -91,26 +94,37 @@ export class Uart extends Unit {
     this.on('FIFO', {
       write: (value) => {
         this.sent = Math.max(this.sent, cpu.now) + this.byte;
+        if (chip.logic && name === "UART0") {
+          const tx = chip.bench.same?.TX ?? (chip.pin.GPIO43 ? "GPIO43" : "GPIO21");
+          chip.logic.uart(tx, value & 255, this.baud, this.sent - this.byte);
+        }
         chip.prints(name, value & 255);
         this.flags.seen &= ~TX_DONE;
         if (this.flags.wanted & (TX_EMPTY | TX_DONE)) this.progress();
+        if (this.hearsItself.value && this.line.length < FIFO) this.receive([value & 255]);
       },
       read: () => {
+        if (this.fifo.length) this.taken++;
         const byte = this.fifo.shift() ?? 0;
         this.flags.update();
         return byte;
       },
     });
     const [received, waiting] = [this.field('RXFIFO_CNT'), this.field('TXFIFO_CNT')];
+    const sending = this.field('ST_UTX_OUT'); // a program only looks there to wait for the end
     this.on('STATUS', {
       read: () => {
         waiting.value = this.look();
         received.value = this.fifo.length;
+        if (sending.at === STATUS) sending.value = this.sent > cpu.now ? 1 : 0;
         return regs[STATUS];
       },
     });
-    const sending = this.field('ST_UTX_OUT'); // a program only looks there to wait for the end
-    this.on('FSM_STATUS', { read: () => (cpu.pass(this.sent), (sending.value = this.sent > cpu.now ? 1 : 0), regs[sending.at]) });
+    if (this.has('MEM_RX_RD_ADDR')) { // where in its memory the next byte to read is, and the next one to come
+      const [first, next] = [this.field('MEM_RX_RD_ADDR'), this.field('MEM_RX_WR_ADDR')];
+      this.on('MEM_RX_STATUS', { read: () => ((first.value = this.taken % FIFO), (next.value = (this.taken + this.fifo.length) % FIFO), regs[first.at]) });
+    }
+    if (this.has('FSM_STATUS')) this.on('FSM_STATUS', { read: () => (cpu.pass(this.sent), (sending.value = this.sent > cpu.now ? 1 : 0), regs[sending.at]) });
     const [emptyRx, emptyTx] = [this.field('RXFIFO_RST'), this.field('TXFIFO_RST')];
     this.on('CONF0', {
       write: (value) => {
@@ -121,13 +135,19 @@ export class Uart extends Unit {
       },
     });
     this.on('CONF1', { write: (value) => ((regs[CONF1] = value), this.progress()) });
-    const update = this.field('REG_UPDATE'); // it goes back to 0 once the unit has taken over the new settings
-    cpu.hook(update.at, { write: (value) => (regs[update.at] = value & ~update.bits) });
+    if (this.has('REG_UPDATE')) {
+      const update = this.field('REG_UPDATE'); // it goes back to 0 once the unit has taken over the new settings
+      cpu.hook(update.at, { write: (value) => (regs[update.at] = value & ~update.bits) });
+    }
   }
 
   get baud() {
-    const [source, whole, a, b] = this.clock.map((field) => field.value);
-    const hz = this.chip.clocks.uart[source] / (whole + 1 + (a ? b / a : 0));
+    let hz = this.chip.unit.PCR?.hz(`${this.name}_SCLK_CONF`);
+    if (this.isFast) hz = this.isFast.value ? this.chip.clocks.apb : 1e6;
+    else if (!hz) {
+      const [source, whole, a, b] = this.clock.map((field) => field.value);
+      hz = this.chip.clocks.uart[source] / (whole + 1 + (a ? b / a : 0));
+    }
     return hz / Math.max(1, this.divider.value + this.fraction.value / 16);
   }
 
@@ -136,7 +156,7 @@ export class Uart extends Unit {
     return 1e10 / this.baud;
   }
 
-  // With fewer bytes than this left to send, the unit interrupts. Arduino leaves the register at 0: then it interrupts when none is left.
+  // With fewer bytes than this left to send, the unit interrupts. The boot ROM of the first ESP32 leaves the register at 0, and Arduino does too: then it interrupts when none is left.
   get few() {
     return Math.max(1, this.empty.value);
   }
@@ -166,8 +186,8 @@ export class Uart extends Unit {
   }
 
   receive(bytes) {
-    const { RTC_CNTL: rtc } = this.chip.unit;
-    if (rtc.asleep) return rtc.hears(this.number); // nobody listens while the chip sleeps, but it may wake it
+    const { rtc } = this.chip;
+    if (rtc.asleep) return rtc.hears?.(this.number); // nobody listens while the chip sleeps, but it may wake it
     if (!this.line.length) this.cpu.set(this.arrival, this.cpu.now + this.byte);
     this.line.push(...bytes);
   }
