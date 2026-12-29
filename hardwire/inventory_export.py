@@ -121,8 +121,13 @@ def numbers_of(row, is_list):
 def to_markdown(title, note, about, rows, pictures, is_list):
     def text(s):
         return re.sub(r"([\\|\[`])", r"\\\1", " ".join(str(s).split())).replace("<", "&lt;")
+    def paragraph(s):
+        out = text(s)
+        out = re.sub(r"^([#>\-+])", r"\\\1", out)
+        return re.sub(r"^(\d+)([.)])(?=\s|$)", r"\1\\\2", out)
     heads = ["Need", "Have", "Missing"] if is_list else ["Qty"]
-    lines = ["# " + text(title), "", text(note), *(["", about.replace("<", "&lt;")] if about else []), ""]
+    about = paragraph(about)
+    lines = ["# " + text(title), "", text(note), *(["", about] if about else []), ""]
     lines += ["| %sPart | %s | Details | Links |" % ("| " if pictures else "", " | ".join(heads)), "|%s---|%s---|---|" % ("---|" if pictures else "", "---:|" * len(heads))]
     for row in rows:
         picture = pictures.get(row["id"])
