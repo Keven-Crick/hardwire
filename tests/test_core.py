@@ -1355,6 +1355,33 @@ chip.write_bytes(data)
         self.assertEqual(self.page.run("flash", {"path": "all.bin"}, id).get("with"), "STM32_Programmer_CLI")
         self.assertEqual(chip.read_bytes(), before)
         self.assertEqual(self.page.run("reset", {}, id).get("into"), "app")
+        # with probe-rs installed alongside STM32CubeProgrammer, explicit "with" picks probe-rs for flash, erase and reset
+        seen = self.tmp / "probe_rs.log"
+        (bin / "probe-rs").write_text("""#!%s
+import pathlib, sys
+args = sys.argv[1:]
+if args == ["--version"]:
+    sys.exit(print("probe-rs 0.32.0"))
+with pathlib.Path(%r).open("a") as f:
+    f.write(" ".join(args) + "\\n")
+""" % (sys.executable, str(seen)))
+        (bin / "probe-rs").chmod(0o755)
+        self.app.devices.tools(again=True)
+        self.assertEqual(self.page.run("flash", {"path": "all.bin"}, id).get("with"), "STM32_Programmer_CLI")
+        self.assertEqual(self.page.run("flash", {"path": "all.bin", "with": "probe-rs"}, id).get("with"), "probe-rs")
+        self.assertEqual(self.page.run("erase", {"device": device, "with": "probe-rs"}, id).get("with"), "probe-rs")
+        self.assertEqual(self.page.run("reset", {"with": "probe-rs"}, id).get("with"), "probe-rs")
+        lines = seen.read_text().splitlines()
+        self.assertTrue(any(l.startswith("download --chip STM32WB07CC --binary-format bin --base-address 0x10040000 ") for l in lines), lines)
+        self.assertIn("erase --chip STM32WB07CC", lines)
+        self.assertGreaterEqual(lines.count("reset --chip STM32WB07CC"), 2)
+        for verb, args, code in (("dump", {"path": "other.bin", "with": "probe-rs"}, "not_possible"),
+                                 ("flash", {"path": "all.bin", "with": "esptool"}, "not_possible"),
+                                 ("flash", {"path": "all.bin", "with": "st-flash"}, "tool_missing")):
+            out = self.page.run(verb, args, id)
+            self.assertEqual(out.get("code"), code, (verb, args, out))
+        sim_id = self.chat("sim:uno")
+        self.assertEqual(self.page.run("reset", {"with": "probe-rs"}, sim_id).get("code"), "not_possible")
 
     @unittest.skipIf(os.name == "nt", "needs a program that is a script")
     def test_from_source_to_board(self):

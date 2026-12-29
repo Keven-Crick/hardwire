@@ -601,6 +601,12 @@ def fits(how, row, board):
 def choose(call, board, row, able):
     """able: names of the programs that can do it -> (the first entry of the board's flash list that fits and is installed, its program)"""
     possible = [m for m in board["flash"] if m["with"] in able]
+    wanted = call.args.get("with")
+    if wanted:
+        selected = [m for m in possible if m["with"] == wanted]
+        if not selected:
+            raise Refused("not_possible", "%s can't do that for %s. Programs that can do it: %s." % (wanted, board["name"], ", ".join(m["with"] for m in possible) or "none"), 409)
+        possible = selected
     ways = [m for m in possible if fits(m, row, board)]
     have = {t["name"]: t for t in call.app.devices.tools()}
     for m in ways:
@@ -659,7 +665,7 @@ def flash(call, board, row, image):
     try:
         row = listening(call, row, how)
     except Refused as e:                            # a computer without a desktop opens no drives. Then picotool, if the board has a second way
-        if e.error["code"] != "no_answer" or how["with"] != "uf2" or len(board["flash"]) == 1:
+        if e.error["code"] != "no_answer" or how["with"] != "uf2" or len(board["flash"]) == 1 or call.args.get("with"):
             raise
         try:
             row = call.app.devices.get(row["id"])

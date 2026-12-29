@@ -119,6 +119,8 @@ def flash(call):
     data = store.image(artifact["id"])              # these bytes, checked against their SHA-256, are the ones that get written
     adapters.check(data, artifact["format"], board, artifact["offset"])
     if device.startswith("sim:"):
+        if call.args.get("with"):
+            raise Refused("not_possible", "A virtual board uses its own simulator, not %s." % call.args["with"], 409)
         call.app.sims.get(call.chat, board).load(artifact)
         return {"device": device, "artifact": artifact, "with": board["sim"]["runner"], **more}
     with devices.use(device, "flash"):
@@ -189,20 +191,24 @@ def reset(call):
     if device.startswith("sim:"):
         if into != "app":
             raise Refused("not_possible", "A virtual board has no boot loader. Flash an image to it directly.")
+        if call.args.get("with"):
+            raise Refused("not_possible", "A virtual board uses its own simulator, not %s." % call.args["with"], 409)
         call.app.sims.get(call.chat, board_of(call, device)).reset()
         return {"device": device, "into": into}
-    board = board_of(call, device)
+    board, used = board_of(call, device), None
     with devices.use(device, "reset") as row:
         how = board.get("serial", {}).get("reset")
         if into == "bootloader":
+            if call.args.get("with"):
+                raise Refused("not_possible", "Restarting into the boot loader doesn't use %s." % call.args["with"], 409)
             devices.enter_bootloader(device)
-        elif how and row["port"] and row["mode"] != "probe":
+        elif not call.args.get("with") and how and row["port"] and row["mode"] != "probe":
             port = devices.open(device)
             port.looked = port.total
             port.restart(how)
         else:
-            adapters.other(call, board, row, adapters.RESET)
-    return {"device": device, "into": into}
+            used = adapters.other(call, board, row, adapters.RESET)
+    return {"device": device, "into": into, **({"with": used} if used else {})}
 
 
 def erase(call):

@@ -175,7 +175,7 @@
     "flash": {
       "hint": "put firmware on the board",
       "does": "Put a program on a real or virtual board and start it. Give the path of a project folder, which is built first as with build, or of an existing .bin, .hex, .uf2 or .elf, or the artifact of an earlier build. The image must fit the chip. Memory that the image leaves empty keeps what is in it, such as settings.",
-      "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string", "description": "device id, or sim:<board>; default: the board of this chat"}, "artifact": {"type": "string", "description": "artifact id from build"}, "path": {"type": "string", "description": "project folder or image file, relative to the folder of the chat, or the path of an attached image"}, "offset": {"type": "string", "pattern": "^0x[0-9a-fA-F]{1,8}$", "description": "only for a .bin; default: where the board starts"}}},
+      "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string", "description": "device id, or sim:<board>; default: the board of this chat"}, "artifact": {"type": "string", "description": "artifact id from build"}, "path": {"type": "string", "description": "project folder or image file, relative to the folder of the chat, or the path of an attached image"}, "offset": {"type": "string", "pattern": "^0x[0-9a-fA-F]{1,8}$", "description": "only for a .bin; default: where the board starts"}, "with": {"enum": ["esptool", "arduino-cli", "avrdude", "uf2", "picotool", "dfu-util", "st-flash", "probe-rs", "STM32_Programmer_CLI", "teensy_loader_cli", "wlink", "minichlink"], "description": "program to use, if the board has more than one; default: the first one that fits and is installed"}}},
       "returns": "{device, artifact, with}, and memory if it was built"
     },
     "monitor": {
@@ -187,18 +187,18 @@
     },
     "reset": {
       "does": "Restart the board, or restart it into its boot loader.",
-      "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string"}, "into": {"enum": ["app", "bootloader"], "description": "default app"}}},
-      "returns": "{device, into}"
+      "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string"}, "into": {"enum": ["app", "bootloader"], "description": "default app"}, "with": {"enum": ["esptool", "arduino-cli", "avrdude", "uf2", "picotool", "dfu-util", "st-flash", "probe-rs", "STM32_Programmer_CLI", "teensy_loader_cli", "wlink", "minichlink"], "description": "program to use, if the board has more than one; default: the first one that fits and is installed"}}},
+      "returns": "{device, into}, and with if a program did it"
     },
     "erase": {
       "does": "Erase the whole flash memory of the board, including stored settings. The user is asked first. Flashing doesn't need it.",
-      "arguments": {"type": "object", "required": ["device"], "additionalProperties": false, "properties": {"device": {"type": "string"}}},
+      "arguments": {"type": "object", "required": ["device"], "additionalProperties": false, "properties": {"device": {"type": "string"}, "with": {"enum": ["esptool", "arduino-cli", "avrdude", "uf2", "picotool", "dfu-util", "st-flash", "probe-rs", "STM32_Programmer_CLI", "teensy_loader_cli", "wlink", "minichlink"], "description": "program to use, if the board has more than one; default: the first one that fits and is installed"}}},
       "returns": "{device, with}"
     },
     "dump": {
       "hint": "copy the flash of a board into a file",
       "does": "Copy the flash memory of a real board into a new file, for example as a backup before you flash it for the first time. To put it back exactly as it was, erase the board first, then flash the file.",
-      "arguments": {"type": "object", "required": ["path"], "additionalProperties": false, "properties": {"device": {"type": "string"}, "path": {"type": "string", "pattern": "\\.(bin|hex|uf2)$", "description": "a new file, relative to the folder of the chat, with the ending of the images of this board: .bin, .hex or .uf2"}, "offset": {"type": "string", "pattern": "^0x[0-9a-fA-F]{1,8}$", "description": "address to start at; default: the start of the flash"}, "size": {"type": "integer", "minimum": 1, "description": "bytes; default: up to the end of the flash"}}},
+      "arguments": {"type": "object", "required": ["path"], "additionalProperties": false, "properties": {"device": {"type": "string"}, "path": {"type": "string", "pattern": "\\.(bin|hex|uf2)$", "description": "a new file, relative to the folder of the chat, with the ending of the images of this board: .bin, .hex or .uf2"}, "offset": {"type": "string", "pattern": "^0x[0-9a-fA-F]{1,8}$", "description": "address to start at; default: the start of the flash"}, "size": {"type": "integer", "minimum": 1, "description": "bytes; default: up to the end of the flash"}, "with": {"enum": ["esptool", "arduino-cli", "avrdude", "uf2", "picotool", "dfu-util", "st-flash", "probe-rs", "STM32_Programmer_CLI", "teensy_loader_cli", "wlink", "minichlink"], "description": "program to use, if the board has more than one; default: the first one that fits and is installed"}}},
       "returns": "{path, size, sha256, with}",
       "stoppable": true
     },
