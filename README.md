@@ -37,27 +37,27 @@ Try it with the pile of files in [examples/what-i-own](examples/what-i-own).
 
 > I keep forgetting to water my plant. Make me something cute that tells me when it's thirsty.
 
-That was all they got. This is what they built, in Hardwire's 3D view, with their firmware running on the displays:
+That was all they got. This is what they built, in Hardwire's 3D view:
 
 <img src="docs/hardwire.gif" width="100%" alt="Four small plant monitors in clear cases on a dark table, built by Codex, Claude, Antigravity and Grok Build from one sentence each. Their faces are happy, then all of them get thirsty.">
 
-Each agent chose its parts, planned the wires, wrote the program and tried it on a virtual XIAO ESP32-S3, in two and a half to seven minutes.
+Each agent chose its parts, planned the wires, wrote the program and tried it on a virtual XIAO ESP32-S3, all within minutes.
 
 ![Four displays side by side, each with a plant that needs water. GPT-6.2 Sol in Codex: a small potted sprout with drooping leaves, "I'm thirsty!" Claude Opus 5.6 in Claude: a flower pot with a sad face, a tear and brown leaves, "Water me!" Gemini 4 Neon in Antigravity: a round face in tears with a sprout on its head, "WATER ME!" Grok 4.7 in Grok Build: a flower pot with a sad face and drooping leaves under an amber sky, "thirsty!"](docs/four-plants.png)
 
-| | It built | When the soil gets dry | Ran on |
-|---|---|---|---|
-| **GPT-6.2 Sol,** in Codex | Sprout Scout, a potted sprout on a small colour display | Its leaves droop, and it says "I'm thirsty!" | a virtual and a real ESP32-S3 |
-| **Claude Opus 5.6,** in Claude | Plant buddy, a sprout on a round display. A button shows how much water is left | Its leaves turn brown, it sheds a tear, and it plays a sad little tune every two hours | a virtual and a real ESP32-S3 |
-| **Gemini 4 Neon,** in Antigravity | Sprout, a round face with a plant on its head. A button pets it | It cries "WATER ME!" and chirps every 15 seconds, until you pet it | a virtual and a real ESP32-S3 |
-| **Grok 4.7,** in Grok Build | Thirsty plant buddy, a flower pot with a face on a round display | Its leaves droop, the sky turns amber, and it chirps every seven seconds | a virtual ESP32-S3 |
+| | It built | When the soil gets dry |
+|---|---|---|
+| **GPT-6.2 Sol,** in Codex | Sprout Scout, a potted sprout on a small colour display | Its leaves droop, and it says "I'm thirsty!" |
+| **Claude Opus 5.6,** in Claude | Plant buddy, a sprout on a round display. A button shows how much water is left | Its leaves turn brown, it sheds a tear, and it plays a sad little tune every two hours |
+| **Gemini 4 Neon,** in Antigravity | Sprout, a round face with a plant on its head. A button pets it | It cries "WATER ME!" and chirps every 15 seconds, until you pet it |
+| **Grok 4.7,** in Grok Build | Thirsty plant buddy, a flower pot with a face on a round display | Its leaves droop, the sky turns amber, and it chirps every seven seconds |
 
 They look at what they make, too. Opus took a screenshot of its thirsty sprout and wrote: "The sad face works, but the wilted leaves look like a walnut. I'll make
 them hang properly." Grok saw that its frown "reads as a tiny smile", and redrew it.
 
 <img src="docs/walnut.png" width="500" alt="Two round displays with the same sad flower pot. On the left, its leaves are a brown lump that looks like a walnut. On the right, two brown leaves hang from a stem.">
 
-The programs, the wiring plans, the times and the mistakes are in [examples/thirsty-plant](examples/thirsty-plant). Nobody has put one into real soil yet. Be the first!
+All four programs and their wiring plans are in [examples/thirsty-plant](examples/thirsty-plant).
 
 ## Install
 
@@ -108,8 +108,8 @@ Read https://raw.githubusercontent.com/Keven-Crick/hardwire/main/SETUP_WITH_AGEN
 A sentence is enough, as you can see [above](#one-sentence-four-agents). For a start without any hardware there are [six small projects](examples/README.md), each with
 its sentence, its wiring plan and its program: a snake game, a Morse trainer, a drawing toy and more.
 
-For something bigger, look at [examples/pocket-synth](examples/pocket-synth). Codex made it from one request, in four and a half minutes: a synthesizer on a virtual
-Pico 2, with a knob, a button, the wave on a small display, and a case. You can hear it in the page.
+For something bigger, look at [examples/pocket-synth](examples/pocket-synth). Codex made it from one request: a synthesizer on a virtual Pico 2, with a
+knob, a button, the wave on a small display, and a case. You can hear it in the page.
 
 ## What you need
 
@@ -146,7 +146,7 @@ a Mac with Apple silicon, the compiler for the Uno, Nano and Mega also needs App
 **If you like:**
 
 - **A slicer,** to print the case. A button opens it in OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, made for the printer, nozzle and filament that you
-  enter under *My Bench*. Nobody has printed one of the cases yet, so measure your parts first, and please send me a photo.
+  enter under *My Bench*. No case has been printed yet, so measure your parts first.
 - **[REA](https://github.com/morluto/rea),** to take firmware apart: partitions, registers, symbols, and with a decompiler such as Ghidra also readable code. Install it
   with `npm i -g rea-agents`. Its tools can read any file that you can read, and you can turn it off in Settings.
 - **[Sculta](https://github.com/wrong-nebula/sculta),** for a case of any other shape. An agent designs it and shows it to you.
@@ -174,8 +174,7 @@ boards with a built-in screen such as M5Stack CoreS3, StickS3 and Cardputer, Lil
 Waveshare. Six of them have a virtual one that shows its own screen: CoreS3, AtomS3, Cardputer (without its keyboard), T-Display-S3, Heltec, and
 Waveshare's S3 with the 1.8 inch AMOLED.
 
-**Real hardware:** one board has been tried so far, Waveshare's ESP32-S3-Touch-AMOLED-1.8. The files of the others follow the documents of their makers, so
-[tell me](https://github.com/Keven-Crick/hardwire/issues) how yours does. [Status](docs/ARCHITECTURE.md#status) says what else has been run, and what hasn't.
+**Real hardware:** one board has been tried so far, Waveshare's ESP32-S3-Touch-AMOLED-1.8. [Tell me](https://github.com/Keven-Crick/hardwire/issues) how yours does.
 
 **A finished program?** Drop its file on *Virtual Screen*, and it runs there: a `.hex`, `.uf2` or `.bin`, or the `.elf` of an Arduino or Pico project.
 
@@ -200,11 +199,11 @@ More about that: [Protections](docs/ARCHITECTURE.md#protections).
 
 ## Credits
 
-- **Code from others** is listed in [THIRD_PARTY.md](hardwire/static/THIRD_PARTY.md), such as avr8js by Uri Shaked, rp2350js by Uri Shaked and c1570, and three.js.
-- **Photos in the picture of the Hardware Explorer,** both scaled down: the boards by [Kleinesfilmröllchen](https://commons.wikimedia.org/wiki/File:Microcontroller_collection.jpg),
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and the cable by [Fructibus](https://commons.wikimedia.org/wiki/File:USB-C_cable_2017_A.jpg),
-  [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The shops and orders in it are made up.
-- **The launch film:** [docs/FILM.md](docs/FILM.md) says what is real in it and who took its photos.
+- **Code from others:** [THIRD_PARTY.md](hardwire/static/THIRD_PARTY.md), such as avr8js by Uri Shaked, rp2350js by Uri Shaked and c1570, and three.js.
+- **Photos in the picture of the Hardware Explorer,** scaled down: the boards by [Kleinesfilmröllchen](https://commons.wikimedia.org/wiki/File:Microcontroller_collection.jpg),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), the cable by [Fructibus](https://commons.wikimedia.org/wiki/File:USB-C_cable_2017_A.jpg),
+  [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+- **The launch film and its photos:** [docs/FILM.md](docs/FILM.md).
 
 ## Licence
 
