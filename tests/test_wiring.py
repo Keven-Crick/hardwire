@@ -167,6 +167,22 @@ class Checks(unittest.TestCase):
                 about = [p["message"] for p in found if " mA" in p["message"]]
                 self.assertEqual(len(about), bool(words), about)
                 self.assertIn(words or "", "".join(about))
+        # a part with two power pins warns whichever pin sits on a board's rail, deduplicated per rail, without double-counting known ma
+        driver = {"id": "drv", "type": "module", "name": "Motor driver", "pins": ["VCC power", "VM power", "GND ground", "IN in"]}
+        common = ["mcu:GND psu:-", "mcu:GND drv:GND", "mcu:D6 drv:IN"]
+        for pins, feed, want in ((["VCC power", "VM power", "GND ground", "IN in"], ["psu:+ drv:VCC", "mcu:5V drv:VM"], ["current drv can draw, and 5V of mcu can give only 450 mA"]),
+                                 (["VM power", "VCC power", "GND ground", "IN in"], ["psu:+ drv:VCC", "mcu:5V drv:VM"], ["current drv can draw, and 5V of mcu can give only 450 mA"]),
+                                 (["VCC power", "VM power", "GND ground", "IN in"], ["mcu:5V drv:VCC", "mcu:5V drv:VM"], ["current drv can draw, and 5V of mcu can give only 450 mA"]),
+                                 (["VCC power", "VM power", "GND ground", "IN in"], ["mcu:3V3 drv:VCC", "mcu:5V drv:VM"], ["3V3 of mcu", "5V of mcu"])):
+            with self.subTest(pins=pins[:2], feed=feed):
+                about = [p["message"] for p in look([UNO, {"id": "psu", "type": "supply"}, {**driver, "pins": pins}], [*feed, *common]) if " mA" in p["message"]]
+                self.assertEqual(len(about), len(want), about)
+                for text, got in zip(want, about):
+                    self.assertIn(text, got)
+                    self.assertNotIn("drv and drv", got)
+        # known whole-part ma on a two-power-pin part is still counted once, not twice (300 mA <= 450 mA, whereas 2 * 300 mA > 450 mA)
+        known_two_pin = look([UNO, {**driver, "ma": 300}], ["mcu:5V drv:VCC", "mcu:5V drv:VM", "mcu:GND drv:GND", "mcu:D6 drv:IN"])
+        self.assertEqual([p for p in known_two_pin if p["level"] == "error" or " mA" in p["message"]], [])
 
     def test_advice_for_a_crowded_pin_mends_it(self):
         parts, wires = WARNINGS["more wires than a pin can take"][:2]

@@ -577,7 +577,7 @@ def connected(c):
 
 def supplied(c):
     """The right voltage at each power pin, and not more current than the supply can give"""
-    draw = collections.defaultdict(list)            # supply pin -> [(mA, part)], with None if nobody has said how much it is
+    draw, unknown = collections.defaultdict(list), collections.defaultdict(list)    # supply pin -> [(mA, part)]; supply pin -> [part] without ma
     for part in c.parts.values():
         for pin in (pin for pin, role in part.roles.items() if role == "power" and (part.id, pin) in c.field):
             n, takes = (part.id, pin), part.type.get("takes")
@@ -593,22 +593,28 @@ def supplied(c):
                 yield problem(field, "%s gets %g V and needs at least %g V" % (name(n), level[0], low), "warning")
             elif c.role(level[1]) != "supply":
                 yield problem(field, "%s gets its power from %s, a signal pin. That is enough for a few mA only" % (name(n), name(level[1])), "warning")
-            elif pin == next(p for p, role in part.roles.items() if role == "power"):
-                draw[level[1]].append((part.type["ma_each"] * pixels(part.row) if "ma_each" in part.type else part.type.get("ma"), part))
+            else:
+                ma = part.type["ma_each"] * pixels(part.row) if "ma_each" in part.type else part.type.get("ma")
+                if ma is None:
+                    if part is not c.parts[level[1][0]] and part not in unknown[level[1]]:
+                        unknown[level[1]].append(part)
+                elif pin == next(p for p, role in part.roles.items() if role == "power"):
+                    draw[level[1]].append((ma, part))
         if "links" in part.type and (c.level((part.id, "LV")) or [0])[0] > (c.level((part.id, "HV")) or [99])[0]:
             yield problem(part.field, "LV of %s must get the lower voltage and HV the higher one" % part.id)
-    for source, parts in draw.items():
-        giver = c.parts[source[0]]
-        gives, unknown = giver.type["gives"][source[1]], [part for ma, part in parts if ma is None and part is not giver]
-        total, (most, part) = sum(ma or 0 for ma, _ in parts), max(parts, key=lambda p: p[0] or 0)
-        if isinstance(gives, list) and giver.kind == "board" and unknown:            # a supply of its own is the way out of this
-            yield problem(unknown[0].field, "Hardwire doesn't know how much current %s can draw, and %s can give only %d mA. Look it up in the datasheet%s, or use another supply"
-                          % (listed([part.id for part in unknown]), name(source), gives[1], " and put it into the plan as ma" * all("own" in part.type for part in unknown)), "warning")
-        if isinstance(gives, list) and total > gives[1]:
-            share = 100 * (gives[1] - total + most) / most
-            how = "Keep its brightness below %d %% in code, or give" % share if part.type.get("ma_each") and share > 5 else "Give"
-            yield problem(part.field, "%s can give %d mA, but up to %d mA are needed, %d of them for %s. %s it a supply of its own and join the grounds"
-                          % (name(source), gives[1], total, most, part.id, how), "warning")
+    for source in dict.fromkeys((*draw, *unknown)):
+        giver, known, un = c.parts[source[0]], draw[source], unknown[source]
+        gives = giver.type["gives"][source[1]]
+        if isinstance(gives, list) and giver.kind == "board" and un:                # a supply of its own is the way out of this
+            yield problem(un[0].field, "Hardwire doesn't know how much current %s can draw, and %s can give only %d mA. Look it up in the datasheet%s, or use another supply"
+                          % (listed([part.id for part in un]), name(source), gives[1], " and put it into the plan as ma" * all("own" in part.type for part in un)), "warning")
+        if isinstance(gives, list) and known:
+            total, (most, part) = sum(ma for ma, _ in known), max(known, key=lambda p: p[0])
+            if total > gives[1]:
+                share = 100 * (gives[1] - total + most) / most
+                how = "Keep its brightness below %d %% in code, or give" % share if part.type.get("ma_each") and share > 5 else "Give"
+                yield problem(part.field, "%s can give %d mA, but up to %d mA are needed, %d of them for %s. %s it a supply of its own and join the grounds"
+                              % (name(source), gives[1], total, most, part.id, how), "warning")
 
 
 def pixels(row):
