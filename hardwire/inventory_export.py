@@ -123,10 +123,10 @@ def to_markdown(title, note, about, rows, pictures, is_list):
         return re.sub(r"([\\|\[`])", r"\\\1", " ".join(str(s).split())).replace("<", "&lt;")
     def paragraph(s):
         out = text(s)
-        out = re.sub(r"^([#>\-+])", r"\\\1", out)
+        out = re.sub(r"^([#>\-+*])", r"\\\1", out)
         return re.sub(r"^(\d+)([.)])(?=\s|$)", r"\1\\\2", out)
     heads = ["Need", "Have", "Missing"] if is_list else ["Qty"]
-    about = paragraph(about)
+    about = paragraph(about) if about else ""
     lines = ["# " + text(title), "", text(note), *(["", about] if about else []), ""]
     lines += ["| %sPart | %s | Details | Links |" % ("| " if pictures else "", " | ".join(heads)), "|%s---|%s---|---|" % ("---|" if pictures else "", "---:|" * len(heads))]
     for row in rows:

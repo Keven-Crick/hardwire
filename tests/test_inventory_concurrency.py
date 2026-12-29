@@ -403,11 +403,12 @@ class InventoryTest(unittest.TestCase):
         def markdown(about):
             return export.to_markdown("Robot", "Shopping list", about, rows, {}, True)
         self.assertIn("\n\nParts for the bench. # Not a real heading \\[click](https://example.com)\n\n|", markdown("Parts for the bench.\n# Not a real heading\n[click](https://example.com)"))
-        for about, kept in (("# Heading", "\\# Heading"), ("> quote", "\\> quote"), ("- item", "\\- item"), ("+ item", "\\+ item"),
+        for about, kept in (("# Heading", "\\# Heading"), ("> quote", "\\> quote"), ("- item", "\\- item"), ("+ item", "\\+ item"), ("* item", "\\* item"),
                             ("1. item", "1\\. item"), ("2) item", "2\\) item"), ("Parts for the bench.", "Parts for the bench.")):
             with self.subTest(about=about):
                 self.assertIn("\n\n" + kept + "\n\n|", markdown(about))
         self.assertEqual(markdown(" \n\t "), markdown(""))
+        self.assertEqual(markdown(None), markdown(""))
         self.assertIn("&lt;script>alert(1)&lt;/script>", markdown("<script>alert(1)</script>"))
         self.assertIn("\\| a \\| b \\|", markdown("| a | b |"))
         self.assertIn("!\\[alt](https://example.com/x.png)", markdown("![alt](https://example.com/x.png)"))
