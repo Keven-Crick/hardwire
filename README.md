@@ -3,6 +3,8 @@
 **Say what you want to build. The AI agent you already use picks the parts, wires them in 3D, writes the firmware, flashes it, and goes on until it works.**
 On your real board, or on a virtual one in the page. Free, open source, and on your own computer.
 
+This project has no coin or token. Any that uses its name or links here isn't ours.
+
 <img src="docs/hardwire.png" width="100%" alt="Hardwire running locally: on the left, the chat where an agent plans, builds, and self-checks a thirsty-plant monitor from one sentence; on the right, the completed 3D circuit with a Seeed XIAO ESP32-S3, capacitive soil moisture sensor, round colour display, buzzer, push button, breadboard, and 17 wires.">
 
 - **Build from what you own.** Toss in your orders, receipts, spreadsheets and photos, and it knows what is in your drawers.
