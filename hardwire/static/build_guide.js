@@ -190,7 +190,7 @@ class Guide {
       const t = typeOf(part); // its name is that of the type; a module, chip or board of the user's own has only its own
       const detail = [t.kind !== 'board' && !t.name.includes(t.chip) && t.chip, part.size, part.color, part.count && `${part.count} pixels`, part.value, part.volts && `${part.volts} V`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
       const value = ['resistor', 'capacitor'].includes(part.type) && part.value;
-      const queries = value ? [`${t.name} ${value}`] : t.own ? [t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.split(' ')[0], part.type.replaceAll('-', ' ')];
+      const queries = value ? [`${t.name} ${value}`] : t.own ? [t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')];
       const kits = value && ['kit', 'assortment', 'assorted', 'set'].map((word) => `${t.name} ${word}`);
       const key = JSON.stringify([part.type, t.name, detail, part.item]);
       add(key, { ...lookOf(part), name: t.name, detail, count: 1, queries, kits, item: part.item, called: [], printed: !!part.model && !hasPins(part) }); // such as a case that an agent drew
@@ -244,14 +244,10 @@ class Guide {
     const [first, ...rest] = lines.filter((line) => !line.printed);
     if (!first) return;
     const find = async (line) => {
-      const { type, item, queries, kits } = line;
-      const fits = ({ drawing }) => typeOn(drawing) === type; // a ring of 16 LEDs is no LED
-      for (const what of item ? [{ ids: [item] }] : [...queries, ...(kits || [])].map((query) => ({ query, limit: 5, full: true }))) {
-        const { parts } = await this.host.run('inventory_search', what);
-        const usable = parts.filter((p) => p.status !== 'broken').sort((a, b) => fits(b) - fits(a));
-        line.mine = usable.find((p) => p.status === 'in_stock' && p.qty >= (line.packs || p.pack ? 1 : line.count)) ?? usable.find((p) => p.qty > 0) ?? null;
-        if (line.mine) return;
-      }
+      const { item, queries, kits } = line;
+      let mine = null; // what it knew stays until the end, because the list can be saved at any moment
+      for (const what of item ? [{ ids: [item] }] : [...queries, ...(kits || [])].map((query) => ({ query, full: true }))) mine ??= mineOf(line, (await this.host.run('inventory_search', what)).parts);
+      line.mine = mine;
     };
     try {
       await find(first); // if there is no Explorer, one question is enough to know
@@ -378,6 +374,19 @@ class Guide {
     ];
     return this.section('Switch it on', h('ul.guide-steps', steps.map(([id, title, detail]) => this.step(id, title, detail))));
   }
+}
+
+// The part of yours for a line, out of what a search has found, or null. Its picture says what a thing is: a ring of 16 LEDs is no LED. But a kit can have
+// other kinds of parts in it, too, and no picture says what a module of your own is. What somebody has chosen for the line stays.
+export function mineOf({ type, item, count, packs }, found) {
+  const needed = TYPES[type]; // a cable has none
+  const isOther = ({ drawing, pack }) => {
+    const is = TYPES[typeOn(drawing)];
+    return is && is.name !== needed?.name && !needed?.own && !(pack && is.kind !== needed?.kind);
+  };
+  const fits = ({ drawing }) => typeOn(drawing) === type;
+  const usable = found.filter((p) => p.status !== 'broken' && (item || !isOther(p))).sort((a, b) => fits(b) - fits(a));
+  return usable.find((p) => p.status === 'in_stock' && p.qty >= (packs || p.pack ? 1 : count)) ?? usable.find((p) => p.qty > 0) ?? null;
 }
 
 // How much of a line is there already -> [mood, in words]. mine: the part in the Hardware Explorer, or null

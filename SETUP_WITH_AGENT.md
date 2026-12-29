@@ -76,7 +76,7 @@ npm install -g --prefix ~/.local @agentclientprotocol/codex-acp
 | Uno, Nano, Mega, Leonardo | `arduino-cli core install arduino:avr`. On a Mac with Apple silicon its compiler also needs Rosetta: the user runs `softwareupdate --install-rosetta` and accepts the licence |
 | ESP32, S2, S3, C3, C6, H2, P4 | `arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json` |
 | Raspberry Pi Pico, Pico W, Pico 2 | `arduino-cli core install rp2040:rp2040 --additional-urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` |
-| STM32 | `arduino-cli core install STMicroelectronics:stm32 --additional-urls https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json` |
+| STM32, except the WB07 | `arduino-cli core install STMicroelectronics:stm32 --additional-urls https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json` |
 
 On Windows, add `--skip-post-install` to these commands. Without it, some cores go on with installers for USB drivers, which Windows 10 and later have
 already, and these wait for an administrator behind the other windows.

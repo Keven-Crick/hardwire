@@ -36,7 +36,7 @@
       }
     },
     {
-      "id": "pico2-w", "name": "Raspberry Pi Pico 2 W", "aliases": ["pico 2 w", "pico2w"], "usb": [{"id": "2e8a:f00f", "is": "app"}, {"id": "2e8a:f10f", "is": "app"}],
+      "id": "pico2-w", "name": "Raspberry Pi Pico 2 W", "aliases": ["pico 2 w", "pico2w", "pico 2 wh", "pico2 wh", "raspberry pi pico 2 wh"], "usb": [{"id": "2e8a:f00f", "is": "app"}, {"id": "2e8a:f10f", "is": "app"}],
       "build": {"arduino": {"fqbn": "rp2040:rp2040:rpipico2w", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"}, "pico-sdk": {"board": "pico2_w"}},
       "sim": {
         "runner": "browser",

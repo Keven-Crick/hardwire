@@ -25,7 +25,7 @@ TYPES = {name: {**TYPES[t["like"]], **t} if "like" in t else t for name, t in TY
 
 FILE = "wiring.json"
 EVERY = {"id", "type", "name", "note", "item", "on", "at", "turn", "model"}  # fields that any part can have
-OWN = {"pins", "takes", "gives", "logic", "max", "pullups", "mm"}           # what a module or board brings along itself
+OWN = {"pins", "takes", "gives", "ma", "logic", "max", "pullups", "mm"}     # what a module or board brings along itself
 LOCK = threading.Lock()                                                    # several agents can change the plan of one folder
 OPEN = threading.Lock()                                                    # Windows can't replace a file while somebody has it open
 PITCH = 2.54
@@ -577,7 +577,7 @@ def connected(c):
 
 def supplied(c):
     """The right voltage at each power pin, and not more current than the supply can give"""
-    draw = collections.defaultdict(list)
+    draw = collections.defaultdict(list)            # supply pin -> [(mA, part)], with None if nobody has said how much it is
     for part in c.parts.values():
         for pin in (pin for pin, role in part.roles.items() if role == "power" and (part.id, pin) in c.field):
             n, takes = (part.id, pin), part.type.get("takes")
@@ -594,12 +594,16 @@ def supplied(c):
             elif c.role(level[1]) != "supply":
                 yield problem(field, "%s gets its power from %s, a signal pin. That is enough for a few mA only" % (name(n), name(level[1])), "warning")
             elif pin == next(p for p, role in part.roles.items() if role == "power"):
-                draw[level[1]].append((part.type["ma_each"] * pixels(part.row) if "ma_each" in part.type else part.type.get("ma", 0), part))
+                draw[level[1]].append((part.type["ma_each"] * pixels(part.row) if "ma_each" in part.type else part.type.get("ma"), part))
         if "links" in part.type and (c.level((part.id, "LV")) or [0])[0] > (c.level((part.id, "HV")) or [99])[0]:
             yield problem(part.field, "LV of %s must get the lower voltage and HV the higher one" % part.id)
     for source, parts in draw.items():
-        gives = c.parts[source[0]].type["gives"][source[1]]
-        total, (most, part) = sum(ma for ma, _ in parts), max(parts, key=lambda p: p[0])
+        giver = c.parts[source[0]]
+        gives, unknown = giver.type["gives"][source[1]], [part for ma, part in parts if ma is None and part is not giver]
+        total, (most, part) = sum(ma or 0 for ma, _ in parts), max(parts, key=lambda p: p[0] or 0)
+        if isinstance(gives, list) and giver.kind == "board" and unknown:            # a supply of its own is the way out of this
+            yield problem(unknown[0].field, "Hardwire doesn't know how much current %s can draw, and %s can give only %d mA. Look it up in the datasheet%s, or use another supply"
+                          % (listed([part.id for part in unknown]), name(source), gives[1], " and put it into the plan as ma" * all("own" in part.type for part in unknown)), "warning")
         if isinstance(gives, list) and total > gives[1]:
             share = 100 * (gives[1] - total + most) / most
             how = "Keep its brightness below %d %% in code, or give" % share if part.type.get("ma_each") and share > 5 else "Give"

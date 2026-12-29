@@ -110,9 +110,10 @@
     "method": {
       "type": "object", "required": ["with"], "additionalProperties": false,
       "properties": {
-        "with": {"enum": ["esptool", "arduino-cli", "avrdude", "uf2", "picotool", "dfu-util", "st-flash", "probe-rs", "teensy_loader_cli", "wlink", "minichlink"]},
+        "with": {"enum": ["esptool", "arduino-cli", "avrdude", "uf2", "picotool", "dfu-util", "st-flash", "probe-rs", "STM32_Programmer_CLI", "teensy_loader_cli", "wlink", "minichlink"]},
         "chip": {"$ref": "#/$defs/word", "description": "the name the tool uses for this chip"},
         "protocol": {"$ref": "#/$defs/word", "description": "avrdude programmer type"},
+        "mode": {"$ref": "#/$defs/word", "description": "how STM32_Programmer_CLI connects, if not in its usual way"},
         "baud": {"type": "integer"},
         "address": {"$ref": "#/$defs/hex32"}
       }

@@ -1242,9 +1242,13 @@ __main__.update(sys.argv[1])"""
         code, values = bytes(range(256)) * 20, b"first values"
         parts = lambda at: [(at, at, code), (at + len(code), 0x20000000, values)]
         for board, file, offset in (("samd21", elf(ARM, *parts(0x2000), page=0x10000), "0x2000"), ("ra4m1", elf(ARM, *parts(0x4000), (0x01010018, 0x01010018, b"the ID of the chip")), "0x4000"),
-                                    ("ch32v003", elf(RISCV, *parts(0)), "0x08000000")):         # this one has its flash at both addresses
+                                    ("ch32v003", elf(RISCV, *parts(0)), "0x08000000"),         # this one has its flash at both addresses
+                                    ("stm32wb07", elf(ARM, *parts(0x10040000)), "0x10040000")):        # and this one not where other STM32 have it
             with self.subTest(board=board):
                 self.assertEqual(adapters.from_elf(file, boards.get(board)), (code + values, "bin", offset))
+        for board, at, end in (("samd21", 0x2000, 0x40000), ("stm32wb07", 0x10040000, 0x10080000)):           # behind a boot loader, there is less room
+            with self.subTest(end=board), self.assertRaisesRegex(Refused, "ends at 0x%08x" % end):
+                adapters.from_elf(elf(ARM, *parts(at), (end - 1, end - 1, b"no")), boards.get(board))
         for at in (0x4000, 0x08004000):             # and this one has a boot loader that takes a .uf2 for the lower one
             image = adapters.from_elf(elf(RISCV, *parts(at)), boards.get("xiao-ch32x035"))[0]
             self.assertEqual((adapters.uf2_families(image), struct.unpack_from("<I", image, 12)[0], image[32:288]), ({0x699B62EC}, 0x4000, code[:256]))
@@ -1310,6 +1314,47 @@ chip.write_bytes(data)
                             ("ESP32-C6FH4 (QFN32) (revision v0.2)", "esp32-c6"), ("ESP32-P4 (revision v1.3)", "esp32-p4-v1"), ("ESP32-P4 (revision v3.1)", "esp32-p4")):
             with self.subTest(said=said), mock.patch.object(adapters, "run", return_value=["Chip type:          " + said]):
                 self.assertEqual(self.page.run("probe", {"device": device}, id)["device"]["board"], board)
+
+    @unittest.skipIf(os.name == "nt", "needs a program that is a script")
+    def test_a_copy_goes_back_through_a_probe(self):
+        """The same for a chip on an ST-Link, whose flash doesn't begin at 0. Nothing outside of its flash is read or written."""
+        bin, chip = self.tmp / "bin", self.tmp / "chip"
+        bin.mkdir()
+        (bin / "STM32_Programmer_CLI").write_text("""#!%s
+import pathlib, sys
+chip, args = pathlib.Path(%r), sys.argv[1:]
+if args == ["--version"]:
+    sys.exit(print("STM32CubeProgrammer v2.23.0"))
+data = bytearray(chip.read_bytes())
+place = lambda at, size: slice(int(at, 16) - 0x10040000, int(at, 16) - 0x10040000 + size) if 0x10040000 <= int(at, 16) <= 0x10080000 - size else sys.exit("Error: no flash there")
+assert args[:3] == ["-c", "port=SWD", "mode=hwRstPulse"]
+if args[3] == "-r":
+    pathlib.Path(args[6]).write_bytes(data[place(args[4], int(args[5]))])
+elif args[3] == "-w" and args[6:] == ["-v", "-rst"]:
+    part = pathlib.Path(args[4]).read_bytes()
+    data[place(args[5], len(part))] = part
+elif args[3:] == ["-e", "all"]:
+    data = bytes([255]) * len(data)
+else:
+    assert args[3:] == ["-rst"]
+chip.write_bytes(data)
+""" % (sys.executable, str(chip)))
+        (bin / "STM32_Programmer_CLI").chmod(0o755)
+        self.enterContext(mock.patch.dict(os.environ, {"PATH": "%s:%s" % (bin, os.environ["PATH"])}))
+        self.app.devices.tools(again=True)
+        self.plugged = [{"vid": "0483", "pid": "374f", "product": "STLINK-V3", "serial": "W", "place": "1-1", "ports": [], "disks": []}]
+        self.app.devices.look()
+        device = self.page.wait(lambda m: m["t"] == "devices" and m["devices"])["devices"][0]["id"]
+        self.page.run("probe", {"device": device, "board": "stm32wb07"})
+        id, before = self.chat(device), (b"program" * 9000).ljust(252 << 10, b"\xff") + b"pairings" * 512
+        chip.write_bytes(before)
+        self.assertEqual(self.page.run("dump", {"path": "all.bin"}, id).get("sha256"), hashlib.sha256(before).hexdigest())
+        self.assertEqual(self.page.run("dump", {"path": "part.bin", "offset": "0x1007f000"}, id).get("size"), 4096)
+        self.page.run("erase", {"device": device}, id)
+        self.assertEqual(chip.read_bytes(), b"\xff" * len(before))
+        self.assertEqual(self.page.run("flash", {"path": "all.bin"}, id).get("with"), "STM32_Programmer_CLI")
+        self.assertEqual(chip.read_bytes(), before)
+        self.assertEqual(self.page.run("reset", {}, id).get("into"), "app")
 
     @unittest.skipIf(os.name == "nt", "needs a program that is a script")
     def test_from_source_to_board(self):

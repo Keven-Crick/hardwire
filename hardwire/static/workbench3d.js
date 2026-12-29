@@ -44,7 +44,7 @@ export function mountWiring3D(element, host) {
   }
 }
 
-class Desk {
+export class Desk {
   plan = null;
   models = new Map(); // what a part looks like -> its Model, kept while the plan changes around it
   placed = new Map(); // part id -> Model
@@ -238,7 +238,9 @@ class Desk {
     maker.dispose();
   }
 
-  coat(color, state = '') {
+  // state: '', dim, lit or live. A guide lies over everything, as a line that somebody drew on the picture
+  coat(color, state = '', isGuide = false) {
+    if (isGuide) return (this.coats[`${color}${state} guide`] ??= new MeshBasicMaterial({ color: color === 'black' ? '#9aa0ab' : WIRE_COLORS[color], transparent: true, opacity: { '': 0.7, dim: 0.16 }[state] ?? 1, depthTest: false, depthWrite: false, toneMapped: false }));
     return (this.coats[color + state] ??= {
       '': () => new Surface({ vertexColors: false, color: WIRE_COLORS[color], roughness: 0.38 }),
       dim: () => new Surface({ vertexColors: false, color: WIRE_COLORS[color], roughness: 0.38, transparent: true, opacity: 0.16, depthWrite: false }),
@@ -577,11 +579,10 @@ class Desk {
   openTo(open) {
     this.case.spread(open);
     for (const model of this.placed.values()) this.put(model, model.place);
+    for (const wire of this.wires) wire.ends = wire.ends.map(({ spot }) => this.plugAt(spot));
+    if (Number.isInteger(open) && this.wires.some(({ ways }) => !ways[open])) this.waysInCase(this.wires.map(({ ends }) => ends)).forEach((way, i) => (this.wires[i].ways[open] = way));
     for (const wire of this.wires) {
-      wire.ends = wire.ends.map(({ spot }) => this.plugAt(spot));
-      wire.curve = this.wayInCase(...wire.ends, wire.sway);
-      wire.points = wire.curve.getPoints(28);
-      tube(wire.curve, wire.thick, wire.mesh.geometry).setDrawRange(0, Infinity);
+      this.lead(wire, wire.ways[open] ?? new Between(wire.ways[0], wire.ways[1], open));
       wire.mesh.visible = true;
       for (const k of [0, 1]) this.setTip(wire, k);
     }
@@ -702,15 +703,15 @@ class Desk {
   // told: what each wire is, from describe(). spots: its two ends
   layWires(told, spots) {
     const ends = spots.map((pair) => pair.map((spot) => this.plugAt(spot)));
-    const curves = this.case ? ends.map((pair, i) => this.wayInCase(...pair, swayOf(i))) : waysOverDesk(ends, [...this.placed.values()]);
+    const curves = this.case ? this.waysInCase(ends) : waysOverDesk(ends, [...this.placed.values()]);
     const [plugs, bare] = [[], []];
     this.wires = told.map((wire, i) => {
       const thick = Math.min(!this.case ? 0.68 : ends[i].every(({ spot }) => this.placed.get(spot.part).boxed) ? 0.45 : 0.58, ...ends[i].map(({ spot }) => this.placed.get(spot.part).narrow));
-      const mesh = new Mesh(tube(curves[i], thick), this.coat(wire.color));
-      mesh.castShadow = mesh.receiveShadow = true;
+      const mesh = new Mesh(new BufferGeometry(), this.coat(wire.color));
+      mesh.receiveShadow = true;
       this.scene.add(mesh);
       const tips = ends[i].map((end) => (end.tip ? { kind: end.tip, index: { plug: plugs, bare }[end.tip].push(end.stand) - 1 } : null));
-      return { ...wire, pin: wire.gpio && pinOf(wire.gpio), sway: swayOf(i), ends: ends[i], curve: curves[i], thick, mesh, tips, points: curves[i].getPoints(28) };
+      return this.lead({ ...wire, pin: wire.gpio && pinOf(wire.gpio), ways: this.case && { [this.case.open]: curves[i] }, ends: ends[i], thick, mesh, tips, get note() { return [wire.note, this.isGuide && GUIDE].filter(Boolean).join(' '); } }, curves[i]);
     });
     const many = (stands) => ([shape, surface]) => {
       const mesh = new InstancedMesh(shape, surface, stands.length);
@@ -721,6 +722,18 @@ class Desk {
       return mesh;
     };
     this.tips = { plug: jumperPlug().map(many(plugs)), bare: bareWire().map(many(bare)) };
+  }
+
+  // Lays a wire along its way. While that moves, only the corners of its skin do.
+  lead(wire, curve) {
+    const { mesh } = wire;
+    Object.assign(wire, { curve, points: curve.getPoints(28) });
+    if (curve instanceof Between) return tube(curve, mesh.geometry.userData.r, mesh.geometry).setDrawRange(0, Infinity);
+    wire.isGuide = !!curve.isGuide;
+    mesh.geometry.dispose();
+    mesh.geometry = tube(curve, wire.isGuide ? 0.22 : wire.thick, null, wire.isGuide);
+    mesh.renderOrder = wire.isGuide ? 3 : 0;
+    return wire;
   }
 
   // Shows or hides what is at one end of a wire, at the place where that end is now
@@ -741,7 +754,8 @@ class Desk {
       const down = model.over || model.covered; // what hangs in the lid has its wires below, and so has a board behind its own display
       const point = model.group.localToWorld(new Vector3(x, down && model.board ? model.floor - 0.4 : up, y));
       const out = UP.clone().multiplyScalar(down ? -1 : 1);
-      return { spot, point, way: out, leaves: point.clone().addScaledVector(out, 1), tip: 'bare', stand: standing(point, out, FRONT) };
+      const socket = down && model.board && model.bulk.find(([x0, y0, from, x1, y1, to]) => Math.min(x - x0, x1 - x, y - y0, y1 - y) > 1.5 && from < model.floor - 0.4 && to > model.floor - 0.4); // for a cable: the wire comes out of it
+      return { spot, point, way: out, leaves: point.clone().addScaledVector(out, socket ? model.floor - 0.4 - socket[2] : 1), tip: 'bare', stand: standing(point, out, FRONT) };
     }
     const flat = way[0] || way[1];
     const world = (u, v) => new Vector3(u, 0, v).applyAxisAngle(UP, model.turn);
@@ -756,14 +770,19 @@ class Desk {
     return { spot, point, way: out, leaves: point.clone().addScaledVector(out, PLUG - 0.8), tip: 'plug', stand: standing(point, out, face) };
   }
 
-  // The way of a wire if there is a case. sway: from 0 to 1, a little different for each wire, so that neighbours don't touch
-  wayInCase(a, b, sway) {
-    const [plug, ...both] = [a, b].filter(({ spot }) => !this.placed.get(spot.part).boxed);
-    if (both.length) return arch(a, b, 14 + 0.2 * a.leaves.distanceTo(b.leaves), 0);
-    return plug ? this.wayOut(a, b, plug, sway) : this.wayInside(a, b, sway);
+  // The ways of all wires if there is a case, as it is now: open or closed
+  waysInCase(ends) {
+    const isInside = ({ spot }) => this.placed.get(spot.part).boxed;
+    const wires = ends.map(([a, b], i) => (isInside(a) && isInside(b) ? { a, b, plain: this.wayInside(a, b, swayOf(i)) } : isInside(a) || isInside(b) ? this.wayOut(a, b, isInside(a) ? b : a, swayOf(i)) : null));
+    const inside = new AirInCase([...this.placed.values()].filter(({ boxed }) => boxed), wires.filter(Boolean), this.case).ways();
+    return wires.map((wire, i) => {
+      if (!wire) return arch(...ends[i], 14 + 0.2 * ends[i][0].leaves.distanceTo(ends[i][1].leaves), 0); // both parts lie beside the case
+      const way = inside.shift();
+      return wire.beyond ? wire.beyond(way) : way;
+    });
   }
 
-  // In a case a wire keeps clear of its floor and its lid
+  // In a case a wire keeps clear of its floor and its lid. sway: from 0 to 1, a little different for each wire, so that neighbours don't touch
   wayInside(a, b, sway) {
     const gap = a.leaves.distanceTo(b.leaves);
     const side = new Vector3().subVectors(b.leaves, a.leaves).setY(0).normalize().cross(UP).multiplyScalar((sway - 0.5) * Math.min(7, gap * 0.3));
@@ -777,7 +796,7 @@ class Desk {
     return leaves.clone().addScaledVector(way, Math.min(2 + 2 * sway + 0.42 * gap, this.case.slack(place, leaves.y - this.case.heightOf(place), way.y < 0)));
   }
 
-  // From a pin in the case through the opening for a cable to a part beside it. plug: the end that is there
+  // From a pin in the case through the opening for a cable to a part beside it, for AirInCase: only what lies in the case has to look for its way. beyond(way): that with the rest. plug: the end that is there
   wayOut(a, b, plug, sway) {
     const pin = plug === a ? b : a;
     const { at, out } = this.case.exit(plug.spot.part);
@@ -786,12 +805,16 @@ class Desk {
     at.addScaledVector(plug.point.clone().sub(group.localToWorld(middle)), 0.6); // the wires of a cable stay beside each other
     const [from, to] = [-1, this.case.fit.wall + 1].map((far) => at.clone().addScaledVector(out, far));
     const [inside, outside] = [pin.leaves.distanceTo(from), plug.leaves.distanceTo(to)];
-    const ways = [
-      [pin.leaves, this.rising(pin, inside, sway), from.clone().addScaledVector(out, -Math.min(12, 0.45 * inside)), from],
-      [from, from.clone().lerp(to, 1 / 3), from.clone().lerp(to, 2 / 3), to],
-      [to, to.clone().addScaledVector(out, 0.45 * outside), plug.leaves.clone().addScaledVector(plug.way, 0.45 * outside), plug.leaves],
-    ];
-    return new Chain((plug === b ? ways : ways.map((some) => some.toReversed()).toReversed()).map((some) => new CubicBezierCurve3(...some)));
+    const rest = new CubicBezierCurve3(to, to.clone().addScaledVector(out, 0.45 * outside), plug.leaves.clone().addScaledVector(plug.way, 0.45 * outside), plug.leaves);
+    return {
+      a: pin,
+      b: { leaves: from, way: out.clone().negate() },
+      plain: new CubicBezierCurve3(pin.leaves, this.rising(pin, inside, sway), from.clone().addScaledVector(out, -Math.min(12, 0.45 * inside)), from),
+      beyond(way) {
+        const points = [way, rest].flatMap((curve) => curve.getPoints(Math.ceil(curve.getLength())));
+        return new Way(plug === b ? points : points.reverse(), way.isGuide);
+      },
+    };
   }
 
   clearWires() {
@@ -838,8 +861,8 @@ class Desk {
     for (const w of this.wires) {
       const mine = wire ? w === wire : part ? [w.from, w.to].some((end) => partOf(end) === focus) : net ? net.has(`${partOf(w.from)}:${base(pinOf(w.from))}`) : null;
       w.state = mine === null ? '' : mine ? 'lit' : 'dim';
-      w.mesh.material = this.coat(w.color, w.state || (w.high ? 'live' : ''));
-      w.mesh.castShadow = w.state !== 'dim';
+      w.mesh.material = this.coat(w.color, w.state || (w.high ? 'live' : ''), w.isGuide);
+      w.mesh.castShadow = w.state !== 'dim' && !w.isGuide;
       if (w.level) this.shine(w, w.level === 'error' ? '#ff6b7a' : '#f5c97a', [[1.9, w.state === 'dim' ? 0.16 : 0.42]], NormalBlending);
     }
     if (wire) this.shine(wire, wire.color === 'black' ? '#9aa0ab' : WIRE_COLORS[wire.color], [[1.6, 0.3], [3, 0.12]], AdditiveBlending);
@@ -932,7 +955,7 @@ class Desk {
       const high = !!pin && (pin.duty ?? pin.level) > 0.5;
       if (high === !!wire.high) continue;
       wire.high = high;
-      if (!wire.state) wire.mesh.material = this.coat(wire.color, high ? 'live' : '');
+      if (!wire.state) wire.mesh.material = this.coat(wire.color, high ? 'live' : '', wire.isGuide);
       changed = true;
     }
     return changed;
@@ -1147,13 +1170,13 @@ class Desk {
   pick(x, y, reach) {
     let near = null;
     const consider = (id, wire, a, b, d, t) => {
-      if (d < (near?.d ?? reach)) near = { d, id, wire, far: a.clone().lerp(b, t).distanceTo(this.camera.position) };
+      if (d < (near?.d ?? reach)) near = { d, id, wire, far: wire?.isGuide ? 0 : a.clone().lerp(b, t).distanceTo(this.camera.position) }; // a guide lies over everything
     };
     for (const w of this.wires) {
       const line = w.points.map((p) => this.onScreen(p));
-      for (let i = 1; i < line.length; i++) consider(w.id, true, w.points[i - 1], w.points[i], ...toSegment([x, y], line[i - 1], line[i]));
+      for (let i = 1; i < line.length; i++) consider(w.id, w, w.points[i - 1], w.points[i], ...toSegment([x, y], line[i - 1], line[i]));
     }
-    for (const model of this.placed.values()) for (const { id, from, to } of model.sticks) consider(id, false, from, to, ...toSegment([x, y], this.onScreen(from), this.onScreen(to)));
+    for (const model of this.placed.values()) for (const { id, from, to } of model.sticks) consider(id, null, from, to, ...toSegment([x, y], this.onScreen(from), this.onScreen(to)));
     this.ray.setFromCamera(new Vector2((x / this.wide) * 2 - 1, 1 - (y / this.high) * 2), this.camera);
     const shell = this.case && this.casing !== 'translucent' ? this.case.bodies : []; // what is behind it can't be seen
     const hit = this.ray.intersectObjects([...[...this.placed.values()].map((m) => m.group), ...shell], true).find((found) => found.object.isMesh);
@@ -1608,13 +1631,462 @@ function waysOverDesk(ends, models) {
 const THING = -1; // among the numbers of wires: a part, or the desk
 const ROUNDS = 4; // how often a wire may look for a better way
 
+// ---- Ways in a case -------------------------------------------------------------------------
+
+const GUIDE = 'No free way was found for it in this case, so the dashed line only shows what it joins.';
+const CLEAR = 0.6; // mm from the middle of a wire to everything else in a case. The wire is 0.9 thick
+const AT_PIN = 1.7; // mm around a pin where its wire may touch the part that it is soldered to
+const DETOUR = 10; // mm that a wire may go beyond all parts
+const MOST = 4e7; // places on the grid of a case. They take 80 MB, and are enough for one of 250 x 250 x 300 mm
+const CASE = 255; // among the numbers of parts: the case, or more than one of them
+const BENDS = 12; // how often each point of a way looks for a place where the wire bends less
+const NEXT_X = [1, -1, 0, 0, 1, 1, -1, -1]; // from a square to the eight around it
+const NEXT_Z = [0, 0, 1, -1, 1, -1, 1, -1];
+const HURRY = 1.5; // more than 1: a wire takes a way that is nearly the shortest one, and finds it sooner
+const THERE = new Vector3();
+
+// A wire that has found its way: points about 1 mm apart
+class Way extends Object.getPrototypeOf(CubicBezierCurve3) {
+  constructor(points, isGuide = false) {
+    super();
+    Object.assign(this, { points, isGuide });
+  }
+
+  getPoint(t, to = new Vector3()) {
+    const at = t * (this.points.length - 1);
+    const i = Math.min(this.points.length - 2, Math.floor(at));
+    return to.lerpVectors(this.points[i], this.points[i + 1], at - i);
+  }
+}
+
+// A wire while its case opens or closes. open: from 0 to 1
+class Between extends Object.getPrototypeOf(CubicBezierCurve3) {
+  constructor(closed, wide, open) {
+    super();
+    Object.assign(this, { closed, wide, open });
+  }
+
+  getPoint(t, to = new Vector3()) {
+    return this.closed.getPoint(t, to).lerp(this.wide.getPoint(t, THERE), this.open);
+  }
+}
+
+// The air in a case, open or closed: what is solid at each height over each square mm of it. A wire is only a line here, so everything else counts as CLEAR larger than it is.
+// Places are counted in squares from the far left corner, and in heights. There are few lists in the loops, because it all has to be done before the next picture.
+class AirInCase {
+  #wires;
+  #isOwn; // did we make this case? Then no part sticks out of it, and no pin is in its plastic
+  #solid; // for each square and height: 0 is air, else the number of the part that is there, or CASE
+  #busy; // the same for wires: 1 where another one would touch one of them
+  #tops; // for each square: from this height on there is only air
+  #blocks = []; // of the parts: [left, far, low, right, near, high, number of the part]
+  #faces = []; // of base and lid: [x, height, z of one corner after the other]
+  #numbers = new Map(); // part id -> its number
+  // The air over each square, in runs from below: run n goes from height #low[n] to #top[n] over square #square[n]. #first[s]: the first run over square s
+  #low = [];
+  #top = [];
+  #square = [];
+  #first;
+  #rooms = []; // for each search in vain: 1 for every run that it could reach
+
+  // wires: [{ a, b, plain }, ...], where a and b are the ends of a wire and plain is its way if nothing is there
+  constructor(models, wires, { fit, turn, middle, halves, open }) {
+    const lifts = halves.map(({ body }) => body.parent.position.y);
+    const [w, d] = turned(fit.room, turn).map((mm) => (open ? Infinity : Math.abs(mm) / 2)); // as long as it is closed, no wire leaves it
+    const room = new Box3(new Vector3(-w, 0, -d), new Vector3(w, open || !fit.lid || fit.beside ? Infinity : fit.inside, d));
+    const box = new Box3().setFromPoints(wires.flatMap(({ a, b }) => [a.leaves, b.leaves]));
+    for (const { body } of models) box.union(body);
+    this.#isOwn = !!fit.screws;
+    if (!this.#isOwn) room.union(box);
+    const { min, max } = box.expandByScalar(DETOUR).intersect(room);
+    this.step = open ? 1 : 0.5; // mm between two heights
+    [this.x0, this.z0] = [min.x, min.z];
+    const size = [max.x - min.x, max.z - min.z, max.y / this.step].map((n) => Math.floor(n) + 1);
+    // An agent can put parts under its case, or very far apart. Then there is no air to look at, and all wires are guides.
+    [this.wide, this.deep, this.high] = size.every((n) => n > 0) && size[0] * size[1] * size[2] <= MOST ? size : [0, 0, 0];
+    this.#wires = wires;
+    this.#solid = new Uint8Array(this.wide * this.deep * this.high);
+    this.#busy = new Uint8Array(this.#solid.length);
+    this.#tops = new Int32Array(this.wide * this.deep);
+    models.forEach(({ part, bulk, proud, rest }, i) => {
+      const who = Math.min(i + 1, CASE);
+      this.#numbers.set(part.id, who);
+      for (const [x0, y0, from, x1, y1, to] of [...bulk, ...proud]) {
+        const { min, max } = new Box3().setFromPoints([new Vector3(x0, from, y0), new Vector3(x1, to, y1)].map((p) => p.applyMatrix4(rest)));
+        const block = [min.x - this.x0, min.z - this.z0, min.y / this.step, max.x - this.x0, max.z - this.z0, max.y / this.step, who];
+        this.#blocks.push(block);
+        const [left, far, low, right, near, high] = block;
+        for (let v = Math.max(0, Math.ceil(far - CLEAR)); v <= near + CLEAR && v < this.deep; v++) this.#fill(v, left, right, low, high, who);
+      }
+    });
+    const [[xx, xz], [yx, yz]] = [turned([1, 0], turn), turned([0, 1], turn)];
+    [fit.base, fit.lid ?? []].forEach((mesh, i) => {
+      const at = new Float32Array(mesh.length);
+      for (let k = 0; k < mesh.length; k += 3) {
+        const x = mesh[k] - middle[0];
+        const y = mesh[k + 1] - middle[1];
+        at[k] = xx * x + yx * y - this.x0;
+        at[k + 1] = (mesh[k + 2] + lifts[i]) / this.step;
+        at[k + 2] = xz * x + yz * y - this.z0;
+      }
+      for (let k = 0; k < at.length; k += 9) this.#wall(at, k);
+      this.#faces.push(at);
+    });
+    const [solid, tops, square, low, top, high] = [this.#solid, this.#tops, this.#square, this.#low, this.#top, this.high];
+    const first = (this.#first = new Int32Array(this.wide * this.deep + 1));
+    for (let s = 0; s < this.wide * this.deep; s++) {
+      for (let at = s * high, h = 0; h < high; h++) {
+        if (solid[at + h]) continue;
+        square.push(s);
+        low.push(h);
+        while (h + 1 < tops[s] && !solid[at + h + 1]) h++;
+        if (h + 1 >= tops[s]) h = high - 1;
+        top.push(h);
+      }
+      first[s + 1] = low.length;
+    }
+  }
+
+  // Marks what is nearer than CLEAR to a thing, in one row of squares
+  #fill(v, left, right, low, top, who) {
+    const { wide, high } = this;
+    const solid = this.#solid;
+    const from = Math.max(0, Math.floor(low - CLEAR / this.step) + 1);
+    const to = Math.min(high, Math.ceil(top + CLEAR / this.step));
+    const last = Math.min(wide - 1, Math.floor(right + CLEAR));
+    for (let u = Math.max(0, Math.ceil(left - CLEAR)); u <= last; u++) {
+      const at = (v * wide + u) * high;
+      if (to > this.#tops[v * wide + u]) this.#tops[v * wide + u] = to;
+      for (let k = at + from; k < at + to; k++) solid[k] = solid[k] && solid[k] !== who ? CASE : who;
+    }
+  }
+
+  // Marks one face of the case. What is behind it stays air, but no wire gets there.
+  #wall(m, i) {
+    const { wide, high } = this;
+    if (Math.max(m[i + 1], m[i + 4], m[i + 7]) <= 0 || Math.min(m[i + 1], m[i + 4], m[i + 7]) > high + CLEAR / this.step || Math.max(m[i], m[i + 3], m[i + 6]) < -CLEAR || Math.min(m[i], m[i + 3], m[i + 6]) > wide) return; // outside of the room
+    const last = Math.min(this.deep - 1, Math.max(m[i + 2], m[i + 5], m[i + 8]) + CLEAR);
+    for (let v = Math.max(0, Math.ceil(Math.min(m[i + 2], m[i + 5], m[i + 8]) - CLEAR)); v <= last; v++) {
+      // where the piece of it is that is near to this row
+      let left = Infinity;
+      let right = -Infinity;
+      let low = Infinity;
+      let top = -Infinity;
+      for (let p = i; p < i + 9; p += 3) {
+        const q = p === i + 6 ? i : p + 3;
+        const way = m[q + 2] - m[p + 2];
+        const off = v - m[p + 2];
+        let from = 0;
+        let to = 1;
+        if (way) {
+          const reach = CLEAR / Math.abs(way);
+          from = off / way - reach;
+          to = from + 2 * reach;
+        } else if (Math.abs(off) > CLEAR) continue;
+        if (from < 0) from = 0;
+        if (to > 1) to = 1;
+        if (from > to) continue;
+        for (let k = 0; k < 2; k++) {
+          const share = k ? to : from;
+          const x = m[p] + share * (m[q] - m[p]);
+          const y = m[p + 1] + share * (m[q + 1] - m[p + 1]);
+          if (x < left) left = x;
+          if (x > right) right = x;
+          if (y < low) low = y;
+          if (y > top) top = y;
+        }
+      }
+      if (left <= right) this.#fill(v, left, right, low, top, CASE);
+    }
+  }
+
+  // The way of each wire, as a curve. The plain one is good enough if nothing is there. Then the others look for one around everything, the short ones first.
+  // If there is none, it is a guide: a straight line that only shows what it joins.
+  ways() {
+    const wires = this.#wires;
+    const guide = ({ a, b }) => new Way([a.leaves, b.leaves], true);
+    const ways = wires.map((wire) => {
+      const { a, b, plain } = wire;
+      if (!this.#isOwn && (this.#isInPlastic(a.leaves) || this.#isInPlastic(b.leaves))) return guide(wire);
+      const points = plain.getPoints(Math.max(24, Math.ceil(plain.getLength() / 1.5)));
+      const isFree = this.#beside(a, b, () => points.every((p, i) => !i || this.#isFree(points[i - 1], p)));
+      if (isFree) this.#mark(points);
+      return isFree ? plain : null;
+    });
+    const long = ({ a, b }) => a.leaves.distanceTo(b.leaves);
+    for (const i of [...ways.keys()].filter((i) => !ways[i]).sort((i, j) => long(wires[i]) - long(wires[j]))) {
+      const { a, b } = wires[i];
+      const points = this.#beside(a, b, () => this.#round(this.#find(a, b)));
+      if (points) this.#mark(points);
+      ways[i] = points ? new Way(points) : guide(wires[i]);
+    }
+    return ways;
+  }
+
+  // Is a place in the plastic of the case? Only its surface is marked, so a wire from there would go on inside of it. Straight up from such a place one leaves more bodies than one gets into. This
+  // looks a hair beside it, so as not to run along an edge.
+  #isInPlastic(at) {
+    const [x, y, z] = [at.x - this.x0 + 0.0007, at.y / this.step, at.z - this.z0 + 0.0004];
+    let left = 0;
+    for (const m of this.#faces) for (let i = 0; i < m.length; i += 9) {
+      if (m[i] > x === m[i + 3] > x && m[i] > x === m[i + 6] > x) continue; // most of them lie beside it
+      const u = (m[i + 3] - x) * (m[i + 8] - z) - (m[i + 6] - x) * (m[i + 5] - z);
+      const v = (m[i + 6] - x) * (m[i + 2] - z) - (m[i] - x) * (m[i + 8] - z);
+      const w = (m[i] - x) * (m[i + 5] - z) - (m[i + 3] - x) * (m[i + 2] - z);
+      const isOver = Math.min(u, v, w) >= 0 || Math.max(u, v, w) <= 0;
+      if (isOver && (u * m[i + 1] + v * m[i + 4] + w * m[i + 7]) / (u + v + w) > y) left += Math.sign(u + v + w);
+    }
+    return left !== 0;
+  }
+
+  // Does something while the parts at both ends count as air right beside those pins
+  #beside(a, b, act) {
+    const { wide, high, step } = this;
+    const cut = [];
+    for (const { leaves, spot } of [a, b]) {
+      const who = this.#numbers.get(spot?.part);
+      if (!who || who === CASE) continue;
+      const [x, y, z] = [leaves.x - this.x0, leaves.y / step, leaves.z - this.z0];
+      for (let v = Math.max(0, Math.ceil(z - AT_PIN)); v <= z + AT_PIN && v < this.deep; v++) for (let u = Math.max(0, Math.ceil(x - AT_PIN)); u <= x + AT_PIN && u < wide; u++) for (let h = Math.max(0, Math.ceil(y - AT_PIN / step)); h <= y + AT_PIN / step && h < high; h++) {
+        const k = (v * wide + u) * high + h;
+        if (this.#solid[k] !== who || (u - x) ** 2 + (v - z) ** 2 + ((h - y) * step) ** 2 > AT_PIN ** 2) continue;
+        this.#solid[k] = 0;
+        cut.push(k, who);
+      }
+    }
+    const found = act();
+    for (let i = 0; i < cut.length; i += 2) this.#solid[cut[i]] = cut[i + 1];
+    return found;
+  }
+
+  // Lets the wires that come later keep away from this one
+  #mark(points) {
+    const by = Math.round(1 / this.step);
+    for (const p of points) {
+      const [u, v, h] = [p.x - this.x0, p.z - this.z0, p.y / this.step].map(Math.round);
+      for (let n = Math.max(0, v - 1); n <= v + 1 && n < this.deep; n++) for (let m = Math.max(0, u - 1); m <= u + 1 && m < this.wide; m++) for (let k = Math.max(0, h - by); k <= h + by && k < this.high; k++) this.#busy[(n * this.wide + m) * this.high + k] = 1;
+    }
+  }
+
+  #isBusy({ x, y, z }) {
+    return this.#busy[(Math.round(z - this.z0) * this.wide + Math.round(x - this.x0)) * this.high + Math.round(y / this.step)];
+  }
+
+  // Is there only air around the straight way from p to q? more: does the next square on each side count as well. It goes from square to square, and each lies between the middles of four columns of air.
+  #isFree(p, q, more = 0) {
+    const { wide, deep, high } = this;
+    const solid = this.#solid;
+    const x = tidy(p.x - this.x0);
+    const y = p.y / this.step;
+    const z = tidy(p.z - this.z0);
+    const dx = tidy(q.x - p.x);
+    const dy = (q.y - p.y) / this.step;
+    const dz = tidy(q.z - p.z);
+    const spare = more / this.step;
+    let u = dx < 0 ? Math.ceil(x) - 1 : Math.floor(x);
+    let v = dz < 0 ? Math.ceil(z) - 1 : Math.floor(z);
+    let nextU = dx ? (u + (dx > 0 ? 1 : 0) - x) / dx : Infinity; // how far along it leaves this square
+    let nextV = dz ? (v + (dz > 0 ? 1 : 0) - z) / dz : Infinity;
+    for (let t = 0; ; ) {
+      const end = Math.min(nextU, nextV, 1);
+      const low = Math.floor(tidy(y + (dy < 0 ? end : t) * dy)) - spare;
+      const top = Math.ceil(tidy(y + (dy < 0 ? t : end) * dy)) + spare;
+      const right = (dx ? u + 1 : Math.ceil(x)) + more;
+      const near = (dz ? v + 1 : Math.ceil(z)) + more;
+      if (low < 0 || top >= high || u < more || v < more || right >= wide || near >= deep) return false;
+      for (let n = v - more; n <= near; n++) for (let m = u - more; m <= right; m++) for (let k = (n * wide + m) * high + low, last = k + top - low; k <= last; k++) if (solid[k]) return false;
+      if (!(end < 1)) return true;
+      if (nextU === end) (u += dx < 0 ? -1 : 1), (nextU += 1 / Math.abs(dx));
+      if (nextV === end) (v += dz < 0 ? -1 : 1), (nextV += 1 / Math.abs(dz));
+      t = end;
+    }
+  }
+
+  #at(square, height) {
+    return new Vector3((square % this.wide) + this.x0, height * this.step, Math.floor(square / this.wide) + this.z0);
+  }
+
+  // Where a wire from this end comes into the air: Map(run -> { height, to: the place, cost: of the way there })
+  #mouths({ leaves, way, spot }) {
+    const [x, y, z] = [leaves.x - this.x0, leaves.y / this.step, leaves.z - this.z0];
+    const reach = AT_PIN + 1;
+    const found = [];
+    for (let v = Math.max(0, Math.ceil(z - reach)); v <= z + reach && v < this.deep; v++) for (let u = Math.max(0, Math.ceil(x - reach)); u <= x + reach && u < this.wide; u++) {
+      const s = v * this.wide + u;
+      for (let run = this.#first[s]; run < this.#first[s + 1]; run++) {
+        const height = Math.max(this.#low[run], Math.min(this.#top[run], Math.round(y)));
+        const to = this.#at(s, height);
+        const long = to.distanceTo(leaves);
+        if (long < reach) found.push([run, { height, to, cost: 1.5 * long - AHEAD.subVectors(to, leaves).dot(way) }]);
+      }
+    }
+    const free = found.filter(([, { to }]) => this.#isFree(leaves, to));
+    if (free.length || !found.length) return new Map(free);
+    // Right beside a wall or a chip it hasn't that much room. Then it is enough if nothing is in its way.
+    const who = this.#numbers.get(spot?.part);
+    const up = reach / this.step;
+    const isLeg = ([left, far, low, right, near, high, part]) => part === who && left < x + 0.3 && right > x - 0.3 && far < z + 0.3 && near > z - 0.3 && low < y + 0.6 && high > y - 0.6; // that it is soldered to
+    const blocks = this.#blocks.filter((block) => block[0] < x + reach && block[3] > x - reach && block[1] < z + reach && block[4] > z - reach && block[2] < y + up && block[5] > y - up && !isLeg(block));
+    const faces = [];
+    for (const m of this.#faces) for (let i = 0; i < m.length; i += 9) {
+      if (Math.min(m[i], m[i + 3], m[i + 6]) > x + reach || Math.max(m[i], m[i + 3], m[i + 6]) < x - reach || Math.min(m[i + 2], m[i + 5], m[i + 8]) > z + reach || Math.max(m[i + 2], m[i + 5], m[i + 8]) < z - reach) continue;
+      faces.push([m, i]);
+    }
+    const open = new Map();
+    for (const [run, mouth] of found.sort(([, one], [, other]) => one.cost - other.cost)) {
+      const to = [mouth.to.x - this.x0, mouth.height, mouth.to.z - this.z0];
+      if (blocks.some((block) => isThrough([x, y, z], to, block)) || faces.some(([m, i]) => isCut([x, y, z], to, m, i))) continue;
+      if (open.set(run, mouth).size === 8) break;
+    }
+    return open;
+  }
+
+  // The shortest way through the air from one end to the other that isn't too close to anything, as points, or null if there is none. It goes from run to run, so there are few places to look at.
+  #find(a, b) {
+    const { wide, deep, high, step } = this;
+    const [solid, busy, low, top, square, first] = [this.#solid, this.#busy, this.#low, this.#top, this.#square, this.#first];
+    const [from, to] = [a, b].map((end) => {
+      const on = end.leaves.clone().add(end.way); // it leaves a pin straight, if there is room
+      const leaves = this.#isFree(end.leaves, on) ? on : end.leaves;
+      return { pin: end.leaves, leaves, mouths: this.#mouths({ ...end, leaves }) };
+    });
+    if (!from.mouths.size || !to.mouths.size) return null;
+    // Nothing leads out of such a room. So a wire that would have to leave one needn't look everywhere again.
+    const isIn = (room, { mouths }) => [...mouths.keys()].every((run) => room[run]);
+    const isOut = (room, { mouths }) => ![...mouths.keys()].some((run) => room[run]);
+    if (this.#rooms.some((room) => (isIn(room, from) && isOut(room, to)) || (isOut(room, from) && isIn(room, to)))) return null;
+    const isTurned = to.mouths.size < from.mouths.size; // out of a corner it is found sooner than into one
+    const [start, goal] = isTurned ? [to, from] : [from, to];
+    const [x, y, z] = [goal.leaves.x - this.x0, goal.leaves.y / step, goal.leaves.z - this.z0];
+    const costs = new Float64Array(low.length).fill(Infinity);
+    const heights = new Int32Array(low.length);
+    const before = new Int32Array(low.length);
+    const done = new Uint8Array(low.length);
+    const shelves = []; // runs to go on from, by how long the whole way would be at least, in steps of 0.25 mm
+    let now = 0;
+    const reach = (run, height, cost, from) => {
+      if (cost >= costs[run]) return;
+      costs[run] = cost;
+      heights[run] = height;
+      before[run] = from;
+      const v = Math.floor(square[run] / wide);
+      const far = Math.sqrt((square[run] - v * wide - x) ** 2 + (v - z) ** 2 + ((height - y) * step) ** 2);
+      const shelf = Math.floor(4 * (cost + HURRY * far));
+      (shelves[shelf] ??= []).push(run);
+      if (shelf < now) now = shelf; // it comes nearer: that goes first
+    };
+    for (const [run, { height, cost }] of start.mouths) reach(run, height, cost, -1);
+    for (now = 0; now < shelves.length; now++) while (shelves[now]?.length) {
+      const run = shelves[now].pop();
+      const cost = costs[run];
+      if (done[run]) continue;
+      done[run] = 1;
+      if (goal.mouths.has(run)) {
+        const line = [goal.pin.clone(), goal.leaves.clone(), goal.mouths.get(run).to];
+        let r = run;
+        for (; before[r] >= 0; r = before[r]) line.push(this.#at(square[r], heights[r]), this.#at(square[before[r]], heights[r])); // before it went aside, it went up or down
+        line.push(this.#at(square[r], heights[r]), start.leaves.clone(), start.pin.clone());
+        return isTurned ? line : line.reverse();
+      }
+      const height = heights[run];
+      const v = Math.floor(square[run] / wide);
+      const u = square[run] - v * wide;
+      let price = 1; // of a mm: more, the closer other things are
+      for (let n = 0; n < 8; n++) if (u + NEXT_X[n] < 0 || v + NEXT_Z[n] < 0 || u + NEXT_X[n] >= wide || v + NEXT_Z[n] >= deep || solid[(square[run] + NEXT_Z[n] * wide + NEXT_X[n]) * high + height]) price += 0.1;
+      for (let n = 0; n < 8; n++) {
+        const du = NEXT_X[n];
+        const dv = NEXT_Z[n];
+        if (u + du < 0 || v + dv < 0 || u + du >= wide || v + dv >= deep) continue;
+        const next = (v + dv) * wide + u + du;
+        for (let r = first[next]; r < first[next + 1]; r++) {
+          if (done[r] || costs[r] <= cost + 1) continue; // there is no shorter way to it from here
+          const least = Math.max(low[run], low[r]);
+          const most = Math.min(top[run], top[r]);
+          if (least > most) continue;
+          const spare = Math.min(1 / step, (most - least) >> 1);
+          let h = Math.max(least + spare, Math.min(most - spare, height));
+          for (let k = 1; busy[next * high + h] && k <= 2 / step; k++) h = h + k <= most && !busy[next * high + h + k] ? h + k : h - k >= least && !busy[next * high + h - k] ? h - k : h; // over or under other wires
+          if (du && dv && (solid[(v * wide + u + du) * high + h] || solid[((v + dv) * wide + u) * high + h])) continue; // it would cut a corner
+          reach(r, h, cost + price * Math.sqrt(du * du + dv * dv + ((h - height) * step) ** 2) + (busy[next * high + h] ? 1.5 : 0), run);
+        }
+      }
+    }
+    this.#rooms.push(done);
+    return null;
+  }
+
+  // Makes a line as short and as round as the air around it allows. First it is held at few points, so that long bends are gone soon, then at more. Each point moves to the middle between its
+  // neighbours, and in the end to where the wire bends least.
+  #round(line) {
+    if (!line) return null;
+    const [first, last] = [line.shift(), line.pop()]; // the line leaves them as it is told
+    for (const long of [4, 2, 1]) {
+      const held = [line[0]];
+      for (let i = 0, next; i < line.length - 1; i = next) {
+        for (next = i + 1; next + 1 < line.length && line[i].distanceTo(line[next + 1]) <= long && this.#isFree(line[i], line[next + 1]); ) next++;
+        const n = Math.max(1, Math.round(line[i].distanceTo(line[next]) / long));
+        for (let k = 1; k <= n; k++) held.push(line[i].clone().lerp(line[next], k / n));
+      }
+      line = held;
+      const roomy = line.map((p, i) => long > 1 && i > 0 && this.#isFree(line[i - 1], p, 1)); // that stays so, but in the end it may cut corners
+      for (let round = 0; round < 4; round++) for (let i = 1; i < line.length - 1; i++) {
+        HERE.addVectors(line[i - 1], line[i + 1]).multiplyScalar(0.5);
+        if (HERE.distanceToSquared(line[i]) < 0.0025 || (long > 1 && this.#isBusy(HERE) && !this.#isBusy(line[i]))) continue;
+        if (this.#isFree(line[i - 1], HERE, +roomy[i]) && this.#isFree(HERE, line[i + 1], +roomy[i + 1])) line[i].copy(HERE);
+      }
+    }
+    line = [first, ...line, last].filter((p, i, all) => !i || !p.equals(all[i - 1]));
+    for (let round = 0; round < BENDS; round++) for (let i = 2; i < line.length - 2; i++) {
+      HERE.addVectors(line[i - 1], line[i + 1]).multiplyScalar(4).sub(line[i - 2]).sub(line[i + 2]).divideScalar(6);
+      if (HERE.distanceToSquared(line[i]) > 0.0004 && this.#isFree(line[i - 1], HERE) && this.#isFree(HERE, line[i + 1])) line[i].copy(HERE);
+    }
+    return line;
+  }
+}
+const tidy = (n) => (Math.abs(n - Math.round(n)) < 1e-6 ? Math.round(n) : n);
+
+// Does the way from p to q go through a block? p and q: [x, height, z], block: [left, far, low, right, near, high]
+function isThrough(p, q, [left, far, low, right, near, high]) {
+  let [from, to] = [0, 1];
+  for (const [a, b, least, most] of [[p[0], q[0], left, right], [p[1], q[1], low, high], [p[2], q[2], far, near]]) {
+    if (a === b && (a <= least || a >= most)) return false;
+    if (a === b) continue;
+    const [s, t] = [(least - a) / (b - a), (most - a) / (b - a)];
+    [from, to] = [Math.max(from, Math.min(s, t)), Math.min(to, Math.max(s, t))];
+  }
+  return from < to;
+}
+
+// Does it go through a triangle? m: x, height, z of one corner after the other, the first of them at i
+function isCut(p, q, m, i) {
+  const dx = q[0] - p[0];
+  const dy = q[1] - p[1];
+  const dz = q[2] - p[2];
+  const ax = m[i] - p[0];
+  const ay = m[i + 1] - p[1];
+  const az = m[i + 2] - p[2];
+  const bx = m[i + 3] - p[0];
+  const by = m[i + 4] - p[1];
+  const bz = m[i + 5] - p[2];
+  const cx = m[i + 6] - p[0];
+  const cy = m[i + 7] - p[1];
+  const cz = m[i + 8] - p[2];
+  // on which side it passes each edge
+  const u = dx * (by * cz - bz * cy) + dy * (bz * cx - bx * cz) + dz * (bx * cy - by * cx);
+  const v = dx * (cy * az - cz * ay) + dy * (cz * ax - cx * az) + dz * (cx * ay - cy * ax);
+  const w = dx * (ay * bz - az * by) + dy * (az * bx - ax * bz) + dz * (ax * by - ay * bx);
+  if (Math.min(u, v, w) < 0 && Math.max(u, v, w) > 0) return false;
+  const share = (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / (u + v + w); // of the way, up to where it goes through
+  return share >= 0 && share <= 1; // it is no number if the way runs along the triangle
+}
+
 // ---- Tubes ---------------------------------------------------------------------------------
 
 const SIDES = 16;
 
-// The skin of a wire. With an old one it only moves the corners of that, so a wire that moves leaves no garbage behind.
-function tube(curve, r, old) {
-  const rings = old?.userData.rings ?? Math.min(110, Math.max(24, Math.round(curve.getLength() / 1.5)));
+// The skin of a wire. With an old one it only moves the corners of that, so a wire that moves leaves no garbage behind. dashed: has it gaps
+function tube(curve, r, old, dashed) {
+  const rings = old?.userData.rings ?? (curve instanceof Way && curve.points.length > 24 ? curve.points.length - 1 : Math.min(110, Math.max(24, Math.round(curve.getLength() / 1.5))));
   const skin = old ?? new BufferGeometry().setAttribute('position', new Float32BufferAttribute(3 * SIDES * (rings + 1), 3)).setAttribute('normal', new Float32BufferAttribute(3 * SIDES * (rings + 1), 3));
   const { position, normal } = skin.attributes;
   BESIDE.set(0, 0, 0);
@@ -1635,27 +2107,14 @@ function tube(curve, r, old) {
   }
   position.needsUpdate = normal.needsUpdate = true;
   if (!old) {
-    skin.setIndex(Array.from({ length: rings * SIDES }, (_, i) => ((next) => [i, next, i + SIDES, next, next + SIDES, i + SIDES])(i % SIDES === SIDES - 1 ? i + 1 - SIDES : i + 1)).flat());
-    skin.userData.rings = rings;
+    skin.setIndex(Array.from({ length: rings * SIDES }, (_, i) => (dashed && i % (4 * SIDES) >= 2 * SIDES ? [0, 0, 0, 0, 0, 0] : ((next) => [i, next, i + SIDES, next, next + SIDES, i + SIDES])(i % SIDES === SIDES - 1 ? i + 1 - SIDES : i + 1))).flat());
+    Object.assign(skin.userData, { rings, r });
   }
   skin.computeBoundingSphere();
   return skin;
 }
 
 // ---- Small things --------------------------------------------------------------------------
-
-// Several curves one after the other, as one
-class Chain extends Object.getPrototypeOf(CubicBezierCurve3) {
-  constructor(curves) {
-    super();
-    this.curves = curves;
-  }
-
-  getPoint(t, to = new Vector3()) {
-    const i = Math.min(this.curves.length - 1, Math.floor(t * this.curves.length));
-    return this.curves[i].getPoint(t * this.curves.length - i, to);
-  }
-}
 
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const times = (mm) => mm.join(' \u00d7 ');

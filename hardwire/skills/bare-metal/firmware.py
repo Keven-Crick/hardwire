@@ -38,7 +38,7 @@ ISA = "rv32i2p1_m2p0_%sc2p0_zicsr2p0_zifencei2p0_zmmul1p0%s"
 IMC, IMAC = ISA % ("", ""), ISA % ("a2p1_", "_zaamo1p0_zalrsc1p0")
 ESP = {0: ("esp32", None), 2: ("esp32s2", None), 5: ("esp32c3", IMC), 9: ("esp32s3", None), 12: ("esp32c2", IMC), 13: ("esp32c6", IMAC), 16: ("esp32h2", IMAC), 20: ("esp32c61", IMAC),
        23: ("esp32c5", IMAC)}                       # the number in an image: (chip, what its RISC-V processor can do)
-FLASH = {"stm32": 0x08000000, "rp2": 0x10000000, "nrf": 0}
+FLASH = {"stm32wb0": 0x10040000, "stm32": 0x08000000, "rp2": 0x10000000, "nrf": 0}
 CORE = {0xE0001000: "DWT", 0xE000E010: "SysTick", 0xE000E100: "NVIC", 0xE000ED00: "SCB"}      # registers that every Cortex-M has
 # Where the SDK of an ESP32 can be: (its linker scripts, its headers)
 SDK = [(ARDUINO + "/packages/esp32/tools/{0}-libs/*/ld", "../include/soc/{0}"), ("~/.platformio/packages/framework-arduinoespressif32-libs/{0}/ld", "../include/soc/{0}"),

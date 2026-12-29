@@ -48,6 +48,7 @@ TOOLS = {
     "dfu-util": (["dfu-util"], ["--version"], "https://dfu-util.sourceforge.net"),
     "st-flash": (["st-flash"], ["--version"], "https://github.com/stlink-org/stlink"),
     "probe-rs": (["probe-rs"], ["--version"], "https://probe.rs/docs/getting-started/installation/"),
+    "STM32_Programmer_CLI": (["STM32_Programmer_CLI", "stm32_programmer_cli"], ["--version"], "https://www.st.com/en/development-tools/stm32cubeprog.html"),
     "openocd": (["openocd"], ["--version"], "https://openocd.org"),
     "teensy_loader_cli": (["teensy_loader_cli"], None, "https://github.com/PaulStoffregen/teensy_loader_cli"),
     "wlink": (["wlink"], ["--version"], "https://github.com/ch32-rs/wlink"),
@@ -73,11 +74,12 @@ ARDUINO = {"darwin": "~/Library/Arduino15", "win32": "~/AppData/Local/Arduino15"
 
 
 def locate(*names):
-    """Path of the first of these programs that is there: on the PATH, or where uv, Grok Build, Arduino, PlatformIO and ESP-IDF put theirs."""
+    """Path of the first of these programs that is there: on the PATH, or where uv, Grok Build, Arduino, PlatformIO, ESP-IDF and ST put theirs."""
     programs.look_around()
     exe = ".exe" if os.name == "nt" else ""
-    arduino = os.environ.get("ARDUINO_DIRECTORIES_DATA") or ARDUINO
-    places = ["~/.local/bin/", "~/.grok/bin/", arduino + "/packages/*/tools/*/*/", arduino + "/packages/*/tools/*/*/bin/", PLATFORMIO + "/packages/*/bin/", "~/.espressif/tools/*/*/*/bin/"]
+    arduino, cube = os.environ.get("ARDUINO_DIRECTORIES_DATA") or ARDUINO, "/STMicroelectronics/STM32Cube/STM32CubeProgrammer/"
+    places = ["~/.local/bin/", "~/.grok/bin/", arduino + "/packages/*/tools/*/*/", arduino + "/packages/*/tools/*/*/bin/", PLATFORMIO + "/packages/*/bin/", "~/.espressif/tools/*/*/*/bin/",
+              os.environ.get("ProgramFiles", "~") + cube + "bin/", "/Applications" + cube + "*.app/Contents/*/bin/"]
     for name in names:
         found = shutil.which(name)
         if found:

@@ -15,7 +15,7 @@
   "sources": ["https://www.st.com/resource/en/datasheet/stm32f411ce.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
   "boards": [
     {
-      "id": "blackpill", "name": "Black Pill (STM32F411CE)", "aliases": ["black pill", "weact blackpill"], "usb": [{"id": "0483:3748", "is": "probe"}],
+      "id": "blackpill", "name": "Black Pill (STM32F411CE)", "aliases": ["black pill", "weact blackpill"], "usb": [{"id": "0483:3748", "is": "probe"}, {"id": "0483:374f", "is": "probe"}, {"id": "0483:3753", "is": "probe"}, {"id": "0483:3757", "is": "probe"}],
       "pins": {"LED": "PC13", "button": "PA0", "serial TX": "PA9", "serial RX": "PA10"},
       "traps": ["The LED is on when PC13 is low.", "To flash over USB-C: hold BOOT0, press NRST, let go of BOOT0.", "Serial prints to pins, not to USB. Printing over USB needs a build with USB serial turned on."]
     },

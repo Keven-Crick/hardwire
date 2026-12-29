@@ -338,6 +338,12 @@ def elf_ranges(data):
     return sorted(found, key=lambda p: p[0])
 
 
+def flash_at(board):
+    """-> (where the flash of this board begins, where its programs begin). In between is a boot loader, if it has one"""
+    first = int(board["image"]["offset"], 16) if "offset" in board["image"] else FLASH_AT.get(board["chip"], 0)
+    return first - first % (1 << (board["flash_kb"] * 1024 - 1).bit_length()), first           # memory begins at a multiple of its size, rounded up to a power of 2
+
+
 def from_elf(data, board):
     """Make what this board takes out of an ELF file -> (image, format, offset or None). Refuses what the chip could not start."""
     head, want, chip, name = elf_meta(data), board["image"], board["chip"], board["name"]
@@ -365,7 +371,7 @@ def from_elf(data, board):
             raise wrong("%s can't start this .elf file. Its boot ROM loads 16 parts at most, and the program has to begin in one of them.", name)
         return esp_image(head["entry"], parts, board), "bin", next(how["address"] for how in board["flash"] if how["with"] == "esptool")
 
-    begins, first = parts[0][0], int(want["offset"], 16) if "offset" in want else FLASH_AT.get(chip, 0)
+    begins, (base, first) = parts[0][0], flash_at(board)
     boot = {"nrf52840": 0x1000, "ch32x035": 0x4000}.get(chip, 0) if want["format"] == "uf2" else 0        # that much has its boot loader, or more, depending on the version
     if begins < boot or not boot and begins != first:
         raise wrong("This program begins at the address 0x%08x, but on %s programs begin %s 0x%08x.", begins, name, "behind" if boot else "at", boot or first)
@@ -373,7 +379,7 @@ def from_elf(data, board):
     if said and plain(said[1].decode()) != plain(chip):
         raise wrong("This .elf file is for the %s, but %s has the %s.", said[1].decode(), name, chip)
     low, high = BESIDE.get(arch) or BESIDE.get(chip, (0, 0))        # what isn't in flash stays as it is. An upload from Arduino leaves it alone, too
-    parts, end = [p for p in parts if not low <= p[0] < high], (first & 0xFF000000) + board["flash_kb"] * 1024          # first can be behind a boot loader
+    parts, end = [p for p in parts if not low <= p[0] < high], base + board["flash_kb"] * 1024
     for at, part in parts:
         if at + len(part) > end:
             raise wrong("This .elf file has something for the address 0x%08x, but the flash of %s ends at 0x%08x.", at + len(part) - 1, name, end)
@@ -525,6 +531,15 @@ def probe_rs(tool, version, how, row, image, folder):
     return [tool, "download", "--chip", how["chip"], "--binary-format", image["format"], *(["--base-address", image["offset"]] if image["format"] == "bin" else []), str(image["path"])]
 
 
+def cube(tool, how, *does):
+    """STM32CubeProgrammer connects first, and then does the rest in this order."""
+    return [tool, "-c", "port=SWD", *(["mode=" + how["mode"]] if "mode" in how else []), *does]
+
+
+def cube_programmer(tool, version, how, row, image, folder):
+    return cube(tool, how, "-w", str(image["path"]), *([image["offset"]] if image["format"] == "bin" else []), "-v", "-rst")
+
+
 def teensy(tool, version, how, row, image, folder):
     return [tool, "--mcu=" + how["chip"], "-w", "-s", "-v", str(image["path"])]
 
@@ -538,27 +553,30 @@ def minichlink(tool, version, how, row, image, folder):
 
 
 FLASH = {"esptool": esptool, "arduino-cli": arduino_cli, "avrdude": avrdude, "picotool": picotool, "dfu-util": dfu_util, "st-flash": st_flash, "probe-rs": probe_rs,
-         "teensy_loader_cli": teensy, "wlink": wlink, "minichlink": minichlink}
-BY_PROBE = {"st-flash", "probe-rs", "wlink", "minichlink"}
+         "STM32_Programmer_CLI": cube_programmer, "teensy_loader_cli": teensy, "wlink": wlink, "minichlink": minichlink}
+BY_PROBE = {"st-flash", "probe-rs", "STM32_Programmer_CLI", "wlink", "minichlink"}
 
 # what else they can do: f(tool, version, how, row) -> argument list
 ERASE = {"esptool": lambda tool, version, how, row: [tool, "--chip", how["chip"], "--port", row["port"], word(version, "erase-flash")],
          "picotool": lambda tool, version, how, row: [tool, "erase", "-a", "-f"],
          "st-flash": lambda tool, version, how, row: [tool, "erase"],
          "probe-rs": lambda tool, version, how, row: [tool, "erase", "--chip", how["chip"]],
+         "STM32_Programmer_CLI": lambda tool, version, how, row: cube(tool, how, "-e", "all"),
          "wlink": lambda tool, version, how, row: [tool, "erase"],
          "minichlink": lambda tool, version, how, row: [tool, "-E"]}
 RESET = {"picotool": lambda tool, version, how, row: [tool, "reboot", "-f"],
          "st-flash": lambda tool, version, how, row: [tool, "reset"],
          "probe-rs": lambda tool, version, how, row: [tool, "reset", "--chip", how["chip"]],
+         "STM32_Programmer_CLI": lambda tool, version, how, row: cube(tool, how, "-rst"),
          "wlink": lambda tool, version, how, row: [tool, "reset"]}
 
 # copying the flash into a file: f(tool, version, how, row, path, start, size) -> argument list; start and size are None for all of it
 READ = {"esptool": lambda tool, version, how, row, path, start, size: [tool, "--chip", how["chip"], "--port", row["port"], "--baud", str(how.get("baud", 460800)), word(version, "read-flash"), hex(start or 0), str(size or "ALL"), path],
         "picotool": lambda tool, version, how, row, path, start, size: [tool, "save", *(["-a"] if start is None else ["-r", hex(start), hex(start + size)]), path, "-f"],
         "avrdude": lambda tool, version, how, row, path, start, size: [tool, "-p", how["chip"], "-c", how["protocol"], "-P", row["port"], "-b", str(how["baud"]), "-U", "flash:r:%s:i" % path, *avrdude_conf(tool)],
-        "st-flash": lambda tool, version, how, row, path, start, size: [tool, "read", path, hex(start), hex(size)]}
-START = {"picotool": 0x10000000, "st-flash": 0x08000000}        # where these programs count from
+        "st-flash": lambda tool, version, how, row, path, start, size: [tool, "read", path, hex(start), hex(size)],
+        "STM32_Programmer_CLI": lambda tool, version, how, row, path, start, size: cube(tool, how, "-r", hex(start), str(size), path)}
+START = {"picotool": 0x10000000}        # all chips that this program knows have their flash there. For the others, the board file says it
 
 
 def word(version, command):
@@ -617,10 +635,10 @@ def dump(call, board, row, path, offset, size):
     if path.suffix != ending:
         raise Refused("invalid_arguments", "For %s the file has to end in %s." % (board["name"], ending), problems=[{"field": "path", "message": "does not end in " + ending}])
     how, tool = choose(call, board, row, READ)
-    first, start = START.get(how["with"], 0), offset and int(offset, 16)
+    first, start = START.get(how["with"], flash_at(board)[0]), offset and int(offset, 16)
     if how["with"] == "avrdude" and (offset or size):
         raise Refused("not_possible", "avrdude reads the whole flash. Leave out offset and size.")
-    if offset or size or how["with"] == "st-flash":
+    if offset or size or how["with"] in ("st-flash", "STM32_Programmer_CLI"):
         start = first if start is None else start
         size = size or first + board["flash_kb"] * 1024 - start
         if size <= 0:

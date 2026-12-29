@@ -411,7 +411,7 @@ With a debug probe you can stop a chip, read all of its memory and flash it, eve
 
 | Chip | Pins |
 |---|---|
-| STM32 | SWDIO PA13, SWCLK PA14, GND, and NRST if you can reach it |
+| STM32 | SWDIO PA13, SWCLK PA14 (STM32WB0: PA2 and PA3), GND, and NRST if you can reach it |
 | RP2040, RP2350 | SWDIO, SWCLK, GND on the three pins marked DEBUG |
 | nRF52 | SWDIO, SWCLK, GND |
 | ESP32 | JTAG: TMS 14, TDI 12, TCK 13, TDO 15. It needs a probe that speaks JTAG |
@@ -436,7 +436,7 @@ In gdb: `bt` shows who called whom, `info locals` the variables, `watch counter`
 
 **It doesn't connect**
 - Swap SWDIO and SWCLK. Check the ground. Go slower: `-c "adapter speed 100"`, or `--speed 100`.
-- The program uses the debug pins for something else, or sleeps. Hold reset while connecting: `probe-rs ... --connect-under-reset`, or `-c "reset_config srst_only connect_assert_srst"`. NRST has to be wired for that.
+- The program uses the debug pins for something else, or sleeps. Hold reset while connecting: `probe-rs ... --connect-under-reset`, or `-c "reset_config srst_only connect_assert_srst"`. NRST has to be wired for that. An STM32WB0 can't do it. Its board card says what helps there.
 - ESP32-S3, C3, C6: the program uses the USB pins (GPIO19 and 20; 18 and 19; 12 and 13). Hold BOOT while you plug it in.
 - The chip is locked. An STM32 with read protection level 1 and an nRF52 with APPROTECT let you in only after their whole flash has been erased. The program is gone then, so ask the user first. Level 2 of an STM32 stays for ever.
 
@@ -445,7 +445,7 @@ In gdb: `bt` shows who called whom, `info locals` the variables, `watch counter`
 ## dump: Save or examine what is on a board
 **Make a backup before the first flash.** Many boards come with a program that can't be downloaded anywhere.
 
-dump {"path": "backup.bin"} reads the whole flash into a new file. With offset and size it reads a part. Do it twice and compare the sha256: if they differ, the wiring or the speed is bad. To bring it back: erase, then flash {"path": "backup.bin", "offset": "0x0"}, on an STM32 with "0x08000000". Without erase, what the newer program wrote stays where the backup is empty.
+dump {"path": "backup.bin"} reads the whole flash into a new file. With offset and size it reads a part. Do it twice and compare the sha256: if they differ, the wiring or the speed is bad. To bring it back: erase, then flash {"path": "backup.bin", "offset": "0x0"}, on an STM32 with "0x08000000" and on an STM32WB0 with "0x10040000". Without erase, what the newer program wrote stays where the backup is empty.
 
 These do the same in a terminal:
 ```text

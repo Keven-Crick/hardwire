@@ -279,8 +279,8 @@ export class VirtualBoard {
   show(id, look) {
     const part = this.parts.get(id);
     if (!part) return false; // sent before the parts changed
-    const isFirst = !part.frame && !part.next.length;
-    if (!part.canvas || document.hidden) {
+    const isFirst = !part.frame; // it can't wait: only then does a display of the standard bench appear on the page
+    if (isFirst || !part.canvas || document.hidden) {
       this.settlePictures();
       part.show(look);
     } else {

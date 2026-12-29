@@ -13,6 +13,11 @@ export const OWN = {
   'esp32-s3-devkitc-1': s3Devkit,
   'xiao-esp32-s3': [{ id: 'light', type: 'led', name: 'User LED', color: 'yellow', chip: 'LED', pins: { A: 'VCC', C: 'LED' } }, boot('BOOT')], // on when its pin is low
   'waveshare-s3-zero': [{ id: 'light', type: 'neopixel-strip', name: 'RGB LED', count: 1, order: 'rgb', chip: 'WS2812', pins: { DIN: 'GPIO21' } }, boot('GPIO0')],
+  'esp32-s3-supermini': [
+    { id: 'lamp', type: 'led', name: 'LED', color: 'red', chip: 'LED', pins: { A: 'GPIO48', C: 'GND' } }, // on the wire of the RGB LED
+    { id: 'light', type: 'neopixel-strip', name: 'RGB LED', count: 1, chip: 'WS2812', pins: { DIN: 'GPIO48' } },
+    boot('GPIO0'),
+  ],
   'nano-esp32': [
     { id: 'lamp', type: 'led', name: 'LED', color: 'yellow', chip: 'LED', pins: { A: 'D13', C: 'GND' } },
     { id: 'light', type: 'rgb-led', chip: 'RGB LED', common: 'anode', pins: { R: 'B0', G: 'B1', B: 'BLUE', COM: 'VCC' } }, // on when their pins are low

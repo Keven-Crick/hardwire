@@ -5,6 +5,9 @@ What is real in it, and who took the photos.
 ## What is real
 
 - **The sessions.** The film plays back what the agents really said and did. Waiting is cut, and nobody helped them. All four got the same first message, word for word.
+- **Which runs the film shows.** Codex ran twice, and the film shows the second run. Grok Build started four times, and the film shows the fourth. The first three ended
+  within about a minute each, before Grok had written a file. Grok worked last, so the plants of the other three were already on its disk, among Hardwire's examples. It
+  saw their file names and one line of code, but opened none of them. In the film, its chat has the name that Hardwire gave it, not the one from Grok.
 - **The virtual boards** run while they are filmed, with the same firmware file that a real board would get. No camera has filmed a real display.
 - **The real board** is a Waveshare ESP32-S3-Touch-AMOLED-1.8. No soil sensor is connected to it. The board that keeps crashing has a mistake in its program that we put in
   on purpose. The agent didn't know about it.

@@ -20,7 +20,7 @@
   "sources": ["https://www.st.com/resource/en/datasheet/stm32f103c8.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
   "boards": [
     {
-      "id": "bluepill", "name": "Blue Pill (STM32F103C8)", "aliases": ["blue pill"], "usb": [{"id": "0483:3748", "is": "probe"}],
+      "id": "bluepill", "name": "Blue Pill (STM32F103C8)", "aliases": ["blue pill"], "usb": [{"id": "0483:3748", "is": "probe"}, {"id": "0483:374f", "is": "probe"}, {"id": "0483:3753", "is": "probe"}, {"id": "0483:3757", "is": "probe"}],
       "pins": {"LED": "PC13"}, "traps": ["The LED is on when PC13 is low."]
     }
   ]

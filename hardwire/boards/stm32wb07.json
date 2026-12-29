@@ -1,0 +1,36 @@
+{
+  "schema": "hardwire-board/1", "id": "stm32wb07", "name": "STM32WB07", "aliases": ["stm32wb07cc", "stm32wb07kc"],
+  "vendor": "STMicroelectronics", "arch": "arm", "cpu": "1 Cortex-M0+ core at 64 MHz", "flash_kb": 256, "ram_kb": 64,
+  "usb": [{"id": "0483:3748", "is": "probe"}, {"id": "0483:374e", "is": "probe"}, {"id": "0483:374f", "is": "probe"}, {"id": "0483:3753", "is": "probe"}, {"id": "0483:3754", "is": "probe"}, {"id": "0483:3757", "is": "probe"}],
+  "image": {"format": "bin", "offset": "0x10040000"},
+  "build": {},
+  "flash": [{"with": "STM32_Programmer_CLI", "mode": "hwRstPulse"}, {"with": "probe-rs", "chip": "STM32WB07CC"}, {"with": "st-flash"}],
+  "debug": {"openocd": ["interface/stlink.cfg", "target/bluenrg-x.cfg"]},
+  "pins": {"I2C SDA": "PB7", "I2C SCL": "PB6", "serial TX": "PA9", "serial RX": "PA8", "SWDIO": "PA2", "SWCLK": "PA3"},
+  "facts": [
+    "Bluetooth LE 5.4, or a radio protocol of your own at 2.4 GHz. No USB of its own.",
+    "3.3 V logic. No pin takes 5 V.",
+    "Flashed over two wires (SWDIO, SWCLK) with an ST-Link.",
+    "The flash begins at 0x10040000, not at 0x08000000 as on other STM32. ST's Bluetooth stack keeps its data in the last 4 KB of it."
+  ],
+  "traps": [
+    "Hardwire can't build for it. Build with STM32CubeIDE or Zephyr (west build), then flash the .elf, .hex or .bin file by its path.",
+    "While the chip sleeps, SWD is off and no program can connect. Connecting under reset isn't available on this chip, so STM32CubeProgrammer gives it a short reset first and connects right after that. NRST has to be wired for it.",
+    "If nothing can connect, hold PA10 high during a reset. Then ST's boot loader runs and not the program, and you can flash. Let go of PA10 and reset once more.",
+    "STM32CubeProgrammer knows this chip from version 2.17 on, probe-rs from 0.31 and st-flash from 1.9. Ubuntu 24.04 has an older st-flash."
+  ],
+  "sources": ["https://www.st.com/resource/en/datasheet/stm32wb07cc.pdf", "https://www.st.com/resource/en/reference_manual/rm0530-stm32wb07xc-and-stm32wb06xc-ultralow-power-wireless-32bit-mcus-armbased-cortexm0-with-bluetooth-low-energy-and-24-ghz-radio-solution-stmicroelectronics.pdf", "https://www.st.com/resource/en/user_manual/um2237-stm32cubeprogrammer-software-description-stmicroelectronics.pdf", "https://wiki.st.com/stm32mcu/wiki/Connectivity:STM32WB0_Debug"],
+  "boards": [
+    {
+      "id": "nucleo-wb07cc", "name": "Nucleo-WB07CC", "aliases": ["nucleo wb07"], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
+      "pins": {"blue LED": "PB0", "green LED": "PB4", "red LED": "PB2", "button 1 to 3": "PA0, PB5, PB9", "I2C SDA": "PB7 (D14)", "I2C SCL": "PB6 (D15)", "SPI MOSI": "PA6 (D11)", "SPI MISO": "PA7 (D12)", "SPI SCK": "PA5 (D13)", "SPI CS": "PA4 (D10)"},
+      "facts": ["Has an ST-Link on the board, which also carries the serial port to the computer. Sockets for Arduino shields."],
+      "traps": [
+        "It comes with a demo that sleeps. If nothing can connect, put the jumper JP1 on the small radio board on 1-2 and press reset. Then flash, put it back on 2-3 and press reset again.",
+        "The LEDs are on when their pin is low, and the buttons read low while they are pressed.",
+        "The sockets D0, D1 and D3 are not connected."
+      ],
+      "sources": ["https://www.st.com/resource/en/user_manual/um3344-stm32wb07-nucleo64-board-mb1801-and-mb2119-stmicroelectronics.pdf"]
+    }
+  ]
+}

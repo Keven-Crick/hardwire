@@ -211,6 +211,39 @@
       "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Zero", "https://docs.waveshare.com/ESP32-S3-Zero"]
     },
     {
+      "id": "esp32-s3-supermini", "name": "ESP32-S3 SuperMini", "aliases": ["s3 supermini", "s3 super mini"], "psram_kb": 2048, "usb": [{"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=enabled", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "tft": "ST7789 240x240, SPI: SCK GPIO12, MOSI GPIO11, CS GPIO10, DC GPIO6, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA GPIO8, SCL GPIO9",
+          "lcd": "LCD 16x2 with an I2C backpack at 0x27: SDA GPIO8, SCL GPIO9",
+          "ring": "16 WS2812 LEDs: data GPIO7",
+          "A": "button from GPIO4 to ground, needs a pull-up",
+          "B": "button from GPIO5 to ground, needs a pull-up",
+          "knob": "GPIO1, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "light": "the RGB LED on the board, a WS2812 at GPIO48",
+          "lamp": "the red LED on the board, at GPIO48 too",
+          "boot": "the BOOT button, from GPIO0 to ground"
+        }
+      },
+      "pins": {"RGB LED": "48", "red LED": "48", "USB": "19, 20 (not brought out)"},
+      "facts": [
+        "In an Arduino sketch for this board, Serial is the USB port.",
+        "GPIO1 to 13, TX and RX are on the pins. GPIO14 to 18, 21, 33 to 42 and 45 to 48 are pads on the back.",
+        "It charges a lithium cell at the pads B+ and B-, with 100 mA. The jumper BOOST makes that 300 mA, for cells above 500 mAh only."
+      ],
+      "traps": [
+        "Several factories make it, and not all alike. This card follows the schematic of Nologo, so compare the print on your board. It counts on the chip ESP32-S3FH4R2, which has 4 MB of flash and 2 MB of PSRAM in it.",
+        "The red LED hangs on the wire of the RGB LED. It flickers when you send a colour, and digitalWrite(48, HIGH) lights only the red one. The blue LED belongs to the charger, and no program can switch it.",
+        "B+ is for one lithium cell of 3.7 V. It also feeds the pin 5V, through a diode, so on battery there are only 3 to 4 V at that pin.",
+        "If flashing doesn't start, hold BOOT, press RESET and let go of BOOT. If the program doesn't run after it, press RESET.",
+        "PlatformIO doesn't have it. esp32-s3-devkitc-1 is for 8 MB of flash, so add board_upload.flash_size = 4MB and board_build.partitions = default.csv, and -DARDUINO_USB_CDC_ON_BOOT=1 to build_flags for Serial over USB."
+      ],
+      "sources": ["https://www.nologo.tech/product/esp32/esp32s3/esp32s3supermini/esp32S3SuperMini.html", "https://www.nologo.tech/assets/img/esp32/esp32s3supermini/1.png", "https://www.espboards.dev/esp32/esp32-s3-super-mini/"]
+    },
+    {
       "id": "m5stack-atoms3", "name": "M5Stack AtomS3", "aliases": ["atoms3", "m5atoms3", "atom s3"], "flash_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:m5stack_atoms3:PartitionScheme=default_8MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "m5stack-atoms3"}},
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 128x128", "button": "the button under the display, from GPIO41 to ground"}},
