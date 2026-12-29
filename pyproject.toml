@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hardwire"
+dynamic = ["version"]
+description = "An AI agent, your microcontroller boards and virtual boards in one page on your own computer"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "hardwire/static/THIRD_PARTY.md", "hardwire/static/licenses/*", "hardwire/static/vendor/*.LICENSE", "hardwire/static/vendor/fonts/*.LICENSE"]
+authors = [{ name = "Keven Crick" }]
+keywords = ["arduino", "esp32", "raspberry-pi-pico", "stm32", "microcontroller", "firmware", "agent", "acp", "mcp"]
+classifiers = ["Development Status :: 3 - Alpha"]
+dependencies = ["pyserial>=3.5; sys_platform == 'win32'"]
+
+[project.scripts]
+hardwire = "hardwire.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/Keven-Crick/hardwire"
+
+[tool.hatch.version]
+path = "hardwire/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["hardwire"]

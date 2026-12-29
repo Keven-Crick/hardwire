@@ -1,0 +1,515 @@
+"""The wiring plan: python3 -B tests/test_wiring.py
+
+Each fault is checked together with the same circuit done right, which has to be free of problems. So a check that always
+complains fails here just like one that never does.
+
+Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
+import collections
+import concurrent.futures
+import contextlib
+import csv
+import importlib.util
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+import xml.etree.ElementTree as ElementTree
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from hardwire import wiring  # noqa: E402
+from hardwire.contract import Refused  # noqa: E402
+
+PICO, UNO = {"id": "mcu", "type": "pico"}, {"id": "mcu", "type": "uno"}
+OLED, AIR = {"id": "oled", "type": "ssd1306"}, {"id": "air", "type": "bme280"}
+I2C = ["mcu:3V3 oled:VCC", "mcu:GND oled:GND", "mcu:GP4 oled:SDA", "mcu:GP5 oled:SCL"]
+BUS = ["mcu:3V3 bb:tp", "mcu:GND bb:tn", "bb:tp oled:VCC", "bb:tn oled:GND", "mcu:GP4 oled:SDA", "mcu:GP5 oled:SCL", "bb:tp air:VIN", "bb:tn air:GND", "oled:SDA air:SDA", "oled:SCL air:SCL"]
+SENSOR = {"id": "far", "type": "module", "name": "Distance sensor", "takes": [4.5, 5.5], "pins": ["VCC power", "TRIG in", "ECHO out", "GND ground"]}
+FAR = ["mcu:VBUS far:VCC", "mcu:GND far:GND", "mcu:GP3 far:TRIG"]
+OWN = {"id": "mcu", "type": "board", "name": "Board of my own", "logic": 3.3, "pins": ["IO1 io", "IO2 io", "GND ground"]}
+GAUGE = {"id": "g", "type": "module", "name": "Gauge", "logic": 5, "pins": ["VCC power", "OUT out", "GND ground"]}
+BOOST = {"id": "up", "type": "module", "name": "Boost converter", "gives": {"OUT": 12}, "pins": ["IN power", "GND ground", "GND ground", "OUT supply"]}
+LED, R, R2 = {"id": "led", "type": "led"}, {"id": "r", "type": "resistor", "value": "1k"}, {"id": "r2", "type": "resistor", "value": "2k"}
+BUTTON, SWITCH, BREAD = {"id": "b", "type": "button"}, {"id": "s", "type": "switch"}, {"id": "bb", "type": "breadboard"}
+SWITCHED = ["mcu:VBUS s:COM", "s:1 far:VCC", "mcu:GND far:GND", "mcu:GP3 far:TRIG"]
+TWO = ["mcu:GND oled:GND", "mcu:A4 oled:SDA", "mcu:A5 oled:SCL", "mcu:3V3 air:VCC", "mcu:GND air:GND", "oled:SDA air:SDA", "oled:SCL air:SCL"]
+STRIP = {"id": "strip", "type": "neopixel-strip", "count": 4}
+CHIP = {"id": "timer", "type": "chip", "name": "NE555", "on": "bb:9b.f", "turn": 270, "pins": ["1 ground", "2 in", "3 out", "4 in", "5 none", "6 in", "7 out", "8 power"]}
+PORTS = {"id": "mcu", "type": "board", "name": "Board with ports", "logic": 3.3, "gives": {"VDD": 3.3}, "pins": ["P0.13 io", "P0.26 io", "P0.27 io", "P0.26 io", "P1.2 io", "OUT.A io", "P0.a io", "VDD supply", "GND.1 ground", "GND.2 ground"]}
+WIDE, MINI = {"id": "mcu", "type": "esp32-c6-devkitc-1", "on": "bb"}, {**BREAD, "type": "breadboard-mini"}    # this board leaves one open hole beside each pin
+XIAO = {"id": "mcu", "type": "xiao-esp32-c6", "on": "bb:12b.g", "turn": 270}                              # its USB socket points at the free strips on the left
+BUTTONS = [{**BUTTON, "id": "b%d" % i} for i in range(7)]
+MIC, AMP, SPEAKER = {"id": "mic", "type": "inmp441"}, {"id": "amp", "type": "max98357a"}, {"id": "voice", "type": "speaker"}
+SOUND = ["mcu:VBUS amp:VIN", "mcu:GND amp:GND", "mcu:GP10 amp:BCLK", "mcu:GP11 amp:LRC", "mcu:GP12 amp:DIN", "amp:+ voice:+", "amp:- voice:-"]
+EARS, EAR = [MIC, {**MIC, "id": "two"}], ["mcu:3V3 mic:VDD", "mcu:GND mic:GND", "mcu:GP10 mic:SCK", "mcu:GP11 mic:WS", "mcu:GP12 mic:SD"]
+STEREO = EAR + [w.replace("mic:", "two:") for w in EAR] + ["mcu:GND mic:LR"]
+H4 = {"id": "mcu", "type": "esp32-h4-devkitc-1"}                                                           # its pins work at 1.8 V
+TIMER = ["mcu:5V timer:8", "mcu:GND timer:1", "mcu:D2 timer:3", "timer:2 timer:6"]
+
+# what is wrong: (parts, wires, field, words of the message), and the same done right: (parts, wires)
+FAULTS = {
+    "5 V on a 3.3 V pin": (([PICO], ["mcu:VBUS mcu:GP4"], "wires.0", "5 V reaches GP4"), ([UNO, BUTTON], ["mcu:D2 b:1", "mcu:5V b:2"])),
+    "5 V through a button": (([PICO, BUTTON], ["mcu:GP4 b:1", "mcu:VBUS b:2"], "wires.0", "comes through b"), ([PICO, BUTTON], ["mcu:GP4 b:1", "mcu:3V3 b:2"])),
+    "5 V pull-up at a button": (([PICO, BUTTON, R], ["mcu:VBUS r:1", "r:2 mcu:GP4", "mcu:GP4 b:1", "b:2 mcu:GND"], "wires.1", "5 V reaches GP4"), ([PICO, BUTTON, R], ["mcu:3V3 r:1", "r:2 mcu:GP4", "mcu:GP4 b:1", "b:2 mcu:GND"])),
+    "5 V from a sensor": (([PICO, SENSOR], FAR + ["far:ECHO mcu:GP2"], "wires.3", "5 V reaches GP2"),
+                          ([PICO, SENSOR, R, R2], FAR + ["far:ECHO r:1", "r:2 mcu:GP2", "mcu:GP2 r2:1", "r2:2 mcu:GND"])),
+    "5 V from a sensor through a switch": (([PICO, SENSOR, SWITCH], FAR + ["far:ECHO s:COM", "s:1 mcu:GP2"], "wires.4", "ECHO of far comes through s"),
+                                           ([PICO, {**SENSOR, "logic": 3.3}, SWITCH], FAR + ["far:ECHO s:COM", "s:1 mcu:GP2"])),
+    "5 V from a sensor behind a power switch": (([PICO, SENSOR, SWITCH], SWITCHED + ["far:ECHO mcu:GP2"], "wires.4", "5 V reaches GP2"),
+                                                ([PICO, SENSOR, SWITCH, R, R2], SWITCHED + ["far:ECHO r:1", "r:2 mcu:GP2", "mcu:GP2 r2:1", "r2:2 mcu:GND"])),
+    "5 V through two resistors in a row": (([PICO, R, R2], ["mcu:VBUS r:1", "r:2 r2:1", "r2:2 mcu:GP4"], "wires.2", "comes through r and r2"), ([PICO, R, R2], ["mcu:3V3 r:1", "r:2 r2:1", "r2:2 mcu:GP4"])),
+    "5 V through a resistor beside 3.3 V": (([PICO, OLED, R], I2C + ["mcu:VBUS r:1", "r:2 oled:SDA"], "wires.2", "5 V reaches GP4"), ([PICO, OLED, R], I2C + ["mcu:3V3 r:1", "r:2 oled:SDA"])),
+    "5 V from a part without power": (([PICO, GAUGE], ["g:OUT mcu:GP2", "g:GND mcu:GND"], "wires.0", "5 V reaches GP2"), ([PICO, {**GAUGE, "logic": 3.3}], ["g:OUT mcu:GP2", "g:GND mcu:GND", "g:VCC mcu:VBUS"])),
+    "5 V on a board that isn't in the catalogue": (([OWN, {"id": "psu", "type": "supply"}], ["psu:- mcu:GND", "psu:+ mcu:IO1"], "wires.1", "5 V reaches IO1"),
+                                                   ([OWN, {"id": "psu", "type": "supply", "volts": 3.3}, R], ["psu:- mcu:GND", "psu:+ r:1", "r:2 mcu:IO1"])),
+    "12 V from a converter": (([PICO, BOOST], ["mcu:VBUS up:IN", "mcu:GND up:GND.1", "up:OUT mcu:GP2"], "wires.2", "12 V reaches GP2 of mcu, which can take 3.6 V: OUT of up is wired to it"),
+                              ([PICO, BOOST, {**R, "value": "10k"}, {**R, "id": "r2", "value": "2.2k"}], ["mcu:VBUS up:IN", "mcu:GND up:GND.1", "up:OUT r:1", "r:2 mcu:GP2", "mcu:GP2 r2:1", "r2:2 up:GND.2"])),
+    "5 V from pull-ups": (([PICO, OLED], ["mcu:VBUS oled:VCC"] + I2C[1:], "wires.0", "puts that on GP4 and GP5 of mcu"), ([PICO, OLED], I2C)),
+    "5 V from pull-ups on another sensor": (([UNO, OLED, {**AIR, "type": "bme280-6pin"}], ["mcu:5V oled:VCC"] + TWO, "wires.0", "puts that on SDA and SCL of air"), ([UNO, OLED, {**AIR, "type": "bme280-6pin"}], ["mcu:3V3 oled:VCC"] + TWO)),
+    "3.3 V from pull-ups on a board that works at 1.8 V": (([H4, OLED], ["mcu:3V3 oled:VCC", "mcu:GND oled:GND", "mcu:GPIO26 oled:SDA", "mcu:GPIO27 oled:SCL"], "wires.2", "3.3 V reaches GPIO26 of mcu, which can take 2.1 V"),
+                                                           ([H4, {**AIR, "type": "bme280-6pin"}], ["mcu:VIO air:VCC", "mcu:GND air:GND", "mcu:GPIO26 air:SDA", "mcu:GPIO27 air:SCL"])),
+    "two microphones on the same channel": (([PICO, *EARS], STEREO + ["mcu:GND two:LR"], "wires.9", "GP12 of mcu is already used by SD of mic"), ([PICO, *EARS], STEREO + ["mcu:3V3 two:LR"])),
+    "power to ground": (([UNO, BREAD], ["mcu:5V bb:3t.a", "mcu:GND bb:3t.b"], "wires.1", "short circuit"), ([UNO, BREAD], ["mcu:5V bb:3t.a", "mcu:GND bb:4t.b"])),
+    "one pin for two": (([PICO, BUTTON, LED, R], ["mcu:GP6 b:1", "mcu:GND b:2", "mcu:GP6 r:1", "r:2 led:A", "led:C mcu:GND"], "wires.3", "GP6 of mcu is already used by 1 of b"),
+                        ([PICO, BUTTON, LED, R], ["mcu:GP6 b:1", "mcu:GND b:2", "mcu:GP7 r:1", "r:2 led:A", "led:C mcu:GND"])),
+    "no common ground": (([PICO, OLED], I2C[:1] + I2C[2:], "parts.1", "no common ground"), ([PICO, OLED], I2C)),
+    "SDA and SCL swapped": (([PICO, OLED], I2C[:2] + ["mcu:GP5 oled:SDA", "mcu:GP4 oled:SCL"], "wires.3", "are swapped"), ([PICO, OLED], I2C)),
+    "two equal addresses": (([PICO, OLED, {**OLED, "id": "two"}], I2C + [w.replace("oled", "two") for w in I2C], "parts.2", "address 0x3C"),
+                            ([PICO, OLED, {**OLED, "id": "two", "address": "0x3D"}], I2C + [w.replace("oled", "two") for w in I2C])),
+    "LED backwards": (([PICO, LED, R], ["mcu:GP6 led:C", "led:A r:1", "r:2 mcu:GND"], "wires.1", "wrong way round"), ([PICO, LED, R], ["mcu:GP6 led:A", "led:C r:1", "r:2 mcu:GND"])),
+    "loudspeaker straight on a pin": (([PICO, SPEAKER], ["mcu:GP2 voice:+", "mcu:GND voice:-"], "wires.0", "Put a max98357a in between"), ([PICO, AMP, SPEAKER], SOUND)),
+    "loudspeaker on ground": (([PICO, AMP, SPEAKER], SOUND + ["voice:- mcu:GND"], "wires.6", "- of amp is wired to GND of mcu"),
+                              ([PICO, AMP, SPEAKER, MIC], SOUND + ["amp:LRC mic:WS", "amp:BCLK mic:SCK", "mcu:GP13 mic:SD", "mcu:3V3 mic:VDD", "mcu:GND mic:GND", "mcu:GND mic:LR"])),     # they share the clocks
+    "supply on a data line": (([PICO, OLED], I2C[:2] + ["mcu:3V3 oled:SDA", "mcu:GP5 oled:SCL"], "wires.2", "nothing can be sent"), ([PICO, OLED], I2C)),
+    "button along the strips": (([BREAD, PICO, {**BUTTON, "on": "bb:10t.a"}], ["mcu:GP4 b:1", "mcu:GND b:2"], "parts.2.on", "1 and 2 of b share a strip"),
+                                ([BREAD, PICO, {**BUTTON, "on": "bb:10t.e", "turn": 90}], ["mcu:GP4 b:1", "mcu:GND b:2"])),
+    "chip in one half of the breadboard": (([BREAD, UNO, {**CHIP, "on": "bb:9b.j"}], TIMER, "parts.2.on", "1 and 8; 2 and 7; 3 and 6; 4 and 5 of timer share a strip"), ([BREAD, UNO, CHIP], TIMER)),
+    "button that is bridged": (([PICO, BUTTON], ["mcu:GND b:1", "mcu:GND b:2"], "parts.1", "b does nothing"), ([PICO, BUTTON], ["mcu:GP4 b:1", "mcu:GND b:2"])),
+    "knob on a digital pin": (([PICO, {"id": "k", "type": "potentiometer"}], ["mcu:3V3 k:VCC", "mcu:GND k:GND", "mcu:GP3 k:OUT"], "wires.2", "can't measure"),
+                              ([PICO, {"id": "k", "type": "potentiometer"}], ["mcu:3V3 k:VCC", "mcu:GND k:GND", "mcu:GP26 k:OUT"])),
+}
+WARNINGS = {
+    "I2C without pull-ups": ([PICO, {"id": "x", "type": "module", "name": "Bare sensor", "takes": [1.8, 3.6], "pins": ["VCC power", "GND ground", "SDA i2c-sda", "SCL i2c-scl"]}],
+                             [w.replace("oled", "x") for w in I2C], "wires.2", "no pull-up"),
+    "LED without a resistor": ([PICO, LED, {**LED, "id": "good"}, R], ["mcu:GP6 led:A", "led:C mcu:GND", "mcu:GP7 good:A", "good:C r:1", "r:2 mcu:GND"], "parts.1", "no resistor"),
+    "LED behind a button without a resistor": ([PICO, BUTTON, LED], ["mcu:3V3 b:1", "b:2 led:A", "led:C mcu:GND"], "parts.2", "no resistor"),
+    "one colour without a resistor": ([PICO, {"id": "rgb", "type": "rgb-led"}, R, R2], ["mcu:GP6 r:1", "r:2 rgb:R", "mcu:GP7 r2:1", "r2:2 rgb:G", "mcu:GP8 rgb:B", "rgb:COM mcu:GND"], "parts.1", "no resistor from B to COM"),
+    "3.3 V data for 5 V pixels": ([PICO, STRIP, R], ["mcu:VBUS strip:VCC", "mcu:GND strip:GND", "mcu:GP2 r:1", "r:2 strip:DIN"], "wires.3", "wants 3.5 V or more"),
+    "1.8 V signals for a display on 3.3 V": ([H4, {"id": "tft", "type": "st7735"}], ["mcu:3V3 tft:VCC", "mcu:GND tft:GND", "mcu:GPIO26 tft:SCK", "mcu:GPIO27 tft:MOSI"], "wires.2", "has only 1.8 V. That is too low for SCK and MOSI of tft"),
+    "power from a signal pin": ([PICO, AIR], ["mcu:GP2 air:VIN", "mcu:GND air:GND", "mcu:GP4 air:SDA", "mcu:GP5 air:SCL"], "wires.0", "from GP2 of mcu, a signal pin"),
+    "no open hole beside a pin": ([BREAD, {**PICO, "on": "bb:20t.a", "turn": 90}, OLED], I2C, "parts.1.on", "no open hole for a wire at GP4 and GP5 of mcu. It fits for example at bb:1b.h with turn 270"),
+    "more wires than open holes, one of them named by its strip": ([BREAD, {**WIDE, "on": "bb:1b.i", "turn": 270}, *BUTTONS[:5]], ["mcu:GND b0:1", "mcu:GND b1:1", "mcu:GND b2:1", "mcu:GND b3:1", "bb:1t b4:1"], "wires.0", "GND of mcu has 5 wires but room for 4 beside it"),
+    "more wires than open holes beside a bare leg": ([BREAD, {"id": "rgb", "type": "rgb-led", "on": "bb"}, *BUTTONS[:5]], ["rgb:R b%d:1" % i for i in range(5)], "wires.0", "R of rgb has 5 wires but room for 4 beside it"),
+    "more wires than open holes, three of them under a radio module": ([BREAD, {**WIDE, "on": "bb:19t.b", "turn": 90}, *BUTTONS[:3]], ["bb:22t b%d:1" % i for i in range(3)], "wires.0", "22t of bb has 3 wires but room for 2"),
+    "strips in front of a USB socket come last": ([BREAD, XIAO, *BUTTONS[:4]], ["mcu:D0 b%d:1" % i for i in range(4)], "wires.0", "such as mcu:D0 to bb:20t,"),
+    "no strip left to share": ([MINI, {**CHIP, "on": "bb", "pins": ["%d io" % i for i in range(34)]}, *BUTTONS[:5]], ["timer:3 b%d:1" % i for i in range(5)], "wires.0", "room for 3 beside it. bb has no free strip to share"),
+    "more wires than a pin can take": ([PICO, OLED, AIR], I2C + ["mcu:3V3 air:VIN", "mcu:GND air:GND", "mcu:GP4 air:SDA", "mcu:GP5 air:SCL"], "wires.0", "3V3 of mcu has 2 wires but room for 1"),
+    "more current than the pin gives": ([UNO, {"id": "ring", "type": "neopixel-ring", "count": 24}], ["mcu:5V ring:VCC", "mcu:GND ring:GND", "mcu:D6 ring:DIN"], "parts.1", "1440 mA"),
+}
+
+
+def plan(parts, wires):
+    return {"schema": "hardwire-wiring/1", "parts": parts, "wires": [dict(zip(("from", "to"), w.split())) for w in wires]}
+
+
+def look(parts, wires):
+    done, found = wiring.complete(plan(parts, wires))
+    return wiring.check(done) if done else found
+
+
+class Checks(unittest.TestCase):
+    def finds(self, parts, wires, field, words, level):
+        found = look(parts, wires)
+        self.assertTrue(any(p["field"].startswith(field) and words in p["message"] and p["level"] == level for p in found), found)
+
+    def test_faults(self):
+        for title, (wrong, right) in FAULTS.items():
+            with self.subTest(title):
+                self.finds(*wrong, "error")
+                self.assertEqual([p for p in look(*right) if "room for" not in p["message"]], [])     # drawn without a breadboard, to keep them short
+
+    def test_warnings(self):
+        for title, case in WARNINGS.items():
+            with self.subTest(title):
+                self.finds(*case, "warning")
+
+    def test_no_false_alarms(self):
+        self.assertEqual(look([BREAD, PICO, {**OLED, "on": "bb:3b.j"}, {**AIR, "on": "bb:12t.a"}], BUS), [])     # two parts share a bus
+        self.assertEqual(look([BREAD, {**PICO, "on": "bb:20t.c", "turn": 90}, OLED], I2C), [])           # plugged in, most pins unused
+        self.assertEqual(look([PICO, OLED, {"id": "box", "type": "module", "name": "Printed case", "pins": ["- none"], "model": "case.glb"}], I2C), [])       # nothing to wire
+        for parts, wires in (([UNO, STRIP, SWITCH], ["mcu:5V s:COM", "s:1 strip:VCC", "mcu:GND strip:GND", "mcu:D6 strip:DIN"]),            # a switch in the power line
+                             ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line
+                             ([PICO, LED, BUTTON, R], ["mcu:3V3 r:1", "r:2 b:1", "b:2 led:A", "led:C mcu:GND"]),                            # an LED that a button switches
+                             ([PICO, {**SENSOR, "takes": [3, 5.5]}, R], ["mcu:3V3 r:1", "r:2 far:VCC", "mcu:GND far:GND", "mcu:GP3 far:TRIG", "far:ECHO mcu:GP2"]),      # power through a resistor
+                             ([PICO, R, {**R, "id": "r1"}, {**R2, "value": "3.3k"}], ["mcu:VBUS r:1", "r:2 r1:1", "r1:2 mcu:GP4", "mcu:GP4 r2:1", "r2:2 mcu:GND"])):     # 3.1 V from a divider of three
+            self.assertEqual([p for p in look(parts, wires) if "room for" not in p["message"]], [])
+        self.assertEqual(look([PORTS, OLED, BUTTON], ["mcu:VDD oled:VCC", "mcu:GND oled:GND", "mcu:P0.26 oled:SDA", "mcu:P0.27 oled:SCL", "mcu:P0.13 b:1", "mcu:GND b:2"]), [])     # P0.13 isn't the 13th pin called P0
+        begun = look([BREAD, {**R, "on": "bb:5t.a"}, {**LED, "on": "bb:20t.a"}], [])                      # parts first, wires later
+        self.assertEqual([(p["field"], p["level"]) for p in begun], [("parts.1", "warning"), ("parts.2", "warning")])
+
+    def test_advice_for_a_crowded_pin_mends_it(self):
+        parts, wires = WARNINGS["more wires than a pin can take"][:2]
+        for parts, wires, lead in ((parts, wires, "mcu:3V3 bb:tp"), ([*parts, BREAD], wires, "mcu:3V3 bb:tp"),
+                                   ([BREAD, WIDE, OLED, AIR], [w.replace("GP4", "GPIO23").replace("GP5", "GPIO22") for w in wires], "mcu:3V3 bb:tp"),
+                                   ([MINI, PICO, *BUTTONS], ["mcu:GND bb:1t"] + ["bb:1t b%d:1" % i for i in range(7)] + ["mcu:GP%d b%d:2" % (i, i) for i in range(7)], "bb:1t bb:2t")):       # a strip has five holes
+            rounds = 0
+            while crowded := [p["message"] for p in look(parts, wires) if "room for" in p["message"]]:
+                rounds += 1
+                self.assertLess(rounds, 9, crowded)
+                steps = re.findall(r"(\S+) to ([^\s,]+)", crowded[0].partition("such as ")[2])
+                parts = [*parts, BREAD] if "Add a breadboard" in crowded[0] else parts
+                wires = [w for w in wires if steps[0][0] not in w.split()] + [" ".join(step) for step in steps]
+            self.assertIn(lead, wires)
+            self.assertEqual(look(parts, wires), [])
+
+    def test_finds_free_places_on_a_breadboard(self):
+        loose = [{**part, "on": "bb"} for part in (OLED, {**OLED, "id": "two", "address": "0x3D"}, AIR, {"id": "k", "type": "potentiometer"}, BUTTON, LED, R, {**CHIP, "pins": ["1 ground", "2 in", "3 out", "4 power"]})]
+        wires = BUS + ["bb:tp two:VCC", "bb:tn two:GND", "oled:SDA two:SDA", "oled:SCL two:SCL", "bb:tp k:VCC", "bb:tn k:GND", "k:OUT mcu:GP26", "b:1 mcu:GP15", "b:2 bb:tn",
+                       "mcu:GP16 r:1", "r:2 led:A", "led:C bb:tn", "bb:tn timer:1", "bb:tp timer:4", "mcu:GP17 bb:1t.c", "bb:1t.d timer:2"]
+        done, _ = wiring.complete(plan([PICO, *loose, BREAD], wires))
+        self.assertEqual(wiring.check(done), [])                        # so no two of them share a strip, and none is in one that a wire uses
+        self.assertEqual(wiring.complete(done)[0], done)                # the places are written down
+        lies = [wiring.Part(row, 0).body(wiring.Part(BREAD, 0), row["on"][3:], row.get("turn", 0)) for row in done["parts"] if "on" in row]
+        for i, (x, y, w, d) in enumerate(lies):
+            self.assertFalse([other for other in lies[:i] if abs(x - other[0]) < w + other[2] and abs(y - other[1]) < d + other[3]])
+        for part, words in (({**OLED, "on": "bb", "turn": 90}, "doesn't fit there. It fits for example at bb:3b.j with turn 0"), ({**UNO, "on": "bb"}, "has no free place for mcu")):
+            self.assertIn(words, wiring.complete(plan([BREAD, part], []))[1][0]["message"])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_keeps_the_usb_plug_clear(self):
+        """A board on a breadboard needs room for its USB cable. No part and no wire goes there if there is another place, neither in wiring.py nor on the page."""
+        bread, full = wiring.Part(BREAD, 0), lambda parts, wires: wiring.complete(plan([BREAD, *parts], wires))[0]
+        plans = [full([XIAO, {**R, "on": "bb:6t.e"}, {**BUTTONS[3], "on": "bb"}, *BUTTONS[:3]], ["r:1 mcu:D1", "bb:5t b0:1", "bb:5t b1:1", "bb:5t b2:1"]),
+                 full([{**WIDE, "on": "bb:19t.b", "turn": 90}], ["bb:22t bb:22b"]),                      # the radio module covers three holes of each of these strips
+                 full([{**PICO, "on": "bb"}, {**LED, "on": "bb:2t.e"}], []),                                       # no place on the left, so its socket has to point to the right
+                 full([{"id": "mcu", "type": "nano", "on": "bb:1b.g", "turn": 270}, *BUTTONS[:5]], ["bb:12t b0:1", "mcu:GND.1 b1:1", "mcu:GND.1 b2:1", "mcu:GND.1 b3:1", "bb:14b b4:1"])]
+                                                                                                  # GND is in 14b and 12t, five open holes for five wires. The last one in 14b is for the wire that names 14b
+        for kind, t in wiring.TYPES.items():
+            if t["kind"] == "board" and not t.get("own"):
+                board = {"id": "mcu", "type": kind, "on": "bb"}
+                pins = [pin for pin, role in wiring.Part(board, 0).roles.items() if role == "io"][:7]
+                done = full([board, *BUTTONS], ["mcu:%s b%d:1" % (pin, i) for i, pin in enumerate(pins)])
+                plans += [done] if done else []                                  # the others are too big for a breadboard
+        script = """import { readFileSync } from 'node:fs'; import { arrange, plugs } from %s;
+            console.log(JSON.stringify(JSON.parse(readFileSync(0, 'utf8')).map((plan) => { const desk = arrange(plan); return { desk: [...desk].map(([id, o]) => [id, o.x, o.y, o.w / 2, o.d / 2]),
+              holes: plugs(plan, desk).flat().filter((s) => s.part === 'bb').map((s) => s.pin) }; })))""" % json.dumps((ROOT / "hardwire" / "static" / "netlist.js").as_uri())
+        pages = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(plans), capture_output=True, text=True, check=True).stdout)
+        self.assertGreater(len(plans), 20)
+        for i, (one, page) in enumerate(zip(plans, pages)):
+            holes, _, _, cables = bread.open([wiring.Part(row, 0) for row in one["parts"]])
+            easy = lambda at: all(wiring.clear(at, *box) for box in cables)
+            with self.subTest(one["parts"]):
+                self.assertTrue(cables)
+                self.assertTrue(i < 2 or all(map(easy, bread.places.values())))               # Hardwire found the place, so the plug sticks out over the edge
+                self.assertTrue(i < 3 or all(x < 0 for x, _, _, _ in cables))                 # over the left one, if that is free
+                self.assertLessEqual(set(page["holes"]), {hole for hole, _, at in holes if easy(at)})
+                self.assertEqual(len(set(page["holes"])), len(page["holes"]))                     # one wire in each hole
+                (_, x0, y0, w0, d0), *others = page["desk"]
+                for id, x, y, w, d in others:
+                    self.assertTrue(id in ("mcu", "r") or all(wiring.apart((x - x0 + w0, y - y0 + d0, w, d), box, -0.01) for box in cables), id)
+
+    def test_finds_types_by_ordinary_words(self):
+        found = wiring.explain(["OLED", "knob", "button"])["types"]
+        self.assertLessEqual({"ssd1306", "potentiometer", "button"}, {kind for kind, card in found.items() if "pins" in card})
+        self.assertEqual(wiring.explain(["display"])["types"]["ssd1306"], "OLED display")      # too many for all details
+        some = wiring.explain(["soil", "warp drive"])                   # what it knows comes, whatever else was asked for
+        self.assertIn("soil-moisture", some["types"])
+        self.assertIn("warp drive", some["unknown"])
+        with self.assertRaises(Refused):
+            wiring.explain(["warp drive"])
+
+    def test_only_known_parts_pins_and_places(self):
+        for parts, wires, field, accepted in (
+                ([PICO, OLED], ["mcu:GP99 oled:SDA"], "wires.0.from", "GP4"),
+                ([PICO], ["mcu:GP4 oled:SDA"], "wires.0.to", "mcu"),
+                ([{"id": "mcu", "type": "arduino"}], [], "parts.0.type", "uno"),
+                ([{**OLED, "size": "64x64"}], [], "parts.0.size", "128x32"),
+                ([BREAD, {**PICO, "on": "bb:5t.c"}], [], "parts.1.on", {"on": "bb:30t.c", "turn": 90})):
+            done, found = wiring.complete(plan(parts, wires))
+            self.assertIsNone(done)
+            self.assertEqual([p["field"] for p in found], [field])
+            self.assertIn(accepted, found[0]["accepted"])
+        for part, more, wires in (({**CHIP, "on": "bb:9b.j"}, [], []), ({**PICO, "on": "bb:20t.a", "turn": 90}, [OLED], I2C)):     # a place it suggests has to work
+            tried = [[p for p in look([BREAD, {**part, **place}, *more], wires) if more or p["level"] == "error"] for place in look([BREAD, part, *more], wires)[0]["accepted"]]
+            self.assertEqual(tried, [[], []])
+        for data in ({}, [], {**plan([PICO], []), "extra": 1}, {**plan([PICO], []), "schema": "hardwire-wiring/2"}):
+            self.assertIsNone(wiring.complete(data)[0])
+        for path in ("../../secret.glb", "/secret.glb", "C:secret.glb", "C:\\secret.glb", "\\\\host\\share\\secret.glb"):
+            self.assertIsNone(wiring.complete(plan([{**OLED, "model": path}], []))[0], path)
+        self.assertIsNone(wiring.complete({**plan([PICO], []), "enclosure": {"wall": float("nan")}})[0])
+        for value in ("0", "0k", "100uF"):
+            self.assertIn("must be a resistance", str(wiring.complete(plan([{**R, "value": value}], []))), value)
+        self.assertIn("SIG.2 can't be in and out", str(wiring.complete(plan([{"id": "x", "type": "module", "name": "Both", "pins": ["SIG.1 in", "SIG.2 out"]}], []))))
+        self.assertIn("P1 is there twice", str(wiring.complete(plan([{"id": "x", "type": "module", "name": "Twin", "pins": ["P1 io", "P1 io"]}], []))))
+        self.assertIn("how many volts OUT gives", str(wiring.complete(plan([{"id": "x", "type": "module", "name": "Charger", "pins": ["OUT supply", "GND ground"]}], []))))
+
+    def test_completes_names_and_settings(self):
+        done, _ = wiring.complete(plan([{"id": "mcu", "type": "esp32-s3-devkitc-1"}, OLED], ["mcu:8 oled:SDA", "mcu:IO9 oled:SCL", "mcu:gnd oled:GND"]))
+        self.assertEqual([w["from"] for w in done["wires"]], ["mcu:GPIO8", "mcu:GPIO9", "mcu:GND"])
+        self.assertEqual(done["parts"][1], {**OLED, "size": "128x64", "color": "white", "address": "0x3C"})
+        self.assertEqual(wiring.parts(done), {"oled": "SSD1306 128x64 white, I2C 0x3C: SCL GPIO9, SDA GPIO8"})
+
+    def test_catalogue(self):
+        for kind, t in wiring.TYPES.items():
+            with self.subTest(kind):
+                self.assertTrue(wiring.card(kind))
+                if t.get("own"):
+                    continue
+                for size in t.get("settings", {}).get("size", [None]):
+                    part = wiring.Part({"id": "x", "type": kind, **({"size": size} if size else {})}, 0)
+                    self.assertEqual({wiring.split(pin)[0] for pin in part.places}, set(part.roles))
+                    self.assertLessEqual(set(t.get("labels", ())), {*part.places, *part.roles})
+                named = [*t.get("also", {}).values(), *t.get("notes", ()), *t.get("careful", ()), *t.get("pullups", ()), *t.get("needs", ()), *t.get("analog", ()), *t.get("tolerant", ()), *t.get("gives", ())]
+                named += [pin for bus in ("i2c", "spi", "uart") for lines in t.get(bus, ()) for pins in lines.values() for pin in pins]
+                self.assertLessEqual(set(named), set(part.roles))
+
+    def test_example(self):
+        done, found = wiring.read(ROOT / "examples" / "desk-station" / "wiring.json")
+        self.assertEqual((len(done["parts"]), [p["level"] for p in found]), (8, ["warning", "warning"]))
+        self.assertEqual(wiring.read(ROOT / "examples" / "pocket-synth" / "wiring.json")[1], [])
+
+    def test_plans_of_the_demos(self):
+        """The page reads them by itself, so they leave no setting to the server."""
+        for path in sorted((ROOT / "hardwire" / "static" / "benches").glob("*.json")):
+            with self.subTest(path.name):
+                plan, found = wiring.read(path)
+                self.assertEqual((plan["parts"], found), (json.loads(path.read_text())["parts"], []))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_page_sees_the_same_pins_and_nets(self):
+        """netlist.js draws what wiring.py checks, so both have to agree on where a pin is and what it is joined to."""
+        rows = [{"id": "x", "type": kind, **({"size": size} if size else {}), **({"count": 16} if "count" in t.get("settings", {}) else {})}
+                for kind, t in wiring.TYPES.items() if not t.get("own") for size in t.get("settings", {}).get("size", [None])]
+        rows += [{**own, "id": "x"} for own in (SENSOR, OWN, PORTS, CHIP, {**CHIP, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30]})]
+        # JavaScript would put pins that are numbers first and in order, if it could
+        odd = {**CHIP, "id": "odd", "type": "board", "mm": [10.16, 10], "on": "bb:20t.e", "turn": 90, "pins": ["IN in", "4 in", "3 out", "GND ground", "2 in", "1 in"]}
+        plans = [wiring.read(ROOT / "examples" / "desk-station" / "wiring.json")[0], wiring.complete(plan([BREAD, UNO, CHIP, odd], TIMER + ["mcu:D3 odd:4", "mcu:D4 odd:3", "mcu:D5 odd:2", "mcu:D6 odd:1", "mcu:GND odd:GND"]))[0],
+                 wiring.complete(plan([BREAD, PICO, {**AMP, "on": "bb"}, SPEAKER], SOUND))[0]]              # its screw terminals stay out of the breadboard
+        script = """import { Circuit, places, sizeOf } from %s; const { rows, plans } = JSON.parse(process.argv[1]);
+            console.log(JSON.stringify({ sizes: rows.map((r) => sizeOf(r)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(new Circuit({ parts: [r], wires: [] }).parts.get(r.id).roles)),
+              nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % json.dumps((ROOT / "hardwire" / "static" / "netlist.js").as_uri())
+        page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "plans": plans})], capture_output=True, text=True, check=True).stdout)
+        for row, size, places, roles in zip(rows, page["sizes"], page["places"], page["roles"]):
+            part = wiring.Part(row, 0)
+            self.assertEqual(part.size or size, size, row)
+            self.assertEqual([pin for pin, _, _ in places], list(part.places), row)
+            self.assertEqual([x is not None and (round(x, 4), round(y, 4)) for _, x, y in places], [bool(spot) and (round(spot[0], 4), round(spot[1], 4)) for spot in part.places.values()], row)
+            self.assertEqual(roles, part.roles)
+        for one, nets in zip(plans, page["nets"]):
+            c = wiring.Circuit(one)
+            for wire, (net, volts) in zip(one["wires"], nets):
+                n = wiring.node(wire["from"])
+                self.assertEqual(net, sorted("%s:%s" % m for m in c.net[c.nets.root(n)]))
+                self.assertEqual(volts, (c.level(n) or [None])[0])
+
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_case_can_be_printed(self):
+        """The .stl file for every board and for some builds: one closed surface without gaps, nothing hangs in the air, and no part takes the place of another or of a wall."""
+        spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
+        stl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stl)
+        builds = {kind: [{"id": "mcu", "type": kind}] for kind, t in wiring.TYPES.items() if t["kind"] == "board" and not t.get("cased")}
+        builds["board"] = [OWN, SENSOR, {key: value for key, value in CHIP.items() if key != "on"}]
+        builds["a keychain"] = [{**XIAO, "on": "bb"}, BREAD, OLED, BUTTON, MIC, AMP, SPEAKER]
+        builds["without a board"] = [{**OLED, "size": "128x32"}, SWITCH]
+        builds["with a battery and small screws"] = [PICO, {"id": "face", "type": "gc9a01"}, {**BUTTON, "size": "12mm"}, {"id": "k", "type": "potentiometer"}]
+        builds["with thick walls and no inserts"] = [UNO, {"id": "lcd", "type": "lcd1602-i2c"}, {"id": "ring", "type": "neopixel-ring"}, LED, {"id": "bz", "type": "buzzer"}]
+        builds["with two cables"] = [{**XIAO, "on": "bb"}, BREAD, OLED, *({"id": id, "type": "soil-moisture"} for id in ("basil", "mint"))]
+        wishes = {"with a battery and small screws": {"space": [30, 40, 6], "screws": "M2", "ring": True}, "with thick walls and no inserts": {"wall": 4, "room": 0.6, "inserts": False}}
+        plans = {name: wiring.complete({**plan(parts, []), "title": name, "enclosure": wishes.get(name, {})})[0] for name, parts in builds.items()}
+        script = """import { readFileSync, writeFileSync } from 'node:fs';
+            const [parts3d, enclosure, folder] = process.argv.slice(1);
+            // as much of a page as the models need while nobody looks at them
+            const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
+            globalThis.document = { createElement: () => ({ getContext: () => ink }) };
+            const { Model } = await import(parts3d);
+            const { fit, given, partsInside, printFile, wishes } = await import(enclosure);
+            const { boxOf, surfaceIn } = await import(new URL('solid.js', enclosure));
+            const apart = ({ base, lid }) => boxOf(lid).map((n, i) => n - boxOf(base)[i % 3]);
+            const out = {};
+            for (const [name, plan] of Object.entries(JSON.parse(readFileSync(0, 'utf8')))) {
+              const shapes = partsInside(plan).map((part) => new Model(part, false, true).shape);
+              const made = fit(shapes, wishes(plan));
+              writeFileSync(`${folder}/${name}.stl`, new Uint8Array(printFile(made, name)));
+              // the same case as if an agent had made it: from the files that go to the printer, with a lid that has to be turned over
+              const again = name === 'a keychain' && given(shapes, { parts: Object.fromEntries(shapes.map(({ id }) => [id, [0, 0, 4]])), high: made.size[2] }, Object.fromEntries(['base', 'lid'].map((which) => [which, surfaceIn(printFile(made, name, which))])));
+              const all = [...made.places].flatMap(([id, place]) => place.boxes().map((box) => [id, ...box]));
+              const [w, d] = made.room;
+              out[name] = {
+                size: made.size, off: again ? Math.max(...apart(made).map((n, i) => Math.abs(n - apart(again)[i])), ...again.size.map((n, i) => (i < 2 ? 0 : Math.abs(n - made.size[i])))) : 0, clash: all.flatMap(([a, x0, y0, x1, y1, z0, z1], i) => all.slice(i + 1).filter(([b, u0, v0, u1, v1, s0, s1]) => a !== b && x0 < u1 && u0 < x1 && y0 < v1 && v0 < y1 && z0 < s1 && s0 < z1).map(([b]) => `${a} in ${b}`)),
+                exits: [...made.exits.keys()], outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d || z0 < 2).map(([id]) => id),
+              };
+            }
+            console.log(JSON.stringify(out));"""
+        with tempfile.TemporaryDirectory() as folder:
+            static = ROOT / "hardwire" / "static"
+            done = subprocess.run(["node", "--input-type=module", "-e", script, (static / "parts3d.js").as_uri(), (static / "enclosure.js").as_uri(), folder], input=json.dumps(plans), capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            for name, made in json.loads(done.stdout).items():
+                with self.subTest(name):
+                    size, state, *more = stl.report(stl.triangles((pathlib.Path(folder) / (name + ".stl")).read_bytes()))
+                    self.assertEqual((state[:7], more, made["clash"], made["outside"]), ("Closed.", [], [], []))
+                    self.assertLess(made["off"], 0.05)
+                    self.assertEqual(made["exits"], [part["id"] for part in plans[name]["parts"] if wiring.TYPES[part["type"]].get("outside")])   # a hole for every cable
+                    wide, _, high = map(float, re.search(r", ([\d.]+) x ([\d.]+) x ([\d.]+) mm, from \(0\.00, -[\d.]+, 0\.00\)$", size).groups())
+                    self.assertTrue(wide > 2 * made["size"][0] + 7.9 and high < made["size"][2], size)      # base and lid side by side, both on the bed
+                    self.assertGreater(float(state.split()[1]), 3)                                       # cubic centimetres
+
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_case_for_the_users_printer(self):
+        """The .3mf file has the faces of the .stl file, as two closed objects that lie flat on the bed, beside each other. The nozzle and the filament decide how thick the walls are and how much air there
+        is, and the bed how the two lie. Without any of that the case is as it always was."""
+        spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
+        stl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stl)
+        done = wiring.complete({**plan([PICO, OLED, BUTTON, {"id": "k", "type": "potentiometer"}], []), "title": "Radio <3 & \u266b"})[0]
+        # what the user has, and then: thickness of the walls, gap of the lid, air around a part, and how base and lid lie. Of the last two beds one has no room for both, and one is too low for the lid
+        benches = [({}, 2.4, 0.2, 0.4, "unknown"), ({"nozzle_mm": 0.4, "filament": "PETG", "bed_mm": [256, 256, 256]}, 2.4, 0.25, 0.4, "beside"), ({"nozzle_mm": 0.8, "filament": "TPU", "bed_mm": [90, 150, 200]}, 3.2, 0.45, 0.6, "behind"),
+                   ({"nozzle_mm": 0.6, "filament": "ABS", "bed_mm": [140, 50, 200]}, 2.4, 0.35, 0.55, "turned"), ({"filament": "ASA", "bed_mm": [60, 60, 180]}, 2.4, 0.3, 0.5, "no room"), ({"bed_mm": [256, 256, 10]}, 2.4, 0.2, 0.4, "no room")]
+        script = """import { writeFileSync } from 'node:fs';
+            const [parts3d, enclosure, folder, plan, benches] = process.argv.slice(1);
+            const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
+            globalThis.document = { createElement: () => ({ getContext: () => ink }) };
+            const { Model } = await import(parts3d);
+            const { fit, onBed, partsInside, printFile, wishes } = await import(enclosure);
+            const shapes = partsInside(JSON.parse(plan)).map((part) => new Model(part, false, true).shape);
+            console.log(JSON.stringify(JSON.parse(benches).map((bench, i) => {
+              const made = fit(shapes, { ...wishes(JSON.parse(plan)), bench });
+              const [title, bed] = [JSON.parse(plan).title, bench.bed_mm];
+              for (const format of ['stl', '3mf']) writeFileSync(`${folder}/${i}.${format}`, new Uint8Array(printFile(made, title, 'both', format, bed)));
+              const all = [...made.places].flatMap(([id, place]) => place.boxes().map((box) => [id, ...box]));
+              const clash = all.flatMap(([a, x0, y0, x1, y1, z0, z1], i) => all.slice(i + 1).filter(([b, u0, v0, u1, v1, s0, s1]) => a !== b && x0 < u1 && u0 < x1 && y0 < v1 && v0 < y1 && z0 < s1 && s0 < z1));
+              return { wall: made.wall, lid: made.loose, room: made.air, fits: onBed(made, 'both', bed).fits, alone: ['base', 'lid'].map((which) => onBed(made, which, bed).fits), clash };
+            })));"""
+        core = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+        with tempfile.TemporaryDirectory() as folder:
+            static, folder = ROOT / "hardwire" / "static", pathlib.Path(folder)
+            ran = subprocess.run(["node", "--input-type=module", "-e", script, (static / "parts3d.js").as_uri(), (static / "enclosure.js").as_uri(), str(folder), json.dumps(done), json.dumps([b for b, *_ in benches])], capture_output=True, text=True)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            for i, (made, (bench, wall, lid, room, way)) in enumerate(zip(json.loads(ran.stdout), benches)):
+                with self.subTest(bench):
+                    self.assertEqual([round(made[k], 6) for k in ("wall", "lid", "room")] + [made["fits"], made["clash"]], [wall, lid, room, {"unknown": None, "no room": False}.get(way, True), []])
+                    with zipfile.ZipFile(folder / ("%d.3mf" % i)) as z:
+                        self.assertEqual((z.testzip(), z.namelist()), (None, ["[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model"]))
+                        types_, links, model = [ElementTree.fromstring(z.read(name)) for name in z.namelist()]
+                    self.assertEqual((links[0].get("Target"), {t.get("Extension") for t in types_}), ("/3D/3dmodel.model", {"rels", "model"}))
+                    self.assertEqual((model.tag, model.get("unit"), model.find(core + "metadata").text), (core + "model", "millimeter", done["title"]))
+                    bodies = model.findall("%sresources/%sobject" % (core, core))
+                    self.assertEqual([(b.get("id"), b.get("name"), b.get("type")) for b in bodies], [("1", "base", "model"), ("2", "lid", "model")])
+                    self.assertEqual([item.attrib for item in model.find(core + "build")], [{"objectid": "1"}, {"objectid": "2"}])
+                    faces, boxes = [], []
+                    for body in bodies:
+                        corners = [tuple(float(v.get(k)) for k in "xyz") for v in body.iter(core + "vertex")]
+                        turns = [tuple(int(t.get(k)) for k in ("v1", "v2", "v3")) for t in body.iter(core + "triangle")]
+                        self.assertEqual(({n for t in turns for n in t}, len(set(corners))), (set(range(len(corners))), len(corners)))
+                        edges = collections.Counter((t[k], t[(k + 1) % 3]) for t in turns for k in range(3))
+                        self.assertEqual(([e for e, n in edges.items() if n != 1 or edges[e[::-1]] != 1]), [])         # each edge has two faces, which go along it in opposite ways
+                        own = [tuple(corners[n] for n in t) for t in turns]
+                        self.assertRegex(list(stl.report(own))[1], r"^Closed\. (?!0\.0)")                          # and its volume isn't below 0
+                        boxes.append([f(c[k] for c in corners) for f in (min, max) for k in range(3)])
+                        faces += own
+                    (x0, y0, z0, x1, y1, z1), (u0, v0, w0, u1, v1, w1) = boxes
+                    self.assertEqual((z0, w0, x1 - x0 > y1 - y0), (0, 0, way == "turned"))                           # this case is deeper than it is wide
+                    self.assertAlmostEqual(y0 - v1 if way == "behind" else u0 - x1, 8, 3)                             # room between them
+                    low, high = [min(a, b) for a, b in zip(boxes[0][:3], boxes[1][:3])], [max(a, b) for a, b in zip(boxes[0][3:], boxes[1][3:])]
+                    if made["fits"]:
+                        self.assertTrue(all(abs(l + h - side) < 0.001 and l >= 0 for l, h, side in zip(low[:2], high[:2], bench["bed_mm"])), (low, high))        # in the middle of the bed
+                    else:
+                        self.assertEqual(low[:2], [10, 10])
+                    flat = stl.triangles((folder / ("%d.stl" % i)).read_bytes())
+                    off = [low[k] - min(c[k] for f in flat for c in f) for k in range(3)]
+                    self.assertEqual(len(faces), len(flat))
+                    self.assertLess(max(abs(c[k] - d[k] - off[k]) for f, g in zip(faces, flat) for c, d in zip(f, g) for k in range(3)), 0.0003)
+            self.assertEqual([made["alone"] for made in json.loads(ran.stdout)][-2:], [[True, True], [True, False]])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_shopping_list(self):
+        """What you need, to paste into a chat or a spreadsheet. A name can't break the table, and none is run as a formula."""
+        lines = [{"name": "Raspberry Pi Pico", "detail": "", "count": 1, "mine": {"qty": 2, "status": "in_stock"}}, {"name": "Resistor", "detail": '10k, "5 %"', "count": 3, "mine": {"qty": 1, "status": "in_stock"}},
+                 {"name": "=HYPERLINK(1)", "detail": "a|b\n<i>", "count": 1, "mine": None}, {"name": "Stand", "count": 1, "printed": True}]
+        script = "const { shoppingList } = await import(process.argv[1]); console.log(JSON.stringify([shoppingList('Clock', JSON.parse(process.argv[2])), shoppingList(undefined, [{ name: 'Pico', count: 1 }])]))"
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(lines)], capture_output=True, text=True, check=True)
+        full, bare = json.loads(ran.stdout)
+        self.assertEqual(full["markdown"], "# Shopping list for Clock\n\n| Qty | Part | Details | Yours |\n|---:|---|---|---|\n| 1 | Raspberry Pi Pico |  | You have it |\n| 3 | Resistor | 10k, \"5 %\" | You have 1 |\n"
+                                           "| 1 | =HYPERLINK(1) | a\\|b &lt;i> | To buy |\n| 1 | Stand |  | To print |\n")
+        self.assertEqual(list(csv.reader(full["csv"].splitlines())), [["Qty", "Part", "Details", "Yours"], ["1", "Raspberry Pi Pico", "", "You have it"], ["3", "Resistor", '10k, "5 %"', "You have 1"],
+                                                                   ["1", "'=HYPERLINK(1)", "a|b <i>", "To buy"], ["1", "Stand", "", "To print"]])
+        self.assertEqual(bare, {"markdown": "# Shopping list\n\n| Qty | Part | Details |\n|---:|---|---|\n| 1 | Pico |  |\n", "csv": "Qty,Part,Details\r\n1,Pico,\r\n"})        # nobody knows yet what is there
+
+
+class Verb(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = pathlib.Path(temporary.name) / "project"
+        self.folder.mkdir()
+        self.file = self.folder / "wiring.json"
+
+    def run_verb(self, **args):
+        return wiring.wiring(types.SimpleNamespace(args=args, folder=str(self.folder)))
+
+    def test_builds_a_plan_step_by_step(self):
+        self.assertEqual(wiring.read(self.file), (None, []))
+        first = plan([PICO, OLED], I2C[:3])
+        self.run_verb(title="Clock", add={"parts": first["parts"], "wires": first["wires"]})
+        self.assertIn("SCL of oled isn't connected", str(self.run_verb()["problems"]))
+        answer = self.run_verb(add={"wires": [{"from": "mcu:5", "to": "oled:SCL"}]})
+        self.assertEqual((answer["problems"], answer["parts"]), ([], {"oled": "SSD1306 128x64 white, I2C 0x3C: SCL GP5, SDA GP4"}))
+        self.assertEqual(json.loads(self.file.read_text())["parts"], [PICO, OLED])     # defaults stay out of the file
+        self.run_verb(remove=["oled"])
+        self.assertEqual(json.loads(self.file.read_text())["wires"], [])
+        for change, left in (({"wall": 3, "ring": True}, {"wall": 3, "ring": True}), ({"wall": None}, {"ring": True}), ({"ring": None}, None)):       # its case
+            self.run_verb(enclosure=change)
+            self.assertEqual(json.loads(self.file.read_text()).get("enclosure"), left)
+
+    def test_agents_that_change_it_at_the_same_time(self):
+        with concurrent.futures.ThreadPoolExecutor(16) as pool:
+            list(pool.map(lambda i: self.run_verb(add={"parts": [{**LED, "id": "led%d" % i}]}), range(16)))
+        self.assertEqual(sorted(p["id"] for p in json.loads(self.file.read_text())["parts"]), sorted("led%d" % i for i in range(16)))
+
+    def test_a_refused_change_leaves_the_file_alone(self):
+        self.run_verb(plan=plan([PICO, OLED], I2C))
+        before = self.file.read_bytes()
+        for args, field in ((dict(add={"wires": [{"from": "mcu:GP99", "to": "oled:SDA"}]}), "add.wires.0.from"), (dict(remove=["tft"]), "remove.0"), (dict(plan={"parts": []}), "schema"), (dict(enclosure={"wall": 0.1}), "enclosure.wall"),
+                            (dict(enclosure={"base": "base.stl"}), "enclosure"), (dict(enclosure={"base": "../base.stl", "parts": {"mcu": [0, 0, 3.6]}}), "enclosure.base"), (dict(enclosure={"base": "base.stl", "parts": {"cpu": [0, 0, 3.6]}}), "enclosure.parts.cpu")):
+            with self.assertRaises(Refused) as caught:
+                self.run_verb(**args)
+            self.assertIn(field, [p["field"] for p in caught.exception.error["problems"]])
+        self.assertEqual(self.file.read_bytes(), before)
+        self.assertEqual([p.name for p in self.folder.iterdir()], ["wiring.json"])
+        self.file.write_text("{ not json")
+        self.assertEqual((wiring.read(self.file)[0], wiring.read(self.file)[1][0]["level"]), (None, "error"))
+
+    def test_serves_models_from_the_project_folder_only(self):
+        (self.folder / "case.glb").write_bytes(b"glTF")
+        (self.folder / "notes.txt").write_text("private")
+        (self.folder.parent / "outside.glb").write_bytes(b"glTF")
+        with contextlib.suppress(OSError):              # Windows may not allow it
+            (self.folder / "link.glb").symlink_to(self.folder.parent / "outside.glb")
+            (self.folder / "loop.glb").symlink_to("loop.glb")
+        app = types.SimpleNamespace(chat=lambda id: types.SimpleNamespace(row={"cwd": str(self.folder)}))
+
+        def get(path):
+            return wiring.model(types.SimpleNamespace(app=app, query={"session": "s1", "path": path}))
+
+        self.assertEqual(get("case.glb").source.read_bytes(), b"glTF")
+        for path in ("notes.txt", "../outside.glb", str(self.folder.parent / "outside.glb"), "link.glb", "loop.glb", "none.glb", "a\0.glb", "a" * 300 + ".glb", "", "C:case.glb", "\\\\host\\share\\case.glb"):
+            with self.subTest(path), self.assertRaises(Refused):
+                get(path)
+        with open(self.folder / "case.glb", "ab") as large:
+            large.truncate(wiring.LARGEST_MODEL + 1)
+        with self.assertRaisesRegex(Refused, "case.glb is larger than 50 MB"):
+            get("case.glb")
+
+
+if __name__ == "__main__":
+    unittest.main()

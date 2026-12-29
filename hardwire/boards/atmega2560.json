@@ -1,0 +1,32 @@
+{
+  "schema": "hardwire-board/1", "id": "atmega2560", "name": "ATmega2560", "aliases": ["mega2560"],
+  "vendor": "Microchip", "arch": "avr", "cpu": "1 AVR core, 8 bits, at 16 MHz", "flash_kb": 256, "ram_kb": 8,
+  "usb": [],
+  "image": {"format": "hex"},
+  "serial": {"reset": "dtr"},
+  "build": {"arduino": {"fqbn": "arduino:avr:mega:cpu=atmega2560"}, "platformio": {"platform": "atmelavr", "board": "megaatmega2560"}},
+  "flash": [{"with": "avrdude", "chip": "m2560", "protocol": "wiring", "baud": 115200}],
+  "pins": {"LED": "13", "I2C SDA": "20", "I2C SCL": "21", "SPI MOSI": "51", "SPI MISO": "50", "SPI SCK": "52", "SPI CS": "53", "serial TX": "1", "serial RX": "0", "PWM": "2 to 13, 44 to 46", "analog in": "A0 to A15"},
+  "facts": ["5 V logic. 54 digital pins, 16 analog inputs, 4 serial ports."],
+  "traps": ["Wire takes at most 32 bytes per transmission, the control byte of a screen included, and drops the rest without an error. Send a screen in pieces of 16 bytes.", "I2C and SPI are on other pins than on the Uno. Shields with SPI on pins 11 to 13 don't work without the 6-pin ICSP plug.", "A pin should give at most 20 mA."],
+  "sources": ["https://docs.arduino.cc/hardware/mega-2560/", "https://github.com/arduino/ArduinoCore-avr"],
+  "boards": [
+    {
+      "id": "mega", "name": "Arduino Mega 2560", "aliases": ["arduino mega", "mega 2560"],
+      "usb": [{"id": "2341:0010", "is": "app"}, {"id": "2341:0042", "is": "app"}, {"id": "2a03:0010", "is": "app"}, {"id": "2a03:0042", "is": "app"}, {"id": "2341:0210", "is": "app"}, {"id": "2341:0242", "is": "app"}, {"id": "1a86:7523", "is": "bridge"}],
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA 20, SCL 21",
+          "tft": "ST7789 240x240, SPI: SCK 52, MOSI 51, CS 53, DC 8, RST 7",
+          "ring": "16 WS2812 LEDs: data 6",
+          "A": "button from pin 2 to ground, needs INPUT_PULLUP",
+          "B": "button from pin 3 to ground, needs INPUT_PULLUP",
+          "led": "LED on pin 9, lit when high",
+          "knob": "A0, 0 V to 5 V; set takes 0 to 100 percent",
+          "temp": "TMP36 on A1, 0.5 V plus 10 mV per degree C; set takes -40 to 125"
+        }
+      }
+    }
+  ]
+}

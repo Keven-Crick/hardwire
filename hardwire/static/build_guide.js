@@ -1,0 +1,418 @@
+// The build guide: what you need, what to solder, and one line for every wire, all from the same plan as the 3D view. Ticks are
+// kept in this browser, by wire, so a changed wire is open again and the others stay done.
+import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom } from './js/dom.js';
+import { icon } from './js/icons.js';
+import { remember, remembered } from './js/store.js';
+import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, TYPES, typeOf, typeOn, WIRE_COLORS } from './netlist.js';
+
+export const mountBuildGuide = (element, host) => new Guide(element, host);
+
+class Guide {
+  plan = null;
+  lines = []; // what you need: { name, detail, type?, drawing?, glyph, count, queries, kits?, item?, packs?, printed? }. kits: an assortment that can have it. packs: sold by the pack, so nobody counts them. printed: nobody sells it
+  selected = null;
+
+  constructor(element, host) {
+    this.element = element;
+    this.host = host;
+    this.body = h('div.guide-body');
+    element.classList.add('guide');
+    element.replaceChildren(this.body);
+    host.on('inventory', () => this.look());
+  }
+
+  // ---- What the shell calls ----------------------------------------------------------------
+
+  set({ session, wiring, problems = [], path, example = false }) {
+    const text = JSON.stringify([wiring, problems, path, example]);
+    if (text === this.text) return;
+    this.text = text;
+    const isOther = session?.id !== this.session;
+    // while the file has a mistake, the guide stays as it was and says so
+    if (wiring || !problems.length || isOther) this.plan = wiring;
+    if (isOther) [this.session, this.selected, this.toStart] = [session?.id, null, true];
+    this.key = `guide.${path ?? wiring?.title ?? 'plan'}`;
+    this.done = new Set(remembered(this.key, []));
+    this.before = null; // the ticks that Start over took away
+    this.draw(problems, !!wiring, example);
+    this.reveal();
+    this.look();
+  }
+
+  show(visible) {
+    this.visible = visible;
+    if (!visible) return;
+    this.look();
+    this.reveal();
+  }
+
+  highlight(id) {
+    this.selected = id;
+    this.toPicked = true;
+    this.mark();
+    this.reveal();
+  }
+
+  mark() {
+    for (const row of this.element.querySelectorAll('[data-id]')) row.toggleAttribute('data-selected', row.dataset.id === this.selected);
+  }
+
+  // Once it can be seen, another chat starts at its top, and what was picked comes into view. After that nothing moves while you read, even if the agent changes the plan.
+  reveal() {
+    if (!this.visible) return;
+    if (this.toStart) this.element.scrollTop = 0;
+    if (this.toPicked) this.element.querySelector('[data-selected]')?.scrollIntoView({ block: 'nearest' });
+    this.toStart = this.toPicked = false;
+  }
+
+  pick(id) {
+    const now = id === this.selected ? null : id;
+    this.highlight(now);
+    this.host.select(now);
+  }
+
+  // ---- The page ----------------------------------------------------------------------------
+
+  draw(problems, drawn, example) {
+    const { plan } = this;
+    this.steps = [];
+    if (!plan) {
+      this.lines = [];
+      const wrong = problems.length > 0;
+      this.body.replaceChildren(
+        h('div.empty', icon(wrong ? 'warn' : 'guide', 28), h('strong', wrong ? 'wiring.json has a mistake' : 'No build guide yet'), wrong ? [this.problemList(problems, false), this.fixer(problems)] : h('p', 'It is written from the wiring plan. As soon as the agent has planned the parts and wires, the steps are here.')),
+      );
+      return;
+    }
+    this.parts = new Map(plan.parts.map((part) => [part.id, part]));
+    this.wires = describe(plan);
+    this.spots = plugs(plan);
+    this.bar = h('i');
+    this.tally = h('span');
+    this.again = button('Start over', () => this.startOver(), { kind: 'ghost', name: 'reset' });
+    this.body.replaceChildren(
+      h(
+        'header.guide-head',
+        h('div', h('h1', plan.title ?? 'Build guide', example && h('span.pill', 'Demo')), this.tally),
+        h('div.guide-tools', button('Print', () => print(), { name: 'print' }), this.again),
+        h('div.meter', this.bar),
+      ),
+      ...[problems.length > 0 && this.problemCard(problems, drawn), this.needs(), this.solder(), this.placing(), this.wiring(), this.switchOn()].filter(Boolean),
+    );
+    this.count();
+    this.mark();
+  }
+
+  section(title, ...content) {
+    return h('section', h('h2', title), content);
+  }
+
+  // A box to tick. id is what is remembered.
+  tick(id, label) {
+    const box = h('input.check', { type: 'checkbox', value: id, checked: this.done.has(id), 'aria-label': label });
+    box.addEventListener('click', (event) => event.stopPropagation());
+    box.addEventListener('change', () => {
+      this.done[box.checked ? 'add' : 'delete'](id);
+      this.before = null;
+      this.keep();
+    });
+    this.steps.push(id);
+    return box;
+  }
+
+  // place: the part that the step is about, if it is about one
+  step(id, title, detail, place) {
+    const part = this.parts.get(place);
+    return h('li', { dataset: { id: place } }, h('label', this.tick(id), part && tile(lookOf(part)), h('span', h('span', title), detail && h('small', detail))));
+  }
+
+  keep() {
+    const done = this.steps.filter((id) => this.done.has(id));
+    remember(this.key, done.length ? done : null);
+    this.count();
+  }
+
+  count() {
+    const n = this.steps.filter((id) => this.done.has(id)).length;
+    this.tally.textContent = n === this.steps.length ? 'All steps done' : `${n} of ${this.steps.length} steps done`;
+    this.bar.style.width = `${(100 * n) / this.steps.length}%`;
+    this.again.lastChild.textContent = this.before ? 'Undo' : 'Start over';
+    this.again.hidden = !n && !this.before;
+  }
+
+  // Opens every step again. The same button takes that back, until the next tick.
+  startOver() {
+    [this.done, this.before] = this.before ? [this.before, null] : [new Set(), this.done];
+    for (const box of this.element.querySelectorAll('input[type=checkbox]')) box.checked = this.done.has(box.value);
+    this.keep();
+  }
+
+  // ---- What is wrong -----------------------------------------------------------------------
+
+  problemCard(problems, drawn) {
+    const errors = problems.some(isError);
+    return h(
+      'section.guide-trouble',
+      { dataset: { level: errors ? 'error' : 'warning' } },
+      h('h2', icon('warn', 15), !drawn ? 'wiring.json has a mistake' : errors ? 'Fix this before you build' : 'Good to know before you build'),
+      this.problemList(problems, drawn),
+      errors && this.fixer(problems),
+    );
+  }
+
+  fixer = (problems) => button('Ask the agent to fix it', () => this.host.ask(askToFix(problems)), { name: 'message' });
+
+  problemList(problems, drawn) {
+    return h('ul', problems.map((p) => {
+      const id = drawn && placeOf(this.plan, p);
+      const words = [!drawn && h('code', p.field), !drawn && ' ', p.message];
+      return h('li', { dataset: { level: isError(p) ? 'error' : 'warning' } }, id ? h('button', { type: 'button', title: 'Show it in 3D', onclick: () => this.showIn3D(id) }, words) : h('p', words));
+    }));
+  }
+
+  showIn3D(id) {
+    this.highlight(id);
+    this.host.select(id);
+    this.host.open('wiring');
+  }
+
+  // ---- What you need -----------------------------------------------------------------------
+
+  needs() {
+    const { plan } = this;
+    const lines = new Map();
+    const add = (key, line) => {
+      const known = lines.get(key);
+      if (known) known.count += line.count;
+      else lines.set(key, line);
+    };
+    for (const part of plan.parts) {
+      const t = typeOf(part); // its name is that of the type; a module, chip or board of the user's own has only its own
+      const detail = [t.kind !== 'board' && !t.name.includes(t.chip) && t.chip, part.size, part.color, part.count && `${part.count} pixels`, part.value, part.volts && `${part.volts} V`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
+      const value = ['resistor', 'capacitor'].includes(part.type) && part.value;
+      const queries = value ? [`${t.name} ${value}`] : t.own ? [t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.split(' ')[0], part.type.replaceAll('-', ' ')];
+      const kits = value && ['kit', 'assortment', 'assorted', 'set'].map((word) => `${t.name} ${word}`);
+      const key = JSON.stringify([part.type, t.name, detail, part.item]);
+      add(key, { ...lookOf(part), name: t.name, detail, count: 1, queries, kits, item: part.item, called: [], printed: !!part.model && !hasPins(part) }); // such as a case that an agent drew
+      if (!t.own && part.name) lines.get(key).called.push(part.name);
+    }
+    for (const line of lines.values()) line.detail = [line.detail, line.called.join(', ')].filter(Boolean).join(': '); // 10k: Horizontal, Vertical
+    for (const usb of plan.parts.map((p) => TYPES[p.type].usb).filter(Boolean)) add(usb, { glyph: 'usb', name: `USB cable, ${usb}`, detail: 'one that carries data; many only charge', count: 1, queries: [`${usb} cable`] });
+    if (this.wires.length) {
+      const cables = new Map(this.spots.flat().filter((s) => s.cable).map((s) => [`${s.part} ${s.row}`, s.cable])); // for sockets that take no jumper wires
+      for (const [name, all] of Map.groupBy(cables.values(), (cable) => cable)) add(name, { glyph: 'cable', name, detail: 'one for each socket that you use', count: all.length, queries: [name.split(/,| with/)[0]] });
+      const jumpers = this.spots.filter((spots) => !spots.some((s) => s.cable || TYPES[this.parts.get(s.part).type].own_wires));
+      const kinds = Map.groupBy(jumpers, (spots) => spots.map((s) => plugOf(this.parts.get(s.part), s)).sort().join());
+      const detail = Object.entries(WIRES).filter(([ends]) => kinds.has(ends)).map(([ends, words]) => `${kinds.get(ends).length} ${words}`).join(', ');
+      if (jumpers.length) add('wires', { glyph: 'cable', name: 'Jumper wires', detail, count: jumpers.length, queries: ['jumper wire'], packs: true });
+    }
+    this.lines = [...lines.values()];
+    for (const line of this.lines) line.cell = h('td.guide-have', line.printed && h('span.pill', 'To print'));
+    return this.section(
+      'What you need',
+      h(
+        'table.guide-needs',
+        h('thead', h('tr', h('th.guide-count', 'How many'), h('th', 'Part'), h('th.guide-have', 'Yours'))),
+        h('tbody', this.lines.map((line) => h('tr', h('td.guide-count', line.count), h('td', shown(line, h('span', line.name), line.detail && h('small', line.detail))), line.cell))),
+      ),
+      h('div.guide-tools', button('Save as a parts list', () => attempt(() => this.save()), { name: 'parts' }), this.copier()),
+    );
+  }
+
+  // Copies what you need for a message, a shop or a spreadsheet. The arrow has the other formats.
+  copier() {
+    const copy = button('Copy shopping list', () => attempt(() => take('markdown')), { name: 'copy' });
+    const more = iconButton('down', 'Other formats', () =>
+      openMenu(more, [
+        { label: 'Copy as Markdown', detail: 'A table for a chat, an issue or a README', icon: icon('copy', 14), pick: () => attempt(() => take('markdown')) },
+        { label: 'Copy as CSV', detail: 'For a spreadsheet, or the cart of a shop', icon: icon('table', 14), pick: () => attempt(() => take('csv')) },
+      ], { align: 'end' }), { ariaHasPopup: 'menu' });
+    const say = (glyph, words) => copy.replaceChildren(icon(glyph, 14), words);
+    const take = async (format) => {
+      if (!(await copyText(shoppingList(this.plan.title, this.lines)[format], 'Shopping list'))) return;
+      say('check', 'Copied');
+      clearTimeout(copy.timer);
+      copy.timer = setTimeout(() => say('copy', 'Copy shopping list'), 1600);
+    };
+    return h('div.guide-copy', copy, more);
+  }
+
+  // Asks the Hardware Explorer what of it is there already. Without the Explorer the column stays empty.
+  async look() {
+    if (!this.visible || !this.lines.length) return;
+    const { lines } = this;
+    const [first, ...rest] = lines.filter((line) => !line.printed);
+    if (!first) return;
+    const find = async (line) => {
+      const { type, item, queries, kits } = line;
+      const fits = ({ drawing }) => typeOn(drawing) === type; // a ring of 16 LEDs is no LED
+      for (const what of item ? [{ ids: [item] }] : [...queries, ...(kits || [])].map((query) => ({ query, limit: 5, full: true }))) {
+        const { parts } = await this.host.run('inventory_search', what);
+        const usable = parts.filter((p) => p.status !== 'broken').sort((a, b) => fits(b) - fits(a));
+        line.mine = usable.find((p) => p.status === 'in_stock' && p.qty >= (line.packs || p.pack ? 1 : line.count)) ?? usable.find((p) => p.qty > 0) ?? null;
+        if (line.mine) return;
+      }
+    };
+    try {
+      await find(first); // if there is no Explorer, one question is enough to know
+      await Promise.all(rest.map(find));
+    } catch (error) {
+      console.info('The parts you own can\u2019t be looked up:', error.message);
+      return;
+    }
+    if (lines !== this.lines) return;
+    for (const line of [first, ...rest]) {
+      const { cell, mine } = line;
+      const [state, words] = stockOf(line);
+      keep(cell, [words, mine?.name, mine?.image], () => {
+        const photo = mine?.image && thumb(h('button.thumb', { type: 'button', title: 'Show it large', onclick: () => zoom(photo.firstChild.src, mine.name) }), mine);
+        return h('div.guide-part', h('div', h('span.pill', { dataset: { state } }, words), mine && h('small', { title: mine.name }, mine.name)), photo);
+      });
+    }
+  }
+
+  async save() {
+    const { list } = await this.host.run('list_save', {
+      name: this.plan.title ?? 'Build',
+      kind: 'project_bom',
+      items: this.lines.filter((line) => !line.printed).map(({ name, detail, count, packs, item, mine }) => {
+        const notes = [packs && `${count} of them`, detail].filter(Boolean).join(': '); // one pack is enough
+        return { name, qty_needed: packs ? 1 : count, ...(notes && { notes }), ...((item ?? mine?.id) && { part: item ?? mine.id }) };
+      }),
+    });
+    this.host.open('parts', list);
+  }
+
+  // ---- Steps -------------------------------------------------------------------------------
+
+  solder() {
+    const steps = this.plan.parts.flatMap((part) => {
+      const { solder } = typeOf(part);
+      if (solder === 'headers') return [this.step(`solder ${part.id}`, `Pin header of ${nameOf(part)}`, 'Skip this if yours came with its pins soldered on.', part.id)];
+      if (solder !== 'wires') return [];
+      const pins = [...new Set(this.wires.flatMap((w) => [w.from, w.to]).filter((end) => partOf(end) === part.id).map((end) => base(pinOf(end))))];
+      return pins.length ? [this.step(`solder ${part.id}`, `A wire to ${listed(pins)} of ${nameOf(part)}`, 'Put a little solder on the pad and on the wire first. Then join them.', part.id)] : [];
+    });
+    if (!steps.length) return null;
+    return this.section(
+      'Solder',
+      h('ul.guide-notes', h('li', 'Set the iron to about 350 \u00b0C, open a window, and never touch the metal part of the iron.'), h('li', 'Push loose pin headers into a breadboard. It keeps them straight while you solder.'), h('li', 'Heat pad and pin together for two seconds, then add solder. A good joint is a small shiny cone.')),
+      h('ul.guide-steps', steps),
+    );
+  }
+
+  placing() {
+    const steps = this.plan.parts.filter((part) => part.on).map((part) => {
+      const holes = [...holesOf(part)];
+      const [first, last] = [holes[0], holes.at(-1)];
+      const notch = typeOf(part).dip && `Notch ${['at the top', 'on the right', 'at the bottom', 'on the left'][(part.turn ?? 0) / 90]}. `;
+      return this.step(`place ${part.id} ${part.on} ${part.turn ?? 0}`, nameOf(part), `${notch || ''}${base(first[0])} in hole ${holeName(first[1])}${holes.length > 1 ? `, ${base(last[0])} in hole ${holeName(last[1])}` : ''}`, part.id);
+    });
+    return steps.length ? this.section('Put these into the breadboard', h('ul.guide-steps', steps)) : null;
+  }
+
+  wiring() {
+    const order = this.plan.parts.map((part) => part.id);
+    const kind = (id) => TYPES[this.parts.get(id).type].kind;
+    // a wire belongs to the part that is being connected; between board and breadboard it brings power
+    const owner = (wire) => [wire.from, wire.to].map(partOf).filter((id) => !['board', 'breadboard'].includes(kind(id))).sort((a, b) => order.indexOf(b) - order.indexOf(a))[0] ?? '';
+    const groups = Map.groupBy(this.wires.map((wire, i) => ({ ...wire, spots: this.spots[i] })), owner);
+    const supplies = [...new Set(this.wires.filter((w) => w.carries === 'power').map((w) => w.volts))].sort((a, b) => a - b);
+    const names = order.filter((id) => groups.has(id));
+    if (!this.wires.length) return null;
+    return this.section(
+      'Plug in the wires',
+      h(
+        'ul.guide-notes',
+        h('li', 'Unplug the USB cable first, and leave it out until the last wire is in.'),
+        supplies.length > 1 && h('li', `This build has ${listed(supplies.map((v) => `${v} V`))}. Orange wires carry ${supplies[0]} V, red ones more. Keep them apart.`),
+        h('li', 'The colours only help you to find a wire. Any other colour works too.'),
+      ),
+      h(
+        'table.guide-wires',
+        h('thead', h('tr', h('th', h('span.sr', 'Done')), h('th', 'Colour'), h('th', 'From'), h('th', 'To'), h('th', 'Carries'), h('th', h('span.sr', 'In 3D')))),
+        ...(groups.has('') ? [this.group(null, groups.get(''))] : []),
+        ...names.map((id) => this.group(this.parts.get(id), groups.get(id))),
+      ),
+    );
+  }
+
+  group(part, wires) {
+    const about = part ? (typeOf(part).about ?? []) : [];
+    return h(
+      'tbody',
+      h('tr.guide-group', { dataset: { id: part?.id } }, h('th', { colSpan: 6, scope: 'rowgroup' }, shown(part ? lookOf(part) : { glyph: 'cable' }, h('span', part ? nameOf(part) : 'From the board to the breadboard'), part && nameOf(part) !== part.id && h('code', part.id), part?.note && h('small', part.note), about.map((line) => h('small', line))))),
+      wires.map((wire) => this.row(wire)),
+    );
+  }
+
+  row(wire) {
+    const sides = [wire.from, wire.to].map((end, i) => ending(this.parts, end, wire.spots[i]));
+    const [from, to] = wire.flip ? sides.toReversed() : sides;
+    const cell = (end) =>
+      h('td', h('b.mono', end.hole ? `${/^\w\d+$/.test(end.hole) ? 'hole ' : ''}${end.hole}` : end.pin), end.print && !end.hole && h('i', `printed ${end.print}`), h('small', end.hole && end.hole !== end.pin ? `${end.pin} of ${end.part}` : end.part));
+    const what = `${wire.carries}${wire.volts && wire.carries !== 'ground' ? `, ${wire.carries === 'analog voltage' ? '0 to ' : ''}${wire.volts} V` : ''}`;
+    return h(
+      'tr.guide-wire',
+      { dataset: { id: wire.id }, onclick: () => this.pick(wire.id) },
+      h('td', this.tick(wire.id, `${from.pin} to ${to.pin}`)),
+      h('td.guide-color', h('i', { style: { background: WIRE_COLORS[wire.color] } }), h('span', wire.color)),
+      cell(from),
+      cell(to),
+      h('td.guide-what', h('span', what[0].toUpperCase() + what.slice(1)), wire.note && h('small', wire.note)),
+      h('td', iconButton('cube', `Show ${from.pin} to ${to.pin} in 3D`, (event) => (event.stopPropagation(), this.showIn3D(wire.id)))),
+    );
+  }
+
+  switchOn() {
+    const { plan } = this;
+    const c = new Circuit(plan);
+    const supplies = plan.parts.filter((p) => p.type === 'supply');
+    const boards = plan.parts.filter((p) => TYPES[p.type].kind === 'board');
+    const steps = [
+      ['check wires', 'Compare every wire with this list once more', 'A tug on each one shows whether it sits.'],
+      ['check short', 'Look for metal that touches', 'Pins, legs and bare wires must not touch each other, and nothing metal may lie under a board.'],
+      ...supplies.map((p) => [`check ${p.id}`, `Set ${nameOf(p).toLowerCase()} ${p.id} to ${p.volts} V before you connect it`, 'Measure it if you can. Plus and minus must not be swapped.']),
+      ...plan.parts.filter((p) => p.type === 'relay' && c.net(`${p.id}:COM`).length > 1).map((p) => [`check ${p.id}`, `Keep mains voltage away from ${p.id}`, 'This guide is for low voltage only.']),
+      ['check on', boards.length ? `Plug in the USB cable of ${nameOf(boards[0])}` : 'Switch it on', 'If anything gets hot or smells, pull the plug at once and look for a mistake.'],
+    ];
+    return this.section('Switch it on', h('ul.guide-steps', steps.map(([id, title, detail]) => this.step(id, title, detail))));
+  }
+}
+
+// How much of a line is there already -> [mood, in words]. mine: the part in the Hardware Explorer, or null
+const stockOf = ({ mine, count, packs }) => (!mine ? ['', 'To buy'] : mine.status === 'ordered' ? ['warn', 'Ordered'] : packs || mine.pack ? ['ok', 'You have some'] : mine.qty >= count ? ['ok', 'You have it'] : ['warn', `You have ${mine.qty}`]);
+
+// What you need as a text to paste, in both formats. Without the Explorer nobody knows what is there, so that column is left out.
+export function shoppingList(title, lines) {
+  const isKnown = lines.some(({ mine }) => mine !== undefined);
+  const yours = (line) => (line.printed ? 'To print' : stockOf(line)[1]);
+  const rows = [['Qty', 'Part', 'Details', 'Yours'], ...lines.map((line) => [line.count, line.name, line.detail ?? '', yours(line)])].map((row) => row.slice(0, isKnown ? 4 : 3).map((cell) => String(cell).replace(/\s+/g, ' ').trim()));
+
+  const plain = (text) => text.replace(/[\\|`[]/g, '\\$&').replaceAll('<', '&lt;');
+  const [head, ...rest] = rows.map((row) => `| ${row.map(plain).join(' | ')} |`);
+  const field = (text) => {
+    const safe = /^[=+@-]/.test(text) ? `'${text}` : text; // a spreadsheet would run a name such as =HYPERLINK(...)
+    return /[",]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  };
+  return {
+    markdown: [`# Shopping list${title ? ` for ${plain(title)}` : ''}`, '', head, `|---:|${'---|'.repeat(rows[0].length - 1)}`, ...rest, ''].join('\n'),
+    csv: rows.map((row) => `${row.map(field).join(',')}\r\n`).join(''),
+  };
+}
+
+// What a part of the plan looks like. For one of the user's own there is only an icon.
+const lookOf = (part) => ({ type: part.type, drawing: drawingOf(part), glyph: part.type === 'module' ? 'cube' : 'cpu' });
+const tile = (look) => thumb(h('span.thumb'), look, look.glyph);
+const shown = (look, ...words) => h('div.guide-part', tile(look), h('div', words));
+
+// Kinds of jumper wires by their two ends
+const WIRES = { 'pin,pin': 'with pins (male to male)', 'pin,socket': 'with a pin and a socket (male to female)', 'socket,socket': 'with sockets (female to female)', 'bare,pin': 'with a pin and a bare end', 'bare,socket': 'with a socket and a bare end', 'bare,bare': 'with bare ends' };
+
+// What the end of a jumper wire has to be to fit there
+function plugOf(part, { bare, screw }) {
+  const t = TYPES[part.type];
+  return t.kind === 'breadboard' || (t.sockets && !bare) ? 'pin' : t.solder === 'wires' || screw ? 'bare' : 'socket';
+}
+
+const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);

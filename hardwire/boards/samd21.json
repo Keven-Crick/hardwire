@@ -1,0 +1,49 @@
+{
+  "schema": "hardwire-board/1", "id": "samd21", "name": "SAMD21", "aliases": ["samd21g18a", "arduino samd"],
+  "vendor": "Microchip", "arch": "arm", "cpu": "1 Cortex-M0+ core at 48 MHz", "flash_kb": 256, "ram_kb": 32,
+  "usb": [],
+  "image": {"format": "bin", "offset": "0x2000"},
+  "serial": {"bootloader": "touch1200"},
+  "build": {"arduino": {"fqbn": "arduino:samd:arduino_zero_native"}, "platformio": {"platform": "atmelsam", "board": "zeroUSB"}},
+  "flash": [{"with": "arduino-cli"}],
+  "pins": {"LED": "13", "I2C SDA": "SDA", "I2C SCL": "SCL", "analog out": "A0"},
+  "facts": ["USB of its own, 12-bit analog inputs, one 10-bit analog output on A0.", "3.3 V logic. No pin takes 5 V, although the boards have the shape of 5 V boards."],
+  "traps": [
+    "The boot loader is in the first 8 KB. An image starts at 0x2000.",
+    "If a program breaks the USB port, press reset twice quickly. The boot loader then waits for a new program.",
+    "A pin gives at most 7 mA."
+  ],
+  "sources": ["https://docs.arduino.cc/hardware/zero/", "https://github.com/arduino/ArduinoCore-samd"],
+  "boards": [
+    {
+      "id": "zero", "name": "Arduino Zero", "usb": [{"id": "2341:804d", "is": "app"}, {"id": "2341:824d", "is": "app"}, {"id": "2341:004d", "is": "bootloader"}, {"id": "2341:024d", "is": "bootloader"}],
+      "traps": ["The board has two USB ports. On the native one, print with SerialUSB. Hardwire flashes through the native one."]
+    },
+    {
+      "id": "nano-33-iot", "name": "Arduino Nano 33 IoT", "usb": [{"id": "2341:8057", "is": "app"}, {"id": "2341:0057", "is": "bootloader"}],
+      "build": {"arduino": {"fqbn": "arduino:samd:nano_33_iot"}, "platformio": {"platform": "atmelsam", "board": "nano_33_iot"}},
+      "pins": {"I2C SDA": "A4", "I2C SCL": "A5", "SPI MOSI": "11", "SPI MISO": "12", "SPI SCK": "13", "SPI CS": "10"},
+      "facts": ["Wi-Fi 2.4 GHz and Bluetooth LE through a NINA-W102 module, motion sensor."]
+    },
+    {
+      "id": "mkr-wifi-1010", "name": "Arduino MKR WiFi 1010", "aliases": ["mkr1010", "mkrwifi1010"], "usb": [{"id": "2341:8054", "is": "app"}, {"id": "2341:0054", "is": "bootloader"}],
+      "build": {"arduino": {"fqbn": "arduino:samd:mkrwifi1010"}, "platformio": {"platform": "atmelsam", "board": "mkrwifi1010"}},
+      "pins": {"LED": "6", "I2C SDA": "11", "I2C SCL": "12", "SPI MOSI": "8", "SPI MISO": "10", "SPI SCK": "9"},
+      "facts": ["Wi-Fi 2.4 GHz and Bluetooth LE through a NINA-W102 module, charger for a LiPo battery."]
+    },
+    {
+      "id": "xiao-samd21", "name": "Seeed XIAO SAMD21", "aliases": ["seeeduino xiao", "xiao m0"], "usb": [{"id": "2886:802f", "is": "app"}, {"id": "2886:002f", "is": "bootloader"}],
+      "build": {"arduino": {"fqbn": "Seeeduino:samd:seeed_XIAO_m0", "index": "https://files.seeedstudio.com/arduino/package_seeeduino_boards_index.json"}, "platformio": {"platform": "atmelsam", "board": "seeed_xiao"}},
+      "pins": {"I2C SDA": "4", "I2C SCL": "5", "SPI MOSI": "10", "SPI MISO": "9", "SPI SCK": "8", "SPI CS": "any free pin", "serial TX": "6", "serial RX": "7"},
+      "facts": ["Plain numbers are the printed ones: 0 is D0 and also A0."],
+      "traps": [
+        "The LEDs are on when their pin is low.",
+        "There is no reset button. Instead of pressing it, connect the two RST pads next to the USB port, twice quickly for the boot loader.",
+        "Pins 5 and 7 can't both have an interrupt.",
+        "The pads VIN and GND on the back are not for a battery.",
+        "On a computer with an ARM chip and Linux, such as a Raspberry Pi, Seeed's Arduino core has no compiler. PlatformIO works there with platform_packages = toolchain-gccarmnoneeabi@1.90301.200702."
+      ],
+      "sources": ["https://wiki.seeedstudio.com/Seeeduino-XIAO/", "https://github.com/Seeed-Studio/ArduinoCore-samd"]
+    }
+  ]
+}

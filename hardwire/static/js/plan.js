@@ -1,0 +1,98 @@
+// What a wiring plan means for a virtual board: which of its parts can be emulated, and where each of their pins ends up.
+import { Circuit, nameOf, partOf, pinOf, pixelsOf, typeOf, TYPES, wiredTo } from '../netlist.js';
+import { netlistOf } from './sim/analog-mna.js';
+import { BENCHES, PART_TYPES } from './sim/bench.js';
+import { takesTouch } from './sim/panels.js';
+
+const PASSIVE = ['breadboard', 'small', 'power']; // they only pass on what others do
+const SILENT = ['power', 'ground', 'supply', 'contact', 'none']; // pins without a signal
+
+// The board that a plan is made for: this one if it is in there, else the first.
+export const boardOf = (plan, id) => plan.parts.find((part) => part.type === id) ?? plan.parts.find((part) => TYPES[part.type].kind === 'board');
+
+// -> { parts, missing }. Each of the parts is as in the plan, plus `pins`: its own pins and where they go, which is a pin of
+// the chip, VCC, GND, or @ and the pin of another part that gives a voltage. feed: the pin of the chip that it gets its power from, if it does. dead: it has none.
+// missing are the names of those that nobody emulates yet.
+// A module or chip that only the user knows also gets `gives`, its outputs: { pin: volts of a high signal, or [0, volts] if it can be anything in between }. Somebody
+// sets them by hand.
+export function partsOf(plan, id) {
+  const board = boardOf(plan, id);
+  const chip = new Set(BENCHES[id].pins);
+  const circuit = new Circuit(plan);
+  const wired = wiredTo(plan);
+  const specs = new Map();
+
+  // Is a supply on this wire, or the ground of the board? Then that decides, whatever else is on it.
+  const isRail = (wire) => circuit.net(wire).some((end) => circuit.role(end) === 'supply' || (circuit.role(end) === 'ground' && partOf(end) === board.id));
+
+  function goesTo(part, pin) {
+    const ends = wired.get(part.id)[pin];
+    const io = !isRail(`${part.id}:${pin}`) && ends.find((end) => partOf(end) === board.id && chip.has(pinOf(end)));
+    if (io) return pinOf(io);
+    const all = [`${part.id}:${pin}`, ...ends];
+    const source = all.map((end) => circuit.level(end)).find(Boolean);
+    if (source) return source.volts > 0 ? 'VCC' : 'GND';
+    const knob = all.find((end) => circuit.role(end) === 'analog'); // a voltage that goes to another part, such as the ADS1115
+    return knob && `@${knob}`;
+  }
+
+  // A part needs its first power pin and its first ground pin. The others feed a backlight. A sensor or a knob takes so little that a pin of the chip can feed it.
+  function powerOf(part, pins) {
+    const { kind, pins: roles } = typeOf(part);
+    const at = (role) => Object.keys(roles).find((pin) => roles[pin] === role);
+    const [plus, minus] = [at('power'), at('ground')];
+    const feed = ['sensor', 'input'].includes(kind) && chip.has(pins[plus]) ? pins[plus] : undefined;
+    const hasPower = !plus || pins[plus] === 'VCC' || !!feed;
+    const hasGround = !minus || pins[minus] === 'GND';
+    return { feed, dead: !hasPower || !hasGround };
+  }
+
+  const rolesOf = (part) => [...circuit.parts.get(part.id).roles];
+  function givenBy(part) {
+    const [feed] = rolesOf(part).find(([, role]) => role === 'power') ?? [];
+    const high = part.logic ?? (feed && circuit.level(`${part.id}:${feed}`)?.volts) ?? BENCHES[id].volts;
+    return Object.fromEntries(rolesOf(part).flatMap(([pin, role]) => (role === 'analog' ? [[pin, [0, high]]] : role === 'out' ? [[pin, high]] : [])));
+  }
+
+  function specOf(part) {
+    if (specs.has(part.id)) return specs.get(part.id);
+    const pins = Object.fromEntries(Object.keys(wired.get(part.id)).map((pin) => [pin, goesTo(part, pin)]));
+    const spec = { ...part, pins, ...powerOf(part, pins), ...(TYPES[part.type].own && { gives: givenBy(part) }) };
+    specs.set(part.id, spec);
+    // NeoPixel parts in a row: each takes its share of the data and passes on the rest.
+    const before = 'DIN' in pins && !pins.DIN && wired.get(part.id).DIN.find((end) => pinOf(end) === 'DOUT');
+    if (before) {
+      const first = specOf(plan.parts.find((other) => other.id === partOf(before)));
+      spec.pins.DIN = first.pins.DIN;
+      spec.skip = (first.skip ?? 0) + pixelsOf(first).at.length;
+      spec.dead ||= first.dead;
+    }
+    return spec;
+  }
+
+  // What gives a pin of the chip a level while nobody drives it: a resistor to the supply or to ground, such as a pull-up, or a wire straight there.
+  function holds(id, pin, rail) {
+    const io = isRail(rail) && circuit.net(pin).find((end) => partOf(end) === board.id && chip.has(pinOf(end)));
+    return io ? [{ id, type: 'resistor', pins: { 1: pinOf(io), 2: circuit.level(rail).volts > 0 ? 'VCC' : 'GND' } }] : [];
+  }
+  const pulls = plan.parts.filter(({ type }) => type === 'resistor').flatMap(({ id }) => [holds(id, `${id}:1`, `${id}:2`), holds(id, `${id}:2`, `${id}:1`)].find((some) => some.length) ?? []);
+  const tied = [...chip].flatMap((pin) => holds(`${board.id}:${pin}`, `${board.id}:${pin}`, `${board.id}:${pin}`));
+
+  // A loudspeaker belongs to its amplifier. Of what only the user knows, the outputs can be set, but it doesn't hear anything and is on no bus.
+  const others = plan.parts.filter((part) => part !== board && !PASSIVE.includes(TYPES[part.type].kind) && !(TYPES[part.type].driver in PART_TYPES));
+  const isOutput = ([, role]) => role === 'analog' || role === 'out';
+  const isWhole = (part) => part.type in PART_TYPES && (!TYPES[part.type].own || rolesOf(part).every((pin) => isOutput(pin) || SILENT.includes(pin[1])));
+  return {
+    parts: [...others.filter((part) => part.type in PART_TYPES && (!TYPES[part.type].own || rolesOf(part).some(isOutput))).map(specOf), ...pulls, ...tied],
+    missing: others.filter((part) => !isWhole(part)).map((part) => `${nameOf(part)} (${part.id})`),
+  };
+}
+
+// The analog side of a plan, for LiveCircuit.
+export const circuitOf = (plan, id) => netlistOf(new Circuit(plan), { board: boardOf(plan, id).id, pins: BENCHES[id].pins, volts: BENCHES[id].volts });
+
+// One line about a part, for people and for agents. One that is soldered to its board isn't in parts.json, so it brings its chip along.
+export function describe(spec) {
+  const { type, chip, size, count, address, common, active, feed, dead } = spec;
+  return [chip ?? TYPES[type].chip ?? (TYPES[type].own ? spec.name : TYPES[type].name), size, count && `${count} pixels`, address && `I2C ${address}`, common && `common ${common}`, active && `on when ${active}`, takesTouch(spec) && 'touch', dead ? 'has no power' : feed && `on while ${feed} is high`].filter(Boolean).join(', ');
+}

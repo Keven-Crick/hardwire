@@ -1,0 +1,23 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Sprout Scout",
+  "parts": [
+    {"id": "mcu", "type": "xiao-esp32-s3"},
+    {"id": "bb", "type": "breadboard-mini"},
+    {"id": "soil", "type": "soil-moisture"},
+    {"id": "face", "type": "st7789"}
+  ],
+  "wires": [
+    {"from": "mcu:3V3", "to": "bb:1t"},
+    {"from": "mcu:GND", "to": "bb:2t"},
+    {"from": "bb:1t", "to": "soil:VCC"},
+    {"from": "bb:2t", "to": "soil:GND"},
+    {"from": "mcu:D1", "to": "soil:OUT"},
+    {"from": "bb:1t", "to": "face:VCC"},
+    {"from": "bb:2t", "to": "face:GND"},
+    {"from": "bb:1t", "to": "face:RST"},
+    {"from": "mcu:D8", "to": "face:SCK"},
+    {"from": "mcu:D10", "to": "face:MOSI"},
+    {"from": "mcu:D6", "to": "face:DC"}
+  ]
+}

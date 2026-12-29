@@ -1,0 +1,28 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Thirsty plant buddy",
+  "parts": [
+    {"id": "mcu", "type": "xiao-esp32-s3"},
+    {"id": "bb", "type": "breadboard"},
+    {"id": "soil", "type": "soil-moisture", "note": "Capacitive probe v1.2. Push into soil only to the notches; keep the electronics dry."},
+    {"id": "face", "type": "gc9a01", "note": "Round 1.28 inch colour TFT. Pins printed SCL/SDA are SPI clock and data."},
+    {"id": "chirp", "type": "buzzer", "note": "Short chirp when the plant is thirsty."}
+  ],
+  "wires": [
+    {"from": "mcu:3V3", "to": "bb:tp"},
+    {"from": "mcu:GND", "to": "bb:tn"},
+    {"from": "soil:VCC", "to": "bb:tp"},
+    {"from": "soil:GND", "to": "bb:tn"},
+    {"from": "soil:OUT", "to": "mcu:D0"},
+    {"from": "face:VCC", "to": "bb:tp"},
+    {"from": "face:GND", "to": "bb:tn"},
+    {"from": "face:BL", "to": "bb:tp"},
+    {"from": "face:SCK", "to": "mcu:D8"},
+    {"from": "face:MOSI", "to": "mcu:D10"},
+    {"from": "face:CS", "to": "mcu:D3"},
+    {"from": "face:DC", "to": "mcu:D6"},
+    {"from": "face:RST", "to": "mcu:D2"},
+    {"from": "chirp:+", "to": "mcu:D1"},
+    {"from": "chirp:-", "to": "bb:tn"}
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "A face that looks at you",
+  "parts": [
+    {"id": "mcu", "type": "xiao-esp32-c3", "on": "bb:12b.g", "turn": 270},
+    {"id": "bb", "type": "breadboard", "at": [0, -62]},
+    {"id": "bb2", "type": "breadboard", "at": [0, 0]},
+    {"id": "psu", "type": "supply", "volts": 3.3, "name": "3.3 V supply for the ring", "at": [70, 58]},
+    {"id": "tft", "type": "st7789", "on": "bb2:4b.j", "size": "240x240"},
+    {"id": "knob", "type": "potentiometer", "on": "bb2:17b.f", "value": "10k"},
+    {"id": "a", "type": "button", "on": "bb:24t.d", "turn": 90, "color": "green", "size": "12mm"},
+    {"id": "b", "type": "button", "on": "bb:29t.d", "turn": 90, "color": "blue", "size": "12mm"},
+    {"id": "ring", "type": "neopixel-ring", "count": 16, "at": [22, 60]}
+  ],
+  "wires": [
+    {"from": "mcu:3V3", "to": "bb:tp"},
+    {"from": "mcu:GND", "to": "bb:tn"},
+    {"from": "bb:tn", "to": "bb:bn"},
+    {"from": "bb:tp", "to": "bb2:tp", "note": "power for the second breadboard"},
+    {"from": "bb:tn", "to": "bb2:tn"},
+    {"from": "bb2:tp", "to": "bb2:bp"},
+    {"from": "bb2:tn", "to": "bb2:bn"},
+    {"from": "tft:GND", "to": "bb2:bn"},
+    {"from": "tft:VCC", "to": "bb2:bp"},
+    {"from": "mcu:D8", "to": "tft:SCK"},
+    {"from": "mcu:D10", "to": "tft:MOSI"},
+    {"from": "tft:RST", "to": "bb2:bp", "note": "the program starts it over"},
+    {"from": "mcu:D6", "to": "tft:DC"},
+    {"from": "mcu:D3", "to": "tft:CS"},
+    {"from": "tft:BL", "to": "bb2:bp", "note": "backlight"},
+    {"from": "knob:GND", "to": "bb2:bn"},
+    {"from": "mcu:D1", "to": "knob:OUT"},
+    {"from": "knob:VCC", "to": "bb2:bp"},
+    {"from": "a:2", "to": "bb:tn"},
+    {"from": "mcu:D2", "to": "a:1"},
+    {"from": "b:2", "to": "bb:tn"},
+    {"from": "mcu:D4", "to": "b:1"},
+    {"from": "psu:-", "to": "bb:bn", "note": "both supplies need the same ground"},
+    {"from": "ring:GND", "to": "bb:bn"},
+    {"from": "psu:+", "to": "ring:VCC"},
+    {"from": "mcu:D7", "to": "ring:DIN"}
+  ]
+}

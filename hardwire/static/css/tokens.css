@@ -1,0 +1,239 @@
+/* Design tokens and base elements. Everything visual starts here; docs/DESIGN_SYSTEM.md says how to use it. */
+
+@font-face {
+  font-family: Inter;
+  src: url(../vendor/fonts/inter.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url(../vendor/fonts/jetbrains-mono.woff2) format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+/* Lines, blocks and arrows, for what programs draw with them. A browser fetches it only when one appears. */
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url(../vendor/fonts/jetbrains-mono-lines.woff2) format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+  unicode-range: U+2190-21FF, U+2500-25FF;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Ground: black everywhere */
+  --bg: #000;
+
+  /* White veils lift what is hovered, selected or pressed */
+  --lift-1: rgb(255 255 255 / 4.5%);
+  --lift-2: rgb(255 255 255 / 7.5%);
+  --lift-3: rgb(255 255 255 / 11%);
+  --lift-4: rgb(255 255 255 / 15%);
+
+  /* Hairlines: inputs, dividers and floating layers only */
+  --line: rgb(255 255 255 / 8%);
+  --line-strong: rgb(255 255 255 / 14%);
+  --hairline: rgb(255 255 255 / 4.5%);
+
+  /* Ink */
+  --text: #e7e9ea;
+  --prose: color-mix(in srgb, var(--text) 84%, transparent);
+  --muted: #8a9099;
+  --dim: #7d848f;
+
+  /* Platinum accent. Colour is for state and measurements, never for decoration */
+  --accent: #e6e7ee;
+  --accent-rgb: 230 231 238;
+  --green: #5fcf8a; /* ready, running, connected, a pin that is high */
+  --amber: #f5c97a; /* needs attention, a pin driven by PWM */
+  --red: #ff6b7a; /* error, stop, live microphone */
+
+  /* Measurements */
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
+  --chart-3: #199e70;
+  --chart-4: #c98500;
+  --chart-5: #d55181;
+  --chart-6: #008300;
+  --chart-7: #9085e9;
+  --chart-8: #e66767;
+
+  --r-composer: 22px;
+  --r-frame: 16px;
+  --r-panel: 10px;
+  --r-control: 8px;
+  --r-small: 5px;
+
+  --shadow-float: 0 16px 40px rgb(0 0 0 / 50%), 0 1px 2px rgb(0 0 0 / 50%);
+
+  --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --fs-1: 10px;
+  --fs-2: 11px;
+  --fs-3: 12px;
+  --fs-4: 13.5px;
+  --fs-5: 16px;
+  --fs-6: 18px;
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --code-fill: rgb(255 255 255 / 4%);
+  --chip-fill: rgb(255 255 255 / 6%);
+  --field: rgb(0 0 0 / 35%);
+
+  --hit: 30px; /* smallest height of a control */
+  --hit-small: 26px; /* the same for one inside another, such as a part of a switch */
+}
+
+/* Fingers need more room than a mouse pointer. */
+@media (max-width: 760px), (pointer: coarse) {
+  :root {
+    --hit: 44px;
+    --hit-small: 44px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+body {
+  color: var(--text);
+  font: 400 var(--fs-4) / 1.5 var(--sans);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  text-size-adjust: 100%;
+}
+
+button,
+input,
+textarea,
+select {
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+/* The browser drops a click if what was pressed is gone when you let go. The content of a button is drawn again whenever
+   something changes, so what you press is always the button itself. */
+button > *,
+summary > * {
+  pointer-events: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+pre {
+  margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+svg,
+canvas {
+  display: block;
+  flex: none;
+}
+
+code,
+pre,
+kbd,
+.mono {
+  font-family: var(--mono);
+  font-feature-settings: "liga" 0, "calt" 0;
+  font-variant-ligatures: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--accent-rgb) / 55%);
+  outline-offset: 2px;
+}
+
+/* A text field shows focus on its own border, or on the shell around it. */
+textarea:focus-visible,
+input:not([type="range"], [type="radio"], [type="checkbox"]):focus-visible {
+  outline: none;
+}
+
+select option,
+select optgroup {
+  background: #0b0f17;
+  color: var(--text);
+}
+
+* {
+  scrollbar-color: var(--lift-3) transparent;
+  scrollbar-width: thin;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

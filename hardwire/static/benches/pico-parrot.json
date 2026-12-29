@@ -1,0 +1,31 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "A parrot that repeats what it hears",
+  "parts": [
+    {"id": "mcu", "type": "pico", "on": "bb:1b.h", "turn": 270},
+    {"id": "bb", "type": "breadboard", "at": [0, -62]},
+    {"id": "bb2", "type": "breadboard", "at": [0, 0]},
+    {"id": "mic", "type": "inmp441", "on": "bb2:8t.e", "name": "Microphone"},
+    {"id": "amp", "type": "max98357a", "on": "bb2:1t.a", "name": "Amplifier"},
+    {"id": "speaker", "type": "speaker", "name": "Loudspeaker"}
+  ],
+  "wires": [
+    {"from": "mcu:3V3", "to": "bb:tp"},
+    {"from": "mcu:GND", "to": "bb:tn"},
+    {"from": "bb:tp", "to": "bb2:tp", "note": "power for the second breadboard"},
+    {"from": "bb:tn", "to": "bb2:tn"},
+    {"from": "mic:VDD", "to": "bb2:tp"},
+    {"from": "mic:GND", "to": "bb2:tn"},
+    {"from": "mic:LR", "to": "bb2:tn", "note": "the left channel"},
+    {"from": "mcu:GP18", "to": "mic:SCK"},
+    {"from": "mcu:GP19", "to": "mic:WS"},
+    {"from": "mic:SD", "to": "mcu:GP21"},
+    {"from": "mic:SCK", "to": "amp:BCLK"},
+    {"from": "mic:WS", "to": "amp:LRC"},
+    {"from": "mcu:GP20", "to": "amp:DIN"},
+    {"from": "mcu:VBUS", "to": "amp:VIN", "note": "5 V make it louder"},
+    {"from": "amp:GND", "to": "bb2:tn"},
+    {"from": "amp:+", "to": "speaker:+"},
+    {"from": "amp:-", "to": "speaker:-"}
+  ]
+}

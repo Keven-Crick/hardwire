@@ -1,0 +1,72 @@
+{
+  "schema": "hardwire-board/1", "id": "esp32", "name": "ESP32", "aliases": ["esp32 dev module", "esp32dev", "esp32-wroom-32", "esp32-wrover"],
+  "vendor": "Espressif", "arch": "xtensa", "cpu": "2 Xtensa LX6 cores at 240 MHz", "flash_kb": 4096, "ram_kb": 520,
+  "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}, {"id": "1a86:55d4", "is": "bridge"}, {"id": "0403:6010", "is": "bridge"}],
+  "image": {"format": "bin", "offset": "0x0", "esp_chip_id": 0},
+  "serial": {"reset": "rts", "bootloader": "rts-dtr"},
+  "build": {
+    "arduino": {"fqbn": "esp32:esp32:esp32", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"},
+    "platformio": {"platform": "espressif32", "board": "esp32dev"},
+    "esp-idf": {"target": "esp32"}
+  },
+  "flash": [{"with": "esptool", "chip": "esp32", "address": "0x1000"}],
+  "debug": {"openocd": ["board/esp32-wrover-kit-3.3v.cfg"]},
+  "sim": {"runner": "qemu", "machine": "esp32", "build": {"arduino": {"fqbn": "esp32:esp32:esp32:FlashMode=dio", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}}},
+  "pins": {"I2C SDA": "21", "I2C SCL": "22", "SPI MOSI": "23", "SPI MISO": "19", "SPI SCK": "18", "SPI CS": "5", "serial TX": "1", "serial RX": "3", "DAC": "25, 26", "boot button": "0"},
+  "facts": ["Wi-Fi 2.4 GHz, Bluetooth Classic and LE.", "3.3 V logic. No pin takes 5 V."],
+  "traps": [
+    "In Arduino code, Wire takes at most 128 bytes per transmission and drops the rest without an error. Send a screen in smaller pieces.",
+    "GPIO6 to 11 belong to the flash chip. A program that uses them crashes.",
+    "GPIO34 to 39 are inputs only and have no pull-up or pull-down.",
+    "GPIO12 has to be low while the chip starts, or it doesn't start. GPIO0 low at that moment means boot loader.",
+    "ADC2 (GPIO0, 2, 4, 12 to 15, 25 to 27) doesn't work while Wi-Fi is on. Use GPIO32 to 39.",
+    "On modules with PSRAM (WROVER), GPIO16 and 17 are taken.",
+    "debug needs an adapter such as ESP-PROG on GPIO12 to 15. The chip has no USB of its own.",
+    "On the virtual ESP32 a timer from timerAlarm() stops for good once it is late by a whole period, which happens soon at 10 ms and less. esp_timer_start_periodic() works there. A real ESP32 catches up."
+  ],
+  "sources": ["https://documentation.espressif.com/esp32_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32"],
+  "boards": [
+    {
+      "id": "esp32-devkitc", "name": "ESP32-DevKitC", "aliases": ["esp32 devkit", "doit esp32 devkit v1", "nodemcu-32s"],
+      "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}, {"id": "1a86:55d4", "is": "bridge"}],
+      "facts": ["The original has no LED of its own. Many copies have one on GPIO2."]
+    },
+    {
+      "id": "cyd", "name": "ESP32-2432S028R (Cheap Yellow Display)", "aliases": ["cheap yellow display", "esp32-2432s028r", "esp32-2432s028"],
+      "usb": [{"id": "1a86:7523", "is": "bridge"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:jczn_2432s028r", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": null,
+      "screen": {"driver": "ILI9341", "w": 320, "h": 240, "bus": "spi", "touch": "XPT2046"},
+      "pins": {
+        "screen DC": "2", "screen CS": "15", "screen SCK": "14", "screen MOSI": "13", "screen MISO": "12", "backlight": "21",
+        "touch IRQ": "36", "touch MOSI": "32", "touch MISO": "39", "touch CLK": "25", "touch CS": "33",
+        "red LED": "4", "green LED": "16", "blue LED": "17", "SD CS": "5", "speaker": "26", "light sensor": "34", "I2C SDA": "27", "I2C SCL": "22"
+      },
+      "traps": [
+        "Screen, touch chip and SD card each have SPI pins of their own, but the chip has only two SPI controllers to give (HSPI, VSPI). To use all three, read the touch chip in software, for example with XPT2046_Bitbang.",
+        "There is a version with two USB sockets. Its colours are inverted: call tft.invertDisplay(true). Its USB-C socket only works with a cable from a USB-A port.",
+        "The three LEDs are on when their pin is low.",
+        "I2C on the connector CN1 is GPIO27 and 22: Wire.begin(27, 22). The Arduino default for SDA, GPIO21, is the backlight."
+      ]
+    },
+    {
+      "id": "m5stack-stickc-plus2", "name": "M5Stack StickC Plus2", "aliases": ["m5stickc plus2", "m5stick c plus 2", "stickc plus2"], "flash_kb": 8192, "psram_kb": 2048, "usb": [{"id": "1a86:55d4", "is": "bridge"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:m5stack_stickc_plus2", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "m5stick-c"}},
+      "sim": null,
+      "screen": {"driver": "ST7789", "w": 135, "h": 240, "bus": "spi"},
+      "pins": {
+        "stay on": "4", "button A": "37", "button B": "39", "power button": "35", "LED and infrared out": "19", "buzzer": "2", "port SDA": "32", "port SCL": "33", "I2C SDA": "32", "I2C SCL": "33", "inner I2C": "21 (SDA), 22 (SCL)", "SPI MOSI": "15 (screen)", "SPI SCK": "13 (screen)",
+        "SPI MISO": "none", "SPI CS": "5 (screen)", "screen DC": "14", "screen reset": "12", "backlight": "27", "microphone": "0 (clock), 34 (data)", "battery voltage": "38 (half of it)", "free on top": "0, 25, 26, 36"
+      },
+      "facts": ["Screen, three buttons, motion sensor (MPU6886 at 0x68), clock (BM8563 at 0x51), microphone, buzzer, infrared, battery."],
+      "traps": [
+        "The first thing in setup() has to be pinMode(4, OUTPUT); digitalWrite(4, HIGH); or it switches itself off when it runs on battery.",
+        "Wire.begin() is the port (32, 33). The motion sensor and the clock are on a bus of their own: Wire1.begin(21, 22).",
+        "GPIO19 is the red LED and the infrared LED at once, on when it is high.",
+        "In Arduino_GFX: Arduino_ESP32SPI(14, 5, 13, 15) and Arduino_ST7789(bus, 12, 0, true, 135, 240, 52, 40, 53, 40). Set GPIO27 high for the backlight.",
+        "The StickC Plus without the 2 is another board: it has a power chip (AXP192) and other pins."
+      ],
+      "sources": ["https://docs.m5stack.com/en/core/StickC-Plus2", "https://github.com/m5stack/M5Unified"]
+    }
+  ]
+}

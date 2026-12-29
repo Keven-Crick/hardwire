@@ -1,0 +1,20 @@
+#!/bin/sh
+# Stands in for curl, or under that name for wget, in the tests. GitHub names the version in the file newest, beside this one. Astral's installer
+# for uv is the file uv.sh. Without these files there is no network. If there is a file named breaks, the connection does, before all has arrived.
+cd "$(dirname "$0")"
+for address; do :; done
+echo "$address" >> "$0.log"
+case "$address" in
+  https://api.github.com/repos/Keven-Crick/hardwire/releases/latest) file=newest ;;
+  https://astral.sh/uv/install.sh) file=uv.sh ;;
+  *) file= ;;
+esac
+if [ ! -f "$file" ]; then
+  echo "curl: (6) Could not resolve host" >&2
+  exit 6
+fi
+if [ $file = newest ]; then printf '{"tag_name": "%s"}' "$(cat newest)"; else cat uv.sh; fi
+if [ -e breaks ]; then
+  echo "curl: (18) transfer closed with 99 bytes remaining to read" >&2
+  exit 18
+fi

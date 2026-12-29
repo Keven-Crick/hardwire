@@ -1,0 +1,130 @@
+{
+  "schema": "hardwire-board/1", "id": "esp32-p4", "name": "ESP32-P4", "aliases": ["esp32p4", "esp32-p4x"],
+  "vendor": "Espressif", "arch": "riscv32", "cpu": "2 RISC-V cores at 400 MHz, and a small one that runs while the chip sleeps", "flash_kb": 4096, "ram_kb": 768,
+  "usb": [{"id": "303a:1001", "is": "app"}],
+  "image": {"format": "bin", "offset": "0x0", "esp_chip_id": 18},
+  "serial": {"reset": "rts", "bootloader": "rts-dtr"},
+  "build": {
+    "arduino": {"fqbn": "esp32:esp32:esp32p4:ChipVariant=postv3,CDCOnBoot=default", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"},
+    "esp-idf": {"target": "esp32p4"}
+  },
+  "flash": [{"with": "esptool", "chip": "esp32p4", "address": "0x2000"}],
+  "debug": {"openocd": ["board/esp32p4-builtin.cfg"]},
+  "sim": {"runner": "qemu", "machine": "esp32p4"},
+  "pins": {"I2C SDA": "7", "I2C SCL": "8", "SPI MOSI": "32", "SPI MISO": "33", "SPI SCK": "36", "SPI CS": "26", "serial TX": "37", "serial RX": "38", "analog in": "16 to 23, 49 to 54", "USB": "24, 25", "boot button": "35"},
+  "facts": ["No radio in the chip. Boards add an ESP32-C6 for Wi-Fi and Bluetooth.", "MIPI screen and camera, H.264 encoder, fast USB, Ethernet.", "3.3 V logic. No pin takes 5 V."],
+  "traps": [
+    "In Arduino code, Wire takes at most 128 bytes per transmission and drops the rest without an error. Send a screen in smaller pieces.",
+    "Chips from revision 3 on don't start what is built for older ones, and the other way round. probe with a device shows the revision. Board esp32-p4 builds for revision 3 and later, board esp32-p4-v1 for older chips.",
+    "With ESP-IDF, a chip before revision 3 needs CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y in sdkconfig.defaults.",
+    "GPIO34 to 38 are read when the chip starts. GPIO35 low at that moment means boot loader, and that only works with GPIO36 high.",
+    "Some groups of pins get their voltage from a regulator in the chip, which the program has to turn on.",
+    "In an Arduino sketch for the general ESP32-P4, Serial prints to GPIO37 and 38. To print over the chip's own USB port, use HWCDCSerial instead of Serial.",
+    "On the virtual P4 temperatureRead() crashes.",
+    "On the virtual P4 a program stops with 'Illegal instruction' as soon as it prints a decimal number, with print(x, 2), String(x) or %f. That is a fault of QEMU, not of the program. Print whole numbers there, such as x * 100."
+  ],
+  "sources": [
+    "https://documentation.espressif.com/esp32-p4_datasheet_en.pdf", "https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32p4/01-chip-identification/index.html",
+    "https://github.com/espressif/arduino-esp32", "https://github.com/espressif/esp-idf"
+  ],
+  "boards": [
+    {
+      "id": "esp32-p4-v1", "name": "ESP32-P4 before revision 3", "aliases": ["esp32-p4 v1", "esp32-p4 v1.3", "esp32-p4 v1.0", "esp32-p4 v0.0"], "usb": [{"id": "303a:1001", "is": "app"}], "sim": null,
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32p4:ChipVariant=prev3,CDCOnBoot=default", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "facts": ["Any board whose chip has revision 0.0, 1.0 or 1.3. It runs at 360 MHz."]
+    },
+    {
+      "id": "esp32-p4-function-ev", "name": "ESP32-P4-Function-EV-Board", "aliases": ["p4 function ev"], "flash_kb": 16384, "psram_kb": 32768, "usb": [{"id": "303a:1001", "is": "app"}, {"id": "10c4:ea60", "is": "bridge"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32p4:ChipVariant=prev3,CDCOnBoot=cdc,PSRAM=enabled,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": null,
+      "screen": {"driver": "EK79007", "w": 1024, "h": 600, "bus": "mipi-dsi", "touch": "GT911"},
+      "pins": {
+        "screen reset": "27", "backlight": "26", "SD CLK": "43", "SD CMD": "44", "SD D0 to D3": "39 to 42", "SD power (on when low)": "45", "audio MCLK": "13", "audio BCLK": "12", "audio LRCK": "10",
+        "audio to the speaker": "9", "audio from the microphone": "11", "loudspeaker on": "53", "radio chip reset": "54", "radio chip SDIO": "14 to 19"
+      },
+      "facts": [
+        "7-inch touch screen in the box, Ethernet (IP101), microphone and loudspeaker output (ES8311), SD slot, and an ESP32-C6 for Wi-Fi and Bluetooth.",
+        "Flash through the connector USB Serial/JTAG. In an Arduino sketch for this board, Serial is that port. The newer ESP32-P4X-Function-EV-Board has the same pins, but a chip of revision 3.1 or later."
+      ],
+      "traps": [
+        "The screen needs two wires from the pin header to its adapter board: GPIO27 to RST_LCD and GPIO26 to PWM. It also needs 5 V and GND. Without them it stays dark.",
+        "Version 1.4 of the board has a USB-to-UART connector instead of USB Serial/JTAG. There a sketch has to print with Serial0."
+      ],
+      "sources": [
+        "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32p4/esp32-p4-function-ev-board/user_guide.html", "https://dl.espressif.com/dl/schematics/esp32-p4-function-ev-board-schematics_v1.52.pdf",
+        "https://github.com/espressif/esp-bsp/tree/master/bsp/esp32_p4_function_ev_board"
+      ]
+    },
+    {
+      "id": "esp32-p4x-function-ev", "name": "ESP32-P4X-Function-EV-Board", "aliases": ["p4x function ev"], "flash_kb": 16384, "psram_kb": 32768, "usb": [{"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32p4:ChipVariant=postv3,CDCOnBoot=cdc,PSRAM=enabled,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": {"runner": "qemu", "machine": "esp32p4", "build": {"arduino": {"fqbn": "esp32:esp32:esp32p4:ChipVariant=postv3,CDCOnBoot=default,PSRAM=enabled,FlashSize=8M,PartitionScheme=default_8MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}}},
+      "screen": {"driver": "EK79007", "w": 1024, "h": 600, "bus": "mipi-dsi", "touch": "GT911"},
+      "pins": {
+        "screen reset": "27", "backlight": "26", "SD CLK": "43", "SD CMD": "44", "SD D0 to D3": "39 to 42", "SD power (on when low)": "45", "audio MCLK": "13", "audio BCLK": "12", "audio LRCK": "10",
+        "audio to the speaker": "9", "audio from the microphone": "11", "loudspeaker on": "53", "radio chip reset": "54", "radio chip SDIO": "14 to 19"
+      },
+      "facts": [
+        "The ESP32-P4-Function-EV-Board with a chip of revision 3.1 or later. All pins are the same.",
+        "7-inch touch screen in the box, Ethernet (IP101), microphone and loudspeaker output (ES8311), SD slot, and an ESP32-C6 for Wi-Fi and Bluetooth.",
+        "Flash through the connector USB Serial/JTAG. In an Arduino sketch for this board, Serial is that port."
+      ],
+      "traps": ["The screen needs two wires from the pin header to its adapter board: GPIO27 to RST_LCD and GPIO26 to PWM. It also needs 5 V and GND. Without them it stays dark."],
+      "sources": ["https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32p4/esp32-p4x-function-ev-board/user_guide.html"]
+    },
+    {
+      "id": "waveshare-p4-touch-lcd-4-3", "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3", "aliases": ["esp32-p4-wifi6-touch-lcd-4.3", "esp32-p4-wifi6-touch-lcd-4.3-c", "p4 touch lcd 4.3"], "flash_kb": 32768, "psram_kb": 32768,
+      "usb": [{"id": "1a86:55d3", "is": "bridge"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32p4:ChipVariant=postv3,CDCOnBoot=default,PSRAM=enabled,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": null,
+      "screen": {"driver": "ST7701", "w": 480, "h": 800, "bus": "mipi-dsi", "touch": "GT911"},
+      "pins": {
+        "screen reset": "27", "backlight (low is bright)": "26", "touch reset": "23", "SPI MOSI": "49", "SPI MISO": "50", "SPI SCK": "51", "SPI CS": "52", "SD CLK": "43", "SD CMD": "44", "SD D0 to D3": "39 to 42", "SD power (on when low)": "45", "audio MCLK": "13",
+        "audio BCLK": "12", "audio LRCK": "10", "audio to the speaker": "9", "audio from the microphones": "11", "loudspeaker on": "53", "a third of the battery voltage": "20", "radio chip reset": "54", "radio chip SDIO": "14 to 19",
+        "free on the header": "2 to 5, 21, 22, 24, 25, 28 to 32, 34, 35, 46 to 52"
+      },
+      "facts": [
+        "Two microphones (ES7210), loudspeaker output (ES8311), SD slot, battery charger, camera connector, and an ESP32-C6 for Wi-Fi and Bluetooth.",
+        "Flash and print through the connector USB TO UART. The other one is the fast USB port of the chip. Waveshare recommends ESP-IDF: idf.py add-dependency waveshare/esp32_p4_wifi6_touch_lcd_4_3 sets up screen, touch, sound and SD card.",
+        "Older ones have a chip of revision 1.3, newer ones 3.2."
+      ],
+      "traps": [
+        "The backlight works the other way round: GPIO26 low is brightest, high is dark.",
+        "The screen needs the chip's regulator VO3 at 2.5 V, and the SD card needs VO4. The program has to turn them on.",
+        "The touch chip answers at 0x5D or at 0x14, and its interrupt pin isn't connected. Ask it at regular times.",
+        "Give SPI its pins: SPI.begin(51, 50, 49). The default ones belong to the backlight (GPIO26 and 33)."
+      ],
+      "sources": [
+        "https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-4.3", "https://files.waveshare.com/wiki/ESP32-P4-WIFI6-Touch-LCD-4.3/ESP32-P4-WIFI6-Touch-LCD-4.3-schematic.pdf",
+        "https://github.com/waveshareteam/Waveshare-ESP32-components/tree/master/bsp/esp32_p4_wifi6_touch_lcd_4_3"
+      ]
+    },
+    {
+      "id": "waveshare-p4-touch-lcd-7b", "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-7B", "aliases": ["esp32-p4-wifi6-touch-lcd-7b", "esp32-p4-wifi6-touch-lcd-7b-c", "p4 touch lcd 7b"], "flash_kb": 32768, "psram_kb": 32768,
+      "usb": [{"id": "1a86:55d3", "is": "bridge"}, {"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32p4:ChipVariant=postv3,CDCOnBoot=default,PSRAM=enabled,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": null,
+      "screen": {"driver": "EK79007", "w": 1024, "h": 600, "bus": "mipi-dsi", "touch": "GT911"},
+      "pins": {
+        "screen reset": "33", "backlight (low is bright)": "32", "touch reset": "23", "CAN TX": "22", "CAN RX": "21", "RS485 TX": "26", "RS485 RX": "27", "SPI MOSI": "49", "SPI MISO": "50", "SPI SCK": "51", "SPI CS": "52", "SD CLK": "43", "SD CMD": "44",
+        "SD D0 to D3": "39 to 42", "SD power (on when low)": "45", "audio MCLK": "13", "audio BCLK": "12", "audio LRCK": "10", "audio to the speaker": "9", "audio from the microphones": "11", "loudspeaker on": "53", "a third of the battery voltage": "20",
+        "radio chip reset": "54", "radio chip SDIO": "14 to 19", "free on the sockets": "2 to 5, 28 to 31, 34, 36, 46 to 52"
+      },
+      "facts": [
+        "CAN and RS485, two microphones (ES7210), loudspeaker output (ES8311), SD slot, battery charger, camera connector, and an ESP32-C6 for Wi-Fi and Bluetooth.",
+        "Flash through USB TO UART or USB. In an Arduino sketch, Serial prints to USB TO UART, HWCDCSerial to USB. Waveshare recommends ESP-IDF: idf.py add-dependency waveshare/esp32_p4_wifi6_touch_lcd_7b sets up screen, touch, sound and SD card.",
+        "Older ones have a chip of revision 1.3, newer ones 3.2."
+      ],
+      "traps": [
+        "The backlight works the other way round: GPIO32 low is brightest, high is dark.",
+        "The screen needs the chip's regulator VO3 at 2.5 V, and the SD card needs VO4. The program has to turn them on.",
+        "The touch chip answers at 0x5D or at 0x14, and its interrupt pin isn't connected. Ask it at regular times.",
+        "Give SPI its pins: SPI.begin(51, 50, 49). The default ones belong to screen and RS485 (GPIO26, 32 and 33)."
+      ],
+      "sources": [
+        "https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-7B", "https://files.waveshare.com/wiki/ESP32-P4-WIFI6-Touch-LCD-7B/ESP32-P4-WIFI6-Touch-LCD-7B.pdf",
+        "https://github.com/waveshareteam/Waveshare-ESP32-components/tree/master/bsp/esp32_p4_wifi6_touch_lcd_7b"
+      ]
+    }
+  ]
+}

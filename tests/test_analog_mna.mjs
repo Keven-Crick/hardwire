@@ -1,0 +1,535 @@
+// Checks the voltages and currents of analog-mna.js: first against formulas and the laws of physics, then on virtual boards that run real programs.
+//   node tests/test_analog_mna.mjs, or with everything else: node tests/sim.test.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { circuitOf, partsOf } from '../hardwire/static/js/plan.js';
+import { SerialLog } from '../hardwire/static/js/serial-log.js';
+import { Signals } from '../hardwire/static/js/signals.js';
+import { AnalogCircuit, islandsOf, LiveCircuit } from '../hardwire/static/js/sim/analog-mna.js';
+import { Avr } from '../hardwire/static/js/sim/avr.js';
+import { BENCHES } from '../hardwire/static/js/sim/bench.js';
+import { Esp32 } from '../hardwire/static/js/sim/esp32.js';
+import { readImage } from '../hardwire/static/js/sim/image.js';
+import { Pico } from '../hardwire/static/js/sim/pico.js';
+
+const near = (value, want, by, what) => assert.ok(Math.abs(value - want) <= by, `${what}: ${value}, expected ${want}, give or take ${by}`);
+const close = (value, want, what) => near(value, want, Math.abs(want) * 1e-4, what);
+const r = (id, a, b, value) => ({ id, type: 'resistor', value, pins: { 1: a, 2: b } });
+const c = (id, a, b, value) => ({ id, type: 'capacitor', value, pins: { '+': a, '-': b } });
+const led = (id, a, b, color) => ({ id, type: 'led', color, pins: { A: a, C: b } });
+const button = (id, a, b) => ({ id, type: 'button', pins: { 1: a, 2: b } });
+const knob = (id, vcc, out, gnd, value) => ({ id, type: 'potentiometer', value, pins: { VCC: vcc, OUT: out, GND: gnd } });
+const rails = { V: 5, GND: 0 };
+const codes = ({ warnings }) => warnings.map(({ code }) => code);
+
+function isFinite(report) {
+  JSON.stringify(report, (key, value) => (typeof value === 'number' && assert.ok(Number.isFinite(value), `${key} is ${value}`), value));
+  return report;
+}
+
+// Kirchhoff's law of currents, in amps: what the pins of the chip and the supplies give to a net goes into the parts on it. Returns the largest gap.
+function gap({ parts, rails = {}, pins = {} }, { nodes, branches }) {
+  const sums = new Map(Object.keys(nodes).map((net) => [net, 0]));
+  const add = (net, ma) => sums.set(net, sums.get(net) + ma / 1e3);
+  for (const { id, pins: ends } of parts) for (const [pin, net] of Object.entries(ends)) add(net, branches[id].pins[pin]);
+  for (const [name, net] of Object.entries(pins)) add(net, -branches[`mcu:${name}`].i_ma);
+  for (const [net, volts] of Object.entries(rails)) volts ? add(net, -branches[net].i_ma) : sums.delete(net); // ground takes the rest
+  return Math.max(...[...sums.values()].map(Math.abs));
+}
+
+// ---- Resistors -------------------------------------------------------------------------------
+
+{
+  const two = { rails, parts: [r('r1', 'V', 'mid', '10k'), r('r2', 'mid', 'GND', '20k')] };
+  const { nodes, branches } = new AnalogCircuit(two).solve();
+  close(nodes.mid.v, (5 * 20) / 30, 'two resistors');
+  close(branches.r1.i_ma, 5 / 30, 'their current');
+  close(branches.r2.p_mw, (5 / 30) ** 2 * 20, 'the power in the lower one');
+
+  // 4.7k above 10k with 1M beside it, and a chain behind that: each net has to fit by itself.
+  const more = { rails, parts: [r('r1', 'V', 'a', '4.7k'), r('r2', 'a', 'GND', '10k'), r('load', 'a', 'GND', '1M'), r('r3', 'a', 'b', '220'), r('r4', 'b', 'GND', '330'), r('r5', 'b', 'V', '2.2k')] };
+  const loaded = { rails, parts: more.parts.slice(0, 3) };
+  const below = 1 / (1 / 10e3 + 1 / 1e6);
+  close(new AnalogCircuit(loaded).solve().nodes.a.v, (5 * below) / (4700 + below), 'three resistors');
+  for (const some of [two, loaded, more]) assert.ok(gap(some, new AnalogCircuit(some).solve()) < 1e-9, 'the currents at a net add up to 0');
+  console.log(`ok   dividers of 2 and 3 resistors, and the currents at each net add up to 0, to ${gap(more, new AnalogCircuit(more).solve()).toExponential(1)} A`);
+}
+
+// A knob gives less than its position says as soon as something takes a current from it.
+{
+  const parts = [knob('knob', 'V', 'out', 'GND', '10k')];
+  const [free, loaded] = [parts, [...parts, r('load', 'out', 'GND', '10k')]].map((some) => new AnalogCircuit({ rails, parts: some }));
+  const seen = [0, 0.25, 0.5, 0.75, 1].map((alpha) => {
+    const [above, below] = [(1 - alpha) * 10e3, alpha * 10e3];
+    const want = [alpha * 5, below && (5 * ((below * 10e3) / (below + 10e3))) / (above + (below * 10e3) / (below + 10e3))];
+    return [free, loaded].map((circuit, i) => {
+      circuit.set('knob', alpha * 100);
+      const { v } = circuit.solve().nodes.out;
+      near(v, want[i], 1e-4 * want[i] + 1e-5, `knob at ${alpha}`); // at its end it has 0.01 ohms, not 0
+      return v.toFixed(3);
+    });
+  });
+  assert.deepEqual(seen.map(([, v]) => v), ['0.000', '1.053', '2.000', '3.158', '5.000']);
+  console.log(`ok   a knob of 10k at 0, 25, 50, 75 and 100 %: ${seen.map(([v]) => v).join(', ')} V, and with a load of 10k ${seen.map(([, v]) => v).join(', ')} V`);
+}
+
+// ---- Capacitors ------------------------------------------------------------------------------
+
+// 10k and 100 uF: one second. Backward Euler is a little late, by a known amount: at most volts * step / 2 / e, and half of that with half the step.
+{
+  const parts = [{ id: 's', type: 'switch', pins: { COM: 'in', 1: 'V', 2: 'GND' } }, r('r', 'in', 'x', '10k'), c('c', 'x', 'GND', '100uF')];
+  const off = [0.001, 0.0005].map((dt) => {
+    const circuit = new AnalogCircuit({ rails, parts });
+    const errors = [];
+    let n = 0;
+    const at = (t) => {
+      for (; n < Math.round(t / dt); n++) circuit.step(dt);
+      return circuit.present().nodes.x.v;
+    };
+    for (const t of [0.5, 1, 2, 5]) {
+      const v = at(t);
+      close(v, 5 * (1 - (1 + dt) ** -n), `${n} steps of backward Euler`);
+      const late = 5 * Math.exp(-t) * t * (dt / 2);
+      near(v, 5 * (1 - Math.exp(-t)), late * 1.02, `after ${t} s`);
+      errors.push(Math.abs(v - 5 * (1 - Math.exp(-t))));
+    }
+    assert.equal(circuit.solve().nodes.x.v.toFixed(6), '5.000000', 'full');
+    circuit.set('s', true); // and empty again
+    n = 0;
+    near(at(1), 5 * Math.exp(-1), 5 * Math.exp(-1) * (dt / 2) * 1.02, 'a second after the switch');
+    return errors;
+  });
+  off[0].forEach((error, i) => near(error / off[1][i], 2, 0.02, 'half the step, half the error'));
+  console.log(`ok   10k and 100 uF after 0.5, 1, 2 and 5 s: off by ${off[0].map((error) => (error * 1e3).toFixed(2)).join(', ')} mV with steps of 1 ms, half of that with 0.5 ms`);
+}
+
+// ---- LEDs ------------------------------------------------------------------------------------
+
+// The same LED without this file: the current with which the voltages along the way add up to the supply, by bisection.
+function current(supply, ohms, volts) {
+  const [thermal, series] = [2 * 0.02585, 15];
+  const leak = 0.01 / (Math.exp((volts - 0.01 * series) / thermal) - 1);
+  let [low, high] = [0, supply / ohms];
+  for (let i = 0; i < 200; i++) {
+    const amps = (low + high) / 2;
+    if (amps * (ohms + series) + thermal * Math.log(amps / leak + 1) < supply) low = amps;
+    else high = amps;
+  }
+  return low * 1e3;
+}
+
+{
+  const says = [];
+  for (const [color, volts] of Object.entries({ red: 1.8, yellow: 2, green: 2.2, blue: 3.1, white: 3.1 })) {
+    for (const supply of [3.3, 5]) {
+      const on = (...ends) => new AnalogCircuit({ rails: { V: supply, GND: 0 }, parts: [r('r', 'V', 'a', '220'), led('led', ...ends, color)] }).solve();
+      const { branches, warnings } = on('a', 'GND');
+      const { v, i_ma, brightness } = branches.led;
+      close(i_ma, current(supply, 220, volts), `${color} with ${supply} V`);
+      close(v + (i_ma / 1e3) * 220, supply, 'the voltages add up');
+      near(v, volts, 0.25, `the voltage of ${color}`);
+      close(brightness, Math.min(i_ma / 10, 1), 'its light');
+      assert.deepEqual(warnings, []);
+      const back = on('GND', 'a').branches.led;
+      assert.ok(Math.abs(back.i_ma) < 1e-9 && back.brightness === 0, `${color} the wrong way round: ${back.i_ma} mA`);
+      if (color === 'red' || color === 'blue') says.push(`${color} ${supply} V: ${i_ma.toFixed(2)} mA at ${v.toFixed(2)} V, ${Math.round(brightness * 100)} %`);
+    }
+    // The voltage by which a colour is known is that at 10 mA.
+    const [{ v }] = [new AnalogCircuit({ rails: { V: volts + 1, GND: 0 }, parts: [r('r', 'V', 'a', '100'), led('led', 'a', 'GND', color)] }).solve().branches.led];
+    near(v, volts, 1e-6, `${color} at 10 mA`);
+  }
+  // Three in one case, each with a resistor of its own. That of the blue one is too small.
+  for (const [common, com, rail] of [['cathode', 'GND', 'V'], ['anode', 'V', 'GND']]) {
+    const lamp = { id: 'rgb', type: 'rgb-led', common, pins: { R: 'r', G: 'g', B: 'b', COM: com } };
+    const { branches, warnings } = new AnalogCircuit({ rails, parts: [lamp, r('x', rail, 'r', '220'), r('y', rail, 'g', '330'), r('z', rail, 'b', '10')] }).solve();
+    const want = [current(5, 220, 1.8), current(5, 330, 3.1), current(5, 10, 3.1)];
+    branches.rgb.rgb.forEach((light, i) => close(light, Math.min(want[i] / 10, 1), `common ${common}, light ${i}`));
+    close(branches.rgb.i_ma, want.reduce((sum, ma) => sum + ma), 'all three together');
+    assert.deepEqual(warnings.map(({ code, message }) => [code, message.slice(0, 7)]), [['OVERCURRENT', 'rgb (B)']]);
+  }
+  console.log(`ok   LEDs with 220 ohms, none the wrong way round, and RGB LEDs. ${says.join('; ')}`);
+}
+
+// ---- Sensors, and the resistors in the chip --------------------------------------------------
+
+{
+  const volts = (parts, value) => {
+    const circuit = new AnalogCircuit({ rails, parts });
+    circuit.set('s', value);
+    return circuit.solve().nodes.out.v;
+  };
+  // What they give by themselves, as in parts.js, and with something that takes a current: each has a resistance inside.
+  for (const [type, value, want, ohms] of [['tmp36', 22.5, 0.725, 100], ['tmp36', -40, 0.1, 100], ['soil-moisture', 60, 1.75, 10e3], ['light-sensor', 60, 3, 4e3]]) {
+    const sensor = { id: 's', type, pins: { VCC: 'V', OUT: 'out', GND: 'GND' } };
+    close(volts([sensor], value), want, type);
+    close(volts([sensor, r('load', 'out', 'GND', '10k')], value), (want * 10e3) / (10e3 + ohms), `${type} with a load of 10k`);
+    near(volts([{ ...sensor, pins: { ...sensor.pins, VCC: 'nowhere' } }], value), 0, 1e-6, `${type} without power`);
+  }
+  const above = (type, value) => 10e3 * (5 / volts([{ id: 's', type, pins: { 1: 'V', 2: 'out' } }, r('r', 'out', 'GND', '10k')], value) - 1); // its ohms
+  for (const [type, value, want] of [['thermistor', 0, 33621], ['thermistor', 25, 10e3], ['thermistor', 50, 3588], ['photoresistor', 60, 6667], ['photoresistor', 5, 190e3]]) near(above(type, value), want, want / 2000, `the ohms of a ${type} at ${value}`);
+
+  const circuit = new AnalogCircuit({ rails, pins: { D2: 'a', D3: 'b' }, parts: [r('down', 'a', 'GND', '45k'), r('up', 'b', 'V', '45k')] });
+  for (const [state, a, b] of [[null, 0, 5], ['up', 2.5, 5], ['down', 0, 2.5], [true, 5 / (1 + 35 / 45e3), 5], [false, 0, 5 / (1 + 45e3 / 35)]]) {
+    circuit.drive('D2', state);
+    circuit.drive('D3', state);
+    const { nodes } = circuit.solve();
+    near(nodes.a.v, a, 1e-4 * a + 1e-6, `a pin that is ${state}, with 45k to ground`);
+    near(nodes.b.v, b, 1e-4 * b + 1e-6, `a pin that is ${state}, with 45k to the supply`);
+  }
+  assert.throws(() => circuit.drive('D2', 'high'), { name: 'RangeError', message: "D2 can't be high" });
+  assert.throws(() => circuit.drive('D9', true), RangeError);
+  console.log('ok   sensors with and without a load, and without power; pull-ups and pull-downs of the chip');
+}
+
+// ---- What is wrong on purpose ----------------------------------------------------------------
+
+{
+  // An LED without a resistor, at the supply and at a pin of the chip.
+  const bare = isFinite(new AnalogCircuit({ rails, parts: [led('led', 'V', 'GND', 'red')] }).solve());
+  assert.deepEqual([codes(bare), codes(bare.branches.led)], [['OVERCURRENT'], ['OVERCURRENT']]);
+  assert.match(bare.warnings[0].message, /^led gets 213 mA/);
+  close(bare.branches.led.i_ma, current(5, 1e-9, 1.8), 'only its own resistance limits it');
+  const pin = new AnalogCircuit({ rails, pins: { D9: 'a' }, parts: [led('led', 'a', 'GND', 'red')] });
+  pin.drive('D9', true);
+  close(pin.solve().branches.led.i_ma, current(5, 35, 1.8), 'at a pin');
+  assert.deepEqual(codes(pin.report), ['OVERCURRENT']);
+  close(pin.report.branches['mcu:D9'].i_ma, pin.report.branches.led.i_ma, 'and the pin gives it');
+  pin.drive('D9', false);
+  assert.deepEqual([pin.solve().warnings, Math.abs(pin.report.branches.led.i_ma) < 1e-9], [[], true]);
+
+  // A button between supply and ground: nothing has power, and once it is let go everything is as before.
+  const circuit = new AnalogCircuit({ rails, parts: [button('a', 'V', 'GND'), r('r', 'V', 'x', '1k'), led('led', 'x', 'GND', 'green'), c('c', 'x', 'GND', '10uF')] });
+  const { v } = circuit.solve().nodes.x;
+  circuit.set('a', true);
+  for (const dt of [0, 0.001, undefined]) {
+    const { nodes, branches, warnings } = isFinite(circuit.solve(dt));
+    assert.deepEqual([codes({ warnings }), warnings[0].part], [['SHORT_CIRCUIT'], 'a']);
+    assert.ok(Object.values(nodes).every((node) => node.v === 0) && Object.values(branches).every(({ i_ma, p_mw }) => i_ma === 0 && p_mw === 0), 'something has power');
+  }
+  circuit.set('a', false);
+  assert.deepEqual([circuit.solve().warnings, circuit.report.nodes.x.v.toFixed(9)], [[], v.toFixed(9)]);
+  // The same with a wire, which a plan can have by mistake. An empty capacitor takes a lot for a moment, but is no short circuit.
+  assert.deepEqual(codes(isFinite(new AnalogCircuit({ rails, shorts: [['mcu:5V', 'mcu:GND']], parts: [r('r', 'V', 'GND', '1k')] }).solve())), ['SHORT_CIRCUIT']);
+  assert.deepEqual(codes(isFinite(new AnalogCircuit({ rails: { V: 5, W: 3.3, GND: 0 }, parts: [r('r', 'V', 'W', '1')] }).solve())), []); // 1.7 A
+  const rush = new AnalogCircuit({ rails, parts: [button('a', 'V', 'x'), c('c', 'x', 'GND', '1000uF')] });
+  rush.set('a', true);
+  assert.deepEqual([codes(isFinite(rush.solve(1e-6))), codes(rush.solve(1)), rush.report.nodes.x.v.toFixed(3)], [[], [], '5.000']);
+
+  // Nets that nothing holds, also with a capacitor so large that rounding errors could count. They don't change what is beside them.
+  const loose = [r('r3', 'p', 'q', '1k'), led('led', 'q', 's', 'red'), c('big', 'm', 'n', '4700uF'), c('huge', 'n', 'o', '1F'), button('b', 'o', 't'), knob('k', 'u', 'v', 'w', '10k'), { id: 'none', type: 'resistor', value: '1M' }];
+  const beside = new AnalogCircuit({ rails, parts: [r('r1', 'V', 'mid', '10k'), r('r2', 'mid', 'GND', '10k'), ...loose] });
+  for (const isDown of [false, true]) {
+    beside.set('b', isDown);
+    for (const dt of [0, 1e-6, 0.01, undefined]) {
+      const { nodes, warnings } = isFinite(beside.solve(dt));
+      assert.deepEqual(warnings, []);
+      close(nodes.mid.v, 2.5, 'the divider beside them');
+      for (const net of ['p', 'q', 's', 'm', 'n', 'o', 'u', 'v', 'w', 'none:1']) near(nodes[net].v, 0, 1e-6, `the loose net ${net}`);
+    }
+  }
+
+  // Behind an LED a loose net has nearly the voltage of the supply: only the 1e12 ohms to ground take something from it.
+  for (const [color, volts] of [['red', 1.8], ['blue', 3.1]]) near(new AnalogCircuit({ rails, parts: [led('led', 'V', 'open', color)] }).solve().nodes.open.v, current(5, 1e12, volts) * 1e9, 5e-4, `a loose net behind a ${color} LED`);
+  // Six LEDs at a battery, and no way to ground. Here Newton's method goes round in circles if nobody looks whether a round goes too far.
+  const ring = { rails: { V: 9, GND: 0 }, parts: [led('a', 'V', 'x', 'green'), led('b', 'V', 'y', 'red'), led('c', 'x', 'z', 'green'), led('d', 'z', 'x', 'green'), led('e', 'y', 'z', 'red'), led('f', 'y', 'z', 'red')] };
+  const ringed = isFinite(new AnalogCircuit(ring).solve());
+  assert.deepEqual(ringed.warnings, []);
+  assert.ok(gap(ring, ringed) < 1e-11, `${gap(ring, ringed)} A are missing in the ring`);
+
+  // Values that can't be.
+  for (const value of ['0', '0k', '-5', '-4.7k', 'NaN', 'Infinity', 'much', '', '5q', '10uF', null]) assert.throws(() => new AnalogCircuit({ rails, parts: [r('r', 'V', 'GND', value)] }), { name: 'RangeError', message: /^r: .*is not a resistance/ }, `${value} ohms`);
+  for (const value of ['0uF', '-10uF', '10', '10k', 'NaN', null]) assert.throws(() => new AnalogCircuit({ rails, parts: [c('c', 'V', 'GND', value)] }), { name: 'RangeError', message: /^c: .*is not a capacitance/ }, `${value} farads`);
+  for (const dt of [-1, NaN, '1 s']) assert.throws(() => beside.solve(dt), RangeError);
+  for (const [id, value] of [['k', NaN], ['k', Infinity], ['r1', 50], ['nobody', 50]]) assert.throws(() => beside.set(id, value), RangeError);
+  assert.throws(() => new AnalogCircuit({ parts: [{ id: 'x', type: 'flux-capacitor' }] }), TypeError);
+  console.log('ok   an LED without a resistor, a short circuit by a button and by a wire, loose nets, and values that can\'t be');
+}
+
+// ---- Any circuit -----------------------------------------------------------------------------
+
+// Random circuits. The currents at each net have to add up to 0, and each part has to obey its own law. Only one answer does both, so there is nothing to compare it with.
+{
+  let seed = 7;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const pick = (list) => list[Math.floor(random() * list.length)];
+  const VOLTS = { red: 1.8, yellow: 2, green: 2.2, blue: 3.1 };
+  const OHMS = { 47: 47, 220: 220, '1k': 1e3, '4.7k': 4.7e3, '10k': 10e3, '1M': 1e6 };
+  let [worst, shorted, lit, steps] = [0, 0, 0, 0];
+  for (let n = 0; n < 400; n++) {
+    const nets = ['V', 'W', 'GND', ...Array.from({ length: 2 + Math.floor(random() * 12) }, (_, i) => `n${i}`)];
+    const parts = Array.from({ length: 4 + Math.floor(random() * 20) }, (_, i) => {
+      const [a, b, z] = [pick(nets), pick(nets), pick(nets)];
+      const make = pick([
+        () => r(`p${i}`, a, b, pick(Object.keys(OHMS))),
+        () => led(`p${i}`, a, b, pick(Object.keys(VOLTS))),
+        () => c(`p${i}`, a, b, pick(['100nF', '10uF', '1000uF'])),
+        () => button(`p${i}`, a, b),
+        () => knob(`p${i}`, a, b, z, '10k'),
+      ]);
+      return make();
+    });
+    const netlist = { rails: { V: 5, W: 3.3, GND: 0 }, pins: { D1: 'n0', D2: 'n1' }, parts };
+    const circuit = new AnalogCircuit(netlist);
+    for (let step = 0; step < 6; step++) {
+      for (const { id, type } of parts) if (type === 'button') circuit.set(id, random() < 0.3); else if (type === 'potentiometer') circuit.set(id, random() * 100);
+      for (const pin of ['D1', 'D2']) circuit.drive(pin, pick([true, false, 'up', null]));
+      const held = new Map(circuit.capacitors.map((one) => [one, one.held]));
+      const dt = pick([0, 1e-6, 1e-3, 0.1, Infinity]);
+      const report = isFinite(circuit.solve(dt));
+      if (circuit.trouble) {
+        assert.equal(circuit.trouble.code, 'SHORT_CIRCUIT');
+        shorted++;
+        continue;
+      }
+      steps++;
+      // The largest current here is that of an empty capacitor between two supplies, 500 A. So the digits of a number end at about 1e-13 A, and with some of them in a row at 1e-10.
+      worst = Math.max(worst, gap(netlist, report));
+      assert.ok(gap(netlist, report) < 1e-9, `circuit ${n}, step ${step}: ${gap(netlist, report)} A are missing`);
+      for (const [net, volts] of Object.entries(netlist.rails)) if (report.nodes[net]) near(report.nodes[net].v, volts, 1e-12, net);
+      for (const { id, type, color, value } of parts) {
+        const { v, i_ma } = report.branches[id];
+        if (type === 'resistor') near(i_ma, (v / OHMS[value]) * 1e3, 1e-9 + Math.abs(i_ma) * 1e-9, `Ohm's law at ${id}`);
+        if (type !== 'led') continue;
+        near(i_ma, v > 0.5 ? current(v, 1e-9, VOLTS[color]) : 0, 1e-6 + Math.abs(i_ma) * 1e-6, `the curve of ${id}`);
+        lit += i_ma > 1;
+      }
+      for (const [one, before] of held) if (dt > 0 && dt < Infinity) near(one.held - before, (one.amps * dt) / one.farads, 1e-9 + Math.abs(one.held - before) * 1e-6, 'the charge of a capacitor');
+    }
+  }
+  assert.ok(steps > 1000 && lit > 300, `${steps} steps, ${lit} LEDs`);
+  console.log(`ok   400 random circuits in ${steps} steps, with ${lit} LEDs on: every part obeys its law, and the currents add up to 0, to ${worst.toExponential(1)} A. ${shorted} times a button made a short circuit`);
+}
+
+// ---- How long it takes -----------------------------------------------------------------------
+
+// 20 nets that all hang together, with everything that needs more than one round.
+{
+  const parts = Array.from({ length: 16 }, (_, i) => r(`r${i}`, i ? `n${i - 1}` : 'V', `n${i}`, '100'));
+  for (let i = 0; i < 16; i += 4) parts.push(r(`s${i}`, `n${i}`, `m${i / 4}`, '220'), led(`led${i}`, `m${i / 4}`, 'GND', 'red'), c(`c${i}`, `n${i + 2}`, 'GND', '10uF'));
+  parts.push(knob('knob', 'V', 'n9', 'GND', '10k'), button('a', 'n15', 'GND'));
+  const circuit = new AnalogCircuit({ rails, pins: { D3: 'n5', A0: 'n9' }, parts });
+  assert.equal(Object.keys(circuit.report.nodes).length, 22, '20 nets, supply and ground');
+  const { matrix } = circuit;
+  const times = Array.from({ length: 40 }, (_, n) => {
+    const { user } = process.cpuUsage();
+    for (let i = 0; i < 250; i++) {
+      circuit.drive('D3', i % 2 === 0); // as with PWM: each step starts far from the answer
+      circuit.solve(0.001);
+    }
+    return process.cpuUsage({ user, system: 0 }).user / 250 / 1e3;
+  }).sort((a, b) => a - b);
+  assert.equal(circuit.matrix, matrix, 'it still has the same matrix');
+  const [middle, slowest] = [times[20], times[39]];
+  assert.ok(middle < 0.5, `${middle} ms for a step`);
+  console.log(`ok   20 nets, 4 LEDs, 4 capacitors: ${middle.toFixed(3)} ms for a step, ${slowest.toFixed(3)} ms at worst, while the code is not compiled yet`);
+}
+
+// ---- From a wiring plan ----------------------------------------------------------------------
+
+const file = (url) => readFileSync(new URL(`../hardwire${url.replace(/^\/api\/registers\/(.+)/, '/registers/$1.json')}`, import.meta.url));
+const planOf = (demo) => JSON.parse(file(demo.plan));
+const schema = 'hardwire-wiring/1';
+const wires = (...all) => all.map((wire) => wire.split(' ')).map(([from, to]) => ({ from, to }));
+const [demo] = BENCHES.uno.demos;
+
+{
+  const netlist = circuitOf(planOf(demo), 'uno');
+  assert.deepEqual(netlist.parts.map(({ id }) => id).sort(), ['a', 'b', 'knob', 'led', 'r1', 'temp']);
+  assert.deepEqual(netlist.rails, { 'mcu:5V': 5, 'mcu:GND': 0 });
+  assert.deepEqual(netlist.pins, { A1: 'mcu:A1', D9: 'mcu:D9', D2: 'mcu:D2', D3: 'mcu:D3', A0: 'mcu:A0' });
+  assert.deepEqual([structuredClone(netlist), netlist.unknown, netlist.shorts], [netlist, [], []]);
+  assert.equal(islandsOf(netlist).length, 5, 'the LED with its resistor, and four that only share the supply');
+
+  // Pull-ups of a bus with a display on it stay out: the display pulls on them too. So does a part with a value that nobody can read. What is beside them stays.
+  const plan = planOf(demo);
+  plan.parts.push({ id: 'up', type: 'resistor', value: '4.7k' }, { id: 'odd', type: 'resistor', value: '0' });
+  plan.wires.push(...wires('up:1 mcu:A4', 'up:2 mcu:5V', 'odd:1 mcu:D7', 'odd:2 mcu:GND'));
+  const other = circuitOf(plan, 'uno');
+  assert.deepEqual([other.parts.length, other.unknown], [6, ['odd: 0 is not a resistance, such as 220 or 4.7k. One of 0 ohms is a wire']]);
+  // A wire from 5V to GND.
+  plan.wires.push(...wires('mcu:5V mcu:GND'));
+  assert.deepEqual(circuitOf(plan, 'uno').shorts, [['mcu:5V', 'mcu:GND']]);
+  // Every plan that comes with Hardwire.
+  for (const [id, { demos, type = id }] of Object.entries(BENCHES)) {
+    for (const one of demos) {
+      const own = planOf(one);
+      own.parts[0].type = type;
+      const report = isFinite(new AnalogCircuit(circuitOf(own, type)).solve());
+      assert.deepEqual(report.warnings, [], `${id}, ${one.title}`);
+    }
+  }
+  console.log('ok   the netlist of a wiring plan, and what is left out of it');
+}
+
+// ---- On a board that runs --------------------------------------------------------------------
+
+const registers = file(BENCHES.uno.engine.registers);
+
+// A program that switches pin 8 on and then measures A0 for ever. A capacitor fills through 10k meanwhile, so the numbers have to follow the curve, and pin 7 on the same net has to
+// go high on the way.
+{
+  const put = (address, value) => [0xe080 | ((value & 0xf0) << 4) | (value & 0x0f), 0x9380, address]; // ldi r24, value; sts address, r24
+  const copy = (from, to) => [0x9180, from, 0x9380, to]; // lds r24, from; sts to, r24
+  const [DDRB, PORTB, ADC, ADCSRA, ADMUX, RAM] = [0x24, 0x25, 0x78, 0x7a, 0x7c, 0x100];
+  const once = [...put(DDRB, 1), ...put(PORTB, 1), ...put(ADMUX, 0x40)]; // measured against the supply
+  const again = [...put(ADCSRA, 0xc7), 0x9180, ADCSRA, 0xfd86, 0xcffc, ...copy(ADC, RAM), ...copy(ADC + 1, RAM + 1)]; // start, and wait: lds r24, ADCSRA; sbrc r24, 6; rjmp back
+  const code = Uint16Array.from([...once, ...again, 0xc000 | (-(again.length + 1) & 0xfff)]);
+  const plan = { schema, parts: [{ id: 'mcu', type: 'uno' }, { id: 'r', type: 'resistor', value: '10k' }, { id: 'c', type: 'capacitor', value: '10uF' }], wires: wires('mcu:D8 r:1', 'r:2 c:+', 'c:+ mcu:A0', 'c:+ mcu:D7', 'c:- mcu:GND') };
+  const board = new Avr(BENCHES.uno, new Uint8Array(code.buffer), { registers: JSON.parse(registers) });
+  board.circuit = new LiveCircuit(circuitOf(plan, 'uno'), board);
+  let rose = 0;
+  board.watch('D7', (level, at) => level && (rose = at));
+  const tau = (10e3 + 35) * 10e-6; // the pin has a resistance too
+  const readings = [0.25, 0.5, 1, 2, 3, 5, 25].map((share) => {
+    board.run(share * tau, Infinity);
+    const { data } = board.cpu;
+    const read = data[RAM] + data[RAM + 1] * 256;
+    // A measurement takes 13 cycles of 8 us, so the last result is one to two of them old. And the converter rounds down.
+    const [old, new_] = [208e-6, 104e-6].map((age) => 1024 * (1 - Math.exp(age / tau - share)));
+    assert.ok(read > Math.min(old, 1023) - 2 && read < new_ + 1, `A0 after ${share} times 0.1 s: ${read}, expected ${old} to ${new_}`);
+    return read;
+  });
+  near(rose / 1e9, -Math.log(1 - 0.55) * tau, 0.006 * tau, 'when pin 7 goes high');
+  assert.equal(board.circuit.islands[0].pace, Infinity, 'nothing moves any more, so nothing is calculated');
+  console.log(`ok   Arduino Uno: a program that measures a capacitor while it fills reads ${readings.join(', ')} after 0.25, 0.5, 1, 2, 3, 5 and 25 times RC`);
+}
+
+// The PWM unit of an ESP32 only tells of its edges when somebody looks, long after they have happened. An LED on it and a filter that makes a voltage of it get them in the right order.
+{
+  const id = 'esp32-s3-devkitc-1';
+  const { engine, demos: [face] } = BENCHES[id];
+  const parts = [{ id: 'mcu', type: id }, { id: 'r', type: 'resistor', value: '220' }, { id: 'led', type: 'led', color: 'red' }, { id: 'f', type: 'resistor', value: '10k' }, { id: 'c', type: 'capacitor', value: '10uF' }];
+  const plan = { schema, parts, wires: wires('mcu:GPIO13 r:1', 'r:2 led:A', 'led:C mcu:GND', 'mcu:GPIO13 f:1', 'f:2 c:+', 'c:- mcu:GND', 'c:+ mcu:GPIO2') };
+  const board = new Esp32(BENCHES[id], readImage(face.name, file(face.url), BENCHES[id]), { wasm: file(engine.wasm), rom: file(engine.rom), registers: JSON.parse(file(engine.registers)) });
+  board.circuit = new LiveCircuit(circuitOf(plan, id), board);
+  const run = (ms) => (board.run((board.nanos + ms * 1e6) / 1e9, Infinity), board.circuit.look(board.nanos));
+  const runs = (count) => Array.from({ length: count }, () => run(16)); // as worker.js does it. LEDC makes one long pulse of more than 400 that nobody has looked at
+  runs(20);
+  // Pin 13 is an output of LEDC: 1024 steps of 80 MHz / 78.125, which is 1 kHz, and a quarter of them high.
+  const setup = [[0x60009038, 0x1a00], [0x60004588, 73], [0x600190d0, 1], [0x600190a0, (1 << 23) | (20000 << 4) | 10], [0x600190a0, (20000 << 4) | 10], [0x60019008, 256 << 4], [0x6001900c, 0x80000000], [0x60019000, 0x14]];
+  for (const [address, value] of setup) board.debug({ action: 'write', address, value });
+  runs(50);
+  const { nodes, branches } = isFinite(run(100));
+  const full = current(3.3, 220 + 35, 1.8);
+  near(branches.led.i_ma, full / 4, full * 0.005, 'the LED gets a quarter of the time');
+  const want = (3.3 - (full / 1e3) * 35) / 4;
+  near(nodes['mcu:GPIO2'].v, want, 0.005, 'the average behind the filter');
+  board.sample('GPIO2');
+  near(board.unit.APB_SARADC.volts.get(2), want, 0.01, 'what the ADC measures at one moment');
+  console.log(`ok   ESP32-S3: LEDC gives an LED ${branches.led.i_ma.toFixed(2)} of ${full.toFixed(2)} mA, and a filter makes ${nodes['mcu:GPIO2'].v.toFixed(3)} V of it`);
+}
+
+// A capacitor goes on filling while the chip starts over, and nobody looks at it. The pins of a Pico have a pull-down then, so it gets less and is faster. The program switches off that of
+// GP26, because it measures there.
+{
+  const [bench] = BENCHES.pico.demos;
+  const parts = [{ id: 'mcu', type: 'pico' }, { id: 'r', type: 'resistor', value: '10k' }, { id: 'c', type: 'capacitor', value: '10uF' }, { id: 'up', type: 'resistor', value: '45k' }];
+  const plan = { schema, parts, wires: wires('mcu:3V3 r:1', 'r:2 c:+', 'c:- mcu:GND', 'c:+ mcu:GP20', 'mcu:3V3 up:1', 'up:2 mcu:GP26') };
+  const board = new Pico(BENCHES.pico, readImage(bench.name, file(bench.url), BENCHES.pico), { wasm: file(BENCHES.pico.engine.wasm) });
+  board.circuit = new LiveCircuit(circuitOf(plan, 'pico'), board);
+  let rose = 0;
+  board.watch('GP20', (level, at) => level && (rose = at));
+  const measured = () => board.circuit.look(board.nanos).nodes['mcu:GP26'].v;
+  close(measured(), 1.65, 'GP26 with 45k up and 45k down');
+  board.run(0.03, Infinity);
+  measured(); // the average starts here
+  board.chip.reset();
+  board.run(0.2, Infinity);
+  const part = 45 / 55; // of 3.3 V, and of the time
+  near(rose / 1e9, -Math.log(1 - 0.55 / part) * 0.1 * part, 0.001, 'when GP20 goes high');
+  close(measured(), 3.3, 'GP26 once its pull-down is off');
+  console.log(`ok   Raspberry Pi Pico: a capacitor at a pin with a pull-down makes it high after ${(rose / 1e6).toFixed(1)} ms, also if the chip starts over meanwhile`);
+}
+
+// worker.js as the page starts it, with the program of the demo: the knob sets the light of the LED with PWM, and the program prints where the knob is.
+globalThis.onmessage = null;
+const seen = {};
+globalThis.postMessage = (message) => {
+  assert.notEqual(message.t, 'fault', message.message);
+  if (message.t !== 'tick' || message.life !== seen.life) return;
+  if (message.serial) seen.log.push(message.serial);
+  Object.assign(seen.parts, structuredClone(message.parts));
+  seen.tick = structuredClone(message);
+  seen.signals.follow(seen.tick);
+  if (seen.signals.meter !== seen.read.at(-1)) seen.read.push(seen.signals.meter);
+  if (message.seconds >= seen.until) seen.done();
+};
+await import('../hardwire/static/js/sim/worker.js');
+const tell = (data) => globalThis.onmessage({ data: structuredClone(data) });
+const pass = (seconds) => new Promise((done) => Object.assign(seen, { done, until: (seen.tick?.seconds ?? 0) + seconds }));
+let life = 0;
+async function start(change = () => {}) {
+  const plan = planOf(demo);
+  change(plan);
+  Object.assign(seen, { life: ++life, log: new SerialLog(), parts: {}, tick: null, signals: new Signals(), read: [] });
+  tell({ op: 'load', life, bench: 'uno', parts: partsOf(plan, 'uno').parts, netlist: circuitOf(plan, 'uno'), image: readImage(demo.name, file(demo.url), BENCHES.uno), files: { registers: new Uint8Array(registers) }, world: { knob: 50, temp: 23.4, a: false, b: false }, driven: new Map() });
+  tell({ op: 'run' });
+  await pass(1);
+}
+const set = async (part, value) => (tell({ op: 'set', part, value }), await pass(0.4), seen.tick.circuit);
+const last = (name) => seen.log.series.get(name).last;
+
+{
+  await start();
+  const full = current(5, 220 + 35, 2);
+  near(last('knob'), 512, 1, 'the knob in the middle');
+  near(last('temp'), 23.4, 0.5, 'the TMP36');
+  near(seen.tick.circuit.branches.led.i_ma, full / 4, full * 0.03, 'the LED gets a quarter of the time');
+  near(seen.parts.led.level, full / 4 / 10, 0.03, 'and gives that light');
+  for (const { branches } of seen.read.slice(-2)) near(branches.led.i_ma, full / 4, 0.05, 'what the page says about it stands still');
+  const bright = await set('knob', 100);
+  close(bright.branches.led.i_ma, full, 'the LED all the time');
+  close(bright.branches['mcu:D9'].i_ma, full, 'from its pin');
+  close(bright.nodes['mcu:D9'].v, 5 - (full / 1e3) * 35, 'which has less than 5 V then');
+  assert.deepEqual(bright.warnings, []);
+  near(bright.branches['mcu:5V'].i_ma, 0.5, 0.01, 'the supply feeds the knob of 10k');
+  // A button lies on its pin with the pull-up of the chip.
+  assert.equal(bright.nodes['mcu:D2'].v.toFixed(3), '5.000');
+  const down = await set('a', true);
+  assert.equal(down.nodes['mcu:D2'].v.toFixed(3), '0.000');
+  near(down.branches.a.i_ma, 5 / 45, 0.001, 'what the pull-up gives');
+
+  // 10k from the knob to ground: the program reads 2 V instead of 2.5.
+  await start((plan) => (plan.parts.push({ id: 'load', type: 'resistor', value: '10k' }), plan.wires.push(...wires('load:1 mcu:A0', 'load:2 mcu:GND'))));
+  near(last('knob'), (1024 * 2) / 5, 1, 'the knob with a load');
+
+  // Without its resistor the LED gets too much, also with short pulses. So does one that lights up for a moment each second, and whoever looks while it is dark hears of it too.
+  await start((plan) => {
+    plan.wires.find(({ to }) => to === 'r1:1').to = 'led:A';
+    plan.parts.push({ id: 'blinks', type: 'led' });
+    plan.wires.push(...wires('blinks:A mcu:D13', 'blinks:C mcu:GND'));
+  });
+  await pass(1);
+  while (seen.tick.circuit.branches.blinks.i_ma > 1e-6) await pass(0.02);
+  assert.deepEqual(seen.tick.circuit.warnings.map(({ code, part }) => `${code} ${part}`).sort(), ['OVERCURRENT blinks', 'OVERCURRENT led']);
+  assert.ok(seen.parts.led.warnings[0].message.startsWith(`led gets ${Math.round(current(5, 35, 2))} mA`), seen.parts.led.warnings[0].message);
+  // A pin that somebody holds from outside keeps that level.
+  tell({ op: 'drive', pin: 'A0', value: 1 });
+  await pass(0.4);
+  near(last('knob'), 1024 / 5, 1, 'A0 at 1 V from outside');
+  tell({ op: 'drive', pin: 'A0', value: null });
+  await pass(0.4);
+  near(last('knob'), 512, 1, 'and let go');
+
+  // A sensor behind a switch has no power before that is on.
+  await start((plan) => {
+    plan.parts.push({ id: 'power', type: 'switch' });
+    plan.wires.find(({ from }) => from === 'temp:VCC').to = 'power:2';
+    plan.wires.push(...wires('power:COM mcu:5V'));
+  });
+  assert.equal(last('temp'), -50, 'the TMP36 gives 0 V without power');
+  await set('power', true);
+  near(last('temp'), 23.4, 0.5, 'the TMP36 with power');
+
+  // A button that joins 5V and GND takes the power from everything until it is let go.
+  await start((plan) => (plan.parts.push({ id: 'oops', type: 'button' }), plan.wires.push(...wires('oops:1 mcu:5V', 'oops:2 mcu:GND'))));
+  const dead = isFinite(await set('oops', true));
+  assert.deepEqual([codes(dead), dead.warnings[0].part, dead.branches.led.i_ma, dead.nodes['mcu:A0'].v], [['SHORT_CIRCUIT'], 'oops', 0, 0]);
+  assert.equal(last('knob'), 0);
+  const back = await set('oops', false);
+  assert.deepEqual(back.warnings, []);
+  near(last('knob'), 512, 1, 'the knob after that');
+  tell({ op: 'pause' });
+  console.log(`ok   Arduino Uno in its worker: an LED on PWM gets ${(full / 4).toFixed(2)} of ${full.toFixed(2)} mA, a knob with a load, an LED without a resistor, a pin held from outside, a sensor behind a switch, and a short circuit`);
+}
+process.exit(0); // the worker would wait for messages for ever

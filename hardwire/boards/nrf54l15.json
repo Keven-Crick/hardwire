@@ -1,0 +1,44 @@
+{
+  "schema": "hardwire-board/1", "id": "nrf54l15", "name": "nRF54L15", "aliases": ["nrf54"],
+  "vendor": "Nordic Semiconductor", "arch": "arm", "cpu": "1 Cortex-M33 core at 128 MHz, and a small RISC-V core", "flash_kb": 1524, "ram_kb": 256,
+  "usb": [],
+  "image": {"format": "hex"},
+  "build": {"arduino": {"fqbn": "nrf54l15clean:nrf54l15clean:nrf54l15dk_pca10156", "index": "https://raw.githubusercontent.com/lolren/nrf54-arduino-core/main/package_nrf54l15clean_index.json"}},
+  "flash": [{"with": "probe-rs", "chip": "nRF54L15"}],
+  "debug": {"openocd": ["interface/cmsis-dap.cfg", "target/nordic/nrf54l.cfg"]},
+  "facts": [
+    "Bluetooth LE 6 with distance measurement, Thread, Zigbee and Matter, NFC. No USB of its own.", "3.3 V logic. No pin takes 5 V.",
+    "Its Arduino core is made by volunteers (lolren/nrf54-arduino-core), and Seeed recommends it. Nordic's own way is Zephyr."
+  ],
+  "traps": [
+    "Wire takes at most 32 bytes per transmission, the control byte of a screen included, and drops the rest without an error. Send a screen in pieces of 16 bytes.",
+    "If flashing fails because the chip is protected, run this once in a terminal: probe-rs erase --chip nRF54L15 --allow-erase-all",
+    "debug needs an OpenOCD that is newer than 0.12, or Espressif's. Version 0.12 doesn't know this chip."
+  ],
+  "sources": ["https://www.nordicsemi.com/Products/nRF54L15", "https://github.com/lolren/nrf54-arduino-core", "https://github.com/zephyrproject-rtos/zephyr/tree/main/dts/vendor/nordic"],
+  "boards": [
+    {
+      "id": "xiao-nrf54l15", "name": "Seeed XIAO nRF54L15", "aliases": ["xiao nrf54l15 sense", "xiao nrf54"], "usb": [{"id": "2886:0066", "is": "probe"}],
+      "build": {
+        "arduino": {"fqbn": "nrf54l15clean:nrf54l15clean:xiao_nrf54l15", "index": "https://raw.githubusercontent.com/lolren/nrf54-arduino-core/main/package_nrf54l15clean_index.json"},
+        "platformio": {"platform": "https://github.com/Seeed-Studio/platform-seeedboards.git", "board": "seeed-xiao-nrf54l15"}
+      },
+      "pins": {
+        "LED": "LED_BUILTIN", "button": "PIN_BUTTON", "I2C SDA": "4", "I2C SCL": "5", "SPI MOSI": "10", "SPI MISO": "9", "SPI SCK": "8", "SPI CS": "any free pin", "serial TX": "6", "serial RX": "7", "analog in": "A0 to A3, A5",
+        "battery voltage": "PIN_VBAT_READ", "measure the battery": "PIN_VBAT_EN"
+      },
+      "facts": [
+        "D0 to D10 are P1.04, P1.05, P1.06, P1.07, P1.10, P1.11, P2.08, P2.07, P2.01, P2.04 and P2.02 of the chip, the LED is P2.00 and the button P0.00.",
+        "A small chip on the board (SAMD11) carries flashing, debugging and Serial over USB. The Sense version also has a motion sensor (LSM6DS3TR-C) and a microphone."
+      ],
+      "traps": [
+        "In this Arduino core the names D0 to D10 don't exist. Write 4 or PIN_D4.",
+        "The LED is on when its pin is low.",
+        "Serial is the USB port. Pins 6 and 7 are Serial1.",
+        "The battery's voltage can only be read while PIN_VBAT_EN is high.",
+        "In PlatformIO this board is for Zephyr, not for Arduino."
+      ],
+      "sources": ["https://wiki.seeedstudio.com/xiao_nrf54l15_sense_getting_started/", "https://wiki.seeedstudio.com/xiao_nrf54l15_sense_arduino/", "https://github.com/zephyrproject-rtos/zephyr/tree/main/boards/seeed/xiao_nrf54l15"]
+    }
+  ]
+}

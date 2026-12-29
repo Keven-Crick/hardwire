@@ -1,0 +1,459 @@
+/* The build guide: build_guide.js. Reads like a page, so it can be printed as one. */
+
+.guide {
+  --check: var(--green); /* a tick says that something is done */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container-type: inline-size;
+}
+
+.guide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+  max-width: 860px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 18px 22px 48px;
+  font-size: var(--fs-3);
+  line-height: 1.5;
+}
+
+.guide small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-2);
+}
+.guide h2 {
+  margin-bottom: 10px;
+  font-size: var(--fs-5);
+  font-weight: 600;
+}
+
+.guide-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.guide-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-6);
+  font-weight: 600;
+}
+.guide-head > div > span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.guide-head .meter {
+  width: 100%;
+}
+.guide-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.guide section > .guide-tools {
+  margin-top: 12px;
+}
+/* One button in two parts. It keeps its width while it says that it has copied. */
+.guide-copy {
+  display: flex;
+  border-radius: var(--r-control);
+  background: var(--lift-2);
+
+  > .button {
+    min-width: 154px;
+    background: none;
+  }
+  > .icon-button {
+    min-width: 26px;
+    box-shadow: -1px 0 var(--line);
+  }
+}
+
+/* ---- What is wrong ---- */
+
+.guide-trouble {
+  --tone: var(--red);
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--tone) 34%, transparent);
+  border-radius: var(--r-panel);
+}
+.guide-trouble[data-level="warning"] {
+  --tone: var(--amber);
+}
+.guide-trouble h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: var(--fs-4);
+}
+.guide-trouble h2 svg {
+  color: var(--tone);
+}
+.guide-trouble li > * {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 5px 6px 5px 16px;
+  border-radius: var(--r-small);
+  color: var(--prose);
+  text-align: left;
+}
+.guide-trouble li > button:hover {
+  background: var(--lift-1);
+  color: var(--text);
+}
+.guide-trouble li > *::before {
+  position: absolute;
+  top: 12px;
+  left: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--red);
+  content: "";
+}
+.guide-trouble li[data-level="warning"] > *::before {
+  background: var(--amber);
+}
+.guide-trouble > .button {
+  margin-top: 10px;
+}
+
+/* ---- Tables ---- */
+
+.guide table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.guide thead th {
+  padding: 0 10px 6px 0;
+  color: var(--dim);
+  font-size: var(--fs-2);
+  font-weight: 400;
+  text-align: left;
+}
+.guide td {
+  padding: 8px 10px 8px 0;
+  border-top: 1px solid var(--hairline);
+  vertical-align: top;
+}
+.guide td b {
+  font-weight: 600;
+}
+.guide td b + i {
+  margin-left: 6px;
+  color: var(--dim);
+  font-size: var(--fs-2);
+  font-style: normal;
+  white-space: nowrap;
+}
+/* What a part looks like, and beside it what it is */
+.guide-part {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  > div {
+    flex: 1;
+    min-width: 0;
+  }
+}
+.guide-needs {
+  table-layout: fixed; /* or a long name would make it wider than the page */
+}
+.guide-needs td {
+  vertical-align: middle;
+}
+.guide-count {
+  width: 76px;
+  font-variant-numeric: tabular-nums;
+}
+.guide-have {
+  width: 34%;
+}
+.guide-have small {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 2px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.guide-group th {
+  padding: 20px 0 8px;
+  font-size: var(--fs-4);
+  font-weight: 600;
+  text-align: left;
+}
+.guide-group code {
+  margin-left: 8px;
+  color: var(--dim);
+  font-size: var(--fs-2);
+  font-weight: 400;
+}
+.guide-group small {
+  font-weight: 400;
+}
+.guide-wires tbody:first-of-type .guide-group th {
+  padding-top: 8px;
+}
+
+.guide-wire {
+  cursor: pointer;
+}
+.guide-wire:hover {
+  background: var(--lift-1);
+}
+.guide-wire[data-selected],
+.guide-group[data-selected],
+.guide-steps li[data-selected] {
+  background: var(--lift-2);
+}
+.guide-wire td:first-child {
+  width: 34px;
+  padding-left: 8px;
+}
+.guide-wire td:last-child {
+  width: 34px;
+  padding: 3px 4px;
+}
+.guide-wire .icon-button {
+  color: var(--dim);
+}
+.guide-wire:hover .icon-button {
+  color: var(--text);
+}
+.guide-color {
+  width: 82px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.guide-color i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.guide-what {
+  width: 27%;
+}
+.guide-wire:has(input:checked) > td:not(:first-child) {
+  opacity: 0.45;
+}
+
+/* ---- Steps ---- */
+
+.guide-notes {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+.guide-notes li {
+  padding-left: 14px;
+  text-indent: -14px;
+}
+.guide-notes li::before {
+  display: inline-block;
+  width: 14px;
+  color: var(--dim);
+  content: "\2022";
+  text-indent: 0;
+}
+.guide-steps li {
+  border-top: 1px solid var(--hairline);
+}
+.guide-steps label {
+  display: flex;
+  gap: 12px;
+  padding: 9px 8px;
+  cursor: pointer;
+}
+.guide-steps label:has(.thumb) {
+  align-items: center;
+}
+.guide-steps label:hover {
+  background: var(--lift-1);
+}
+.guide-steps label:has(:checked) > span {
+  opacity: 0.45;
+}
+
+/* ---- Narrow: each wire is a small card ---- */
+
+@container (max-width: 560px) {
+  .guide-body {
+    padding: 14px 14px 40px;
+  }
+  .guide-wires,
+  .guide-wires tbody,
+  .guide-wires tr,
+  .guide-wires th {
+    display: block;
+  }
+  .guide-wires thead {
+    display: none;
+  }
+  .guide-wires .guide-wire {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) 44px;
+    align-items: start;
+    padding: 9px 0;
+    border-top: 1px solid var(--hairline);
+  }
+  .guide-wire td {
+    padding: 0 8px 0 0;
+    border: 0;
+  }
+  .guide-wire td:first-child {
+    grid-row: 1 / 3;
+    width: auto;
+    padding: 1px 12px 0 6px;
+  }
+  .guide-wire td:nth-child(3),
+  .guide-wire td:nth-child(4) {
+    grid-row: 1;
+  }
+  .guide-wire td:nth-child(3) {
+    grid-column: 2;
+  }
+  .guide-wire td:nth-child(4) {
+    grid-column: 3;
+  }
+  .guide-wire .guide-color {
+    grid-row: 2;
+    grid-column: 2;
+    width: auto;
+    padding-top: 5px;
+  }
+  .guide-wire .guide-what {
+    grid-row: 2;
+    grid-column: 3;
+    width: auto;
+    padding-top: 5px;
+    color: var(--muted);
+  }
+  .guide-wire td:last-child {
+    grid-row: 1 / 3;
+    grid-column: 4;
+    width: auto;
+    padding: 0;
+  }
+  /* The pictures need the room, so the number says by itself what it is */
+  .guide-count {
+    width: 36px;
+  }
+  .guide-needs th.guide-count {
+    font-size: 0;
+  }
+  td.guide-count::after {
+    content: "\a0×";
+  }
+  .guide-have {
+    --thumb: 40px;
+    width: 38%;
+
+    .guide-part {
+      gap: 6px;
+    }
+  }
+}
+
+/* ---- On paper ---- */
+
+@media print {
+  .guide {
+    overflow: visible;
+    background: #fff;
+    color: #000;
+    print-color-adjust: exact;
+  }
+  .guide-body {
+    display: block;
+    max-width: none;
+    padding: 0;
+    font-size: 10pt;
+  }
+  .guide section {
+    margin-top: 18pt;
+  }
+  .guide h2 {
+    font-size: 13pt;
+    break-after: avoid;
+  }
+  .guide-head h1 {
+    font-size: 18pt;
+  }
+  .guide small,
+  .guide-notes,
+  .guide-color,
+  .guide-head > div > span,
+  .guide thead th,
+  .guide-group code,
+  .guide-trouble li > * {
+    color: #444;
+  }
+  .guide small {
+    font-size: 8.5pt;
+  }
+  .guide-have small {
+    display: block; /* all of it: nobody can point at it here to read the rest */
+  }
+  .guide .button,
+  .guide .icon-button,
+  .guide .meter,
+  .guide .guide-tools {
+    display: none;
+  }
+  .guide td {
+    padding: 4pt 8pt 4pt 0;
+    border-color: #ccc;
+  }
+  .guide-steps li {
+    border-color: #ccc;
+  }
+  .guide-steps label {
+    padding: 4pt 0;
+  }
+  .guide-trouble {
+    border-color: #999;
+  }
+  .guide-trouble h2 svg {
+    color: #000;
+  }
+  .guide .pill {
+    padding: 0;
+    background: none;
+    color: #000;
+  }
+  .guide-color i {
+    box-shadow: 0 0 0 1px #888;
+  }
+  .guide-wire,
+  .guide-steps li,
+  .guide-needs tr {
+    break-inside: avoid;
+  }
+  .guide-group {
+    break-after: avoid;
+  }
+  .guide-wire[data-selected],
+  .guide-group[data-selected],
+  .guide-steps li[data-selected] {
+    background: none;
+  }
+  .guide {
+    --check: #000;
+    --dim: #000;
+    --bg: #fff;
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "schema": "hardwire-board/1", "id": "esp32-h2", "name": "ESP32-H2", "aliases": ["esp32h2"],
+  "vendor": "Espressif", "arch": "riscv32", "cpu": "1 RISC-V core at 96 MHz", "flash_kb": 4096, "ram_kb": 320,
+  "usb": [{"id": "303a:1001", "is": "app"}],
+  "image": {"format": "bin", "offset": "0x0", "esp_chip_id": 16},
+  "serial": {"reset": "rts", "bootloader": "rts-dtr"},
+  "build": {
+    "arduino": {"fqbn": "esp32:esp32:esp32h2", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"},
+    "platformio": {"platform": "espressif32", "board": "esp32-h2-devkitm-1"},
+    "esp-idf": {"target": "esp32h2"}
+  },
+  "flash": [{"with": "esptool", "chip": "esp32h2", "address": "0x0"}],
+  "debug": {"openocd": ["board/esp32h2-builtin.cfg"]},
+  "sim": {"runner": "qemu", "machine": "esp32h2"},
+  "pins": {"I2C SDA": "12", "I2C SCL": "22", "SPI MOSI": "25", "SPI MISO": "11", "SPI SCK": "10", "SPI CS": "0", "serial TX": "24", "serial RX": "23", "USB": "26, 27", "boot button": "9"},
+  "facts": ["Bluetooth LE 5, Thread and Zigbee. No Wi-Fi.", "USB of its own with a serial port and JTAG.", "3.3 V logic. No pin takes 5 V."],
+  "traps": [
+    "In Arduino code, Wire takes at most 128 bytes per transmission and drops the rest without an error. Send a screen in smaller pieces.",
+    "Libraries that need Wi-Fi don't build for this chip.",
+    "GPIO15 to 21 belong to the flash.",
+    "GPIO2, 3, 8, 9 and 25 are read when the chip starts. GPIO9 low at that moment means boot loader.",
+    "In an Arduino sketch, Serial prints to GPIO24 and 23. To print over the chip's own USB port, use HWCDCSerial instead of Serial.",
+    "On the virtual H2 the hardware timers run 1.6 times too fast. After ESP.restart() the program crashes there before setup() and stays dead, until you use reset."
+  ],
+  "sources": ["https://documentation.espressif.com/esp32-h2_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32"],
+  "boards": [{"id": "esp32-h2-devkitm-1", "name": "ESP32-H2-DevKitM-1", "usb": [{"id": "303a:1001", "is": "app"}, {"id": "10c4:ea60", "is": "bridge"}], "pins": {"RGB LED": "8"}}]
+}

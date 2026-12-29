@@ -1,0 +1,487 @@
+// What a wiring plan means: where every pin is, what is connected to what, what a wire carries, and where things lie on the
+// desk. Nothing in here draws, so the virtual boards, the 3D view and the build guide share it and can't disagree.
+// wiring.py reads pins and breadboards by the same rules. It also completes a plan and finds its mistakes.
+import PARTS from './parts.json' with { type: 'json' };
+
+const PITCH = 2.54;
+const COLUMN = 'abcde  fghij'; // one column of a breadboard, with its gap
+const RAILS = { tp: 'top + rail', tn: 'top − rail', bp: 'bottom + rail', bn: 'bottom − rail' };
+const RAIL_HOLES = 25;
+
+export const TYPES = Object.fromEntries(Object.entries(PARTS.types).map(([name, t]) => [name, { ...PARTS.types[t.like], ...t }]));
+
+// All that is known about a part. A module or board of the user's own brings its pins along in the plan, each as "name role".
+export function typeOf(part) {
+  const t = TYPES[part.type];
+  if (!t.own) return t;
+  const pins = part.pins.map((pin) => pin.split(' ')).map(([name, role]) => [base(name), role]);
+  return { ...t, ...part, order: pins.map(([name]) => name), pins: Object.fromEntries(pins) }; // an object alone would put 1 before VCC
+}
+export const nameOf = (part) => part.name ?? TYPES[part.type].name;
+// The address of our own picture of a part, or null for a module, chip or board of the user's own. drawings.py finds it for a part that somebody owns.
+export function drawingOf(part) {
+  const { own, looks = [] } = TYPES[part.type];
+  return own ? null : `/static/parts/${[part.type, ...looks.map((name) => part[name])].join('-')}.webp`;
+}
+// The type of the part on one of these pictures. pico2-w is no pico, so the longest name that fits is the right one.
+const byLength = Object.keys(TYPES).sort((a, b) => b.length - a.length);
+export const typeOn = (drawing) => byLength.find((type) => ['-', '.'].some((end) => drawing?.startsWith(`/static/parts/${type}${end}`)));
+// Is there anything to wire? A printed case or a stand that comes as a module of the user's own has only pins without a function.
+export const hasPins = (part) => Object.values(typeOf(part).pins ?? { GND: 'ground' }).some((role) => role !== 'none');
+const wireId = (wire) => `${wire.from}-${wire.to}`;
+
+export const partOf = (end) => end.slice(0, end.indexOf(':'));
+export const pinOf = (end) => end.slice(end.indexOf(':') + 1);
+// GND.2 -> GND: pins that share the name before the dot are one pin inside the part. P0.13 stays whole: pin 13 of port 0.
+export const base = (pin) => pin.replace(/^(?![Pp]\d{1,2}\.\d{1,2}$)(.+)\.(\d{1,2}|[a-j])$/, '$1');
+const node = (end) => `${partOf(end)}:${base(pinOf(end))}`;
+
+// ---- Places --------------------------------------------------------------------------------
+
+// Where each pixel of a NeoPixel part is, in the order of the data, and how big the part is.
+export function pixelsOf(part) {
+  if (part.size) {
+    const [across, down] = part.size.split('x').map(Number);
+    return { mm: [across * 10, down * 10], at: Array.from({ length: across * down }, (_, i) => [(i % across) * 10 + 5, Math.floor(i / across) * 10 + 5]) };
+  }
+  if (part.type === 'neopixel-ring') {
+    const across = { 8: 32, 12: 37, 16: 44.5, 24: 65.5 }[part.count];
+    const spot = (i) => (2 * Math.PI * i) / part.count;
+    return { mm: [across, across], at: Array.from({ length: part.count }, (_, i) => [across / 2 + (across / 2 - 3.4) * Math.sin(spot(i)), across / 2 - (across / 2 - 3.4) * Math.cos(spot(i))]) };
+  }
+  const row = Math.min(part.count, 24); // a long strip lies in rows
+  return { mm: [row * 7 + 8, (Math.ceil(part.count / row) - 1) * 14 + 10], at: Array.from({ length: part.count }, (_, i) => [(i % row) * 7 + 7.5, Math.floor(i / row) * 14 + 5]) };
+}
+
+const sized = (value, part) => (value && !Array.isArray(value) ? value[part.size] : value);
+
+// Its screw holes: [[x, y, diameter], ...] in mm
+export const screwHoles = (part) => sized(typeOf(part).holes, part) ?? [];
+
+// Width and depth in mm
+export function sizeOf(part) {
+  const t = typeOf(part);
+  if (t.mm) return sized(t.mm, part);
+  if (!t.own) return pixelsOf(part).mm;
+  const n = t.order.length;
+  if (t.dip) return [n >= 24 ? 17.78 : 10.16, Math.ceil(n / 2) * PITCH];
+  return t.kind === 'board' ? [25.4, Math.ceil(n / 2) * PITCH + 8] : [Math.max(n * PITCH + 3, 14), 16];
+}
+
+// [{ pin, x, y, row, bare, screw, cable }] in mm from the far left corner, as seen from above. Pins that share a name are numbered: GND.1, GND.2.
+// row counts the rows of parts.json. bare: a pin that sticks out, on a board that otherwise has sockets. screw: a terminal on top, not a pin. cable: what fits
+// there if jumper wires don't.
+// Pads that take a soldered wire have no place here; the 3D model says where they are.
+export function places(part) {
+  const t = typeOf(part);
+  if (t.columns) {
+    const [x, y] = t.hole;
+    const spots = [];
+    for (let c = 0; c < t.columns; c++) {
+      [...COLUMN].forEach((letter, i) => letter !== ' ' && spots.push({ pin: `${c + 1}${i < 5 ? 't' : 'b'}.${letter}`, x: x + c * PITCH, y: y + i * PITCH }));
+    }
+    (t.rails ?? []).forEach((ry, r) => {
+      for (let i = 0; i < RAIL_HOLES; i++) spots.push({ pin: `${Object.keys(RAILS)[r]}.${i + 1}`, x: x + (i + Math.floor(i / 5)) * PITCH, y: ry });
+    });
+    return spots;
+  }
+  let rows = sized(t.rows, part);
+  if (!rows && t.own) {
+    const names = t.order;
+    const [w, d] = sizeOf(part);
+    const half = t.kind === 'board' || t.dip ? Math.ceil(names.length / 2) : names.length;
+    const right = t.dip ? names.slice(half).reverse() : names.slice(half); // a chip is counted around
+    const across = Math.round((w - PITCH) / PITCH) * PITCH;
+    rows =
+      half < names.length
+        ? [[(w - across) / 2, (d - (half - 1) * PITCH) / 2, 'down', names.slice(0, half).join(' ')], [(w + across) / 2, (d - (half - 1) * PITCH) / 2, 'down', right.join(' ')]]
+        : [[(w - (half - 1) * PITCH) / 2, 1.7, 'right', names.join(' ')]];
+  }
+  if (!rows) return Object.keys(t.pins).map((pin) => ({ pin }));
+  const spots = rows.flatMap(([x, y, way, names, step = PITCH, kind], row) =>
+    names.split(' ').map((pin, i) => ({ pin, x: x + (way === 'right' ? i * step : 0), y: y + (way === 'down' ? i * step : 0), row, bare: kind === 'pins', screw: kind === 'screws', cable: step === PITCH ? undefined : t.cable })),
+  );
+  const total = Map.groupBy(spots, (s) => s.pin);
+  return spots.map((s) => (total.get(s.pin).length > 1 ? { ...s, pin: `${s.pin}.${total.get(s.pin).indexOf(s) + 1}` } : s));
+}
+
+// Turns a step on the desk clockwise by a number of degrees
+export function turned([dx, dy], degrees) {
+  for (let i = 0; i < (degrees ?? 0) / 90; i++) [dx, dy] = [-dy, dx];
+  return [dx, dy];
+}
+
+// Map(pin -> hole) for a part that is plugged into a breadboard. Screw terminals stay out of it.
+export function holesOf(part) {
+  const [, column, letter] = pinOf(part.on).match(/^(\d+)[tb]\.([a-j])$/);
+  const spots = places(part).filter((s) => !s.screw);
+  return new Map(
+    spots.map(({ pin, x, y }) => {
+      const [dx, dy] = turned([(x - spots[0].x) / PITCH, (y - spots[0].y) / PITCH], part.turn);
+      const i = COLUMN.indexOf(letter) + Math.round(dy);
+      return [pin, `${+column + Math.round(dx)}${i < 5 ? 't' : 'b'}.${COLUMN[i]}`];
+    }),
+  );
+}
+
+// ---- The circuit ---------------------------------------------------------------------------
+
+// Map(pin -> what it is for)
+function rolesOf(part) {
+  const t = typeOf(part);
+  const swap = part.common === 'anode' ? { anode: 'cathode', cathode: 'anode' } : {};
+  if (t.pins) return new Map((t.order ?? Object.keys(t.pins)).map((pin) => [base(pin), swap[t.pins[pin]] ?? t.pins[pin]]));
+  const role = (pin) => (t.columns ? 'contact' : ({ GND: 'ground', NC: 'none' }[pin] ?? (t.gives?.[pin] ? 'supply' : t.takes?.[pin] ? 'power' : t.other?.[pin] ? 'in' : 'io')));
+  return new Map(places(part).map(({ pin }) => [base(pin), role(base(pin))]));
+}
+
+// A plan as a circuit. A net is all pins that copper joins. Its pins are written as in the plan, without a place: mcu:GND.
+export class Circuit {
+  #up = new Map();
+  #nets = new Map();
+  #levels = new Map();
+
+  constructor(plan) {
+    this.plan = plan;
+    this.parts = new Map(plan.parts.map((part) => [part.id, { part, type: typeOf(part), roles: rolesOf(part) }]));
+    for (const [id, { part, type, roles }] of this.parts) {
+      for (const [pin, role] of roles) {
+        const volts = role === 'ground' ? 0 : role === 'supply' ? (part.volts ?? [type.gives[pin]].flat()[0]) : null;
+        if (volts !== null) this.#levels.set(`${id}:${pin}`, { volts, from: `${id}:${pin}` });
+      }
+    }
+    for (const part of plan.parts) if (part.on) for (const [pin, hole] of holesOf(part)) this.#join(`${part.id}:${base(pin)}`, `${partOf(part.on)}:${base(hole)}`);
+    for (const wire of plan.wires) this.#join(node(wire.from), node(wire.to));
+    this.#nets = Map.groupBy(this.#up.keys(), (n) => this.#root(n));
+  }
+
+  #root(n) {
+    for (let up; (up = this.#up.get(n) ?? n) !== n; ) n = up;
+    return n;
+  }
+
+  #join(a, b) {
+    for (const n of [a, b]) if (!this.#up.has(n)) this.#up.set(n, n);
+    [a, b] = [this.#root(a), this.#root(b)];
+    const [la, lb] = [this.#levels.get(a), this.#levels.get(b)];
+    if (a === b || (la && lb && la.volts !== lb.volts)) return; // a short circuit stays apart; wiring.py reports it
+    this.#up.set(a, b);
+    if (la) this.#levels.set(b, la);
+  }
+
+  role(n) {
+    return this.parts.get(partOf(n)).roles.get(pinOf(n));
+  }
+
+  kind(n) {
+    return this.parts.get(partOf(n)).type.kind;
+  }
+
+  // Every pin on the net of this one, itself included
+  net(end) {
+    return this.#nets.get(this.#root(node(end))) ?? [node(end)];
+  }
+
+  // { volts, from } if a supply or ground is on this net, else undefined
+  level(end) {
+    return this.#levels.get(this.#root(node(end)));
+  }
+
+  // The same as net(), and on through resistors and level shifters up to the next supply or ground
+  reach(end) {
+    const seen = new Set(this.net(end));
+    if (this.level(end)) return [...seen];
+    for (const n of seen) {
+      if (this.level(n)) continue;
+      const { part, type } = this.parts.get(partOf(n));
+      for (const pair of part.type === 'resistor' ? [['1', '2']] : (type.links ?? [])) {
+        if (pair.includes(pinOf(n))) for (const m of this.net(`${part.id}:${pair[+(pair[0] === pinOf(n))]}`)) seen.add(m);
+      }
+    }
+    return [...seen];
+  }
+
+  // Voltage of a high signal at this pin, or undefined while its part has no power
+  logic(n) {
+    const { type, roles } = this.parts.get(partOf(n));
+    if (type.logic) return type.logic;
+    const feeds = [...roles.keys()].filter((pin) => roles.get(pin) === 'power');
+    return this.level(`${partOf(n)}:${feeds.find((pin) => pinOf(n).startsWith(pin)) ?? feeds[0]}`)?.volts;
+  }
+}
+
+const RANK = { io: 0, supply: 1, ground: 1, out: 2, analog: 2, 'uart-tx': 2 };
+
+// Map(part id -> { pin: [ends that carry the same signal] }). Pins of the board come first, then those that give a signal.
+// Breadboards, resistors and level shifters only pass a signal on, so they aren't in it.
+export function wiredTo(plan) {
+  const c = new Circuit(plan);
+  const passes = (n) => ['breadboard', 'small'].includes(c.kind(n));
+  const rank = (n) => (c.kind(n) === 'board' ? 0 : 10) + (RANK[c.role(n)] ?? 3);
+  return new Map(
+    [...c.parts].map(([id, { roles }]) => [
+      id,
+      Object.fromEntries(
+        [...roles.keys()].map((pin) => {
+          const me = `${id}:${pin}`;
+          return [pin, c.reach(me).filter((n) => n !== me && !passes(n)).sort((a, b) => rank(a) - rank(b))];
+        }),
+      ),
+    ]),
+  );
+}
+
+// ---- What a wire carries -------------------------------------------------------------------
+
+// In order of what says most about a wire: [the role of a pin on it, in words, usual colour]
+const CARRIES = [
+  ['i2c-sda', 'I2C data', 'blue'],
+  ['i2c-scl', 'I2C clock', 'yellow'],
+  ['spi-sck', 'SPI clock', 'yellow'],
+  ['spi-mosi', 'SPI data, from the board', 'green'],
+  ['spi-miso', 'SPI data, to the board', 'white'],
+  ['spi-cs', 'SPI select', 'gray'],
+  ['i2s-sck', 'I2S clock', 'yellow'],
+  ['i2s-ws', 'I2S left or right', 'purple'],
+  ['uart-rx', 'serial data, from the board', 'green'],
+  ['uart-tx', 'serial data, to the board', 'white'],
+  ['analog', 'analog voltage'],
+  ['out', 'signal, to the board'],
+  ['in', 'signal, from the board'],
+  ['anode', 'LED'],
+  ['cathode', 'LED'],
+  ['contact', 'switch'],
+];
+const OTHERS = ['green', 'white', 'blue', 'yellow', 'gray', 'brown', 'purple']; // red, orange and black are for power
+
+// How the colours of jumper wires look on a screen
+export const WIRE_COLORS = { black: '#2c2e33', brown: '#7b4a2b', red: '#dc3440', orange: '#ec8a2c', yellow: '#ecc92f', green: '#2fae63', blue: '#3a86e0', purple: '#9163c4', gray: '#8d9299', white: '#eceef0' };
+
+const SIDE = { board: 0, breadboard: 1 };
+
+// For each wire of a plan: { id, from, to, flip, note, carries, volts, color, gpio, pullups, also }. flip: it reads better from `to` to
+// `from`, because that is the side of the board. gpio: the pin of the board that has this signal. also: the other pins that get it.
+export function describe(plan) {
+  const c = new Circuit(plan);
+  const supplies = [...new Set(plan.wires.map((w) => c.level(w.from)?.volts).filter(Boolean))].sort((a, b) => b - a);
+  const colors = new Map(); // of the signals that have no usual one
+  return plan.wires.map((wire) => {
+    const { from, to, note } = wire;
+    const level = c.level(from) ?? c.level(to);
+    const all = c.reach(from);
+    const users = all.filter((n) => !['board', 'breadboard', 'small'].includes(c.kind(n)) && !['power', 'ground', 'none'].includes(c.role(n)));
+    const [role, words, usual] = (!level && CARRIES.find(([r]) => users.some((n) => c.role(n) === r))) || [];
+    const chief = users.find((n) => c.role(n) === role);
+    const pin = all.find((n) => c.role(n) === 'io');
+    let color = level ? (level.volts === 0 ? 'black' : supplies.length > 1 && level.volts === supplies.at(-1) ? 'orange' : 'red') : usual;
+    if (!color) {
+      const key = all.toSorted()[0];
+      if (!colors.has(key)) colors.set(key, OTHERS[colors.size % OTHERS.length]);
+      color = colors.get(key);
+    }
+    return {
+      id: wireId(wire),
+      from,
+      to,
+      flip: (SIDE[c.kind(from)] ?? 2) > (SIDE[c.kind(to)] ?? 2),
+      note,
+      color: wire.color ?? color,
+      carries: level ? (level.volts ? 'power' : 'ground') : role === 'contact' ? c.parts.get(partOf(chief)).type.name.toLowerCase() : (words ?? 'signal'),
+      volts: level?.volts ?? (role === 'analog' ? c.logic(chief) : ((pin && c.logic(pin)) ?? (chief && c.logic(chief)))),
+      gpio: level ? undefined : pin,
+      pullups: role?.startsWith('i2c') ? all.filter((n) => c.parts.get(partOf(n)).type.pullups?.includes(pinOf(n))) : [],
+      also: level ? [] : [...users, pin].filter((n) => n && n !== node(from) && n !== node(to)),
+    };
+  });
+}
+
+// The part or wire that a problem is about, as its id, or undefined if it is about the file
+export function placeOf(plan, { field }) {
+  const [, kind, index] = field.match(/^(wires|parts)\.(\d+)/) ?? [];
+  return kind && (kind === 'wires' ? wireId(plan.wires[index]) : plan.parts[index].id);
+}
+
+export const isError = (problem) => problem.level !== 'warning';
+export const askToFix = (problems) => `Fix the wiring plan:\n${problems.map((p) => `- ${p.field}: ${p.message}`).join('\n')}`;
+
+// What is printed next to a pin on the real part
+export function printed(part, pin) {
+  const t = typeOf(part);
+  const label = t.labels?.[pin] ?? t.labels?.[base(pin)];
+  return label ?? (t.short && t.prefix ? base(pin).replace(new RegExp(`^${t.prefix}(?=.*\\d)`), t.short === true ? '' : t.short) : base(pin));
+}
+
+// bb:12t.c -> c12, bb:tp.3 -> top + rail: how a breadboard names its holes
+export function holeName(pin) {
+  const [, column, letter] = pin.match(/^(\d+)[tb]\.([a-j])$/) ?? [];
+  return column ? letter + column : (RAILS[base(pin)] ?? `column ${parseInt(pin, 10)}`);
+}
+
+// How to say where a wire goes: { part, pin, print, hole }. print is there if the part has another word next to that pin, hole if
+// the wire goes into a breadboard. spot is from plugs().
+export function ending(parts, end, spot) {
+  const part = parts.get(partOf(end));
+  const pin = base(pinOf(end));
+  if (TYPES[part.type].columns) return { part: nameOf(part), pin: holeName(spot.pin), hole: holeName(spot.pin) };
+  const print = printed(part, spot.part === part.id ? spot.pin : pin);
+  const plain = pin.replace(/^[A-Z]+(?=\d)/, ''); // 8 for GPIO8 needs no mention
+  return { part: nameOf(part), pin, print: print === pin || print === plain ? undefined : print, hole: spot.part === part.id ? undefined : holeName(spot.pin) };
+}
+
+// ---- The desk ------------------------------------------------------------------------------
+
+const GAP = 13; // mm between parts, so that wires and names have room. Twice as much where plugs stick out at the side
+const gapOf = ({ type }) => (TYPES[type].sideways ? 2 * GAP : GAP);
+
+// Where every part lies: Map(id -> { part, x, y, w, d, turn, on }). x and y are its middle in mm, right and towards you; w and d
+// its size as it lies. A part without a place of its own goes where its wires are shortest.
+export function arrange(plan) {
+  const desk = new Map();
+  const byId = new Map(plan.parts.map((p) => [p.id, p]));
+  const put = (part, x, y, turn = part.turn ?? 0) => {
+    const [w, d] = turned(sizeOf(part), turn).map(Math.abs);
+    desk.set(part.id, { part, x, y, w, d, turn, on: part.on ? partOf(part.on) : null });
+  };
+  const plugIn = (id) => {
+    for (const part of plan.parts) {
+      if (!part.on || partOf(part.on) !== id) continue;
+      const bread = desk.get(id);
+      const turn = ((part.turn ?? 0) + bread.turn) % 360;
+      const hole = spotOf(bread, places(bread.part).find((p) => p.pin === pinOf(part.on)));
+      const [w, d] = sizeOf(part);
+      const { x, y } = places(part)[0];
+      const [dx, dy] = turned([x - w / 2, y - d / 2], turn);
+      put(part, hole.x - dx, hole.y - dy, turn);
+    }
+  };
+  const add = (part, x, y) => {
+    put(part, x, y);
+    if (TYPES[part.type].columns) plugIn(part.id);
+  };
+
+  const free = plan.parts.filter((p) => !p.on && !p.at);
+  for (const part of plan.parts) if (part.at && !part.on) add(part, ...part.at);
+  // breadboards first, then boards, then whatever has most wires to what is there already
+  const order = { breadboard: 0, board: 1 };
+  const links = (part) => plan.wires.flatMap(({ from, to }) => (partOf(from) === part.id ? [[from, to]] : partOf(to) === part.id ? [[to, from]] : []));
+  while (free.length) {
+    const score = (p) => (order[TYPES[p.type].kind] ?? 2) * 1000 - links(p).filter(([, other]) => desk.has(partOf(other))).length;
+    const part = free.splice(free.indexOf(free.reduce((a, b) => (score(b) < score(a) ? b : a))), 1)[0];
+    add(part, ...spotFor(part, links(part), desk));
+  }
+  return new Map([...byId.keys()].map((id) => [id, desk.get(id)]));
+}
+
+// The place on the desk of a pin of a part that lies there
+const spotOf = ({ part, x, y, turn }, pin) => {
+  if (pin?.x === undefined) return { x, y };
+  const [w, d] = sizeOf(part);
+  const [dx, dy] = turned([pin.x - w / 2, pin.y - d / 2], turn);
+  return { x: x + dx, y: y + dy };
+};
+const middle = (spots) => ({ x: spots.reduce((sum, s) => sum + s.x, 0) / spots.length, y: spots.reduce((sum, s) => sum + s.y, 0) / spots.length });
+const away = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+const PLUG = [13, 30]; // mm that the plug of a USB cable needs in front of its socket: across, and along with the start of the cable
+const SIDES = { far: [0, -1], near: [0, 1], left: [-1, 0], right: [1, 0] };
+
+// A box of a part that lies there. (x, y) is its middle, from the far left corner of the part.
+const boxOf = (o, x, y, w, d) => {
+  const [bw, bd] = turned([w, d], o.turn).map(Math.abs);
+  return { ...spotOf(o, { x, y }), w: bw, d: bd };
+};
+// What a part covers: its own size, and a radio module that sticks out over its far edge
+const covers = (o) => {
+  const [a, b] = TYPES[o.part.type].over ?? [];
+  return b ? [o, boxOf(o, sizeOf(o.part)[0] / 2, -b / 2, a, b)] : [o];
+};
+// The room in front of its USB sockets
+const cables = (o) =>
+  (TYPES[o.part.type].usb_at ?? []).map(([, x, y, side]) => {
+    const [[across, along], [dx, dy]] = [PLUG, SIDES[side]];
+    return boxOf(o, (x ?? sizeOf(o.part)[0] / 2) + (dx * along) / 2, y + (dy * along) / 2, dx ? along : across, dy ? along : across);
+  });
+
+function spotFor(part, links, desk) {
+  if (!desk.size) return [0, 0];
+  const there = [...desk.values()].map((o) => ({ ...o, gap: Math.max(gapOf(part), gapOf(o.part)) }));
+  const [w, d] = turned(sizeOf(part), part.turn).map(Math.abs);
+  const pins = Map.groupBy(places(part), (p) => base(p.pin));
+  const pulls = links
+    .filter(([, other]) => desk.has(partOf(other)))
+    .map(([mine, other]) => {
+      const o = desk.get(partOf(other));
+      const same = places(o.part).filter((p) => p.pin === pinOf(other) || base(p.pin) === base(pinOf(other)));
+      return { pin: middle((pins.get(base(pinOf(mine))) ?? [{}]).map((p) => spotOf({ part, x: 0, y: 0, turn: part.turn ?? 0 }, p))), to: middle(same.map((p) => spotOf(o, p))) };
+    });
+  const all = middle(there);
+  for (const o of desk.values()) if (o.on) there.push(...cables(o).map((room) => ({ ...room, gap: 0 }))); // the cable of a board on a breadboard
+  let best = null;
+  const consider = (x, y) => {
+    if (there.some((o) => Math.abs(x - o.x) < (w + o.w) / 2 + o.gap - 0.01 && Math.abs(y - o.y) < (d + o.d) / 2 + o.gap - 0.01)) return;
+    const wires = pulls.reduce((sum, { pin, to }) => sum + away({ x: x + pin.x, y: y + pin.y }, to), 0) / (pulls.length || 1);
+    const cost = wires + 0.35 * Math.hypot(x - all.x, 1.25 * (y - all.y)); // a desk is wider than deep
+    if (!best || cost < best.cost) best = { cost, x, y };
+  };
+  for (const o of there) {
+    const [dx, dy] = [(w + o.w) / 2 + o.gap, (d + o.d) / 2 + o.gap];
+    for (let t = -1; t <= 1.001; t += 0.1) {
+      for (const side of [-1, 1]) {
+        consider(o.x + side * dx, o.y + t * dy);
+        consider(o.x + t * dx, o.y + side * dy);
+      }
+    }
+  }
+  return [best.x, best.y];
+}
+
+// For each wire the two places where it is plugged in: [{ end, part, pin, x, y, row, bare, screw, cable }, ...]. A wire to a part on a breadboard goes into
+// a free hole of the same strip, so part is then the breadboard and pin the hole. x and y are missing for a solder pad.
+export function plugs(plan, desk = arrange(plan)) {
+  const taken = new Set(); // holes and pins that hold something
+  const holes = new Map();
+  for (const part of plan.parts) {
+    if (!part.on) continue;
+    holes.set(part.id, holesOf(part));
+    for (const hole of holes.get(part.id).values()) taken.add(`${partOf(part.on)}:${hole}`);
+  }
+  const lying = [...desk.values()].filter((o) => o.on);
+  const [bodies, rooms] = [lying.flatMap(covers), lying.flatMap(cables)];
+  const under = (s, boxes) => boxes.some((o) => Math.abs(s.x - o.x) < o.w / 2 + 0.6 && Math.abs(s.y - o.y) < o.d / 2 + 0.6);
+  // The strips that a wire to this end can use: the one that it names, or those that this pin and its twins are plugged into. Beside a breadboard, a pin and its twins count as one strip.
+  const stripsOf = (end) => {
+    const { part, on } = desk.get(partOf(end));
+    const strips = on ? [...holes.get(part.id)].filter(([pin]) => base(pin) === base(pinOf(end))).map(([, hole]) => `${on}:${base(hole)}`) : [];
+    return strips.length ? strips : [`${part.id}:${base(pinOf(end))}`];
+  };
+  const stripOf = (s) => `${s.part}:${base(s.pin)}`;
+  const waiting = plan.wires.flatMap((wire) => [stripsOf(wire.from), stripsOf(wire.to)]); // for each end that has no place yet
+  const options = (end) => {
+    const { part } = desk.get(partOf(end));
+    const strips = stripsOf(end);
+    const home = desk.get(partOf(strips[0])); // the part itself, or the breadboard that this pin is in
+    const spots = places(home.part)
+      .map((p) => ({ end, part: home.part.id, pin: p.pin, row: p.row, bare: p.bare, screw: p.screw, cable: p.cable, ...(p.x === undefined ? {} : spotOf(home, p)) }))
+      .filter((s) => strips.includes(stripOf(s)));
+    const free = spots.filter((s) => !taken.has(`${s.part}:${s.pin}`));
+    const all = TYPES[home.part.type].columns ? free.filter((s) => !under(s, bodies)) : free;
+    // A strip keeps its last open holes for the wires that can't go anywhere else
+    const roomy = strips.filter((strip) => all.filter((s) => stripOf(s) === strip).length > waiting.filter((some) => some.every((one) => one === strip)).length);
+    const spare = all.filter((s) => roomy.includes(stripOf(s)));
+    const open = spare.length ? spare : all;
+    const named = open.filter((s) => (home.part !== part ? base(s.pin) === base(holes.get(part.id).get(pinOf(end)) ?? '') : s.pin === pinOf(end))); // GND.2 or hole 5t.c: what the plan names, if there is room
+    const easy = (some) => some.filter((s) => !under(s, rooms)); // not in front of a USB socket
+    return [easy(named), named, easy(open), open, free, spots].find((some) => some.length);
+  };
+  const where = (spot) => (spot.x === undefined ? desk.get(spot.part) : spot);
+  const take = (spots, to) => {
+    const nearest = spots.reduce((a, b) => (away(where(b), to) < away(where(a), to) ? b : a));
+    taken.add(`${nearest.part}:${nearest.pin}`);
+    waiting.shift();
+    return nearest;
+  };
+  return plan.wires.map((wire) => {
+    const a = take(options(wire.from), middle(options(wire.to).map(where))); // before the other end chooses, because that can be in the same strip
+    return [a, take(options(wire.to), where(a))];
+  });
+}

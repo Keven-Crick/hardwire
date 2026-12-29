@@ -1,0 +1,16 @@
+{
+  "schema": "hardwire-board/1", "id": "nrf5340", "name": "nRF5340", "aliases": ["nrf53"],
+  "vendor": "Nordic Semiconductor", "arch": "arm", "cpu": "2 Cortex-M33 cores: 128 MHz for the program, 64 MHz for the radio", "flash_kb": 1024, "ram_kb": 512,
+  "usb": [],
+  "image": {"format": "hex"},
+  "build": {},
+  "flash": [{"with": "probe-rs", "chip": "nRF5340_xxAA"}],
+  "facts": ["Bluetooth LE 5 with audio, Thread and Zigbee, USB of its own.", "3.3 V logic. No pin takes 5 V."],
+  "traps": [
+    "Hardwire can't build for it. Build with Zephyr or the nRF Connect SDK (west build), then flash the file merged.hex by its path.",
+    "Bluetooth needs a second program on the radio core. merged.hex has both.",
+    "A new chip may be locked. Unlocking it erases the whole flash."
+  ],
+  "sources": ["https://docs.nordicsemi.com/bundle/ps_nrf5340/page/keyfeatures_html5.html"],
+  "boards": [{"id": "nrf5340-dk", "name": "nRF5340 DK", "aliases": ["pca10095"], "usb": [{"id": "1366:1055", "is": "probe"}, {"id": "1366:1051", "is": "probe"}, {"id": "1366:1061", "is": "probe"}], "facts": ["Has a J-Link on the board, which also carries the serial ports to the computer."]}]
+}

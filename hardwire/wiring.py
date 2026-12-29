@@ -1,0 +1,1042 @@
+"""The wiring plan: what is wired to what, and what is wrong with it.
+
+The plan is the file wiring.json in the project folder. contracts/wiring.schema.json says what can be in it, and
+static/parts.json what the parts are. complete() fills in what a plan leaves open: every setting gets its value and every pin
+its own name. Circuit then looks at it as a circuit, and each rule below it finds one kind of mistake.
+
+Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
+from __future__ import annotations
+
+import collections
+import json
+import math
+import pathlib
+import re
+import threading
+
+from .contract import File, Refused
+from .media import write_private
+from .schema import problems as misfits
+
+HERE = pathlib.Path(__file__).parent
+SCHEMA = json.loads((HERE / "contracts" / "wiring.schema.json").read_text(encoding="utf-8"))
+TYPES = json.loads((HERE / "static" / "parts.json").read_text(encoding="utf-8"))["types"]
+TYPES = {name: {**TYPES[t["like"]], **t} if "like" in t else t for name, t in TYPES.items()}
+
+FILE = "wiring.json"
+EVERY = {"id", "type", "name", "note", "item", "on", "at", "turn", "model"}  # fields that any part can have
+OWN = {"pins", "takes", "gives", "logic", "max", "pullups", "mm"}           # what a module or board brings along itself
+LOCK = threading.Lock()                                                    # several agents can change the plan of one folder
+OPEN = threading.Lock()                                                    # Windows can't replace a file while somebody has it open
+PITCH = 2.54
+PLUG = 13, 30                                                              # mm that the plug of a USB cable needs in front of its socket: across, and along with the start of the cable
+SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (1, 0, 180)}      # which way a side of a part is, and the turn that brings it to the left
+CLOSED = 0.01                                                              # ohms of a closed contact
+COLUMN = "abcde  fghij"                                                    # one column of a breadboard, with its gap
+MODELS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "model/stl", ".bin": "application/octet-stream",
+          ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+LARGEST_MODEL = 50_000_000                          # bytes
+
+
+def problem(field, message, level="error", accepted=None):
+    return {"field": field, "message": message, "level": level, **({"accepted": accepted} if accepted else {})}
+
+
+def elsewhere(path):
+    """Does this path begin somewhere else than in the project folder? On Windows C:x does, and \\\\host\\share even asks another computer."""
+    return path.startswith(("/", "\\")) or pathlib.PureWindowsPath(path).drive != ""
+
+
+def outside(path):
+    """Does this path lead out of the project folder?"""
+    return elsewhere(path) or ".." in re.split(r"[/\\]", path)
+
+
+# ---- Parts and pins ------------------------------------------------------------------------
+
+def split(pin):
+    """GND.2 -> (GND, 2). Only a number or the letter of a hole is a place, so 3.3V stays whole. P0.13 does too: pin 13 of port 0."""
+    found = re.fullmatch(r"(?![Pp]\d{1,2}\.\d{1,2}$)(.+)\.(\d{1,2}|[a-j])", pin)
+    return found.groups() if found else (pin, "")
+
+
+def size_of(t, size):
+    """[width, depth] in mm, or None if that depends on the number of pixels"""
+    mm = t.get("mm")
+    if mm or not t.get("own"):
+        return mm[size] if isinstance(mm, dict) else mm
+    n = len(t["pins"])
+    half = (n + 1) // 2 * PITCH
+    return [17.78 if n >= 24 else 10.16, half] if "dip" in t else [25.4, half + 8] if t["kind"] == "board" else [max(n * PITCH + 3, 14), 16]
+
+
+def places(t, size):
+    """{pin: (x, y)} in mm, seen from above. Pins that share a name get numbers: GND.1, GND.2."""
+    if "columns" in t:
+        x, y = t["hole"]
+        spots = {"%d%s.%s" % (c + 1, "t" if i < 5 else "b", letter): (x + c * PITCH, y + i * PITCH)
+                 for c in range(t["columns"]) for i, letter in enumerate(COLUMN) if letter != " "}
+        for rail, ry in zip(("tp", "tn", "bp", "bn"), t.get("rails", ())):
+            spots.update({"%s.%d" % (rail, i + 1): (x + (i + i // 5) * PITCH, ry) for i in range(25)})
+        return spots
+    rows = t.get("rows")
+    if isinstance(rows, dict):
+        rows = rows[size]
+    if rows is None and t.get("own"):               # a module has one row of pins, a board and a chip have two
+        names = [split(pin.split()[0])[0] for pin in t["pins"]]
+        half = (len(names) + 1) // 2 if t["kind"] == "board" or "dip" in t else len(names)
+        w, d = size_of(t, size)
+        across, long = int((w - PITCH) / PITCH + 0.5) * PITCH, (half - 1) * PITCH
+        right = names[:half - 1:-1] if "dip" in t else names[half:]
+        rows = [[(w - long) / 2, 1.7, "right", " ".join(names)]] if half == len(names) else [
+            [(w - across) / 2, (d - long) / 2, "down", " ".join(names[:half])], [(w + across) / 2, (d - long) / 2, "down", " ".join(right)]]
+    if rows is None:                                # soldered to wires, so it has no pins to plug in
+        return dict.fromkeys(t["pins"])
+    spots = []
+    for x, y, way, names, *pitch in rows:
+        step = pitch[0] if pitch else PITCH
+        spots += [(name, (x + i * step * (way == "right"), y + i * step * (way == "down"))) for i, name in enumerate(names.split())]
+    total, seen, out = collections.Counter(name for name, _ in spots), collections.Counter(), {}
+    for name, spot in spots:
+        seen[name] += 1
+        out["%s.%d" % (name, seen[name]) if total[name] > 1 else name] = spot
+    return out
+
+
+def clear(at, x, y, w, d):
+    """Is a hole far enough beside a body for a wire?"""
+    return abs(at[0] - x) > w + 0.6 or abs(at[1] - y) > d + 0.6
+
+
+def apart(a, b, gap):
+    """Is there more than this gap between two boxes?"""
+    return abs(a[0] - b[0]) > a[2] + b[2] + gap or abs(a[1] - b[1]) > a[3] + b[3] + gap
+
+
+def boxes(t, w, d):
+    """What a part covers: its own size, and a radio module that sticks out. And the room in front of its USB sockets. A box is (x and y of its middle, half its width and depth) in mm"""
+    (across, along), (a, b) = PLUG, t.get("over", (0, 0))
+    rooms = [((w / 2 if x is None else x), y, *SIDES[side][:2]) for _, x, y, side in t.get("usb_at", ())]
+    return ([(w / 2, d / 2, w / 2, d / 2)] + [(w / 2, -b / 2, a / 2, b / 2)] * (b > 0),
+            [(x + dx * along / 2, y + dy * along / 2, (along if dx else across) / 2, (along if dy else across) / 2) for x, y, dx, dy in rooms])
+
+
+def screws(t, size):
+    """Pins that are terminals on top of the part, so they stay out of a breadboard"""
+    rows = t.get("rows") or ()
+    return {pin for row in (rows[size] if isinstance(rows, dict) else rows) if row[5:] == ["screws"] for pin in row[3].split()}
+
+
+class Part:
+    """A part of a plan, with all that its type says about it."""
+
+    def __init__(self, row, index):
+        self.id, self.row, self.field = row["id"], row, "parts.%d" % index
+        self.type = t = {**TYPES[row["type"]], **{k: v for k, v in row.items() if k in OWN}}
+        self.kind = t["kind"]
+        self.gives = {pin: row.get("volts", v[0] if isinstance(v, list) else v) for pin, v in t.get("gives", {}).items()}
+        self.size, self.places, self.clash = size_of(t, row.get("size")), places(t, row.get("size")), []
+        self.screws = screws(t, row.get("size"))
+        self.covers, self.cables = boxes(t, *self.size) if self.size else ([], [])
+        if "logic" in t:
+            t.setdefault("max", t["logic"] + 0.3)
+        if "pins" in t:
+            self.roles = {split(pin)[0]: role for pin, role in (map(str.split, t["pins"]) if t.get("own") else t["pins"].items())}
+            if row.get("common") == "anode":
+                self.roles = {pin: {"anode": "cathode", "cathode": "anode"}.get(role, role) for pin, role in self.roles.items()}
+        else:
+            self.roles = {split(pin)[0]: self.guess(split(pin)[0]) for pin in self.places}
+
+    def guess(self, pin):
+        t = self.type
+        if self.kind == "breadboard":
+            return "contact"
+        return {"GND": "ground", "NC": "none"}.get(pin) or ("supply" if pin in self.gives else "power" if pin in t.get("takes", ()) else
+                                                            "in" if pin in t.get("other", ()) else "io")
+
+    def pin(self, text):
+        """The pin's own name for what people call it: 8, IO8 and SDA are GPIO8. None if there is no such pin."""
+        base, place = split(text)
+        also, number = self.type.get("also", {}), re.sub(r"^(GPIO|GP|IO|G|D)(?=\d)", "", base.upper())
+        for name in (base, base.upper(), base.lower(), self.type.get("prefix", "") + number):
+            name = also.get(name, name)
+            if name in self.roles and self.roles[name] != "none":
+                full = "%s.%s" % (name, place) if place else name
+                return full if not place or full in self.places else None
+        return None
+
+    def pins(self):
+        """What to choose from, for an error."""
+        if self.kind == "breadboard":
+            return ["1t to %dt" % self.type["columns"], "1b to %db" % self.type["columns"]] + ["tp", "tn", "bp", "bn"] * ("rails" in self.type)
+        return [pin for pin, role in self.roles.items() if role != "none"]
+
+    def holes(self, bread, first=None, turn=None):
+        """Which hole of the breadboard each pin is in: {GND: 3t.a}. None if the part doesn't fit there."""
+        first = first or self.row["on"].partition(":")[2]
+        turn = self.row.get("turn", 0) if turn is None else turn
+        start = next(iter(self.places.values()), None)
+        if start is None or self.kind == "breadboard" or first not in bread.places:
+            return None
+        column, line, holes = int(re.match(r"\d+", first)[0]), COLUMN.index(first[-1]), {}
+        for pin, (x, y) in self.places.items():
+            if pin in self.screws:
+                continue
+            dx, dy = (x - start[0]) / PITCH, (y - start[1]) / PITCH
+            for _ in range(turn // 90):
+                dx, dy = -dy, dx
+            c, i = column + round(dx), line + round(dy)
+            if max(abs(dx - round(dx)), abs(dy - round(dy))) > 0.2 or not 1 <= c <= bread.type["columns"] or COLUMN[i:i + 1] in " " or i < 0:
+                return None
+            holes[pin] = "%d%s.%s" % (c, "t" if i < 5 else "b", COLUMN[i])
+        return holes
+
+    def joined(self, holes):
+        """Pins that the breadboard would join, because they are in the same strip: [[1, 8], [2, 7]]"""
+        strips = collections.defaultdict(list)
+        for pin, hole in holes.items():
+            strips[split(hole)[0]].append(split(pin)[0])
+        return [list(dict.fromkeys(pins)) for pins in strips.values() if len(set(pins)) > 1]
+
+    def body(self, bread, first, turn, box=None):
+        """How the part lies on the breadboard, or a box of it: (x and y of its middle, half its width and depth) in mm"""
+        (x0, y0), (x, y, w, d) = next(iter(self.places.values())), box or self.covers[0]
+        x, y = x - x0, y - y0
+        for _ in range(turn // 90):
+            x, y, w, d = -y, x, d, w
+        return bread.places[first][0] + x, bread.places[first][1] + y, w, d
+
+    def open(self, parts):
+        """Of a breadboard with these parts on it: the holes that take a wire, as [(hole, strip, where it is)], the holes with a pin in them, what the parts cover, and the room for their USB plugs"""
+        on = [p for p in parts if p.row.get("on", "").startswith(self.id + ":") and p.holes(self)]
+        bodies, cables = [[p.body(self, p.row["on"].partition(":")[2], p.row.get("turn", 0), box) for p in on for box in getattr(p, kind)] for kind in ("covers", "cables")]
+        taken = {hole for p in on for hole in p.holes(self).values()}
+        return [(hole, split(hole)[0], at) for hole, at in self.places.items() if hole not in taken and all(clear(at, *body) for body in bodies)], taken, bodies, cables
+
+    def fits(self, bread, parts, wires):
+        """Free places on the breadboard: for each way to turn the part the best one -> (in words, [{on, turn}]). There it shares no strip and
+        lies over no other part, and a hole for a wire is left beside each pin, better several. A place in front of a USB socket comes last."""
+        open, taken, bodies, cables = bread.open([p for p in parts.values() if p is not self])
+        ends = [end.partition(":") for wire in wires for end in (wire["from"], wire["to"])]
+        busy = {split(hole)[0] for hole in taken} | {split(bread.pin(pin) or pin)[0] for id, _, pin in ends if id == bread.id}
+        used = busy & {strip for _, strip, _ in open}           # they have to keep an open hole too
+        lines, middle, out = {y for _, y in bread.places.values()}, bread.size[0] / 2, []
+        left = next((SIDES[side][2] for *_, side in self.type.get("usb_at", ())), None)
+        for turn in sorted((0, 270, 90, 180), key=lambda turn: turn != left):       # a board has its USB socket on the left, a chip its notch (270)
+            found = []
+            for first in bread.places:
+                holes = first[0].isdigit() and self.holes(bread, first, turn)
+                strips = {split(hole)[0] for hole in holes.values()} if holes else busy
+                if not holes or strips & busy or self.joined(holes):
+                    continue
+                mine, plugs = [[self.body(bread, first, turn, box) for box in some] for some in (self.covers, self.cables)]
+                (x, y, w, d), need = mine[0], strips | used
+                free = collections.Counter(strip for hole, strip, at in open if strip in need and hole not in holes.values() and all(clear(at, *box) for box in mine))
+                if len(free) == len(need) and all(apart(a, b, PITCH) for a in mine for b in bodies):
+                    tight = not all(apart(a, b, 0) for a in mine for b in cables) or not all(clear(at, *box) for box in plugs for at in bread.places.values())
+                    # nothing in front of a USB socket, then many free holes, then not over the left or right edge, then few rows covered, then far left
+                    found.append((tight, -min(free[strip] for strip in strips), abs(x - middle) + w > middle + 0.5, sum(abs(line - y) < d for line in lines), len(found), first))
+            out += [(min(found)[0], {"on": "%s:%s" % (bread.id, min(found)[-1]), "turn": turn})] if found else []
+        out = [place for _, place in sorted(out, key=lambda one: one[0])]
+        return ("It fits for example at " + ", or at ".join("%(on)s with turn %(turn)d" % f for f in out) if out else
+                "%s has no free place for %s. Without on it lies beside the breadboard" % (bread.id, self.id)), out
+
+
+def complete(data):
+    """-> (the plan with nothing left open, or None; what is wrong with it)"""
+    found = misfits(data, SCHEMA)
+    if found:
+        return None, [{**p, "level": "error"} for p in found]
+    parts, rows, wires, broken, seen = {}, [], [], set(), set()
+
+    for i, row in enumerate(data["parts"]):
+        field, t = "parts.%d." % i, TYPES.get(row["type"])
+        before = len(found)
+        if row["id"].lower() in map(str.lower, [*parts, *broken]):         # who presses button A doesn't want to look at the letter
+            found.append(problem(field + "id", "%s is the id of another part" % row["id"]))
+        if t is None:
+            found.append(problem(field + "type", "is not a known part. For anything else use module, chip or board, with name and pins", accepted=list(TYPES)))
+        else:
+            settings = t.get("settings", {})
+            for key in row:
+                if key not in EVERY and key not in settings and not (t.get("own") and key in OWN):
+                    found.append(problem(field + key, "%s has no such setting" % row["type"], accepted=list(settings) or None))
+                elif isinstance(settings.get(key), list) and row[key] not in settings[key]:
+                    found.append(problem(field + key, "is not a value for %s" % row["type"], accepted=settings[key]))
+            if t.get("own"):
+                found += [problem(field + key, "is missing. A %s needs it" % row["type"]) for key in ("name", "pins") if key not in row]
+                roles, gives = {}, {split(pin)[0]: volts for pin, volts in row.get("gives", {}).items()}
+                for k, (pin, role) in enumerate(map(str.split, row.get("pins", ()))):
+                    if pin in roles and re.fullmatch(r"[Pp]\d{1,2}", pin):
+                        found.append(problem(field + "pins.%d" % k, "%s is there twice, and its second pin would be called %s.2, like pin 2 of a port. Give it another name" % (pin, pin)))
+                    if roles.setdefault(split(pin)[0], role) != role:
+                        found.append(problem(field + "pins.%d" % k, "%s can't be %s and %s. Pins with the same name are one pin inside the part" % (pin, roles[split(pin)[0]], role)))
+                found += [problem(field + "gives", "must say how many volts %s gives, because it is a supply" % pin) for pin, role in roles.items() if role == "supply" and pin not in gives]
+                row = {**row, "gives": gives} if gives else row
+            if outside(row.get("model", "")):
+                found.append(problem(field + "model", "must be a file in the project folder"))
+            row = {**row, **{k: v[0] if isinstance(v, list) else v["default"] for k, v in settings.items() if k not in row and (isinstance(v, list) or "default" in v)}}
+            if row["type"] == "resistor" and not ohms(row["value"]):
+                found.append(problem(field + "value", "must be a resistance, such as 220 or 4.7k. One of 0 ohms is a wire: leave it out and join its two ends"))
+        if len(found) > before:
+            broken.add(row["id"])
+        else:
+            parts[row["id"]] = Part(row, i)
+            rows.append(row)
+
+    case = data.get("enclosure", {})
+    if case.keys() & {"base", "lid", "high", "parts"} and not case.keys() >= {"base", "parts"}:
+        found.append(problem("enclosure", "a case of your own needs base, its .stl file, and parts, which says where the board lies in it, such as {\"mcu\": [0, 0, 3.6]}"))
+    found += [problem("enclosure." + key, "must be a file in the project folder") for key in ("base", "lid") if outside(case.get(key, ""))]
+    found += [problem("enclosure.parts." + id, "there is no part called %s" % id, accepted=list(parts)) for id in case.get("parts", {}) if id not in parts and id not in broken]
+
+    taken = {}
+    for part in sorted(parts.values(), key=lambda p: -math.prod(p.size or ())):     # the largest first, because it needs the most room
+        if "on" not in part.row:
+            continue
+        id, _, hole = part.row["on"].partition(":")
+        if id in broken:
+            continue
+        if id not in parts or parts[id].kind != "breadboard":
+            found.append(problem(part.field + ".on", "%s is not a breadboard of this plan" % id, accepted=[p.id for p in parts.values() if p.kind == "breadboard"]))
+            continue
+        holes = part.holes(parts[id])
+        if holes is None:
+            words, fits = part.fits(parts[id], parts, data["wires"])
+            best = not hole and next((f for f in fits if f["turn"] == part.row.get("turn", f["turn"])), None)
+            if best:                                            # on: "bb" says only which breadboard
+                part.row.update({k: v for k, v in best.items() if v})
+                holes = part.holes(parts[id])
+            else:
+                found.append(problem(part.field + ".on", ("%s doesn't fit there. " % part.id if fits else "") + words, accepted=fits))
+        for pin, hole in (holes or {}).items():
+            if taken.setdefault((id, hole), part.id) != part.id:
+                found.append(problem(part.field + ".on", "%s would be in hole %s, where %s already is" % (pin, hole, taken[id, hole])))
+                break
+
+    for i, wire in enumerate(data["wires"]):
+        ends = {}
+        for key in ("from", "to"):
+            id, _, pin = wire[key].partition(":")
+            if id in parts:
+                own = parts[id].pin(pin)
+                if own:
+                    ends[key] = "%s:%s" % (id, own)
+                else:
+                    found.append(problem("wires.%d.%s" % (i, key), "%s has no pin %s" % (id, pin), accepted=parts[id].pins()))
+            elif id not in broken:
+                found.append(problem("wires.%d.%s" % (i, key), "there is no part called %s" % id, accepted=list(parts)))
+        if len(ends) == 2:
+            if node(ends["from"]) == node(ends["to"]):
+                found.append(problem("wires.%d" % i, "both ends are the same pin"))
+            elif frozenset(ends.values()) in seen:
+                found.append(problem("wires.%d" % i, "this wire is there twice"))
+            seen.add(frozenset(ends.values()))
+            wires.append({**wire, **ends})
+    return (None if found else {**data, "parts": rows, "wires": wires}), found
+
+
+# ---- The circuit ---------------------------------------------------------------------------
+
+def node(end):
+    """mcu:GND.2 -> (mcu, GND): the pin as the circuit sees it."""
+    id, _, pin = end.partition(":")
+    return id, split(pin)[0]
+
+
+def listed(words):
+    """[a, b, c] -> a, b and c"""
+    return ", ".join(words[:-1]) + " and " + words[-1] if len(words) > 1 else words[0]
+
+
+def name(*nodes):
+    """GP4 and GP5 of mcu"""
+    pins = {}
+    for id, pin in nodes:
+        pins.setdefault(id, []).append(pin)
+    return listed(["%s of %s" % (listed(p), id) for id, p in pins.items()])
+
+
+def ohms(value):
+    """4.7k -> 4700. 0 if that is no resistance."""
+    number, unit = re.fullmatch(r"([\d.]+)([a-zA-Z]*)", value).groups()
+    return float(number) * {"": 1, "r": 1, "k": 1e3, "m": 1e6}.get(unit.lower(), 0)
+
+
+class Groups:
+    """Things that belong together, joined pair by pair."""
+
+    def __init__(self):
+        self.up = {}
+
+    def root(self, a):
+        while a in self.up:
+            a = self.up[a]
+        return a
+
+    def join(self, a, b):
+        a, b = self.root(a), self.root(b)
+        if a != b:
+            self.up[a] = b
+
+
+class Circuit:
+    """A complete plan as a circuit. A net is all pins that copper joins. A signal goes on through resistors and level shifters."""
+
+    def __init__(self, plan):
+        self.plan, self.parts = plan, {row["id"]: Part(row, i) for i, row in enumerate(plan["parts"])}
+        self.nets, self.signals = Groups(), Groups()
+        self.levels, self.field, self.shorts = {}, {}, []       # net -> (volts, the pin it comes from); pin -> its first wire
+        for part in self.parts.values():
+            for pin, role in part.roles.items():
+                if role == "ground" or role == "supply" and pin in part.gives:
+                    self.levels[part.id, pin] = (part.gives.get(pin, 0), (part.id, pin))
+        for part in self.parts.values():
+            if "on" in part.row:
+                bread = part.row["on"].partition(":")[0]
+                holes = part.holes(self.parts[bread])
+                part.clash = part.joined(holes)
+                for pin, hole in holes.items():
+                    self.join((part.id, split(pin)[0]), (bread, split(hole)[0]), part.field + ".on")
+        for i, wire in enumerate(plan["wires"]):
+            a, b = wire["from"], wire["to"]
+            self.join(node(a), node(b), "wires.%d" % i)
+
+        for part in self.parts.values():
+            for a, b in part.type.get("links", []) + [["1", "2"]] * (part.row["type"] == "resistor"):
+                a, b = (part.id, a), (part.id, b)
+                if "links" in part.type or not self.level(a) and not self.level(b):
+                    self.signals.join(self.nets.root(a), self.nets.root(b))
+        self.closed, self.ways, self.power = Groups(), collections.defaultdict(list), {}    # nets that closed contacts join; net -> [(part, other net, ohms)]
+        for part in self.parts.values():
+            for a, b, r in [(a, b, CLOSED) for a, b in part.type.get("closes", ())] + ([("1", "2", ohms(part.row["value"]))] if part.row["type"] == "resistor" else []):
+                a, b = self.nets.root((part.id, a)), self.nets.root((part.id, b))
+                self.ways[a].append((part.id, b, r))
+                self.ways[b].append((part.id, a, r))
+                if r == CLOSED:
+                    self.closed.join(a, b)
+        self.net, self.signal = collections.defaultdict(list), collections.defaultdict(list)
+        for n in self.field:
+            self.net[self.nets.root(n)].append(n)
+            self.signal[self.signals.root(self.nets.root(n))].append(n)
+        # a pin that is only plugged into a breadboard, with nothing else in its strip, isn't wired yet
+        self.field = {n: field for n, field in self.field.items() if any(m != n and self.parts[m[0]].kind != "breadboard" for m in self.net[self.nets.root(n)])}
+
+    def join(self, a, b, field):
+        self.field.setdefault(a, field)
+        self.field.setdefault(b, field)
+        la, lb = self.level(a), self.level(b)
+        if la and lb and la[0] != lb[0]:
+            low, high = sorted((la, lb))
+            self.shorts.append(problem(field, ("a short circuit: %s (%g V) meets %s, which is ground. This can destroy the board" % (name(high[1]), high[0], name(low[1])))
+                                       if low[0] == 0 else "joins two different voltages: %s (%g V) and %s (%g V)" % (name(high[1]), high[0], name(low[1]), low[0])))
+            return
+        if la and lb and la[0] and la[1][0] != lb[1][0]:
+            self.shorts.append(problem(field, "joins two supplies: %s and %s. Never have both switched on" % (name(la[1]), name(lb[1])), "warning"))
+        self.nets.join(a, b)
+        if la or lb:
+            self.levels[self.nets.root(a)] = la or lb
+
+    def level(self, n):
+        """(volts, the pin they come from) if a supply or ground is on the net of this pin, else None"""
+        return self.levels.get(self.nets.root(n))
+
+    def role(self, n):
+        return self.parts[n[0]].roles[n[1]]
+
+    def with_role(self, nodes, *roles):
+        return [n for n in nodes if self.role(n) in roles]
+
+    def users(self, nodes):
+        """The pins that make use of a signal. Resistors, shifters and breadboards only pass it on."""
+        return [n for n in nodes if self.parts[n[0]].kind not in ("board", "small", "breadboard") and self.role(n) not in ("power", "ground", "supply", "none")]
+
+    def board_pin(self, n):
+        """The pin of a board that this pin is connected to, or None"""
+        return next(iter(self.with_role(self.signal[self.signals.root(self.nets.root(n))], "io")), None) if n in self.field else None
+
+    def feed(self, n):
+        """The power pin that sets how high the signals at this pin are, or None"""
+        feeds = [pin for pin, role in self.parts[n[0]].roles.items() if role == "power"]
+        return (n[0], next((pin for pin in feeds if n[1].startswith(pin)), feeds[0])) if feeds else None     # HV1 belongs to HV
+
+    def logic(self, n):
+        """Voltage of a high signal at this pin, or None while its part has no power."""
+        part, feed = self.parts[n[0]], self.feed(n)
+        if "logic" in part.type:
+            return part.type["logic"]
+        return (feed and self.powered(feed) or [None])[0]
+
+    def powered(self, n):
+        """(volts, the pin they come from) at a power pin, also behind a switch or a resistor, or None"""
+        if n not in self.power:
+            self.power[n] = None                                # for as long as it takes, in case two parts feed each other
+            got = self.level(n) or self.arrives(n)
+            if got and (self.role(got[1]) in ("supply", "ground") or got[2] == "sends it"):
+                self.power[n] = got[:2]
+        return self.power[n]
+
+    def limit(self, n):
+        """The most volts that this pin can take, or None"""
+        part, role = self.parts[n[0]], self.role(n)
+        if role == "io":
+            return 5.5 if n[1] in part.type.get("tolerant", ()) else part.type.get("max")
+        return part.type.get("max") if role in HEARS else None
+
+    def drives(self, n, net):
+        """[(volts, pin, what it does, ohms)] for each pin on this net that puts a voltage on it by itself, as pin n sees it"""
+        out = [(*self.levels[net], "is wired to it", 0)] if net in self.levels else []
+        for m in self.net.get(net, ()):
+            role = self.role(m)
+            # the lines of I2C are only ever pulled low, so a board doesn't put its own voltage on them
+            sends = role in ("out", "analog", "uart-tx", "spi-miso", "io") and not (role == "io" and self.role(n).startswith("i2c"))
+            if m != n and (sends or m[1] in self.parts[m[0]].type.get("pullups", ())) and self.logic(m):
+                out.append((self.logic(m), m, "sends it" if sends else "is pulled up to it", 0 if sends else 1e4))
+        return out
+
+    def arrives(self, n, net=None, been=None, path=()):
+        """The most that the rest of the circuit can put on the net of pin n: (volts, the pin they come from, how they get here, ohms on the way),
+        or None. Resistors divide a voltage. A contact counts as closed if that makes it higher."""
+        net, been = net or self.nets.root(n), set() if been is None else been
+        if net in self.levels and path:
+            return (*self.levels[net], "is wired to it", 0)     # a supply or ground decides alone
+        direct = max(self.drives(n, net), default=None)
+        if net in self.levels:
+            return direct
+        been.add(net)
+        far = []
+        for id, other, r in self.ways.get(net, ()):             # a relay or switch can't be passed from one side to the other
+            got = other not in been and id not in path and self.arrives(n, other, been, (*path, id))
+            if got:
+                how = "%s and %s" % (got[2], id) if "through" in got[2] else "comes through %s" % id
+                far.append((r == CLOSED, -got[0], r + got[3], got[1], how))
+        volts, siemens, best = 0, 0, None
+        for contact, minus, r, source, how in sorted(far):      # resistors first, they are always there. Then contacts, the highest voltage first
+            if contact and siemens and -minus <= volts:
+                break                                           # better left open
+            volts = (volts * siemens - minus / r) / (siemens + 1 / r)
+            siemens += 1 / r
+            best = min(best or (minus, source, how), (minus, source, how), key=lambda b: b[0])
+        far = (volts, *best[1:], 1 / siemens) if best else None
+        return max(filter(None, (direct, far)), key=lambda got: got[0], default=None)       # the direct one if they are equal
+
+
+# ---- Rules. Each takes a circuit and yields problems ---------------------------------------
+
+BUSES = {"i2c": {"i2c-sda": "sda", "i2c-scl": "scl"}, "spi": {"spi-sck": "sck", "spi-mosi": "mosi", "spi-miso": "miso"},
+         "uart": {"uart-rx": "tx", "uart-tx": "rx"}}       # what a part receives, the board sends
+SHARED = ("i2c-sda", "i2c-scl", "spi-sck", "spi-mosi", "spi-miso", "i2s-sck", "i2s-ws")
+HEARS = ("in", "i2c-sda", "i2c-scl", "spi-sck", "spi-mosi", "spi-cs", "uart-rx", "i2s-sck", "i2s-ws")         # takes a signal
+
+
+def plugged(c):
+    """No two pins of a part in one strip of a breadboard"""
+    for part in c.parts.values():
+        if part.clash:
+            words, fits = part.fits(c.parts[part.row["on"].partition(":")[0]], c.parts, c.plan["wires"])
+            pins = "; ".join(listed(pins) for pins in part.clash)
+            yield problem(part.field + ".on", "%s of %s share a strip of the breadboard, which joins them. %s" % (pins, part.id, words), accepted=fits)
+
+
+def connected(c):
+    """Ground, power and the other pins that a part can't do without"""
+    board = next((p for p in c.parts.values() if p.kind == "board"), None)
+    home, told = board and next(((board.id, pin) for pin, role in board.roles.items() if role == "ground"), None), set()
+    for part in c.parts.values():
+        wired = [pin for pin in part.roles if (part.id, pin) in c.field]
+        needs = part.type.get("needs") or [pin for pin, role in part.roles.items() if role in ("ground", "power", "i2c-sda", "i2c-scl")]
+        if part is board or part.kind == "breadboard" or part.clash:
+            continue
+        if not wired:
+            if set(part.roles.values()) - {"none"}:             # a printed case or a stand has nothing to wire
+                yield problem(part.field, "%s isn't wired to anything yet" % part.id, "warning")
+            continue
+        if part.kind == "board":
+            needs = ["GND"] if "GND" in part.roles else []
+        ends = {c.nets.root((part.id, pin)) for pin in needs}
+        if len(ends) < len(needs) and all(part.roles[pin] in ("contact", "anode", "cathode") for pin in needs):
+            yield problem(part.field, "%s are joined, so %s does nothing" % (name(*((part.id, pin) for pin in needs)), part.id))
+            continue
+        for pin in needs:
+            role, n = part.roles[pin], (part.id, pin)
+            if role == "ground" and home and c.closed.root(c.nets.root(n)) != c.closed.root(c.nets.root(home)):
+                if c.nets.root(n) in told:          # the same missing wire
+                    continue
+                told.add(c.nets.root(n))
+                yield problem(c.field.get(n, part.field), "%s has no common ground with %s. Wire %s to %s" % (part.id, board.id, name(n), name(home)))
+            elif pin not in wired and role == "power":
+                yield problem(part.field, "%s has no power. Wire its %s to a supply" % (part.id, pin))
+            elif pin not in wired and role != "ground":
+                yield problem(part.field, "%s isn't connected" % name(n), "warning")
+        for n, role in (((part.id, pin), role) for pin, role in part.roles.items() if c.level((part.id, pin))):
+            if n[1] in part.type.get("floats", ()):
+                yield problem(c.field[n], "%s is wired to %s, but it is an output with a voltage of its own. Wire it to the loudspeaker only" % (name(n), name(c.level(n)[1])))
+            elif role in SHARED:
+                yield problem(c.field[n], "%s is wired to %s, so nothing can be sent over it. Wire it to a pin that the program controls" % (name(n), name(c.level(n)[1])))
+
+
+def supplied(c):
+    """The right voltage at each power pin, and not more current than the supply can give"""
+    draw = collections.defaultdict(list)
+    for part in c.parts.values():
+        for pin in (pin for pin, role in part.roles.items() if role == "power" and (part.id, pin) in c.field):
+            n, takes = (part.id, pin), part.type.get("takes")
+            level, field = c.powered(n), c.field[n]
+            low, high = (takes.get(pin, (0, 99)) if isinstance(takes, dict) else takes) or (0, 99)
+            if level is None:
+                yield problem(field, "%s isn't connected to a supply" % name(n), "warning" if part.kind == "input" else "error")
+            elif level[0] == 0:
+                yield problem(field, "%s is wired to ground. Power is the wrong way round" % name(n))
+            elif level[0] > high + 0.05:
+                yield problem(field, "%s gets %g V and takes %g V at most. That destroys it" % (name(n), level[0], high))
+            elif level[0] < low - 0.05:
+                yield problem(field, "%s gets %g V and needs at least %g V" % (name(n), level[0], low), "warning")
+            elif c.role(level[1]) != "supply":
+                yield problem(field, "%s gets its power from %s, a signal pin. That is enough for a few mA only" % (name(n), name(level[1])), "warning")
+            elif pin == next(p for p, role in part.roles.items() if role == "power"):
+                draw[level[1]].append((part.type["ma_each"] * pixels(part.row) if "ma_each" in part.type else part.type.get("ma", 0), part))
+        if "links" in part.type and (c.level((part.id, "LV")) or [0])[0] > (c.level((part.id, "HV")) or [99])[0]:
+            yield problem(part.field, "LV of %s must get the lower voltage and HV the higher one" % part.id)
+    for source, parts in draw.items():
+        gives = c.parts[source[0]].type["gives"][source[1]]
+        total, (most, part) = sum(ma for ma, _ in parts), max(parts, key=lambda p: p[0])
+        if isinstance(gives, list) and total > gives[1]:
+            share = 100 * (gives[1] - total + most) / most
+            how = "Keep its brightness below %d %% in code, or give" % share if part.type.get("ma_each") and share > 5 else "Give"
+            yield problem(part.field, "%s can give %d mA, but up to %d mA are needed, %d of them for %s. %s it a supply of its own and join the grounds"
+                          % (name(source), gives[1], total, most, part.id, how), "warning")
+
+
+def pixels(row):
+    if "count" in row:
+        return row["count"]
+    w, h = row["size"].split("x")
+    return int(w) * int(h)
+
+
+def rail(limit):
+    """The usual supply voltage for parts that share wires with a pin with this limit"""
+    return next((v for v in (5, 3.3) if v <= limit + 0.05), 1.8)
+
+
+def voltages(c):
+    """No pin gets more volts than it can take, and signals are high enough to count"""
+    hot = collections.defaultdict(list)             # (power pin that gets too many volts for its neighbours, volts) -> what it harms
+    weak = collections.defaultdict(list)            # (part, what it runs on, board, volts of its high signals) -> the pins that get these
+    for n, field in c.field.items():
+        part, limit, got = c.parts[n[0]], c.limit(n), c.arrives(n)
+        if limit and got and got[0] > limit + 0.05:
+            volts, source, how, _ = got
+            other, here = c.parts[source[0]], how in ("sends it", "is pulled up to it")
+            links = [low for low, high in other.type.get("links", ()) if high == source[1]]
+            follows = here and not links and other.kind != "board" and "logic" not in other.type and c.feed(source)     # as high as what it runs on
+            if follows and other.type.get("takes", (0,))[0] <= rail(limit):
+                hot[follows, volts].append((n, limit))
+                continue
+            if c.role(source) == "supply":
+                lower = [pin for pin, v in other.gives.items() if v <= limit]
+                fix = "Use %s instead" % name((other.id, lower[0])) if lower else "Take that wire out"
+            else:
+                fix = "Wire it to %s instead" % links[0] if links else "Put two resistors in between that divide the voltage" if c.role(source) == "analog" else "Put a level-shifter in between"
+            yield problem(c.field[source] if here else field, "%.3g V reaches %s, which can take %g V: %s %s. %s" % (volts, name(n), limit, name(source), how, fix))
+        supply = c.logic(n)
+        if supply and got and got[2] == "sends it" and c.role(n) in HEARS and c.role(got[1]) == "io" and got[0] < 0.6 * supply - 0.05:
+            weak[part.id, supply, got[1][0], got[0]].append(n)
+        elif c.role(n) == "in" and "high" in part.type and supply and got and got[0] < part.type["high"] * supply - 0.05:
+            yield problem(field, "%s wants %.2g V or more for a high signal at %g V and gets %.3g V. It often works; if it flickers, put a 74AHCT125 in between or power %s from 3.3 V"
+                          % (name(n), part.type["high"] * supply, supply, got[0], part.id), "warning")
+    for (id, supply, board, volts), pins in weak.items():
+        yield problem(c.field[pins[0]], "%s runs on %g V, but a high signal from %s has only %g V. That is too low for %s. Put a level-shifter in between" % (id, supply, board, volts, name(*pins)), "warning")
+    for (feed, volts), harmed in hot.items():
+        pins, limits = zip(*harmed)
+        yield problem(c.field[feed], "%s runs on %g V and puts that on %s, which can take %g V. Power it from %g V instead"
+                      % (feed[0], volts, name(*pins), min(limits), rail(min(limits))))
+    for part in c.parts.values():
+        for a, b in part.type.get("closes", ()):
+            la, lb = c.level((part.id, a)), c.level((part.id, b))
+            if la and lb and la[0] != lb[0]:
+                yield problem(part.field, "%s joins %s and %s when it closes: a short circuit" % (part.id, name(la[1]), name(lb[1])))
+
+
+def sharing(c):
+    """One user for each pin of the board, except on a bus"""
+    for nodes in c.net.values():
+        pins = c.with_role(nodes, "io")
+        level = pins and c.level(pins[0])
+        if level and level[0] <= (c.limit(pins[0]) or 99):      # else it is in voltages() already
+            yield problem(c.field[pins[0]], "%s is wired straight to %s. If the program drives it the other way it can burn out. Put 1k in between" % (name(pins[0]), name(level[1])), "warning")
+        for n in pins[1:]:
+            if n[0] == pins[0][0]:
+                yield problem(c.field[n], "%s and %s are joined. If one is high while the other is low, both can burn out" % (name(pins[0]), name(n)))
+    for nodes in c.signal.values():
+        pins, users = c.with_role(nodes, "io"), c.users(nodes)
+        for n in users[1:] if pins else ():
+            first = users[0]
+            sides = {bool((c.level((m[0], pin)) or [0])[0]) for m in (first, n) for pin in [c.parts[m[0]].type.get("pair")] if pin}       # of two microphones: left, right or both
+            on_purpose = c.role(n) in SHARED and c.role(n) == c.role(first) or n[1] == first[1] and (c.role(n) in ("in", "anode", "cathode") or len(sides) == 2)
+            if n[0] != first[0] and not on_purpose:
+                yield problem(c.field[n], "%s is already used by %s. Give %s a pin of its own" % (name(pins[0]), name(first), name(n)),
+                              "warning" if c.role(n) == c.role(first) == "contact" else "error", free(c, pins[0][0]))
+
+
+def free(c, board, among=None):
+    part = c.parts[board]
+    skip = set(part.type.get("careful", ())) | set(part.type.get("input_only", ()))
+    return [pin for pin in among or part.roles if part.roles[pin] == "io" and (board, pin) not in c.field and pin not in skip][:16]
+
+
+def buses(c):
+    """I2C, SPI and serial on pins that can do it, the right way round, with pull-ups and without two equal addresses"""
+    for nodes in c.signal.values():
+        sda, scl = c.with_role(nodes, "i2c-sda"), c.with_role(nodes, "i2c-scl")
+        if sda and scl:
+            yield problem(c.field[(scl or sda)[-1]], "%s and %s are on the same wire. SDA goes to SDA and SCL to SCL" % (name(sda[0]), name(scl[0])))
+        elif (sda or scl) and c.with_role(nodes, "io"):
+            line, pulled = (sda or scl)[0], [n for n in nodes if n[1] in c.parts[n[0]].type.get("pullups", ())]
+            if not pulled and not any((c.level(other) or [0])[0] for n in nodes for _, other, r in c.ways.get(c.nets.root(n), ()) if r != CLOSED):
+                yield problem(c.field[line], "%s has no pull-up. Put a 4.7k resistor from %s to %g V" % (name(line), line[1], c.logic(line) or 3.3), "warning")
+        seen = {}
+        for n in sda:
+            address = c.parts[n[0]].row.get("address")
+            if address and seen.setdefault(address, n[0]) != n[0]:
+                yield problem(c.parts[n[0]].field, "%s and %s both have the I2C address %s, so neither can be reached. Change one of them" % (seen[address], n[0], address),
+                              accepted=[a for a in c.parts[n[0]].type.get("settings", {}).get("address", ()) if a not in seen] or None)
+    told = set()
+    for part in c.parts.values():
+        for bus, keys in BUSES.items():
+            used = {keys[role]: c.board_pin((part.id, pin)) for pin, role in part.roles.items() if role in keys}
+            used = {key: n for key, n in used.items() if n}
+            if part.kind == "board" or not used:
+                continue
+            first = next(iter(used.values()))
+            options, pins = c.parts[first[0]].type.get(bus), {key: n[1] for key, n in used.items()}
+            if not options or any(all(pin in o[key] for key, pin in pins.items()) for o in options) or (first[0], str(pins)) in told:
+                continue
+            told.add((first[0], str(pins)))
+            other = {"sda": "scl", "scl": "sda", "tx": "rx", "rx": "tx"}
+            mine = [(part.id, pin) for pin, role in part.roles.items() if role in keys and (part.id, pin) in c.field]
+            field = c.field[mine[0]]
+            right = "; ".join(" and ".join("%s on %s" % (key.upper(), " or ".join(o[key])) for key in pins) for o in options)
+            if bus != "spi" and any(all(pin in o[other[key]] for key, pin in pins.items()) for o in options):
+                yield problem(field, "%s %s: %s has %s" % (name(*mine), "are swapped" if len(mine) > 1 else "is on the wrong pin", first[0], right))
+            elif bus != "uart":
+                yield problem(field, "%s can't do %s by itself on %s. It has %s" % (first[0], bus.upper(), listed(list(pins.values())), right), "warning")
+
+
+def choice(c):
+    """Pins of the board that can do what they are used for"""
+    for nodes in c.signal.values():
+        for pin in c.with_role(nodes, "io"):
+            t, users = c.parts[pin[0]].type, c.users(nodes)
+            for n in users:
+                role = c.role(n)
+                if role == "analog" and pin[1] not in t.get("analog", [pin[1]]):
+                    yield problem(c.field[n], "%s gives a voltage, but %s can't measure one" % (name(n), name(pin)), accepted=free(c, pin[0], t["analog"]))
+                elif pin[1] in t.get("input_only", ()) and role not in ("analog", "out", "uart-tx", "spi-miso", "contact"):
+                    yield problem(c.field[n], "%s can only be an input, but %s needs a signal from it" % (name(pin), name(n)), accepted=free(c, pin[0]))
+                elif "driver" in c.parts[n[0]].type:
+                    yield problem(c.field[n], "%s is far too weak for %s and can burn out. Put a %s in between" % (name(pin), n[0], c.parts[n[0]].type["driver"]))
+            if users and pin[1] in t.get("careful", ()):
+                yield problem(c.field[users[0]], "%s %s" % (name(pin), t["careful"][pin[1]]), "warning")
+
+
+def lamps(c):
+    """A resistor for each LED, and plus at its anode"""
+    for part in c.parts.values():
+        bare, wrong = {}, None                      # a pin of each side that nothing limits the current of; the pin that is on the wrong side
+        for n in ((part.id, pin) for pin, role in part.roles.items() if role in ("anode", "cathode")):
+            got, role = n in c.field and c.arrives(n), c.role(n)
+            if got and got[3] < 1:                  # a closed contact is no resistor
+                bare.setdefault(role, n)
+            if got and (not got[0] if role == "anode" else got[0] and c.role(got[1]) == "supply"):
+                wrong = wrong or n
+        if len(bare) == 2:
+            yield problem(part.field, "%s has no resistor from %s to %s, so too much current flows. Put 220 to 470 ohms in series" % (part.id, bare["anode"][1], bare["cathode"][1]), "warning")
+        if wrong:
+            yield problem(c.field[wrong], "%s is the wrong way round: its %s goes to %s" % (part.id, wrong[1], "plus" if c.role(wrong) == "anode" else "ground"))
+
+
+def crowded(c):
+    """A pin takes one wire, and a strip of a breadboard one in each open hole. More of them need a strip of their own."""
+    room, easy, uses = collections.Counter(), collections.Counter(), collections.defaultdict(list)       # place -> how many wires it takes, and how many of them not in front of a USB socket; the places that a wire can choose from -> [(its number, this end, the other end)]
+    for part in c.parts.values():
+        if part.kind == "breadboard":
+            holes, _, _, cables = part.open(c.parts.values())
+            room.update((part.id, strip) for _, strip, _ in holes)
+            easy.update((part.id, strip) for _, strip, at in holes if all(clear(at, *box) for box in cables))
+        else:
+            room.update((part.id, pin) for pin, at in part.places.items() if at and ("on" not in part.row or pin in part.screws))
+
+    def home(end):
+        """The places for a wire to this end: its pins, or the strips they are plugged into. None for a solder pad, which takes any number."""
+        id, _, pin = end.partition(":")
+        part = c.parts[id]
+        if part.kind == "breadboard":
+            return frozenset([(id, split(pin)[0])])
+        bread = part.row.get("on", "").partition(":")[0]
+        holes = part.holes(c.parts[bread]) if bread else {}
+        return frozenset((bread, split(holes[p])[0]) if p in holes else (id, p) for p, at in part.places.items() if at and split(p)[0] == split(pin)[0])
+
+    for i, wire in enumerate(c.plan["wires"]):
+        for end, other in ((wire["from"], wire["to"]), (wire["to"], wire["from"])):
+            uses[home(end)].append((i, end, other))
+    uses.pop(frozenset(), None)
+    full, shut = [], collections.defaultdict(list)                          # too many wires; no open hole at all
+    for places in uses:
+        wires, fit = sorted(wire for p, some in uses.items() if p <= places for wire in some), sum(room[p] for p in places)
+        n = node(uses[places][0][1])
+        if not fit:
+            shut[n[0]].append((wires[0][0], n))
+        elif len(wires) > fit:
+            full.append((places, wires, fit, n, "%s has %d wires but room for %d%s" % (name(n), len(wires), fit, " beside it" if "on" in c.parts[n[0]].row else "")))
+    for id, found in shut.items():
+        part, field, words, fits = c.parts[id], "wires.%d" % found[0][0], "Take another strip", None
+        if part.kind != "breadboard":
+            field, (words, fits) = part.field + ".on", part.fits(c.parts[part.row["on"].partition(":")[0]], c.parts, c.plan["wires"])
+        yield problem(field, "There is no open hole for a wire at %s. %s" % (name(*[n for _, n in found[:6]]), words), "warning", accepted=fits)
+    if not full:
+        return
+    places, wires, fit, n, _ = full[0]
+    start, ends = "%s:%s" % n, {other: home(other) for _, _, other in wires}
+    there = min((p for p in c.parts.values() if p.kind == "breadboard"), key=lambda p: p.id not in {id for id, _ in places}, default=None)
+    bread = there or Part({"id": "bb", "type": "breadboard"}, 0)
+    if not there:
+        room.update((bread.id, strip) for _, strip, _ in bread.open([])[0])
+        easy = room
+
+    def short(strip, room=room):
+        """How many holes are missing if all of these wires meet in this strip"""
+        here = frozenset([(bread.id, strip)])
+        inside = list(ends.values()).count(here)                            # they need no wire of their own any more
+        return max(0, len(uses.get(here, ())) - inside + 1 + len(ends) - inside - room[bread.id, strip])
+
+    level, root, net = c.level(n), c.nets.root(n), lambda strip: c.nets.root((bread.id, strip))
+    rails = (("tp", "bp") if level[0] else ("tn", "bn")) if level and "rails" in bread.type else ()      # a supply gets a rail
+    strips = [*rails, *("%d%s" % (i + 1, half) for half in "tb" for i in range(bread.type["columns"]))]
+    free = [s for s in strips if (bread.id, s) not in places and (net(s) == root or not c.net.get(net(s)))]
+    said = listed([text for *_, text in full[:4]])
+    if not free:
+        yield problem("wires.%d" % wires[0][0], "%s. %s has no free strip to share, so add another breadboard" % (said, bread.id), "warning")
+        return
+    strip = min(free, key=lambda s: (short(s), short(s, easy), net(s) != root))        # with enough room, then not in front of a USB socket, then one that this pin is wired to already
+    stay = fit - 1 if short(strip) else 0                                   # too many for one strip: those that have room stay
+    new = "%s:%s" % (bread.id, strip)
+    steps = ["%s to %s" % (start, end) for end in [*ends][:stay]] + ["%s to %s" % (start, new)] + ["%s to %s" % (new, end) for end in [*ends][stay:] if ends[end] != {(bread.id, strip)}]
+    yield problem("wires.%d" % wires[0][0], "%s. %s one wire from %s to %s and the others from there, such as %s"
+                  % (said, "Lead" if there else "Add a breadboard called bb. Lead", "each" if len(full) > 1 else "it", bread.id, ", ".join(steps)), "warning")
+
+
+def check(plan):
+    """What is wrong with a complete plan, as a circuit. Errors first."""
+    c = Circuit(plan)
+    found = [*plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, lamps, crowded) for p in rule(c)]
+    return sorted(found, key=lambda p: p["level"] == "warning")
+
+
+# ---- For the rest of Hardwire --------------------------------------------------------------
+
+def load(path):
+    """-> (what is in the file, or None; problems)"""
+    try:
+        with OPEN:
+            words = pathlib.Path(path).read_text(encoding="utf-8")
+        return json.loads(words), []
+    except FileNotFoundError:
+        return None, []
+    except (OSError, ValueError, RecursionError) as e:
+        return None, [problem("(whole file)", "can't be read: %s" % e)]
+
+
+def look(path):
+    """-> (what is in the file, the complete plan or None, problems). A mistake in the circuit leaves the plan usable, one in the file doesn't."""
+    data, found = load(path)
+    plan, found = (None, found) if data is None else complete(data)
+    return data, plan, check(plan) if plan else found
+
+
+def read(path):
+    """-> (the complete plan or None, problems)"""
+    return look(path)[1:]
+
+
+def parts(plan):
+    """-> {part id: what it is and where it is wired}, such as {oled: SSD1306 128x64, I2C 0x3C: SCL A5, SDA A4}"""
+    c, out = Circuit(plan), {}
+    for part in c.parts.values():
+        row, where = part.row, []
+        if part.kind in ("board", "breadboard", "small", "power"):
+            continue
+        for pin, role in part.roles.items():
+            n = c.board_pin((part.id, pin))
+            if n and role not in ("power", "ground"):
+                where.append("%s %s" % (pin, n[1]))
+        what = [" ".join(str(x) for x in (part.type.get("chip") or row.get("name") or part.type["name"], row.get("size"), row.get("color")) if x)]
+        what += ["%d pixels" % row["count"]] if "count" in row else []
+        what += ["I2C %s" % row["address"]] if "address" in row else []
+        out[part.id] = ", ".join(what) + (": " + ", ".join(where) if where else "")
+    return out
+
+
+SAME = {"screen": "display", "color": "colour", "epaper": "paper", "eink": "paper", "ink": "paper", "mic": "microphone", "enclosure": "case", "housing": "case"}
+
+
+def either(word):
+    """A pattern for a word that somebody looks for, for one of them if it means several, and for what the cards call it"""
+    one = word[:-1] if len(word) > 4 and word[-1] == "s" != word[-2] else word
+    return "(?:%s)" % "|".join(map(re.escape, dict.fromkeys((one, SAME.get(one.lower().replace("-", ""), one)))))
+
+
+def named(words):
+    """The types with all these words in their name, else in what their card says. If none has a word that begins like that, any part of a name will do: oled is not AMOLED,
+    but pixel is NeoPixel."""
+    names = {kind: " ".join([kind, t["name"], t.get("chip", "")]) for kind, t in TYPES.items()}
+    cards = {kind: " ".join(t.get("about", ())) for kind, t in TYPES.items()}
+    fits = lambda texts, start: [kind for kind, text in texts.items() if all(re.search(start + either(w), text, re.I) for w in words.split())]
+    return fits(names, r"\b") or fits(names, "") or fits(cards, r"\b")
+
+
+def listing():
+    """All parts except boards, by kind, for an agent that has to choose some"""
+    kinds = {}
+    for kind, t in TYPES.items():
+        kinds.setdefault(t["kind"], []).append("%s (%s)" % (kind, t["name"]))
+    return "\n".join(["The parts that the 3D view and the virtual boards know. Open some with part:<type>,<type>. For anything else take a module.",
+                      *("- %s: %s" % (kind, ", ".join(rows)) for kind, rows in kinds.items() if kind != "board")])
+
+
+def explain(kinds):
+    """What an agent needs to know before it uses these types. A word such as knob stands for all types that have it in their name, but if
+    these are many, they come without details. Without any: which there are, and what a part, a wire and the case look like."""
+    types, unknown = {}, []
+    for word in kinds:
+        fits = [word] if word in TYPES else named(word)
+        types.update({kind: card(kind) if len(fits) < 5 else TYPES[kind]["name"] for kind in fits if kind not in types})
+        unknown += [] if fits else [word]
+    other = "%s: not in the catalogue. Take a module for it, with its name and its pins. What its outputs give can be set by hand on a virtual board" % listed(unknown) if unknown else None
+    if unknown and not types:
+        raise Refused("invalid_arguments", other, problems=[problem("about", "names no known part", accepted=list(TYPES))])
+    if kinds:
+        return {"types": types, **({"unknown": other} if unknown else {})}
+    defs = SCHEMA["$defs"]
+    case = SCHEMA["properties"]["enclosure"]
+    return {"types": {kind: t["name"] for kind, t in TYPES.items()}, "part": fields(EVERY), "wire": "%s from and to: %s" % (defs["wire"]["description"], defs["end"]["description"]),
+            "enclosure": {"about": case["description"], **{k: v["description"] for k, v in case["properties"].items()}}}
+
+
+def fields(names):
+    return {k: v["description"] for k, v in SCHEMA["$defs"]["part"]["properties"].items() if k in names and "description" in v}
+
+
+def card(kind):
+    t = TYPES[kind]
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "holes", "settings", "takes", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if k in t}}
+    if t.get("own"):
+        pin = SCHEMA["$defs"]["own_pin"]
+        return {**out, **fields(OWN), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}
+    if "columns" in t:
+        out["pins"] = "%d columns: 1t is the upper half of column 1, 1b the lower one. bb:1t is any free hole there, bb:1t.a the first" % t["columns"]
+        out["pins"] += ". tp and tn are the upper rails, bp and bn the lower ones" * ("rails" in t)
+        return out
+    roles = Part({"id": "x", "type": kind, **{k: v[0] for k, v in t.get("settings", {}).items() if isinstance(v, list)}}, 0).roles
+    if t["kind"] == "board":
+        by_role = collections.defaultdict(list)
+        for pin, role in roles.items():
+            by_role[role].append(pin)
+        return {**out, "pins": {role: " ".join(pins) for role, pins in by_role.items()}}
+    return {**out, "pins": {pin: role + (": " + t["notes"][pin] if pin in t.get("notes", ()) else "") for pin, role in roles.items()}}
+
+
+def text(plan):
+    """The file: one line for each part and each wire, without the settings that have their default value"""
+    rows = []
+    for row in plan["parts"]:
+        settings = TYPES[row["type"]].get("settings", {})
+        rows.append({k: v for k, v in row.items() if k not in settings or v != (settings[k][0] if isinstance(settings[k], list) else settings[k].get("default"))})
+    head = ["  %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False)) for k, v in plan.items() if k not in ("parts", "wires")]
+    lists = ["  %s: [%s]" % (json.dumps(k), ",".join("\n    " + json.dumps(x, ensure_ascii=False) for x in v) + "\n  " * bool(v)) for k, v in (("parts", rows), ("wires", plan["wires"]))]
+    return "{\n%s\n}\n" % ",\n".join(head + lists)
+
+
+def change(data, remove, add):
+    """-> (the plan without what is in remove and with what is in add, {its fields: where they are in add}). A part that is there
+    already is replaced."""
+    parts, wires = list(data["parts"]), list(data["wires"])
+    ids = [p["id"] for p in parts] + ["%s-%s" % (w["from"], w["to"]) for w in wires]
+    unknown = [problem("remove.%d" % i, "there is no part or wire called %s" % id, accepted=ids) for i, id in enumerate(remove) if id not in ids]
+    if unknown:
+        raise Refused("invalid_arguments", "Nothing was changed.", problems=unknown)
+    parts = [p for p in parts if p["id"] not in remove]
+    wires = [w for w in wires if "%s-%s" % (w["from"], w["to"]) not in remove and not {node(w["from"])[0], node(w["to"])[0]} & set(remove)]
+    fields = {"wires.%d" % (len(wires) + i): "add.wires.%d" % i for i in range(len(add.get("wires", [])))}
+    for i, new in enumerate(add.get("parts", [])):
+        at = next((i for i, p in enumerate(parts) if p["id"] == new.get("id")), len(parts))
+        parts[at:at + 1] = [new]
+        fields["parts.%d" % at] = "add.parts.%d" % i
+    return {**data, "parts": parts, "wires": wires + add.get("wires", [])}, fields
+
+
+def save(path, args):
+    """Change the file as the arguments say -> the new plan"""
+    data, found = load(path)
+    if "plan" in args:
+        data = args["plan"]
+    elif found:
+        raise Refused("invalid_arguments", "%s can't be read. Fix it, or send a whole plan." % path, problems=found)
+    data, sent = data or {"schema": SCHEMA["$id"], "parts": [], "wires": []}, {}
+    if args.get("remove") or args.get("add"):
+        data, found = complete(data)
+        if data is None:
+            raise Refused("invalid_arguments", "The plan has mistakes. Fix them first, or send a whole plan.", problems=found)
+        data, sent = change(data, args.get("remove", []), args.get("add", {}))
+    if "title" in args:
+        data = {**data, "title": args["title"]}
+    if "enclosure" in args:
+        case = {k: v for k, v in {**data.get("enclosure", {}), **args["enclosure"]}.items() if v is not None}
+        data = {**{k: v for k, v in data.items() if k != "enclosure"}, **({"enclosure": case} if case else {})}
+    plan, found = complete(data)
+    if plan is None:
+        for p in found:                             # name the fields as the caller sent them
+            p["field"] = re.sub(r"^\w+\.\d+", lambda m: sent.get(m[0], m[0]), p["field"])
+        raise Refused("invalid_arguments", "Nothing was changed, because the new plan has mistakes.", problems=found)
+    try:
+        with OPEN:
+            write_private(path, text(plan).encode())
+    except OSError as e:                            # a folder without the right to write, or another program that holds the file
+        raise Refused("not_possible", "Can't write %s: %s" % (path, e.strerror), 409)
+    return plan
+
+
+def wiring(call):
+    """The verb"""
+    if "about" in call.args:
+        return explain(call.args["about"])
+    if not call.folder:
+        raise Refused("no_folder", "The wiring plan is a file in a project folder. Open a chat first.")
+    path = pathlib.Path(call.folder) / FILE
+    if not call.args.keys() & {"plan", "add", "remove", "title", "enclosure"}:
+        data, plan, found = look(path)
+        return {"path": str(path), "wiring": json.loads(text(plan)) if plan else data, "problems": found}
+    with LOCK:
+        plan = save(path, call.args)
+    return {"path": str(path), "parts": parts(plan), "wires": len(plan["wires"]), "problems": check(plan)}
+
+
+def model(request):
+    """A 3D model that a plan names for one of its parts, or a file beside it that the model needs"""
+    folder, wanted = pathlib.Path(request.app.chat(request.query.get("session", "")).row["cwd"]).resolve(), request.query.get("path", "")
+    size = None
+    try:
+        path = folder if elsewhere(wanted) else (folder / wanted).resolve()
+        if path.suffix.lower() in MODELS and path.is_relative_to(folder) and path.is_file():
+            size = path.stat().st_size
+    except (OSError, RuntimeError, ValueError):     # too long for a name, a link to itself, a NUL in it
+        pass
+    if size is None:
+        raise Refused("not_found", "There is no 3D model %s in the folder of this chat." % wanted[:200], 404)
+    if size > LARGEST_MODEL:
+        raise Refused("too_large", "%s is larger than %d MB." % (wanted, LARGEST_MODEL / 1e6), 413)
+    return File(path, MODELS[path.suffix.lower()])
+
+
+VERBS = {"wiring": wiring}
+ROUTES = {"GET /api/wiring/file": model}

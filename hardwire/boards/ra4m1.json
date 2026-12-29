@@ -1,0 +1,26 @@
+{
+  "schema": "hardwire-board/1", "id": "ra4m1", "name": "Renesas RA4M1", "aliases": ["uno r4", "r7fa4m1ab"],
+  "vendor": "Renesas", "arch": "arm", "cpu": "1 Cortex-M4 core at 48 MHz", "flash_kb": 256, "ram_kb": 32,
+  "usb": [],
+  "image": {"format": "bin", "offset": "0x4000"},
+  "serial": {"bootloader": "touch1200"},
+  "build": {"arduino": {"fqbn": "arduino:renesas_uno:minima"}, "platformio": {"platform": "renesas-ra", "board": "uno_r4_minima"}},
+  "flash": [{"with": "arduino-cli"}],
+  "pins": {"LED": "13", "I2C SDA": "A4", "I2C SCL": "A5", "SPI MOSI": "11", "SPI MISO": "12", "SPI SCK": "13", "SPI CS": "10", "serial TX": "1", "serial RX": "0", "PWM": "3, 5, 6, 9, 10, 11", "analog out": "A0"},
+  "facts": ["5 V logic and the shape of the Uno, with 16 times its RAM. 14-bit analog inputs, a 12-bit analog output on A0, CAN."],
+  "traps": [
+    "A pin gives at most 8 mA, less than half of what the old Uno can.",
+    "Libraries that write to registers of the ATmega328P don't build here.",
+    "Serial is the USB port. Pins 0 and 1 are Serial1."
+  ],
+  "sources": ["https://docs.arduino.cc/hardware/uno-r4-minima/", "https://github.com/arduino/ArduinoCore-renesas"],
+  "boards": [
+    {"id": "uno-r4-minima", "name": "Arduino Uno R4 Minima", "aliases": ["r4 minima"], "usb": [{"id": "2341:0069", "is": "app"}, {"id": "2341:0369", "is": "bootloader"}]},
+    {
+      "id": "uno-r4-wifi", "name": "Arduino Uno R4 WiFi", "aliases": ["r4 wifi"], "usb": [{"id": "2341:1002", "is": "app"}, {"id": "2341:006d", "is": "app"}],
+      "build": {"arduino": {"fqbn": "arduino:renesas_uno:unor4wifi"}, "platformio": {"platform": "renesas-ra", "board": "uno_r4_wifi"}},
+      "facts": ["A 12x8 LED matrix, and an ESP32-S3 for Wi-Fi and Bluetooth."],
+      "traps": ["The Qwiic connector is the second I2C bus. Use Wire1 for it, and only 3.3 V parts."]
+    }
+  ]
+}

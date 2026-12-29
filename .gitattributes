@@ -1,0 +1,2 @@
+# The archive that install.sh downloads doesn't need the film for the README
+docs/hardwire.gif export-ignore

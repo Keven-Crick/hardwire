@@ -1,0 +1,307 @@
+{
+  "schema": "hardwire-board/1", "id": "esp32-s3", "name": "ESP32-S3", "aliases": ["esp32s3", "esp32-s3-wroom-1"],
+  "vendor": "Espressif", "arch": "xtensa", "cpu": "2 Xtensa LX7 cores at 240 MHz", "flash_kb": 4096, "ram_kb": 512,
+  "usb": [{"id": "303a:1001", "is": "app"}],
+  "image": {"format": "bin", "offset": "0x0", "esp_chip_id": 9},
+  "serial": {"reset": "rts", "bootloader": "rts-dtr"},
+  "build": {
+    "arduino": {"fqbn": "esp32:esp32:esp32s3", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"},
+    "platformio": {"platform": "espressif32", "board": "esp32-s3-devkitc-1"},
+    "esp-idf": {"target": "esp32s3"}
+  },
+  "flash": [{"with": "esptool", "chip": "esp32s3", "address": "0x0"}],
+  "debug": {"openocd": ["board/esp32s3-builtin.cfg"]},
+  "sim": {
+    "runner": "browser",
+    "parts": {
+      "oled": "SSD1306 128x64, I2C 0x3C: SDA GPIO8, SCL GPIO9",
+      "lcd": "LCD 16x2 with an I2C backpack at 0x27: SDA GPIO8, SCL GPIO9",
+      "tft": "ST7789 240x240, SPI: SCK GPIO12, MOSI GPIO11, CS GPIO10, DC GPIO14, RST tied high",
+      "clock": "TM1637 with 4 digits: CLK GPIO15, DIO GPIO16",
+      "ring": "16 WS2812 LEDs: data GPIO21",
+      "led": "LED at GPIO4",
+      "A": "button from GPIO5 to ground, needs a pull-up",
+      "B": "button from GPIO6 to ground, needs a pull-up",
+      "knob": "GPIO1, 0 V to 3.3 V; set takes 0 to 100 percent",
+      "temp": "TMP36 at GPIO2, 0.5 V plus 10 mV per °C; set takes °C",
+      "light": "the RGB LED on the board, a WS2812 at GPIO48",
+      "boot": "the BOOT button, from GPIO0 to ground"
+    }
+  },
+  "pins": {"I2C SDA": "8", "I2C SCL": "9", "SPI MOSI": "11", "SPI MISO": "13", "SPI SCK": "12", "SPI CS": "10", "serial TX": "43", "serial RX": "44", "USB": "19, 20", "boot button": "0"},
+  "facts": ["Wi-Fi 2.4 GHz, Bluetooth LE 5, USB of its own with a serial port and JTAG.", "3.3 V logic. No pin takes 5 V."],
+  "traps": [
+    "In Arduino code, Wire takes at most 128 bytes per transmission and drops the rest without an error. Send a screen in smaller pieces.",
+    "GPIO26 to 32 belong to the flash and the PSRAM. On modules with octal PSRAM (names ending in R8 or R16) GPIO33 to 37 are taken too.",
+    "GPIO0, 3, 45 and 46 are read when the chip starts. Parts that pull on them can stop it from starting.",
+    "GPIO19 and 20 are the USB port. A program that uses them as pins cuts the connection.",
+    "ADC2 (GPIO11 to 20) doesn't work well while Wi-Fi is on. Use GPIO1 to 10.",
+    "In an Arduino sketch for the general ESP32-S3, Serial prints to GPIO43 and 44. To print over the chip's own USB port, use HWCDCSerial instead of Serial.",
+    "ESP32Servo moves nothing on a virtual S3 with version 3 of Arduino's ESP32 core: it then needs the unit MCPWM, which is missing there. With version 4 it works. ledcAttach(pin, 50, 14) and ledcWrite move a servo with both, on a virtual and on a real one."
+  ],
+  "sources": ["https://documentation.espressif.com/esp32-s3_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32", "https://github.com/espressif/usb-pids"],
+  "boards": [
+    {
+      "id": "esp32-s3-devkitc-1", "name": "ESP32-S3-DevKitC-1", "aliases": ["esp32-s3 devkit"], "flash_kb": 8192,
+      "usb": [{"id": "303a:1001", "is": "app"}, {"id": "10c4:ea60", "is": "bridge"}],
+      "pins": {"RGB LED": "48"},
+      "facts": ["Two USB connectors: UART goes through a CP2102, USB goes straight to the chip. Both can flash."],
+      "traps": [
+        "In an Arduino sketch, Serial prints to the connector UART. To print to the connector USB, use HWCDCSerial instead of Serial.",
+        "On version 1.1 of the board the RGB LED is on GPIO38, not 48."
+      ]
+    },
+    {
+      "id": "m5stack-cores3", "name": "M5Stack CoreS3", "aliases": ["cores3", "m5cores3"], "flash_kb": 16384, "psram_kb": 8192,
+      "usb": [{"id": "303a:8119", "is": "app"}, {"id": "303a:811a", "is": "app"}, {"id": "303a:811b", "is": "bootloader"}, {"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:m5stack_cores3", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "m5stack-cores3"}},
+      "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 320x240, with its touch panel"}},
+      "screen": {"driver": "ILI9342C", "w": 320, "h": 240, "bus": "spi", "touch": "FT6336U"},
+      "pins": {"I2C SDA": "12", "I2C SCL": "11", "port A SDA": "2", "port A SCL": "1", "port B": "8, 9", "port C": "17, 18", "SPI MOSI": "37", "SPI MISO": "35", "SPI SCK": "36", "SPI CS": "4 (SD card)", "screen CS": "3", "screen DC": "35"},
+      "facts": ["Touch screen, camera, two microphones, speaker, motion sensor, SD slot, battery.", "In an Arduino sketch for this board, Serial is the USB port."],
+      "traps": [
+        "The power and the reset of the screen go through two chips on I2C (AXP2101, AW9523B). Without the library M5Unified, which sets them up, the screen stays dark.",
+        "GPIO35 is both the DC pin of the screen and the MISO pin of the SD card. M5Unified takes care of that too.",
+        "The virtual one has the screen and its touch panel. Sound, camera, motion sensor and SD slot are missing: nothing answers there, which is no fault of the program."
+      ],
+      "sources": ["https://docs.m5stack.com/en/core/CoreS3"]
+    },
+    {
+      "id": "lilygo-t-display-s3", "name": "LilyGO T-Display-S3", "aliases": ["t-display-s3", "tdisplay s3"], "flash_kb": 16384, "psram_kb": 8192,
+      "usb": [{"id": "303a:813e", "is": "app"}, {"id": "303a:813f", "is": "app"}, {"id": "303a:8140", "is": "bootloader"}, {"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:lilygo_t_display_s3", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "lilygo-t-display-s3"}},
+      "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 170x320, with its touch panel", "left": "the button at GPIO0", "right": "the button at GPIO14"}},
+      "screen": {"driver": "ST7789", "w": 320, "h": 170, "bus": "parallel8"},
+      "pins": {"screen power": "15", "backlight": "38", "screen D0 to D7": "39, 40, 41, 42, 45, 46, 47, 48", "screen WR": "8", "screen RD": "9", "screen DC": "7", "screen CS": "6", "screen reset": "5", "left button": "0", "right button": "14", "battery voltage": "4", "I2C SDA": "18", "I2C SCL": "17"},
+      "facts": ["Some versions have a touch panel on the same I2C pins, with interrupt on GPIO16 and reset on GPIO21.", "In an Arduino sketch for this board, Serial is the USB port."],
+      "traps": ["Set GPIO15 high first. On battery the screen has no power without it.", "The screen has an 8-bit bus, not SPI. Most example code for ST7789 screens doesn't fit.",
+        "The screen shows columns 35 to 204 of its driver. In Arduino_GFX: Arduino_ST7789(bus, 5, 0, true, 170, 320, 35, 0, 35, 0).",
+        "GPIO4 shows half of the battery's voltage, but only while USB is unplugged."],
+      "sources": ["https://github.com/Xinyuan-LilyGO/T-Display-S3"]
+    },
+    {
+      "id": "xiao-esp32-s3", "name": "Seeed XIAO ESP32-S3", "aliases": ["xiao s3"], "flash_kb": 8192, "psram_kb": 8192,
+      "usb": [{"id": "2886:0056", "is": "app"}, {"id": "2886:8056", "is": "app"}, {"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:XIAO_ESP32S3:PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "seeed_xiao_esp32s3"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "tft": "ST7789 240x240, SPI: SCK D8, MOSI D10, CS D3, DC D6, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA D4, SCL D5",
+          "lcd": "LCD 16x2 with an I2C backpack at 0x27: SDA D4, SCL D5",
+          "ring": "16 WS2812 LEDs: data D7",
+          "A": "button from D2 to ground, needs a pull-up",
+          "B": "button from D0 to ground, needs a pull-up",
+          "knob": "D1, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "light": "the yellow LED on the board at GPIO21, on when low",
+          "boot": "the BOOT button, from GPIO0 to ground"
+        }
+      },
+      "pins": {"LED": "21", "I2C SDA": "5", "I2C SCL": "6", "SPI MOSI": "9", "SPI MISO": "8", "SPI SCK": "7", "SPI CS": "44"},
+      "facts": ["In an Arduino sketch for this board, Serial is the USB port."],
+      "traps": [
+        "The LED is on when GPIO21 is low.", "The names printed on the board (D0 to D10) are not GPIO numbers. In Arduino code write D4, not 4.",
+        "The board has no antenna of its own. Without the small one that comes with it, Wi-Fi and Bluetooth hardly work.",
+        "The Sense version has a second board on top: camera (in example code choose CAMERA_MODEL_XIAO_ESP32S3), PDM microphone (clock 42, data 41) and SD slot (CS 21, the pin of the LED, and the SPI pins D8 to D10)."
+      ],
+      "sources": ["https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/", "https://wiki.seeedstudio.com/xiao_esp32s3_sense_mic/", "https://wiki.seeedstudio.com/xiao_esp32s3_sense_filesystem/"]
+    },
+    {
+      "id": "waveshare-s3-amoled-1-8", "name": "Waveshare ESP32-S3-Touch-AMOLED-1.8", "aliases": ["esp32-s3-touch-amoled-1.8", "s3 amoled 1.8", "waveshare amoled 1.8"], "flash_kb": 16384, "psram_kb": 8192,
+      "usb": [{"id": "303a:1001", "is": "app"}, {"id": "303a:8255", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 368x448, with its touch panel", "boot": "the BOOT button, from GPIO0 to ground"}},
+      "screen": {"driver": "CO5300", "w": 368, "h": 448, "bus": "qspi", "touch": "CST820"},
+      "pins": {
+        "screen D0 to D3": "4, 5, 6, 7", "screen SCK": "11", "screen CS": "12", "screen TE": "13", "touch interrupt": "21", "I2C SDA": "15", "I2C SCL": "14", "SPI MOSI": "1 (SD card)", "SPI MISO": "3 (SD card)", "SPI SCK": "2 (SD card)",
+        "SPI CS": "pin 7 of the expander (SD card)", "audio MCLK": "16", "audio BCLK": "9", "audio LRCK": "45", "audio to the speaker": "8", "audio from the microphone": "10", "loudspeaker on": "46", "free on small pads": "17, 18, 38 to 42"
+      },
+      "facts": [
+        "In a case, with battery charger (AXP2101), motion sensor (QMI8658), clock (PCF85063), microphone and loudspeaker (ES8311) and SD slot. In an Arduino sketch for this board, Serial is the USB port.",
+        "Two versions. The one sold since May 2026 has the screen driver CO5300 and the touch chip CST820 at 0x15. The one before has SH8601 and FT3168 at 0x38. A scan of the I2C bus tells which one it is."
+      ],
+      "traps": [
+        "The screen only keeps whole blocks of 2x2 pixels at even columns and rows. Thin lines and small text without a background don't appear. Draw into an Arduino_Canvas and call flush(), or with LVGL round each area to even coordinates.",
+        "Screen and touch chip are on after power-on. To reset them later, set pins 0, 1 and 2 of the TCA9554 expander (I2C address 0x20) low for 20 ms and then high: reset of the screen, its power, reset of the touch chip.",
+        "Write Wire.begin(15, 14). Arduino's own entry for this board has SDA and SCL the wrong way round.",
+        "With the CO5300 the picture starts at column 16. In Arduino_GFX: Arduino_CO5300(bus, GFX_NOT_DEFINED, 0, 368, 448, 16, 0, 0, 0). With the SH8601 it starts at 0.",
+        "There is no backlight pin. The brightness is a command to the screen (0x51). In Arduino_GFX that is setBrightness(0 to 255), which only the classes of such displays have: declare the pointer as Arduino_OLED *, not as Arduino_GFX *.",
+        "The virtual one has the screen, its touch chip and the BOOT button. Sound chip, motion sensor, clock and SD slot are missing: nothing answers at their addresses there, which is no fault of the program."
+      ],
+      "sources": ["https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.8", "https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.8/ESP32-S3-Touch-AMOLED-1.8.pdf", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.8"]
+    },
+    {
+      "id": "m5stack-sticks3", "name": "M5Stack StickS3", "aliases": ["sticks3", "m5sticks3", "m5stick s3"], "flash_kb": 8192, "psram_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PartitionScheme=default_8MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": null,
+      "screen": {"driver": "ST7789", "w": 135, "h": 240, "bus": "spi"},
+      "pins": {
+        "front button": "11", "side button": "12", "port SDA": "9", "port SCL": "10", "I2C SDA": "47", "I2C SCL": "48", "SPI MOSI": "39 (screen)", "SPI SCK": "40 (screen)", "SPI MISO": "none", "SPI CS": "41 (screen)", "screen DC": "45", "screen reset": "21",
+        "backlight": "38", "infrared out": "46", "infrared in": "42", "audio MCLK": "18", "audio BCLK": "17", "audio LRCK": "15", "audio to the speaker": "14", "audio from the microphone": "16", "free on the 16-pin socket": "1 to 8, 43, 44"
+      },
+      "facts": ["Screen, two buttons, motion sensor (BMI270), microphone and loudspeaker (ES8311), infrared, battery. In an Arduino sketch for this board, Serial is the USB port."],
+      "traps": [
+        "Use the library M5Unified. The screen gets its power through the chip M5PM1 (I2C address 0x6E, its pin 2). M5.begin() switches it on; without that the screen stays dark.",
+        "M5.begin() also puts 5 V on the red wire of the port. Before you feed 5 V in there, call M5.Power.setExtOutput(false).",
+        "Infrared can only be received with the RMT, not by reading the pin, and only while the loudspeaker is off.",
+        "If flashing doesn't start: hold the power button on the side until the green LED inside blinks, then let go."
+      ],
+      "sources": ["https://docs.m5stack.com/en/core/StickS3", "https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1207/K150_Stick_S3_PRJ_V0.6_20251111_2025_11_17_16_10_24.pdf", "https://github.com/m5stack/M5Unified", "https://github.com/m5stack/M5GFX"]
+    },
+    {
+      "id": "nano-esp32", "name": "Arduino Nano ESP32", "aliases": ["abx00083", "abx00092"], "flash_kb": 16384, "psram_kb": 8192,
+      "usb": [{"id": "2341:0070", "is": "app"}, {"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:nano_nora:USBMode=hwcdc", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "arduino_nano_esp32"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "tft": "ST7789 240x240, SPI: SCK D13, MOSI D11, CS D10, DC D9, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA A4, SCL A5",
+          "lcd": "LCD 16x2 with an I2C backpack at 0x27: SDA A4, SCL A5",
+          "ring": "16 WS2812 LEDs: data D6",
+          "A": "button from D2 to ground, needs a pull-up",
+          "B": "button from D3 to ground, needs a pull-up",
+          "knob": "A0, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "lamp": "the LED on the board at D13",
+          "light": "the RGB LED on the board, on when low: LED_RED, LED_GREEN, LED_BLUE"
+        }
+      },
+      "pins": {
+        "LED": "D13", "RGB LED": "LED_RED, LED_GREEN, LED_BLUE", "I2C SDA": "A4", "I2C SCL": "A5", "SPI MOSI": "D11", "SPI MISO": "D12", "SPI SCK": "D13", "SPI CS": "D10", "serial TX": "D1", "serial RX": "D0",
+        "analog in": "A0 to A7", "USB": "not brought out", "boot button": "none, see B1 below"
+      },
+      "facts": [
+        "On the chip, D0 to D13 are GPIO44, 43, 5, 6, 7, 8, 9, 10, 17, 18, 21, 38, 47 and 48, and A0 to A7 are GPIO1, 2, 3, 4, 11, 12, 13 and 14.",
+        "In an Arduino sketch for this board, Serial is the USB port, and D0 and D1 are Serial0."
+      ],
+      "traps": [
+        "In Arduino code a plain number is the one printed on the board, not a GPIO number: 2 is D2, so GPIO5. Code that talks to the chip directly needs digitalPinToGPIONumber(D2).",
+        "It has the shape of a 5 V Nano, but its pins take only 3.3 V. VBUS has 5 V only while USB is plugged in. VIN takes 6 to 18 V.",
+        "The colours of the RGB LED are on when their pin is low. The LED on D13 is on when it is high, and shares its pin with the SPI clock.",
+        "The library Adafruit_NeoPixel doesn't link here (undefined reference to digitalPinToGPIONumber). It does with the build option PinNumbers=byGPIONumber, but then every plain number in the code is a GPIO number.",
+        "The first time, connect B1 to GND and press reset before you flash, because the program it comes with doesn't let esptool in. After that, Arduino's own IDE needs two quick presses on reset."
+      ],
+      "sources": ["https://docs.arduino.cc/hardware/nano-esp32/", "https://docs.arduino.cc/tutorials/nano-esp32/cheat-sheet/", "https://docs.arduino.cc/resources/datasheets/ABX00083-datasheet.pdf"]
+    },
+    {
+      "id": "waveshare-s3-zero", "name": "Waveshare ESP32-S3-Zero", "aliases": ["esp32-s3-zero", "s3 zero"], "psram_kb": 2048, "usb": [{"id": "303a:822b", "is": "app"}, {"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:waveshare_esp32_s3_zero:PSRAM=enabled", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "waveshare_esp32_s3_zero"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "tft": "ST7789 240x240, SPI: SCK GPIO12, MOSI GPIO11, CS GPIO10, DC GPIO6, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA GPIO8, SCL GPIO9",
+          "lcd": "LCD 16x2 with an I2C backpack at 0x27: SDA GPIO8, SCL GPIO9",
+          "ring": "16 WS2812 LEDs: data GPIO7",
+          "A": "button from GPIO4 to ground, needs a pull-up",
+          "B": "button from GPIO5 to ground, needs a pull-up",
+          "knob": "GPIO1, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "light": "the RGB LED on the board, a WS2812 at GPIO21 that takes red first",
+          "boot": "the BOOT button, from GPIO0 to ground"
+        }
+      },
+      "pins": {"RGB LED": "21", "USB": "19, 20 (not brought out)"},
+      "facts": ["In an Arduino sketch for this board, Serial is the USB port.", "There is also a version N8R8 with 8 MB of flash and 8 MB of PSRAM."],
+      "traps": [
+        "Arduino's setup for this board has no pins for Wire, and for SPI pins that aren't brought out. Write Wire.begin(8, 9) and SPI.begin(12, 13, 11, 10).",
+        "The RGB LED takes red first: NEO_RGB in Adafruit_NeoPixel, RGB in FastLED. rgbLedWrite(21, r, g, b) has it right already.",
+        "In the Arduino core the names of one setting are swapped for this board: CDCOnBoot=default prints over USB, CDCOnBoot=cdc doesn't.",
+        "If flashing doesn't start, hold BOOT while you plug it in. The pin 5V takes 3.7 to 6 V when there is no USB."
+      ],
+      "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Zero", "https://docs.waveshare.com/ESP32-S3-Zero"]
+    },
+    {
+      "id": "m5stack-atoms3", "name": "M5Stack AtomS3", "aliases": ["atoms3", "m5atoms3", "atom s3"], "flash_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:m5stack_atoms3:PartitionScheme=default_8MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "m5stack-atoms3"}},
+      "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 128x128", "button": "the button under the display, from GPIO41 to ground"}},
+      "screen": {"driver": "GC9107", "w": 128, "h": 128, "bus": "spi"},
+      "pins": {
+        "button": "41", "port SDA": "2", "port SCL": "1", "I2C SDA": "38", "I2C SCL": "39", "SPI MOSI": "21 (screen)", "SPI SCK": "17 (screen)", "SPI MISO": "none", "SPI CS": "15 (screen)", "screen DC": "33", "screen reset": "34", "backlight": "16",
+        "free on the back": "5, 6, 7, 8, 38, 39"
+      },
+      "facts": ["The screen is also the button. Motion sensor (MPU6886 at 0x68), a port for cables, and pins on the back. In an Arduino sketch for this board, Serial is the USB port."],
+      "traps": [
+        "Wire.begin() takes GPIO38 and 39, the bus of the motion sensor and of the pins on the back. A part on the port needs Wire.begin(2, 1).",
+        "If flashing doesn't start, hold the reset button until the green LED inside lights up, then let go.",
+        "Use the library M5Unified. The AtomS3 is sold with two different screens (GC9107 and ST7735S), and it recognises which one the board has. In other libraries the numbers for one give wrong colours and a shifted picture on the other.",
+        "The AtomS3R looks the same, but its screen has other pins and its backlight hangs on I2C. The AtomS3 Lite has an RGB LED on GPIO35 instead of a screen.",
+        "The virtual one has no motion sensor: nothing answers at 0x68 there."
+      ],
+      "sources": ["https://docs.m5stack.com/en/core/AtomS3", "https://github.com/m5stack/M5GFX"]
+    },
+    {
+      "id": "m5stack-cardputer", "name": "M5Stack Cardputer", "aliases": ["cardputer", "m5cardputer"], "flash_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:m5stack_cardputer:FlashSize=8M,PartitionScheme=default_8MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "m5stack-stamps3"}},
+      "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 240x135", "light": "the RGB LED inside, a WS2812 at GPIO21", "g0": "the button G0, from GPIO0 to ground"}},
+      "screen": {"driver": "ST7789", "w": 240, "h": 135, "bus": "spi"},
+      "pins": {
+        "button G0": "0", "keyboard, picks the row": "8, 9, 11", "keyboard, reads": "13, 15, 3, 4, 5, 6, 7", "port SDA": "2", "port SCL": "1", "I2C SDA": "2 (port)", "I2C SCL": "1 (port)", "SPI MOSI": "14 (SD card)", "SPI MISO": "39 (SD card)", "SPI SCK": "40 (SD card)",
+        "SPI CS": "12 (SD card)", "screen MOSI": "35", "screen SCK": "36", "screen CS": "37", "screen DC": "34", "screen reset": "33", "backlight": "38", "loudspeaker": "41, 42, 43", "microphone": "43, 46", "infrared out": "44", "battery voltage": "10", "RGB LED": "21"
+      },
+      "facts": ["56 keys, screen, SD slot, loudspeaker (NS4168), microphone (SPM1423), infrared, battery. In an Arduino sketch for this board, Serial is the USB port."],
+      "traps": [
+        "Use the library M5Cardputer. The keys are a matrix behind a 74HC138, not a pin each.",
+        "Wire.begin() without pins takes GPIO13 and 15, which belong to the keyboard. For the port write Wire.begin(2, 1).",
+        "The loudspeaker and the microphone share GPIO43, so only one of them works at a time.",
+        "If flashing doesn't start: switch on the side to OFF, hold G0 while you plug it in. The battery charges only with the switch on ON.",
+        "The Cardputer-Adv is another board: its keyboard chip (TCA8418) and its audio chip (ES8311) are on I2C, GPIO8 and 9.",
+        "The virtual Cardputer has no keyboard, so programs that wait for a key go on waiting there."
+      ],
+      "sources": ["https://docs.m5stack.com/en/core/Cardputer", "https://docs.m5stack.com/en/core/Cardputer-Adv", "https://github.com/m5stack/M5Cardputer"]
+    },
+    {
+      "id": "heltec-lora32-v3", "name": "Heltec WiFi LoRa 32 V3", "aliases": ["heltec v3", "heltec lora 32 v3", "heltec wifi lora 32", "htit-wb32la"], "flash_kb": 8192, "usb": [{"id": "10c4:ea60", "is": "bridge"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:heltec_wifi_lora_32_V3", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "heltec_wifi_lora_32_V3"}},
+      "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 128x64, dark until GPIO36 is low", "lamp": "the white LED on the board at GPIO35", "boot": "the button PRG, from GPIO0 to ground"}},
+      "screen": {"driver": "SSD1306", "w": 128, "h": 64, "bus": "i2c"},
+      "pins": {
+        "LED": "35", "button": "0", "screen SDA": "17", "screen SCL": "18", "screen reset": "21", "power for the screen (on when low)": "36", "I2C SDA": "41", "I2C SCL": "42", "SPI MOSI": "10 (LoRa)", "SPI MISO": "11 (LoRa)", "SPI SCK": "9 (LoRa)", "SPI CS": "8 (LoRa)",
+        "LoRa reset": "12", "LoRa busy": "13", "LoRa DIO1": "14", "battery voltage": "1", "measure the battery": "37"
+      },
+      "facts": ["LoRa radio (SX1262), screen, battery charger. Its USB connector goes through a CP2102, so Serial prints there."],
+      "traps": [
+        "Connect the antenna before the radio sends. Without it the radio can break.",
+        "The screen stays dark until GPIO36 is low. Then set GPIO21 low for 20 ms and high again, and start its bus with Wire.begin(17, 18). Its address is 0x3C.",
+        "In RadioLib: SX1262 radio = new Module(8, 14, 12, 13). Before begin(), radio.tcxoVoltage = RadioLibTCXOVoltage_t::Voltage1V8; up to version 7 that voltage is an argument of begin(). After it, radio.setDio2AsRfSwitch(true).",
+        "GPIO1 shows the battery's voltage divided by 4.9, but only while GPIO37 switches it on. Whether that is low or high depends on the version: read GPIO37 as an input first, then set it the other way round.",
+        "The virtual one has no radio: in RadioLib, begin() gives -2 there after a few seconds."
+      ],
+      "sources": ["https://heltec.org/project/wifi-lora-32-v3/", "https://resource.heltec.cn/download/WiFi_LoRa_32_V3", "https://github.com/meshtastic/firmware/tree/master/variants/esp32s3/heltec_v3"]
+    },
+    {
+      "id": "feather-esp32-s3", "name": "Adafruit Feather ESP32-S3", "aliases": ["adafruit 5477", "feather s3"], "psram_kb": 2048,
+      "usb": [{"id": "239a:811b", "is": "app"}, {"id": "239a:811c", "is": "app"}, {"id": "239a:011b", "is": "bootloader"}, {"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:adafruit_feather_esp32s3:USBMode=hwcdc,UploadMode=default", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "adafruit_feather_esp32s3"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "tft": "ST7789 240x240 on the pins SCK and MOSI of the board, CS D10, DC D9, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C, on the pins SDA and SCL of the board",
+          "lcd": "LCD 16x2 with an I2C backpack at 0x27, on the same two pins",
+          "ring": "16 WS2812 LEDs: data D6",
+          "A": "button from D11 to ground, needs a pull-up",
+          "B": "button from D12 to ground, needs a pull-up",
+          "knob": "A0, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "lamp": "the red LED on the board at D13",
+          "light": "the RGB LED on the board, a WS2812 at GPIO33",
+          "boot": "the BOOT button, from GPIO0 to ground"
+        }
+      },
+      "pins": {
+        "LED": "13", "RGB LED": "33", "power for the RGB LED": "21", "I2C SDA": "3", "I2C SCL": "4", "power for the I2C connector": "7", "SPI MOSI": "35", "SPI MISO": "37", "SPI SCK": "36", "SPI CS": "any free pin", "serial TX": "39", "serial RX": "38",
+        "analog in": "A0 to A5 (18, 17, 16, 15, 14, 8)"
+      },
+      "facts": [
+        "Battery charger, RGB LED, and a connector for I2C parts (STEMMA QT). In an Arduino sketch for this board, Serial is the USB port.",
+        "A chip on I2C measures the battery: a MAX17048 at 0x36, on boards from before February 2023 an LC709203F at 0x0B."
+      ],
+      "traps": [
+        "The RGB LED needs GPIO21 high, and the I2C connector GPIO7 high. Arduino's setup for this board does both, an ESP-IDF program has to do it itself.",
+        "Two presses on reset start Adafruit's own boot loader, a drive for .uf2 files, which esptool can't talk to. If flashing doesn't start: hold BOOT, press reset, let go of BOOT.",
+        "The first flash with esptool replaces Adafruit's boot loader. Their guide has the file that brings it back.",
+        "There is also a version without PSRAM, with 8 MB of flash."
+      ],
+      "sources": ["https://learn.adafruit.com/adafruit-esp32-s3-feather"]
+    }
+  ]
+}

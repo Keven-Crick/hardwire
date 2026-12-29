@@ -1,0 +1,77 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Pocket Oscilloscope",
+  "parts": [
+    {
+      "id": "mcu",
+      "type": "pico2"
+    },
+    {
+      "id": "screen",
+      "type": "gc9a01",
+      "size": "240x240"
+    },
+    {
+      "id": "rate",
+      "type": "potentiometer"
+    },
+    {
+      "id": "bb",
+      "type": "breadboard"
+    }
+  ],
+  "wires": [
+    {
+      "from": "mcu:GP18",
+      "to": "screen:SCK"
+    },
+    {
+      "from": "mcu:GP19",
+      "to": "screen:MOSI"
+    },
+    {
+      "from": "mcu:GP20",
+      "to": "screen:DC"
+    },
+    {
+      "from": "mcu:GP17",
+      "to": "screen:CS"
+    },
+    {
+      "from": "mcu:GP21",
+      "to": "screen:RST"
+    },
+    {
+      "from": "bb:tp",
+      "to": "screen:BL"
+    },
+    {
+      "from": "bb:tp",
+      "to": "screen:VCC"
+    },
+    {
+      "from": "bb:tn",
+      "to": "screen:GND"
+    },
+    {
+      "from": "bb:tp",
+      "to": "rate:VCC"
+    },
+    {
+      "from": "bb:tn",
+      "to": "rate:GND"
+    },
+    {
+      "from": "mcu:GP26",
+      "to": "rate:OUT"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "bb:tn"
+    },
+    {
+      "from": "mcu:3V3",
+      "to": "bb:tp"
+    }
+  ]
+}

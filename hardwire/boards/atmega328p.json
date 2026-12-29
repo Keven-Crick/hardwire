@@ -1,0 +1,64 @@
+{
+  "schema": "hardwire-board/1", "id": "atmega328p", "name": "ATmega328P", "aliases": ["atmega328", "avr"],
+  "vendor": "Microchip", "arch": "avr", "cpu": "1 AVR core, 8 bits, at 16 MHz", "flash_kb": 32, "ram_kb": 2,
+  "usb": [],
+  "image": {"format": "hex"},
+  "serial": {"reset": "dtr"},
+  "build": {"arduino": {"fqbn": "arduino:avr:uno"}, "platformio": {"platform": "atmelavr", "board": "uno"}},
+  "flash": [{"with": "avrdude", "chip": "m328p", "protocol": "arduino", "baud": 115200}],
+  "pins": {"LED": "13", "I2C SDA": "A4", "I2C SCL": "A5", "SPI MOSI": "11", "SPI MISO": "12", "SPI SCK": "13", "SPI CS": "10", "serial TX": "1", "serial RX": "0", "PWM": "3, 5, 6, 9, 10, 11", "analog in": "A0 to A5"},
+  "facts": ["5 V logic.", "6 PWM pins, 6 analog inputs with 10 bits, no analog output."],
+  "traps": [
+    "Wire takes at most 32 bytes per transmission, the control byte of a screen included, and drops the rest without an error. Send a screen in pieces of 16 bytes.",
+    "Only 2 KB of RAM. The buffer of a 128x64 screen takes half of it. Keep texts in flash with F(\"...\").",
+    "Pins 0 and 1 are the serial port to the computer. Parts connected there get in the way of flashing.",
+    "A pin should give at most 20 mA. Motors, relays and long LED strips need a transistor or their own supply.",
+    "Many new sensors and screens take only 3.3 V. Their signal lines need a level shifter."
+  ],
+  "sources": ["https://docs.arduino.cc/hardware/uno-rev3/", "https://github.com/arduino/ArduinoCore-avr"],
+  "boards": [
+    {
+      "id": "uno", "name": "Arduino Uno", "aliases": ["uno r3", "arduino uno r3"],
+      "usb": [{"id": "2341:0043", "is": "app"}, {"id": "2341:0001", "is": "app"}, {"id": "2a03:0043", "is": "app"}, {"id": "2341:0243", "is": "app"}, {"id": "2341:006a", "is": "app"}, {"id": "1a86:7523", "is": "bridge"}],
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA A4, SCL A5",
+          "tft": "ST7789 240x240, SPI: SCK 13, MOSI 11, CS 10, DC 8, RST 7",
+          "ring": "16 WS2812 LEDs: data 6",
+          "A": "button from pin 2 to ground, needs INPUT_PULLUP",
+          "B": "button from pin 3 to ground, needs INPUT_PULLUP",
+          "led": "LED on pin 9, lit when high",
+          "knob": "A0, 0 V to 5 V; set takes 0 to 100 percent",
+          "temp": "TMP36 on A1, 0.5 V plus 10 mV per degree C; set takes -40 to 125"
+        }
+      }
+    },
+    {
+      "id": "nano", "name": "Arduino Nano", "aliases": ["arduino nano v3"],
+      "usb": [{"id": "1a86:7523", "is": "bridge"}, {"id": "0403:6001", "is": "bridge"}],
+      "build": {"arduino": {"fqbn": "arduino:avr:nano:cpu=atmega328"}, "platformio": {"platform": "atmelavr", "board": "nanoatmega328new"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA A4, SCL A5",
+          "tft": "ST7789 240x240, SPI: SCK 13, MOSI 11, CS 10, DC 8, RST 7",
+          "ring": "16 WS2812 LEDs: data 6",
+          "A": "button from pin 2 to ground, needs INPUT_PULLUP",
+          "B": "button from pin 3 to ground, needs INPUT_PULLUP",
+          "led": "LED on pin 9, lit when high",
+          "knob": "A0, 0 V to 5 V; set takes 0 to 100 percent",
+          "temp": "TMP36 on A1, 0.5 V plus 10 mV per degree C; set takes -40 to 125"
+        }
+      },
+      "traps": ["A6 and A7 are analog inputs only.", "If flashing fails with \"not in sync\", the board has the old boot loader. Then it is the board nano-old."]
+    },
+    {
+      "id": "nano-old", "name": "Arduino Nano (old boot loader)", "usb": [{"id": "1a86:7523", "is": "bridge"}, {"id": "0403:6001", "is": "bridge"}],
+      "build": {"arduino": {"fqbn": "arduino:avr:nano:cpu=atmega328old"}, "platformio": {"platform": "atmelavr", "board": "nanoatmega328"}},
+      "flash": [{"with": "avrdude", "chip": "m328p", "protocol": "arduino", "baud": 57600}],
+      "facts": ["The same as the Nano, but its boot loader talks at 57600 baud. Common on cheap copies."],
+      "traps": ["A6 and A7 are analog inputs only."]
+    }
+  ]
+}

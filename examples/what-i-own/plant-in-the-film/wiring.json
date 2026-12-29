@@ -1,0 +1,24 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Sprout Scout",
+  "parts": [
+    {"id": "mcu", "type": "esp32-s3-devkitc-1"},
+    {"id": "bb", "type": "breadboard"},
+    {"id": "soil", "type": "soil-moisture"},
+    {"id": "oled", "type": "ssd1306"},
+    {"id": "cal", "type": "button"}
+  ],
+  "wires": [
+    {"from": "mcu:3V3", "to": "bb:tp"},
+    {"from": "mcu:GND", "to": "bb:tn"},
+    {"from": "bb:tp", "to": "soil:VCC"},
+    {"from": "bb:tp", "to": "oled:VCC"},
+    {"from": "bb:tn", "to": "soil:GND"},
+    {"from": "bb:tn", "to": "oled:GND"},
+    {"from": "bb:tn", "to": "cal:2"},
+    {"from": "mcu:GPIO1", "to": "soil:OUT"},
+    {"from": "mcu:GPIO8", "to": "oled:SDA"},
+    {"from": "mcu:GPIO9", "to": "oled:SCL"},
+    {"from": "mcu:GPIO5", "to": "cal:1"}
+  ]
+}

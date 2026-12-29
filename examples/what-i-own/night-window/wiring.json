@@ -1,0 +1,24 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Night Window",
+  "parts": [
+    {"id": "mcu", "type": "xiao-esp32-c3", "on": "bb:1b.g", "turn": 270},
+    {"id": "bb", "type": "breadboard"},
+    {"id": "oled", "type": "ssd1306"},
+    {"id": "knob", "type": "potentiometer", "on": "bb:9t.a"},
+    {"id": "mode", "type": "button", "on": "bb:15b.f", "turn": 270}
+  ],
+  "wires": [
+    {"from": "mcu:3V3", "to": "bb:tp"},
+    {"from": "mcu:GND", "to": "bb:tn"},
+    {"from": "bb:tp", "to": "oled:VCC"},
+    {"from": "bb:tn", "to": "oled:GND"},
+    {"from": "mcu:D4", "to": "oled:SDA"},
+    {"from": "mcu:D5", "to": "oled:SCL"},
+    {"from": "bb:tp", "to": "knob:VCC"},
+    {"from": "bb:tn", "to": "knob:GND"},
+    {"from": "mcu:D1", "to": "knob:OUT"},
+    {"from": "mcu:D3", "to": "mode:1"},
+    {"from": "bb:tn", "to": "mode:2"}
+  ]
+}

@@ -1,0 +1,909 @@
+/* The Virtual Screen: board, displays, lamps, controls, serial output. */
+
+.screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  container: screen / inline-size;
+}
+.space {
+  flex: 1;
+}
+
+.screen-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 12px;
+}
+.board-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: var(--hit);
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  font-weight: 600;
+
+  .icon {
+    color: var(--muted);
+  }
+  &:hover,
+  &[aria-expanded="true"] {
+    background: var(--lift-1);
+  }
+}
+.screen-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 20px 4px 12px;
+  color: var(--muted);
+  font-size: var(--fs-2);
+}
+.screen > .job {
+  flex: none;
+  padding: 4px 20px 10px;
+}
+.firmware {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: max(26px, var(--hit));
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  font-family: var(--mono);
+
+  small {
+    color: var(--dim);
+    font-size: var(--fs-1);
+    white-space: nowrap;
+  }
+  &:hover,
+  &[aria-expanded="true"] {
+    background: var(--lift-1);
+    color: var(--text);
+  }
+}
+.speed-note {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fault,
+.crash {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 12px 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--r-panel);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  font-size: var(--fs-3);
+
+  > .icon {
+    flex: none;
+    color: var(--red);
+  }
+  p,
+  > span {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.stage {
+  flex: 0 1 calc(var(--stage, 68%) - 76px);
+  min-height: 120px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* A board on USB or on the server has little to show, so what it prints gets the rest of the height. */
+.stage:has(> :is(.usb, .remote)) {
+  flex: 0 1 auto;
+}
+/* A display that is to be large gets all but a few lines. */
+.stage:has(> .one-large) {
+  flex: 1 1 0;
+
+  ~ .serial {
+    flex: 0 0 150px;
+  }
+}
+.stage:has(> :is(.usb, .remote, .one-large)) + .gutter {
+  display: none;
+}
+
+/* ---- Bench ---- */
+
+.bench {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(190px, 300px);
+  gap: 12px 32px;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding: 6px 20px 10px;
+}
+.bench-screens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 16px 20px;
+  min-width: 0;
+  min-height: 160px;
+}
+/* Only a display, and nothing that controls the program */
+.bench:has(> .bench-side:empty) {
+  grid-template-columns: minmax(0, 1fr);
+
+  .bench-side {
+    display: none;
+  }
+}
+.bench[data-screens="0"] {
+  grid-template-columns: minmax(190px, 340px);
+
+  .bench-screens {
+    display: none;
+  }
+}
+.bench-side {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.bench-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 12px;
+}
+.bench-board {
+  grid-column: 1 / -1;
+  min-width: 0;
+  text-align: center;
+}
+@container screen (max-width: 520px) {
+  .screen-head {
+    gap: 2px;
+    padding: 2px 4px 2px 8px;
+  }
+  .board-name {
+    padding: 0 4px;
+  }
+  .stage:has(> .one-large) ~ .serial {
+    display: none;
+  }
+  .bench,
+  .bench[data-screens="0"] {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 6px 14px 14px;
+  }
+  .bench-side {
+    flex-flow: row wrap;
+    justify-content: center;
+    gap: 16px 28px;
+  }
+  .bench-inputs {
+    width: 100%;
+  }
+}
+
+.bench figure {
+  margin: 0;
+}
+.bench figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: var(--fs-2);
+  line-height: 1.3;
+  text-align: center;
+
+  b {
+    font-weight: 500;
+  }
+  span {
+    color: var(--dim);
+    font: 400 var(--fs-1) var(--mono);
+  }
+}
+
+/* A display behind its glass */
+.glass {
+  padding: 7px;
+  border-radius: 8px;
+  background: #060607;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%);
+
+  canvas {
+    width: 100%;
+    height: auto;
+    border-radius: 2px;
+    background: #000;
+  }
+}
+.screen-part {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+
+  .glass {
+    max-width: 100%;
+  }
+  :is(b, span) {
+    white-space: nowrap;
+  }
+
+  .icon-button {
+    align-self: center;
+    margin: -8px -6px -8px 0;
+    color: var(--dim);
+  }
+  .icon-button:hover {
+    color: var(--text);
+  }
+}
+.picture {
+  position: relative;
+  line-height: 0;
+
+  &[data-touch] {
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+  }
+}
+/* An e-paper has a white rim, and it shows its background where nobody has drawn yet. It can be held in four ways */
+.paper {
+  .glass {
+    background: #cfcec6;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 22%);
+  }
+  .picture canvas {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    border-radius: 0;
+    background: rgb(222 221 211);
+    translate: -50% -50%;
+  }
+}
+/* Where a finger is on the glass, the user's or an agent's */
+.finger {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  margin: -13px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 22%);
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 70%),
+    0 0 0 1px rgb(0 0 0 / 40%);
+  pointer-events: none;
+}
+
+/* One display with all the room, and below it what controls the program */
+.bench.one-large {
+  grid-template-rows: minmax(0, 1fr) fit-content(45%);
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  min-height: 260px;
+
+  .bench-screens {
+    align-items: center;
+    align-self: stretch;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .bench-side {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 12px 32px;
+    max-height: 100%;
+    overflow: auto;
+  }
+  .bench-inputs {
+    flex: 1 1 200px;
+    max-width: 320px;
+  }
+  /* side by side, all that one sensor measures in a row */
+  .bench-inputs:has(.sensor-part) {
+    display: grid;
+    flex-basis: 100%;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 2px 20px;
+    max-width: 620px;
+  }
+  .sensor-part {
+    display: contents;
+  }
+  .sensor-part > :is(header, .loudness) {
+    grid-column: 1 / -1;
+  }
+  :is(.bench-board, .bench-note),
+  .screen-part:not(.large) {
+    display: none;
+  }
+}
+.remote {
+  display: grid;
+  min-height: 100%;
+  padding: 12px 20px;
+  place-items: center;
+}
+
+/* ---- Lamps ---- */
+
+.lamp-part {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.led {
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--led) calc(12% + 88% * var(--on, 0)), #101113);
+  box-shadow:
+    inset 0 2px 3px rgb(255 255 255 / 22%),
+    0 0 calc(22px * var(--on, 0)) calc(4px * var(--on, 0)) color-mix(in srgb, var(--led) 55%, transparent);
+}
+/* Its canvas reaches over the neighbours, so that the glow has room */
+.pixels {
+  max-width: 100%;
+  pointer-events: none;
+
+  canvas {
+    max-width: calc(100% + 34px);
+  }
+}
+.state-lamp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--r-control);
+  background: var(--lift-1);
+  color: var(--muted);
+  font-size: var(--fs-3);
+  font-variant-numeric: tabular-nums;
+
+  b {
+    display: block;
+    min-width: 54px;
+    font-weight: 600;
+    text-align: left;
+  }
+  &[data-on="1"] {
+    color: var(--text);
+  }
+  &[data-on="1"] .icon,
+  &[aria-pressed="true"] .icon {
+    color: var(--green);
+  }
+}
+
+/* ---- Controls ---- */
+
+/* A push button as it sits on a breadboard */
+.key {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  margin: auto;
+  border-radius: 10px;
+  background: #141518;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
+  place-items: center;
+  touch-action: none;
+  user-select: none;
+
+  i {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: linear-gradient(#3b3e45, #26282d);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 18%),
+      0 3px 5px rgb(0 0 0 / 60%);
+    font-size: var(--fs-3);
+    font-style: normal;
+    font-weight: 700;
+    place-items: center;
+    transition:
+      transform 60ms var(--ease),
+      box-shadow 60ms var(--ease);
+  }
+  &:hover i {
+    background: linear-gradient(#474a52, #2d3036);
+  }
+  &[aria-pressed="true"] i {
+    background: var(--accent);
+    box-shadow: inset 0 2px 4px rgb(0 0 0 / 35%);
+    color: #000;
+    transform: translateY(1px) scale(0.95);
+  }
+}
+.bench-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.slider-part {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: var(--fs-2);
+
+  small {
+    margin-left: 7px;
+    color: var(--dim);
+    font: 400 var(--fs-1) var(--mono);
+  }
+  output {
+    color: var(--text);
+    font-size: var(--fs-3);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  input {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 24px;
+  }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .slider-part input {
+    height: var(--hit);
+  }
+}
+/* How loud a sound is */
+.loudness {
+  display: block;
+  height: 3px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: linear-gradient(var(--green) 0 0) 0 / calc(100% * var(--level, 0)) 100% no-repeat var(--lift-2);
+}
+/* A sensor that measures several things */
+.sensor-part {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+
+  header {
+    color: var(--text);
+    font-size: var(--fs-2);
+    font-weight: 500;
+  }
+  .icon-button {
+    float: right;
+    margin: -5px -6px;
+  }
+  .icon-button[aria-pressed="true"] {
+    color: var(--green);
+  }
+  small {
+    margin-left: 7px;
+    color: var(--dim);
+    font: 400 var(--fs-1) var(--mono);
+  }
+}
+
+/* ---- Board with live pins ---- */
+
+.board-art {
+  width: 100%;
+  height: auto;
+  margin: auto;
+  overflow: visible;
+  font-family: var(--mono);
+
+  .pcb {
+    fill: #0b0c0d;
+    stroke: rgb(255 255 255 / 15%);
+  }
+  /* What each pin does right now. Green is high. Amber lies over that, as strong as --glow says: the pin changes faster than you can see. */
+  .trace {
+    --rest: #26292c;
+
+    fill: none;
+    stroke: color-mix(in srgb, color-mix(in srgb, var(--amber) 80%, #000) calc(100% * var(--glow, 0)), var(--rest));
+    stroke-width: 1.1;
+  }
+  .pad {
+    --face: #1b1d20;
+    --edge: #3d4147;
+
+    fill: color-mix(in srgb, var(--amber) calc(100% * var(--glow, 0)), var(--face));
+    stroke: color-mix(in srgb, var(--amber) calc(100% * var(--glow, 0)), var(--edge));
+  }
+  .halo {
+    opacity: calc(0.5 * var(--glow, 0));
+    stroke: none;
+    pointer-events: none;
+  }
+  .pad.power {
+    --face: #101113;
+    --edge: #25272b;
+  }
+  .pad[data-state="high"] {
+    --face: var(--green);
+    --edge: var(--green);
+  }
+  .pad[data-state="low"] {
+    --edge: color-mix(in srgb, var(--green) 60%, #3d4147);
+  }
+  .pad[data-state="pulled"] {
+    --face: #3d4147;
+    --edge: #6a7079;
+  }
+  .pad:is([data-state="bus"], [data-state="analog"]) {
+    --edge: var(--muted);
+  }
+  .trace[data-state="high"] {
+    --rest: color-mix(in srgb, var(--green) 70%, #000);
+  }
+  .trace:is([data-state="low"], [data-state="bus"], [data-state="analog"], [data-state="pulled"]) {
+    --rest: #3f444a;
+  }
+  .pads text {
+    fill: var(--muted);
+    font-size: 6.6px;
+  }
+  .part {
+    fill: #212327;
+    stroke: #34373c;
+    stroke-width: 0.6;
+  }
+  .cap {
+    fill: #3b3f45;
+  }
+  .hole {
+    fill: #000;
+    stroke: #3a3d42;
+    stroke-width: 1.6;
+  }
+  .hole.small {
+    stroke-width: 1;
+  }
+  .chip {
+    fill: #17181b;
+    stroke: #3a3d43;
+    stroke-width: 0.8;
+  }
+  .chip-dot {
+    fill: #3a3d43;
+  }
+  .chip-name {
+    fill: #9aa0a9;
+    font-size: 7px;
+  }
+  .print {
+    fill: #7d848f;
+    font-family: var(--sans);
+    font-weight: 600;
+  }
+  .light {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.pin-note {
+  min-height: 17px;
+  margin-top: 6px;
+  color: var(--dim);
+  font-size: var(--fs-2);
+  font-variant-numeric: tabular-nums;
+
+  b {
+    color: var(--text);
+    font-family: var(--mono);
+  }
+}
+
+.bench-note {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 8px;
+  max-width: 60ch;
+  margin: 0 auto;
+  color: var(--muted);
+  font-size: var(--fs-2);
+  line-height: 1.45;
+
+  .icon {
+    flex: none;
+    margin-top: 1px;
+  }
+}
+
+/* ---- Serial ---- */
+
+.serial {
+  display: flex;
+  flex: 1 1 140px;
+  flex-direction: column;
+  min-height: 130px;
+  border-top: 1px solid var(--line);
+
+  > header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px 4px 12px;
+  }
+}
+.serial-status,
+.port {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.speed {
+  min-height: var(--hit);
+  padding: 0 6px;
+}
+/* The speed and Connect get a row of their own */
+@container screen (max-width: 520px) {
+  .serial > header {
+    flex-wrap: wrap;
+  }
+  .serial-status:has(.port) {
+    flex-basis: 100%;
+    order: 1;
+  }
+}
+.serial-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.serial-rows {
+  position: absolute;
+  inset: 0;
+  padding: 2px 12px 8px;
+  overflow: auto;
+  outline-offset: -2px;
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+
+  div {
+    color: var(--prose);
+  }
+  .sent {
+    color: var(--muted);
+  }
+  .sent::before {
+    content: "> ";
+  }
+  .bad {
+    color: var(--red);
+  }
+}
+.ansi-1 {
+  color: var(--red);
+}
+.ansi-2 {
+  color: var(--green);
+}
+.ansi-3 {
+  color: var(--amber);
+}
+.ansi-4,
+.ansi-6 {
+  color: var(--chart-1);
+}
+.ansi-5 {
+  color: var(--chart-5);
+}
+.serial-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  padding: 12px;
+  color: var(--dim);
+  font-size: var(--fs-3);
+  place-items: center;
+  pointer-events: none;
+  text-align: center;
+}
+.latest {
+  position: absolute;
+  right: 16px;
+  bottom: 10px;
+  padding: 4px 9px;
+  background: #202225;
+  color: var(--text);
+}
+.serial-input {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 10px 10px;
+  padding-left: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+
+  &:focus-within {
+    border-color: rgb(var(--accent-rgb) / 60%);
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+    min-height: max(32px, var(--hit));
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: var(--mono);
+    font-size: var(--fs-3);
+  }
+  input::placeholder {
+    color: var(--dim);
+    font-family: var(--sans);
+  }
+  .pick {
+    justify-content: center;
+    min-width: var(--hit);
+    color: var(--dim);
+    font-size: var(--fs-2);
+  }
+}
+.plot {
+  position: absolute;
+  inset: 0;
+
+  canvas {
+    width: 100%;
+    height: 100%;
+  }
+  .segmented {
+    position: absolute;
+    top: 2px;
+    right: 10px;
+  }
+  .segmented button {
+    min-height: 22px;
+    padding: 0 7px;
+    font-size: var(--fs-1);
+  }
+  @media (pointer: coarse) {
+    .segmented button {
+      min-height: 34px;
+      padding: 0 11px;
+      font-size: var(--fs-2);
+    }
+  }
+}
+
+/* ---- A real board ---- */
+
+.usb {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 10px 20px 18px;
+}
+.usb-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+
+  > div {
+    flex: 1;
+    min-width: 0;
+  }
+  h2 {
+    font-size: var(--fs-5);
+    font-weight: 700;
+  }
+  p {
+    color: var(--muted);
+    font-size: var(--fs-2);
+  }
+}
+.usb-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-panel);
+  background: var(--lift-1);
+  color: var(--muted);
+  place-items: center;
+}
+.usb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@container screen (max-width: 520px) {
+  .usb-actions .button > .icon {
+    display: none; /* then they all fit into one row */
+  }
+}
+.job {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: var(--fs-3);
+
+  .meter[data-busy="true"] i {
+    animation: sweep 1.4s ease-in-out infinite alternate;
+  }
+  &.failed .job-line > .icon {
+    color: var(--red);
+  }
+  &.failed b {
+    min-width: 0;
+    overflow-wrap: anywhere; /* it often begins with a path */
+  }
+  p {
+    color: var(--muted);
+  }
+}
+.job-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 30px;
+
+  b {
+    font-weight: 600;
+  }
+  span {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+}
+/* What went wrong has the whole width, and the button is below it */
+@container screen (max-width: 520px) {
+  .job.failed .job-line {
+    flex-wrap: wrap;
+
+    b {
+      flex: 1 0 calc(100% - 24px);
+    }
+  }
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-20%);
+  }
+  to {
+    transform: translateX(260%);
+  }
+}

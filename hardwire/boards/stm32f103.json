@@ -1,0 +1,27 @@
+{
+  "schema": "hardwire-board/1", "id": "stm32f103", "name": "STM32F103", "aliases": ["stm32f103c8", "stm32f103c8t6", "stm32f1"],
+  "vendor": "STMicroelectronics", "arch": "arm", "cpu": "1 Cortex-M3 core at 72 MHz", "flash_kb": 64, "ram_kb": 20,
+  "usb": [],
+  "image": {"format": "bin", "offset": "0x08000000"},
+  "build": {
+    "arduino": {"fqbn": "STMicroelectronics:stm32:GenF1:pnum=BLUEPILL_F103C8", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"},
+    "platformio": {"platform": "ststm32", "board": "bluepill_f103c8"}
+  },
+  "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32F103C8"}],
+  "debug": {"openocd": ["interface/stlink.cfg", "target/stm32f1x.cfg"]},
+  "pins": {"I2C SDA": "PB7", "I2C SCL": "PB6", "SPI MOSI": "PA7", "SPI MISO": "PA6", "SPI SCK": "PA5", "SPI CS": "PA4", "serial TX": "PA9", "serial RX": "PA10", "SWDIO": "PA13", "SWCLK": "PA14"},
+  "facts": ["3.3 V logic. Many pins take 5 V, but not PA0 to PA7, PB0, PB1, PB5 and PC13 to PC15."],
+  "traps": [
+    "It needs a debug probe such as an ST-Link: SWDIO, SWCLK, GND and 3.3 V. The USB port on the board can't flash an empty chip.",
+    "If a program uses PA13 or PA14 as pins, the probe can't connect any more. Hold reset while it connects.",
+    "Many cheap boards carry a copy of the chip. If st-flash reports an unknown chip id, that is why.",
+    "Serial prints to PA9 and PA10, not to the USB port of the board."
+  ],
+  "sources": ["https://www.st.com/resource/en/datasheet/stm32f103c8.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
+  "boards": [
+    {
+      "id": "bluepill", "name": "Blue Pill (STM32F103C8)", "aliases": ["blue pill"], "usb": [{"id": "0483:3748", "is": "probe"}],
+      "pins": {"LED": "PC13"}, "traps": ["The LED is on when PC13 is low."]
+    }
+  ]
+}

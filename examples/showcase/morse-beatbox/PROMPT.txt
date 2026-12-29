@@ -1,0 +1,1 @@
+Teach me SOS on a Pico 2 with one key, two LEDs, a pitch-dropping buzzer and an OLED rhythm track.

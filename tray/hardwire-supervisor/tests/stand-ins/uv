@@ -1,0 +1,25 @@
+#!/bin/sh
+# Stands in for uv in the tests. It writes down what it is asked for. The version in the address is what hardwire, beside this file, becomes.
+# If there is a file named refuse, it fails in the words of uv: at once, or if "install" is in it, only there. Like uv it has to have run a version
+# before it can install that --offline.
+cd "$(dirname "$0")"
+echo "$*" >> uv.log
+for address; do
+  case "$address" in https://*) break ;; esac
+done
+if [ "$2 $3" = "install --offline" ] && ! grep -qF "tool run --from $address " uv.log; then
+  echo "error: Network connectivity is disabled, but the requested data wasn't found in the cache for: \`$address\`" >&2
+  exit 2
+fi
+if [ -e refuse ] && { [ ! -s refuse ] || [ "$2" = "$(cat refuse)" ]; }; then
+  printf 'error: Failed to fetch: `%s`\n  Caused by: HTTP status client error (404 Not Found)\n\nhint: Look elsewhere.\n' "$address" >&2
+  exit 2
+fi
+tag=${address##*/v}
+version=${tag%.tar.gz}
+if [ "$2" = run ]; then
+  echo "$version"
+  exit
+fi
+[ ! -e hardwire.away ] || mv hardwire.away hardwire
+echo "$version" > version

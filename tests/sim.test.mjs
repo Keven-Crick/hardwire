@@ -1,0 +1,928 @@
+// Runs the demo images on the emulators, with the parts wired up as in their plans, and checks what those parts saw.
+//   node tests/sim.test.mjs
+// The last checks break an image and take out a wire. If a display still worked then, it would not be coming from the
+// firmware, or not through that wire.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { partsOf } from '../hardwire/static/js/plan.js';
+import { SerialLog } from '../hardwire/static/js/serial-log.js';
+import { Signals } from '../hardwire/static/js/signals.js';
+import { Avr } from '../hardwire/static/js/sim/avr.js';
+import { BENCHES, ROLES } from '../hardwire/static/js/sim/bench.js';
+import { Meter } from '../hardwire/static/js/sim/board.js';
+import { Ch32 } from '../hardwire/static/js/sim/ch32.js';
+import { Esp32 } from '../hardwire/static/js/sim/esp32.js';
+import { readImage } from '../hardwire/static/js/sim/image.js';
+import { OWN } from '../hardwire/static/js/sim/own-parts.js';
+import { connect } from '../hardwire/static/js/sim/parts.js';
+import { Pico } from '../hardwire/static/js/sim/pico.js';
+
+const CHIPS = { avr: Avr, rp2040: Pico, rp2350: Pico, esp32: Esp32, ch32: Ch32 };
+const file = (url) => readFileSync(new URL(`../hardwire${url.replace(/^\/api\/registers\/(.+)/, '/registers/$1.json')}`, import.meta.url));
+const planOf = (demo) => JSON.parse(file(demo.plan));
+
+// A board with a demo on it, and parts: those of its plan, unless others are given.
+class Bench {
+  constructor(id, demo, { image = (bytes) => bytes, parts = partsOf(planOf(demo), id).parts } = {}) {
+    const bench = BENCHES[id];
+    const files = Object.fromEntries(Object.entries(bench.engine ?? {}).map(([name, url]) => [name, name === 'registers' ? JSON.parse(file(url)) : file(url)]));
+    this.board = new CHIPS[bench.kind](bench, image(readImage(demo.name, file(demo.url), bench)), files);
+    this.parts = Object.fromEntries(parts.map((spec) => [spec.id, connect(this.board, spec)]));
+    this.log = new SerialLog();
+    this.seen = {}; // part id -> what it showed last
+    this.set('knob', 50);
+    this.parts.temp?.set(23.4);
+  }
+
+  set(part, value) {
+    this.parts[part]?.set(value);
+  }
+
+  // Runs for a while, looking at the parts as often as the page does.
+  run(ms) {
+    const { board } = this;
+    for (const end = board.nanos + ms * 1e6; board.nanos < end - 1 && !board.fault; ) {
+      board.run(Math.min(end, board.nanos + 16e6) / 1e9, Infinity);
+      for (const [id, part] of Object.entries(this.parts)) if (part.used !== false) this.seen[id] = part.look?.(board.nanos) ?? this.seen[id];
+    }
+    this.log.push(Uint8Array.from(board.serialOut.splice(0)));
+    return this;
+  }
+
+  tap(part) {
+    this.set(part, true);
+    this.run(80);
+    this.set(part, false);
+    this.run(80);
+  }
+
+  last(name) {
+    return this.log.series.get(name)?.last;
+  }
+}
+
+const near = (value, want, by, what) => assert.ok(Math.abs(value - want) <= by, `${what}: ${value}, expected about ${want}`);
+const lit = ({ image }) => image.filter((value, i) => i % 4 === 1 && value > 40).length;
+const bright = ({ colors }) => colors.filter((value) => value > 20).length;
+
+// Every board can be put together with each of its demos, as their files say it.
+for (const [id, { type = id, demos, name }] of Object.entries(BENCHES)) {
+  for (const demo of demos) {
+    const plan = planOf(demo);
+    plan.parts[0].type = type; // as in virtual.js
+    const { parts, missing } = partsOf(plan, type);
+    assert.ok(parts.length > 1 && !missing.length && parts.every(({ dead }) => !dead), `${name}, ${demo.title}: ${JSON.stringify({ parts, missing })}`);
+    new Bench(id, demo, { parts });
+  }
+}
+console.log('ok   every board with each of its demos');
+
+// The Nano has no plan here: it runs with the standard bench, which has every display connected at once.
+for (const [id, screen, pin, more] of [['uno', 'oled', 'D9'], ['pico', 'tft', 'GP3'], ['pico2', 'tft', 'GP3'], ['mega', 'oled', 'D9'], ['nano', 'oled', 'D9', { parts: BENCHES.nano.parts }]]) {
+  const bench = new Bench(id, BENCHES[id].demos[0], more).run(1500);
+
+  // Serial: the numbers match what is on the analog pins.
+  near(bench.last('temp'), 23.4, 0.5, `${id} temperature`);
+  near(bench.last('knob') / (id.startsWith('pico') ? 4095 : 1023), 0.5, 0.02, `${id} knob`);
+  assert.ok(bench.last('fps') >= 28, `${id}: ${bench.last('fps')} frames a second`);
+
+  // Display and ring: something is drawn, and it moves.
+  const before = bench.seen[screen];
+  assert.ok(lit(before) > 400, `${id}: ${lit(before)} lit pixels`);
+  assert.ok(bright(bench.seen.ring) > 16, `${id}: the ring is dark`);
+  assert.notDeepEqual(bench.run(100).seen[screen].image, before.image, `${id}: the picture stands still`);
+  assert.deepEqual(Object.keys(bench.seen).filter((part) => ['oled', 'tft', 'lcd', 'clock'].includes(part)), [screen], `${id}: a display that nobody talks to shows something`);
+
+  // Button B switches the ring to a comet: most of it goes dark. The knob drives the LED.
+  bench.tap('b');
+  assert.ok(bright(bench.run(200).seen.ring) < 16, `${id}: button B did nothing`);
+  near(bench.seen.led.level, 0.25, 0.1, `${id} LED at half`);
+  assert.match(bench.board.pin[pin].meter.rhythm(bench.board.nanos), /^(9|11)\d\d Hz, 25% high$/, `${id}: what its pin does`);
+  bench.set('knob', 100);
+  near(bench.run(200).seen.led.level, 1, 0.001, `${id} LED at full`);
+  bench.set('knob', 0);
+  near(bench.run(200).seen.led.level, 0, 0.001, `${id} LED at zero`);
+
+  // Serial input reaches the program.
+  bench.board.serialIn(new TextEncoder().encode('help\n'));
+  assert.match(bench.run(200).log.text(), /commands: help, mode, shape/);
+  console.log(`ok   ${bench.board.bench.name}: display, ring, LED, buttons, knob, sensor, serial both ways`);
+}
+
+// What the pins of the board on the page show. A bus, a ring of pixels and PWM glow without a break, although the reports of the board catch them in one state after the other, and the glow
+// fades when they are done. What the eye can follow, such as a status LED, stays sharp.
+{
+  const { board } = new Bench('pico', BENCHES.pico.demos[0]);
+  const { pins } = board;
+  const report = () => ({ seconds: board.nanos / 1e9, level: pins.map(({ line }) => +!!line), changes: pins.map(({ meter }) => meter.count), duty: pins.map(({ meter }) => meter.take(board.nanos)), role: pins.map((pin) => board.role(pin)), traffic: { ...board.traffic } });
+  const signals = new Signals();
+  const seen = Object.fromEntries(['GP0', 'GP2', 'GP3', 'GP8', 'GP10', 'GP11', 'GP14'].map((name) => [name, []]));
+  let quiet = 0; // reports without a byte for the display
+  for (let at = 0; at < 2.5; ) {
+    board.run((at += 0.014 + 0.004 * Math.sin(at * 997)), Infinity); // as unevenly as the worker
+    signals.follow(report());
+    if (at > 1) for (const [name, all] of Object.entries(seen)) all.push({ ...signals.pins[pins.indexOf(board.pin[name])] });
+    if (at > 1 && !board.traffic.spi) quiet++;
+    for (const bus of Object.keys(board.traffic)) board.traffic[bus] = 0;
+  }
+  assert.ok(quiet > 15, `the display gets its pictures in bursts: ${quiet}`);
+  for (const [name, all] of Object.entries(seen)) assert.deepEqual([...new Set(all.map(({ glow }) => glow))], [name === 'GP14' ? 0 : 1], `${name} flickers`);
+  const [, percent] = board.pin.GP3.meter.rhythm(board.nanos).match(/([\d.]+)% high/); // measured edge by edge
+  assert.ok(seen.GP3.every(({ share, duty }) => Math.abs(share - percent / 100) < 0.006 && duty === Math.round(percent) / 100), `PWM: an even brightness, and a number that is right and stands still: ${percent}`);
+
+  const last = { ...report(), traffic: {} };
+  const fade = Array.from({ length: 75 }, (_, i) => {
+    signals.follow({ ...last, seconds: last.seconds + (i + 1) * 0.016 });
+    return signals.pins[pins.indexOf(board.pin.GP3)].glow;
+  });
+  assert.ok(fade.every((glow, i) => (fade[i - 1] ?? 1) - glow >= 0 && (fade[i - 1] ?? 1) - glow < 0.09), 'the glow never jumps on its way out');
+  near(fade[21], 0.37, 0.05, 'what is left of it 200 ms after it began to fade');
+  assert.equal(fade.at(-1), 0);
+
+  const blink = new Signals();
+  for (let i = 0; i < 300; i++) {
+    const half = Math.floor(i * 0.016 * 8); // 4 Hz
+    const level = half % 2;
+    blink.follow({ seconds: i * 0.016, level: [level], changes: [half], duty: [level], role: [ROLES.indexOf('output')], traffic: {} });
+    assert.deepEqual([blink.pins[0].glow, blink.pins[0].share], [0, level], 'a slow blink is evened out');
+  }
+  console.log('ok   pins: buses, pixels and PWM glow evenly and fade, a slow blink stays sharp');
+}
+
+// Both processors of the Pico 2, and its flash: what a program stores there is still there after a restart. This one starts itself over twice.
+{
+  const bench = new Bench('pico2', { name: 'pico2-keep.uf2', url: '/static/firmware/pico2-keep.uf2' }, { parts: BENCHES.pico2.parts }).run(400);
+  assert.match(bench.log.text(), /starts:1\s+starts:2\s+starts:3\s*$/);
+  const again = new Pico(BENCHES.pico2, bench.board.flash.slice(), { wasm: file(BENCHES.pico2.engine.wasm) }); // as after a press on reset
+  again.run(0.2, Infinity);
+  assert.match(String.fromCharCode(...again.serialOut), /starts:4/);
+  console.log('ok   Raspberry Pi Pico 2: both processors, what is in the flash outlasts a restart');
+}
+
+// The LED of the Pico W hangs on its wireless chip, so a program has to talk to that. One that switches on the radio stops and says why.
+{
+  const bench = new Bench('pico-w', { name: 'pico-w-led.uf2', url: '/static/firmware/pico-w-led.uf2' }, { parts: BENCHES['pico-w'].parts }).run(500);
+  assert.equal(bench.board.pin.LED.meter.rhythm(bench.board.nanos), '10 Hz, 50% high');
+  bench.tap('a');
+  assert.match(bench.board.fault, /Pico W has no radio/);
+  console.log('ok   Raspberry Pi Pico W: the LED behind its wireless chip, a clear end when the radio is switched on');
+}
+
+// The other displays, by what they say.
+{
+  const bench = new Bench('uno', BENCHES.uno.demos[1]).run(1200);
+  const { lcd, lcd20 } = bench.seen;
+  assert.match(lcd.text[0], /^\u25a123\.\d°C 12:34:0\d$/, 'LCD on six wires'); // the box is a thermometer the firmware drew
+  assert.equal(lcd.text[1].trimEnd().length, 8, 'its bar follows the knob');
+  assert.deepEqual([lcd20.text[0], lcd20.text[1]], ['  HARDWIRE DISPLAYS ', 'Knob 512  2.50 V    '], 'LCD behind the I2C backpack');
+  assert.ok(lcd20.light, 'its backlight');
+  assert.match(bench.seen.clock.text, /^12:?34$/, 'TM1637');
+  assert.doesNotMatch(bench.log.text(), /does not answer/, 'the TM1637 acknowledges');
+  bench.tap('a');
+  assert.match(bench.run(300).seen.clock.text, /^12:?35$/, 'button A sets the clock ahead');
+  bench.tap('b');
+  near(bench.run(60).seen.buzzer.hz, 659, 5, 'the second note of the tune');
+  console.log('ok   Arduino Uno: LCD 16x2 on six wires, LCD 20x4 on I2C, TM1637, buzzer');
+}
+{
+  const bench = new Bench('pico', BENCHES.pico.demos[1]).run(1500);
+  const { tft, digits } = bench.seen;
+  assert.deepEqual([tft.w, tft.h], [240, 320]);
+  assert.ok(lit(tft) > 30_000, `ILI9341: ${lit(tft)} lit pixels`);
+  assert.match(digits.text, /^0\.01\.[1-6]$/, 'four digits taking turns');
+  bench.tap('a');
+  assert.match(bench.run(200).seen.digits.text, /^23\.\dC$/, 'button A shows the temperature');
+  console.log('ok   Raspberry Pi Pico: ILI9341 240x320, four multiplexed 7-segment digits');
+}
+
+// ESP32 chips, from their boot ROM on. knob: what the ADC of the chip reads for 1.65 V. word: the first one in its ROM. code: where the program is.
+const faces = {
+  'esp32-c3-devkitm-1': { rom: 'esp32c3-api1-20210207', knob: 2421, word: '0x6910106f', code: '0x4038[0-9a-f]{4}' },
+  'esp32-s3-devkitc-1': { rom: 'esp32s3-20210327', knob: 2023, word: '0x1049c500', code: '0x4037[89a-f][0-9a-f]{3}' },
+};
+for (const [id, { rom, knob, word, code }] of Object.entries(faces)) {
+  const bench = new Bench(id, BENCHES[id].demos[0]).run(1500);
+  const words = bench.log.text();
+  assert.match(words, new RegExp(`^ESP-ROM:${rom}\\n[^]*rst:0x1 \\(POWERON\\)[^]*entry 0x[^]*moods: calm happy`), 'the ROM starts the program');
+  assert.doesNotMatch(words, /SHA-256 comparison failed/);
+  assert.equal(bench.last('fps'), 60);
+  near(bench.last('knob'), knob, 3, 'the knob in the middle: 1.65 V, by the calibration of the chip');
+
+  // Where the eyes are, and what colour they have: the average over all bright pixels.
+  const eyes = () => {
+    const { image, w } = bench.seen.tft;
+    const sum = { count: 0, x: 0, red: 0, blue: 0 };
+    for (let i = 0; i < image.length; i += 4) {
+      if (image[i] + image[i + 1] + image[i + 2] < 380) continue;
+      sum.count++;
+      sum.x += (i / 4) % w;
+      sum.red += image[i];
+      sum.blue += image[i + 2];
+    }
+    return { count: sum.count, x: sum.x / sum.count, red: sum.red / sum.count, blue: sum.blue / sum.count };
+  };
+  const calm = eyes();
+  assert.ok(calm.count > 5000 && calm.blue > calm.red + 60, `eyes: ${JSON.stringify(calm)}`);
+  bench.set('knob', 5);
+  assert.ok(bench.run(500) && eyes().x < calm.x - 15, 'it looks where the knob says');
+  bench.tap('b');
+  bench.run(500);
+  assert.ok(eyes().red > eyes().blue + 60, 'button B changes its mood');
+  assert.ok(bright(bench.seen.ring) > 6, 'the ring is dark');
+  bench.board.serialIn(new TextEncoder().encode('grumpy\n'));
+  assert.match(bench.run(200).log.text(), /mood: happy\n[^]*mood: grumpy/);
+
+  // What the verb debug shows, and a restart by the program.
+  const { registers } = bench.board.debug({ action: 'registers' });
+  assert.match(registers.pc, new RegExp(`^${code}$`));
+  assert.equal(bench.board.debug({ action: 'read', address: '0x40000000' }).words[0], word);
+  bench.board.debug({ action: 'write', address: '0x60008000', value: '0x80000000' });
+  assert.match(bench.run(300).log.text(Infinity), new RegExp(`rst:0x3 \\(RTC_SW_SYS_RST\\)[^]*Saved PC:${code}\\n`));
+
+  // SHA-256 over DMA. The unit can count 63 blocks of 64 bytes. A program that asks for more must not get a gigabyte: 65 are the same as one.
+  const sha = (blocks) => {
+    for (const [offset, value] of [[0, 2], [0xc, blocks], [0x1c, 1]]) bench.board.debug({ action: 'write', address: 0x6003b000 + offset, value });
+    return bench.board.debug({ action: 'read', address: 0x6003b040, count: 8 }).words;
+  };
+  assert.deepEqual(sha(65), sha(1));
+  assert.notDeepEqual(sha(2), sha(1));
+
+  // Without this, a program that uses Wi-Fi would hang.
+  bench.board.debug({ action: 'write', address: '0x60033000', value: 1 });
+  assert.match(bench.board.fault, /no radio, so it stops here/);
+  console.log(`ok   ${BENCHES[id].name} from its boot ROM: display, ring, buttons, knob, serial both ways, debug, restart`);
+}
+
+{
+  assert.throws(() => new Bench('esp32-c3', BENCHES['esp32-c3'].demos[0], { image: (bytes) => (bytes.set([0x32, 0x54, 0xcd, 0xab], 32), bytes) }), /has no boot loader/);
+
+  // The chip without a board has two serial ports. The ROM prints to both, and it is there once. What only the USB port gets is there too.
+  const plain = new Bench('esp32-c3', BENCHES['esp32-c3'].demos[0]).run(400);
+  assert.equal(plain.log.text(Infinity).match(/ESP-ROM/g).length, 1);
+  plain.board.debug({ action: 'write', address: '0x60043000', value: 0x55 });
+  assert.match(plain.run(100).log.text(Infinity), /U$/, 'the USB port alone');
+
+  // A board whose pins have names of their own. Its serial port is that on USB.
+  const xiao = new Bench('xiao-esp32-c3', BENCHES['xiao-esp32-c3'].demos[0]).run(1500);
+  assert.ok(xiao.last('fps') === 60 && xiao.seen.tft && bright(xiao.seen.ring) > 6, xiao.log.text());
+  near(xiao.last('knob'), 2421, 3);
+  xiao.tap('b');
+  xiao.board.serialIn(new TextEncoder().encode('sleepy\n'));
+  assert.match(xiao.run(100).log.text(), /mood: happy\n[^]*mood: sleepy/);
+  console.log('ok   ESP32-C3: two serial ports or one, pins with names of their own, no program without a boot loader');
+}
+
+// Busy code of an S3 becomes functions in WebAssembly. They have to do the same as the interpreter, so the picture is the same without them. It also is with room for only
+// three: when that is full, all of them are forgotten, and the code that is busy then gets new ones.
+{
+  const [quick, few, plain] = [1500, 3, 0].map((most) => {
+    const bench = new Bench('esp32-s3', BENCHES['esp32-s3'].demos[0]);
+    if (most) bench.board.cpu.hot.most = most;
+    else bench.board.cpu.hot = null;
+    return bench.run(1000);
+  });
+  const { hot } = few.board.cpu;
+  assert.ok(quick.board.cpu.hot.count > 5 && hot.count > 5 && hot.used <= 3, `${quick.board.cpu.hot.count} functions, ${hot.count} with little room, now ${hot.used}`);
+  for (const bench of [quick, few]) {
+    assert.deepEqual(bench.seen.tft.image, plain.seen.tft.image);
+    assert.equal(bench.log.text(), plain.log.text());
+  }
+  console.log('ok   ESP32-S3: the same picture with generated functions, with few of them, and without');
+}
+
+// A program with a mistake can write anything anywhere. Here every register of every unit gets nonsense, one after the other. The chip may ignore it, start again, or stop with a
+// message for the user. But its time has to go on, and nothing in the emulator may break.
+for (const id of Object.keys(faces)) {
+  const { board } = new Bench(id, BENCHES[id].demos[0]).run(300);
+  const { cpu, unit } = board;
+  const { blocks } = JSON.parse(file(BENCHES[id].engine.registers));
+  const goOn = (ms, what) => {
+    const end = cpu.time + ms * 1e6;
+    for (let tries = 0; tries < 3 && cpu.time < end && !board.fault; tries++) board.run(end / 1e9, performance.now() + 2000); // several, because somebody may stop this test for a while
+    assert.ok(cpu.time >= end || board.fault, `${id} hangs after ${what}`);
+    board.fault = null;
+  };
+  for (const value of [0xffffffff, 0x12345678, 0]) {
+    for (const [name, { base, like, registers = blocks[like].registers }] of Object.entries(blocks)) {
+      if (!unit[name]) continue;
+      for (const [register, { offset, row: [, count, step] = [0, 1, 0] }] of Object.entries(registers)) {
+        for (const n of new Set([0, count - 1])) {
+          const what = `${name}.${register} = 0x${value.toString(16)}`;
+          assert.doesNotThrow(() => (cpu.store(Number(base) + Number(offset) + n * Number(step), value, 4), goOn(0.01, what)), what);
+        }
+      }
+      goOn(1, `${name} full of 0x${value.toString(16)}`);
+    }
+  }
+}
+console.log('ok   ESP32-C3 and S3: nonsense in every register, and the chip goes on');
+
+// Sleep, with the registers written as ESP-IDF does it. button: what lets button A wake the chip from deep sleep, and which bit of WAKEUP_ENA that is. dc: a pin that the face drives.
+const naps = {
+  'esp32-c3-devkitm-1': { button: [['RTC_CNTL', 'GPIO_WAKEUP', (1 << 30) | (4 << 20)]], bit: 4, dc: 'GPIO5', boot: 'GPIO9' }, // GPIO1, by a low level
+  'esp32-s3-devkitc-1': { button: [['RTC_IO', 'EXT_WAKEUP0', 5 << 27], ['RTC_CNTL', 'EXT_WAKEUP_CONF', 0]], bit: 1, dc: 'GPIO14', boot: 'GPIO0' }, // GPIO5, the same
+};
+for (const [id, { button, bit, dc, boot }] of Object.entries(naps)) {
+  const bench = new Bench(id, BENCHES[id].demos[0]).run(1500);
+  const { board } = bench;
+  const { blocks } = JSON.parse(file(BENCHES[id].engine.registers));
+  const at = (unit, register) => Number(blocks[unit].base) + Number((blocks[unit].registers ?? blocks[blocks[unit].like].registers)[register].offset);
+  const write = (unit, register, value) => board.debug({ action: 'write', address: at(unit, register), value: value >>> 0 });
+  const sleep = (wakes, isDeep, ms = 0) => {
+    write('RTC_CNTL', 'SLP_TIMER0', (board.nanos / 1e6 + ms) * 136); // the slow clock has 136 kHz
+    write('RTC_CNTL', 'WAKEUP_STATE', wakes << 15);
+    write('RTC_CNTL', 'DIG_PWC', isDeep ? 1 << 31 : 0);
+    write('RTC_CNTL', 'STATE0', 1 << 31);
+  };
+  const starts = () => bench.log.text(Infinity).match(/rst:0x\w+/g).join(' ');
+
+  // Half a second of light sleep. A watchdog that restarts the chip after 300 ms has to stand still meanwhile.
+  write('TIMG1', 'WDTCONFIG1', 40000 << 16);
+  write('TIMG1', 'WDTCONFIG2', 600);
+  write('TIMG1', 'WDTCONFIG0', 7 << 29);
+  sleep(8, false, 500);
+  const before = bench.log.text(Infinity);
+  assert.equal(bench.run(450).log.text(Infinity), before, 'silent while it sleeps');
+  bench.run(100);
+  write('TIMG1', 'WDTCONFIG0', 0);
+  bench.run(2000);
+  assert.equal(starts(), 'rst:0x1');
+  assert.equal(bench.last('fps'), 60);
+
+  // Deep sleep until somebody presses the button. The pins have no power then, and the program starts from the beginning. The boot button is down too: that only counts at power-on.
+  for (const [unit, register, value] of button) write(unit, register, value);
+  assert.notEqual(board.strong(dc), null);
+  sleep(bit, true);
+  bench.run(5000);
+  assert.equal(board.strong(dc), null, 'no power on the pins');
+  assert.equal(starts(), 'rst:0x1');
+  board.drive(boot, false);
+  bench.tap('a');
+  board.drive(boot, null);
+  assert.equal(starts(), 'rst:0x1 rst:0x5');
+  bench.run(1500);
+  assert.equal(bench.log.text(Infinity).match(/moods: calm/g).length, 2);
+  assert.equal(bench.last('fps'), 60);
+
+  // A timer keeps what it has counted when the program slows down the chip: 100 ms with 1 MHz, then 100 ms with half of that.
+  write('TIMG0', 'T0CONFIG', (3 << 30) | (80 << 13));
+  bench.run(100);
+  write('SYSTEM', 'SYSCLK_CONF', 0);
+  bench.run(100);
+  write('TIMG0', 'T0UPDATE', 1 << 31);
+  near(Number(board.debug({ action: 'read', address: at('TIMG0', 'T0LO') }).words[0]), 150_000, 100, 'what the timer has counted');
+}
+console.log('ok   ESP32-C3 and S3: light sleep, deep sleep until a button is pressed, and a timer while the clock changes');
+
+// A list of the DMA unit may lead back to itself. The real chip works on that in the background. Here it stops the program and says why, and the page goes on. As long as the
+// unit that gets the bytes takes only a certain number, nothing is wrong with such a list.
+{
+  const bench = new Bench('esp32-s3', BENCHES['esp32-s3'].demos[0]).run(300);
+  const { board } = bench;
+  const [list, link] = [0x3fcf0000, 0x6003f200]; // RAM that the demo doesn't use, and OUT_LINK of a channel that it doesn't use. OUT_PERI_SEL is 0x28 behind that
+  const spi = [[0x60025010, 1 << 27], [0x60025030, 1 << 28], [0x6002501c, 8191], [0x60025000, 1 << 24]]; // SPI3 sends 1 KB
+  const lcd = [[0x60041014, (1 << 27) | (1 << 24) | (1 << 13)]]; // LCD_CAM sends until the list ends
+  for (const [length, unit, start, fault] of [[64, 1, spi, null], [0, 1, spi, /DMA transfer without an end/], [4095, 5, lcd, /DMA transfer without an end/]]) {
+    const descriptor = [[list, (length << 12) | 4095], [list + 4, list + 256], [list + 8, list]]; // the last one is the address of the next descriptor
+    for (const [address, value] of [...descriptor, [link + 0x28, unit], [link, (1 << 21) | (list & 0xfffff)], ...start]) board.debug({ action: 'write', address, value });
+    if (fault) assert.match(board.fault, fault);
+    else assert.equal(board.fault, null);
+    board.fault = null;
+    bench.run(1); // so that the unit is done with it
+  }
+  console.log('ok   ESP32-S3: a DMA transfer without an end stops the program, not the page');
+}
+
+// The same for the Picos: programs that write some values to some addresses and then go round in a circle. The page has to get its turn, and nothing in the emulator may break.
+for (const [id, { watchdog, pll, clocks, force }] of Object.entries({
+  pico: { watchdog: 0x40058000, pll: 0x40028000, clocks: 0x40008000, force: 0x4005403c },
+  pico2: { watchdog: 0x400d8000, pll: 0x40050000, clocks: 0x40010000, force: 0x400b0044 }, // INTF of the timer: it interrupts until somebody takes that back
+})) {
+  const wasm = file(BENCHES[id].engine.wasm);
+  const first = id === 'pico' ? 0x100 : 0; // where the table of handlers begins. Five of its words are what the boot ROM of the RP2350 wants to find in a program
+  const start = (...writes) => {
+    const code = Uint16Array.of(0x4770, 0x46c0, 0xa200 + writes.length, ...writes.flatMap(() => [0xca03, 0x6001]), 0xe7fe); // a handler: bx lr. Then adr r2, and for each: ldm r2!, {r0, r1}; str r1, [r0]
+    const image = new Uint32Array(256);
+    image.set([0x20040000, 0x10000049 + first, 0xffffded3, 0x10210142, 0x1ff, 0, 0xab123579], first / 4);
+    image.set([0x10000045 + first, ...new Uint32Array(code.buffer), ...writes.flat()], first / 4 + 16);
+    const board = new Pico(BENCHES[id], new Uint8Array(image.buffer), { wasm });
+    return Object.assign(board, { circle: 0x1000004a + first + 4 * writes.length });
+  };
+  const goOn = (board, what) => {
+    for (let tries = 0; tries < 5 && board.nanos < 5e7 && !board.fault; tries++) board.run(0.05, performance.now() + 2000);
+    assert.ok(board.fault === null && board.nanos >= 5e7, `${id}, ${what}: ${board.nanos} ns, ${board.fault}`);
+    return board;
+  };
+  const isThrough = (board, what) => assert.equal(goOn(board, what).chip.core.get(0, 15) >>> 0, board.circle, `${id}, ${what}: where the program is`);
+
+  // It starts the chip over at once, again and again.
+  for (const write of [[0xe000ed0c, 0x05fa0004], [watchdog, 0x80000000]]) {
+    const board = start(write);
+    const { chip } = board;
+    const { reset } = chip;
+    let count = 0;
+    chip.reset = () => (count++, reset.call(chip));
+    for (let tries = 0; tries < 50 && count < 2; tries++) board.run(1, performance.now() + 100);
+    assert.ok(count > 1 && board.fault === null, `${id}: ${count} restarts, ${board.fault}`);
+  }
+
+  // 3 GHz, while a PIO machine runs. Then 256 MHz, and the longest round of the tick timer: 2^24 microseconds, which are 2^32 cycles.
+  const clock = (feedback, divider) => [[pll + 8, feedback], [pll + 12, (divider << 16) | (1 << 12)], [clocks + 0x3c, 1]];
+  const fast = start([0x50200000, 1], ...clock(250, 1));
+  fast.run(0.05, performance.now() + 2000);
+  assert.match(fast.fault, /more than 1 GHz/);
+  isThrough(start(...clock(64, 3), [0xe000e014, 0xffffff], [0xe000e018, 0], [0xe000e010, 1]), 'the longest tick');
+
+  // DMA that reads where nothing is, then one that writes there. CTRL says which of the two it was.
+  for (const [from, errors] of [[0x30000000, 0b110], [0x20000000, 0b101]]) {
+    const board = start([0x50000000, from], [0x50000004, 0x30000000], [0x50000008, 4], [0x5000000c, 0xffffffff]);
+    isThrough(board, 'DMA to nowhere');
+    const [{ ctrl, active }] = board.mcu.dma.channels;
+    assert.deepEqual([ctrl >>> 29, !!active], [errors, false], `${id}: CTRL is 0x${(ctrl >>> 0).toString(16)}`);
+  }
+
+  // What one processor has sent the other is gone after a restart: a word, and on the Pico 2 also a ring at the doorbell.
+  const { chip, mcu } = start();
+  for (const address of id === 'pico' ? [0xd0000054] : [0xd0000054, 0xd0000180]) mcu.writeUint32(address, 1);
+  const calls = () => chip.levels[1].filter(Boolean).length; // interrupts that the second one sees
+  const before = calls();
+  chip.reset();
+  assert.deepEqual([before, calls()], [id === 'pico' ? 1 : 2, 0], `${id}: calls for the second processor before and after a restart`);
+
+  // An interrupt that its handler doesn't clear comes back for ever.
+  goOn(start([force, 1], [0xe000e100, 1]), 'an interrupt that stays');
+}
+console.log('ok   Raspberry Pi Pico and Pico 2: restarts without end, 3 GHz, the longest tick, DMA to nowhere, an interrupt that stays, and the page goes on');
+
+// And for the Uno, with what sketches really do: Serial.begin() a second time, a restart by the watchdog in the middle of printing, wdt_enable() in loop(), and printing without a look at whether
+// there is room.
+{
+  const [PIND, DDRD, TCCR0A, TCCR0B, OCR0A, WDTCSR, UCSR0A, UCSR0B, UBRR0L, UDR0] = [0x29, 0x2a, 0x44, 0x45, 0x47, 0x60, 0xc0, 0xc1, 0xc4, 0xc6];
+  const put = (address, value) => [0xe080 | ((value & 0xf0) << 4) | (value & 0x0f), 0x9380, address]; // ldi r24, value; sts address, r24
+  const until = (bit) => [0x9180, UCSR0A, 0xff80 | bit, 0xcffc]; // lds r24, UCSR0A; sbrs r24, bit; rjmp back
+  const [ROOM, SENT] = [5, 6];
+  const print = (letter) => [...until(ROOM), ...put(UDR0, letter.charCodeAt(0))];
+  const begin = [...put(UCSR0A, 2), ...put(UBRR0L, 16), ...put(UCSR0B, 0x18)]; // 117647 baud
+  const start = (once, again = []) => {
+    const code = Uint16Array.from([...once, ...again, 0xc000 | (-(again.length + 1) & 0xfff)]); // rjmp
+    return new Avr(BENCHES.uno, new Uint8Array(code.buffer), { registers: JSON.parse(file(BENCHES.uno.engine.registers)) });
+  };
+  const says = (board, ms) => (board.run(ms / 1000, Infinity), String.fromCharCode(...board.serialOut));
+
+  assert.equal(says(start([...begin, ...print('a'), ...until(SENT), ...begin, ...print('b')]), 5), 'ab', 'after a second Serial.begin()');
+  const [SREG, RAM] = [0x5f, 0x100];
+  const note = [DDRD, SREG].flatMap((address, i) => [0x9180, address, 0x9380, RAM + i]); // lds r24, address; sts RAM + i, r24
+  const bites = start([...note, ...begin, ...put(DDRD, 0x40), 0x9478, ...print('s'), ...put(WDTCSR, 0x18), ...put(WDTCSR, 0x08)], print('x')); // sei. After 16 ms
+  assert.match(says(bites, 70), /^(sx{180,190}){4}sx+$/, 'the watchdog starts it over');
+  assert.deepEqual([...bites.cpu.data.subarray(RAM, RAM + 2)], [0, 0], 'no outputs and no interrupts at the start');
+
+  const flood = start(begin, [...put(WDTCSR, 0x18), ...put(WDTCSR, 0x0f), ...put(UDR0, 0x78)]);
+  near(says(flood, 50).length, 588, 5, 'as many bytes as go over the wire in 50 ms');
+  let events = 0;
+  for (let event = flood.cpu.nextClockEvent; event; event = event.next) events++;
+  assert.ok(events < 5, `${events} events wait`);
+
+  // Timer 0 counts what the program does on pin 4, and changes pin 6 with every second pulse.
+  const counts = start([...put(DDRD, 0x50), ...put(OCR0A, 1), ...put(TCCR0A, 0x42), ...put(TCCR0B, 7)], put(PIND, 0x10));
+  const seen = { D4: 0, D6: 0 };
+  for (const pin of Object.keys(seen)) counts.watch(pin, (level) => (seen[pin] += pin === 'D6' || level));
+  counts.run(0.001, Infinity);
+  assert.ok(seen.D4 > 1000, `${seen.D4} pulses`);
+  near(seen.D6, seen.D4 / 2, 1, 'pulses that a timer counts beside a pin that it moves');
+  console.log('ok   Arduino Uno: Serial.begin() twice, a restart by the watchdog while it prints, wdt_enable() in loop(), and a timer that counts pulses');
+}
+
+// A round display with touch: a face that looks at the finger, and winks when it is poked in the eye.
+{
+  const pins = { SCK: 'GP10', MOSI: 'GP11', CS: 'GP9', DC: 'GP8', RST: 'GP12', BL: 'VCC', T_SDA: 'GP4', T_SCL: 'GP5', T_INT: 'GP6', T_RST: 'GP7' };
+  const demo = { name: 'pico-face.uf2', url: '/static/firmware/pico-face.uf2' };
+  const on = (type) => new Bench('pico', demo, { parts: [{ id: 'face', type, size: '240x240', pins }, { id: 'mood', type: 'button', pins: { 1: 'GP14', 2: 'GND' } }] }).run(1200);
+  const bench = on('gc9a01-touch');
+  const color = (x, y) => [...bench.seen.face.image.slice((y * 240 + x) * 4, (y * 240 + x) * 4 + 4)];
+  const isLike = (got, want, what) => got.forEach((value, i) => near(value, want[i], 40, `${what}, ${['red', 'green', 'blue', 'alpha'][i]}`));
+  const [CYAN, GOLD, DARK] = [[105, 215, 250, 255], [255, 210, 85, 255], [0, 0, 0, 255]];
+  for (const [x, what] of [[76, 'the left eye'], [164, 'the right eye']]) isLike(color(x, 85), CYAN, what);
+  for (const [x, y, what] of [[120, 85, 'between the eyes'], [2, 2, 'beside the round glass']]) isLike(color(x, y), DARK, what);
+
+  // A finger on the left eye: the program reads where it is, and shuts that eye.
+  bench.set('face', [76.5 / 240, 103.5 / 240]);
+  assert.match(bench.run(600).log.text(), /finger 76,103/, 'the program hears of the finger');
+  assert.ok(lit({ image: bench.seen.face.image.filter((_, i) => (i >> 2) % 240 < 100 && i >> 2 < 90 * 240) }) === 0, 'the eye under the finger is shut');
+  bench.set('face', null);
+  bench.tap('mood');
+  isLike((bench.run(1000), color(164, 85)), GOLD, 'the button changes its mood');
+  assert.ok(bench.last('fps') >= 59, `${bench.last('fps')} pictures a second`);
+
+  // On a display with another controller, the same program gives wrong colours, as it would on a real one.
+  const other = on('st7789').seen.face.image;
+  assert.ok(other[(85 * 240 + 76) * 4] > other[(85 * 240 + 76) * 4 + 2] + 60, 'a setup for another display gives true colours');
+  console.log('ok   Raspberry Pi Pico: GC9A01 round display at 60 pictures a second, CST816S touch');
+}
+
+// SPI without DMA, byte after byte. An OLED and a touch panel share the wires. Every byte arrives, also where the engine lets the time of a waiting loop pass at
+// once. And what a program writes to the boot ROM at address 0, as TinyUSB does, never gets onto the bus: the panel would seem to answer with zeros.
+{
+  const bus = { SCK: 'GP18', MOSI: 'GP19' };
+  const touch = { T_CLK: bus.SCK, T_DIN: bus.MOSI, T_DO: 'GP16', T_CS: 'GP22', T_IRQ: 'GP26' };
+  const parts = [
+    { id: 'oled', type: 'ssd1306', size: '128x64', pins: { ...bus, CS: 'GP17', DC: 'GP20', RST: 'GP21' } },
+    { id: 'glass', type: 'ili9341', size: '240x320', pins: { SCK: 'GP10', MOSI: 'GP11', CS: 'GP9', DC: 'GP8', RST: 'GP12', ...touch } },
+  ];
+  const bench = new Bench('pico', { name: 'pico-spi.uf2', url: '/static/firmware/pico-spi.uf2' }, { parts });
+  bench.set('glass', [0.25, 0.75]);
+  bench.run(500);
+  assert.ok(bench.last('pictures') >= 40, `the program hangs after ${bench.last('pictures')} pictures`);
+  assert.equal(lit(bench.seen.oled), 128 * 64, 'pixels on the OLED');
+  near(bench.last('x'), 2951, 20, 'the finger, across');
+  near(bench.last('y'), 2833, 20, 'the finger, down');
+  console.log('ok   Raspberry Pi Pico: SPI without DMA, an SSD1306 and an XPT2046 on the same wires');
+}
+
+// A weather station on e-paper. Its three sensors share a bus that the program moves by hand, and one of them measures what a knob gives.
+{
+  const plan = {
+    parts: [{ id: 'mcu', type: 'pico' }, { id: 'air', type: 'bme280', address: '0x76' }, { id: 'motion', type: 'mpu6050', address: '0x68' }, { id: 'meter', type: 'ads1115', address: '0x48' }, { id: 'half', type: 'potentiometer' }],
+    wires: [['air:SDA', 'mcu:GP4'], ['air:SCL', 'mcu:GP5'], ['motion:SDA', 'mcu:GP4'], ['motion:SCL', 'mcu:GP5'], ['meter:SDA', 'mcu:GP4'], ['meter:SCL', 'mcu:GP5'], ['half:OUT', 'meter:A0']].map(([from, to]) => ({ from, to })),
+  };
+  for (const [id, power] of [['air', 'VIN'], ['motion', 'VCC'], ['meter', 'VDD'], ['half', 'VCC']]) plan.wires.push({ from: `${id}:${power}`, to: 'mcu:3V3' }, { from: `${id}:GND`, to: 'mcu:GND' });
+  const paper = { id: 'paper', type: 'ssd1680', size: '250x122', pins: { SCK: 'GP10', MOSI: 'GP11', CS: 'GP9', DC: 'GP8', RST: 'GP12', BUSY: 'GP13' } };
+  const demo = { name: 'pico-weather.uf2', url: '/static/firmware/pico-weather.uf2' };
+  const start = () => new Bench('pico', demo, { parts: [paper, ...partsOf(plan, 'pico').parts] });
+  const bench = start();
+  const weather = (temperature, humidity, pressure, percent) => (bench.set('air', { temperature, humidity, pressure }), bench.set('half', percent));
+  const all = [0, 0, 250, 122];
+  const [TITLE, DEGREES] = [[0, 0, 180, 15], [0, 20, 180, 76]];
+  const ink = ([x0, y0, x1, y1]) => bench.seen.paper.image.filter((value, i) => i % 4 === 1 && value < 100 && (i >> 2) % 250 >= x0 && (i >> 2) % 250 < x1 && i >> 2 >= y0 * 250 && i >> 2 < y1 * 250).length;
+
+  // To show a whole new picture, the paper turns all black and all white first.
+  bench.set('motion', { roll: 0, pitch: 0, turning: 0 });
+  weather(22.5, 45, 1013, 59.25);
+  assert.equal(bench.run(900).seen.paper && ink(all), 250 * 122, 'the paper turns black');
+  assert.equal(bench.run(400).seen.paper && ink(all), 0, 'and white');
+  assert.match(bench.seen.paper.note, /changing/);
+  bench.run(2700);
+  assert.equal(bench.seen.paper.note, undefined, 'after four seconds the picture stands');
+  for (const [name, want, by] of [['temp', 22.5, 0.11], ['humidity', 45, 1], ['pressure', 1013, 1], ['battery', 3.91, 0.01]]) near(bench.last(name), want, by, name);
+
+  // Then only what is different gets new ink, and nothing flashes.
+  const [title, degrees] = [ink(TITLE), ink(DEGREES)];
+  assert.ok(title > 2000 && degrees > 1500, `${title} dark pixels in the title, ${degrees} in the temperature`);
+  weather(-8.4, 100, 990, 50);
+  for (let i = 0; i < 30; i++) assert.equal(bench.run(40).seen.paper && ink(TITLE), title, 'the title flashes');
+  assert.ok(Math.abs(ink(DEGREES) - degrees) > 200, 'the temperature is still the old one');
+
+  // The tilt sensor says that it hangs upside down, so the title goes to the other edge.
+  bench.set('motion', { roll: 180, pitch: 0, turning: 0 });
+  bench.run(1500);
+  assert.equal(ink(TITLE.map((v, i) => (i % 2 ? 122 : 250) - v).toSpliced(0, 4, 70, 107, 250, 122)), title, 'its picture is turned');
+
+  // Without power, or while the program starts over, the picture stays.
+  const again = start().parts.paper;
+  again.keep(bench.parts.paper);
+  const { image, note } = again.look(0);
+  assert.deepEqual(image, bench.seen.paper.image);
+  assert.match(note, /not used it yet/);
+  console.log('ok   Raspberry Pi Pico: SSD1680 e-paper, and BME280, MPU-6050 and ADS1115 on one I2C bus moved by hand');
+}
+
+// To save a battery, people power a sensor from a pin of the chip. It works while the program holds that pin high.
+{
+  const start = (id, demo, end, pin) => {
+    const plan = planOf(demo);
+    plan.wires.find(({ from }) => from === end).to = `mcu:${pin}`;
+    return new Bench(id, demo, { parts: partsOf(plan, id).parts });
+  };
+  // A pin that is tied to a rail takes nobody the power. A part with nothing but a pin for its ground has none.
+  const tied = planOf(BENCHES.uno.demos[0]);
+  tied.wires.push({ from: 'mcu:D8', to: 'bb:tp' }, { from: 'mcu:D10', to: 'bb:tn' });
+  assert.ok(partsOf(tied, 'uno').parts.every(({ dead, feed }) => !dead && !feed), 'with D8 and D10 on the rails');
+  tied.wires.find(({ from }) => from === 'temp:GND').to = 'mcu:D7';
+  assert.deepEqual(partsOf(tied, 'uno').parts.filter(({ dead }) => dead).map(({ id }) => id), ['temp'], 'with the ground of the TMP36 on D7');
+  // The program lights the lamp on D13 for a moment every second. Without power a TMP36 gives 0 V, which would be 50 degrees below zero.
+  const uno = start('uno', BENCHES.uno.demos[0], 'temp:VCC', 'D13').run(3000);
+  assert.deepEqual(new Set([...uno.log.series.get('temp').points(0)].map(([, celsius]) => celsius)), new Set([-50, 23.2]), 'the TMP36 on D13');
+  // The weather station holds GP12 high from its start on, never touches GP15, and pulls GP8 low for each command to its display.
+  const station = (pin) => {
+    const pico = start('pico', BENCHES.pico.demos.find(({ name }) => name === 'pico-weather.uf2'), 'air:VIN', pin);
+    pico.set('air', { temperature: -8.4, humidity: 80, pressure: 990 });
+    return pico.run(1800);
+  };
+  near(station('GP12').last('temp'), -8.4, 0.11, 'the BME280 on GP12');
+  assert.match(station('GP15').log.text(), /There is no BME280/);
+  near(station('GP8').last('temp'), 26.5, 0.11, 'the BME280 on GP8 has forgotten its settings and gives what it starts with');
+  console.log('ok   sensors that get their power from a pin: a TMP36 on the Arduino Uno, a BME280 on the Raspberry Pi Pico');
+}
+
+// A button with a resistor of its own instead of the one in the chip, and a wire to ground that chooses something: the pins read as on a real board.
+{
+  const plan = planOf(BENCHES.uno.demos[0]);
+  plan.parts.push({ id: 'up', type: 'resistor', value: '10k' }, { id: 'down', type: 'resistor', value: '10k' }, { id: 'c', type: 'button', size: '6mm' }, { id: 'd', type: 'button', size: '6mm' });
+  const wires = ['up:1 mcu:D8', 'up:2 mcu:5V', 'c:1 mcu:D8', 'c:2 mcu:GND', 'down:1 mcu:D7', 'down:2 mcu:GND', 'd:1 mcu:D7', 'd:2 mcu:5V', 'mcu:D10 mcu:GND', 'mcu:D11 mcu:5V'];
+  plan.wires.push(...wires.map((wire) => wire.split(' ')).map(([from, to]) => ({ from, to })));
+  const bench = new Bench('uno', BENCHES.uno.demos[0], { parts: partsOf(plan, 'uno').parts }).run(50);
+  const read = () => ['D8', 'D7', 'D10', 'D11'].map((pin) => bench.board.level(pin));
+  assert.deepEqual(read(), [true, false, false, true]);
+  bench.set('c', true);
+  bench.set('d', true);
+  assert.deepEqual(read(), [false, true, false, true], 'both pressed');
+  bench.set('c', false);
+  bench.set('d', false);
+  assert.deepEqual(read(), [true, false, false, true], 'both let go');
+  console.log('ok   Arduino Uno: buttons with a pull-up and a pull-down of their own, pins wired to ground and to the supply');
+}
+
+// A parrot: it repeats through an I2S amplifier what it hears through an I2S microphone, but higher. The clock on these wires is so fast that its edges don't go their way
+// one by one, but only as long as nobody else is there. With somebody else it has to sound exactly the same.
+{
+  const parts = [
+    { id: 'mic', type: 'inmp441', pins: { SCK: 'GP18', WS: 'GP19', SD: 'GP21', LR: 'GND' } },
+    { id: 'amp', type: 'max98357a', pins: { BCLK: 'GP18', LRC: 'GP19', DIN: 'GP20' } },
+  ];
+  const [alone, watched] = [false, true].map((isWatched) => {
+    const bench = new Bench('pico', { name: 'pico-parrot.uf2', url: '/static/firmware/pico-parrot.uf2' }, { parts });
+    if (isWatched) bench.board.watch('GP18', () => {});
+    bench.set('mic', 30);
+    bench.run(300);
+    assert.deepEqual([bench.seen.mic.hz, bench.seen.amp.hz, bench.seen.amp.level], [440, 0, 0], 'it listens to the test tone, and says nothing yet');
+    near(bench.seen.mic.level, 0.3, 0.01, 'how loud the microphone hears it');
+    near(parseFloat(bench.board.pin.GP18.meter.rhythm(bench.board.nanos)), 512e3, 4e3, 'the clock of the bus, in Hz');
+    bench.set('mic', 0);
+    bench.run(700);
+    assert.match(bench.log.text(), /heard:0\.\d/);
+    near(bench.seen.amp.hz, 660, 3, 'the voice of the parrot');
+    assert.ok(bench.seen.amp.level > 0.5 && bench.seen.amp.rate === 8000 && bench.seen.amp.sound.length > 0, 'it is loud');
+    return bench;
+  });
+  assert.deepEqual(alone.seen.amp, watched.seen.amp);
+  assert.equal(alone.log.text(), watched.log.text());
+  console.log('ok   Raspberry Pi Pico: INMP441 microphone and MAX98357A amplifier on one I2S bus, the same sound with and without somebody else on it');
+}
+
+// The face with the same voice, on a chip with an I2S unit: it hears and speaks at the same time, moves its mouth, and draws as many pictures as without.
+{
+  const bench = new Bench('esp32-s3-devkitc-1', BENCHES['esp32-s3-devkitc-1'].demos[1]);
+  const mouth = () => bench.seen.tft.image.filter((value, i) => i % 4 === 1 && value > 120 && Math.abs(((i >> 2) % 240) - 120) < 40 && Math.abs((i >> 2) / 240 - 175) < 25).length;
+  bench.set('mic', 0);
+  bench.run(1200);
+  const shut = mouth();
+  bench.set('mic', 30);
+  bench.run(400);
+  assert.deepEqual([bench.seen.mic.hz, bench.seen.amp.level], [440, 0], 'it listens to the test tone, and says nothing yet');
+  bench.set('mic', 0);
+  bench.run(800);
+  assert.match(bench.log.text(), /heard:0\.\d/);
+  near(bench.seen.amp.hz, 660, 3, 'its voice');
+  assert.ok(bench.seen.amp.level > 0.5 && bench.seen.amp.rate === 8000, JSON.stringify(bench.seen.amp));
+  assert.ok(shut > 20 && mouth() > shut * 2, `the mouth has ${shut} bright pixels when shut, and ${mouth()} while it speaks`);
+  assert.equal(bench.run(1000).last('fps'), 60);
+  const flags = ['0x6003f0c8', '0x6003f128'].map((address) => +bench.board.debug({ action: 'read', address }).words[0]);
+  assert.deepEqual(flags, [3, 3], 'IN_DONE and IN_SUC_EOF, OUT_DONE and OUT_EOF of DMA channel 1. An ESP32-C3 has other bits for them');
+
+  // A program with a mistake doesn't hang the page: 80 million samples a second, each direction waits for the clock of the other, and an interrupt after each byte.
+  for (const [offset, value] of [[0x34, 0x34000001], [0x30, 0x34000001], [0x2c, 0], [0x28, 0], [0x64, 1], [0x24, 0x0808b20c], [0x20, 0x8940c]]) bench.board.debug({ action: 'write', address: 0x6000f000 + offset, value });
+  const { nanos } = bench.board;
+  const began = performance.now();
+  bench.board.run((nanos + 5e6) / 1e9, began + 3000);
+  assert.ok(bench.board.nanos > nanos && bench.board.fault === null, `${bench.board.nanos - nanos} ns, ${bench.board.fault}`);
+  assert.ok(performance.now() - began < 6000, 'it comes back in time');
+  console.log('ok   ESP32-S3: microphone and amplifier on its I2S unit, both at once, with 60 pictures a second');
+}
+
+// A program that prints more than fits into the serial port waits for the interrupt that says there is room again. Arduino leaves the limit for it at 0, which means: when none is left.
+for (const id of Object.keys(faces)) {
+  const { board } = new Bench(id, BENCHES[id].demos[0]).run(300);
+  const UART1 = 0x60010000; // the program doesn't use it
+  const write = (offset, value) => board.debug({ action: 'write', address: UART1 + offset, value });
+  const hasRoom = () => (Number(board.debug({ action: 'read', address: UART1 + 8 }).words[0]) & 2) !== 0;
+  write(0x14, 100); // at least 200,000 bits a second
+  write(0x24, 0);
+  write(0xc, 2);
+  for (let i = 0; i < 128; i++) write(0, 65);
+  assert.equal(hasRoom(), false, id);
+  board.run(board.nanos / 1e9 + 0.01, Infinity);
+  assert.equal(hasRoom(), true, `${id}: its program would wait for ever`);
+}
+console.log('ok   ESP32-C3 and S3: a program that prints more than fits into the serial port goes on');
+
+// A servo gets a pulse 50 times a second, and the length of the pulse is the angle. A new angle counts from the next pulse on, so there is always exactly one in each period.
+{
+  const { board } = new Bench('esp32-s3', BENCHES['esp32-s3'].demos[0]).run(300);
+  const write = (values) => values.forEach(([address, value]) => board.debug({ action: 'write', address, value }));
+  const run = (ms) => board.run(board.nanos / 1e9 + ms / 1e3, Infinity);
+  const servo = (setup, angle) => {
+    const pulses = [];
+    let rose = 0;
+    board.watchDrive('GPIO13', (at) => (board.strong('GPIO13') ? (rose = at) : rose && pulses.push(Math.round((at - rose) / 1e3))));
+    write([[0x60009038, 0x1a00], ...setup]);
+    for (let i = 0; i < 9; i++) {
+      angle(1250);
+      run(9);
+    }
+    angle(625); // in the middle of the fifth pulse
+    run(80);
+    assert.deepEqual(pulses, [1250, 1250, 1250, 1250, 1250, 625, 625, 625, 625]);
+    assert.match(board.pin.GPIO13.meter.rhythm(board.nanos), /^50 Hz, 3.1[23]% high$/);
+    angle(0); // no pulse at all, and not one without an end
+    run(100);
+    assert.ok(pulses.length === 9 && board.strong('GPIO13') === false, String(pulses));
+    return pulses;
+  };
+  // A period has 16,384 steps of 80 MHz / 97.66.
+  const pulses = servo([[0x60004588, 73], [0x600190d0, 1], [0x600190a0, (1 << 23) | (25000 << 4) | 14], [0x600190a0, (25000 << 4) | 14]], (us) => write([[0x60019008, ((us * 16384) / 20000) << 4], [0x6001900c, 0x80000000], [0x60019000, 0x14]]));
+  // LEDC can also change its duty by itself: here by 512 steps after every second period, and that three times.
+  write([[0x60019008, 0], [0x6001900c, 0xc0300a00], [0x60019000, 0x14]]);
+  run(200);
+  assert.deepEqual(pulses.slice(9, 15), [625, 625, 1250, 1250, 1875, 1875]);
+  // A tune on a buzzer, with short rests. It never hears a note that nobody plays.
+  const buzzer = connect(board, { id: 'buzzer', type: 'buzzer', pins: { '+': 'GPIO13', '-': 'GND' } });
+  const heard = [];
+  for (const hz of [523, 659, 784, 1047]) {
+    for (const [duty, ms] of [[512, 110], [0, 20]]) {
+      write([[0x600190a0, (Math.round(20e6 / hz) << 4) | 10], [0x60019008, duty << 4], [0x6001900c, 0x80000000], [0x60019000, 0x14]]);
+      for (let i = 0; i < ms; i += 10) {
+        run(10);
+        heard.push(buzzer.look(board.nanos)?.hz);
+      }
+    }
+  }
+  assert.deepEqual(heard.filter(Boolean), [523, 659, 784, 1047]);
+  console.log('ok   ESP32-S3: a servo and a fade on LEDC, and a tune on a buzzer');
+}
+
+// An AMOLED display only keeps whole blocks of 2x2 pixels. What a program draws thinner than that never appears, as on a real one.
+{
+  const { board } = new Bench('esp32-s3', BENCHES['esp32-s3'].demos[0], { parts: [] });
+  const pins = { SCK: 'GPIO47', CS: 'GPIO6', D0: 'GPIO18', D1: 'GPIO7', D2: 'GPIO48', D3: 'GPIO5', RST: 'VCC' };
+  const drawn = (...window) => {
+    const screen = connect(board, { id: 'screen', type: 'co5300', size: '368x448', pins });
+    const [x0, y0, x1, y1] = window;
+    const send = (op, ...bytes) => (screen.command(op), screen.block(Uint8Array.from(bytes)));
+    send(0x11), send(0x29), send(0x2a, 0, x0 + 16, 0, x1 + 16), send(0x2b, 0, y0, 0, y1);
+    send(0x2c, ...Array((x1 - x0 + 1) * (y1 - y0 + 1) * 2).fill(255));
+    const { image, w } = screen.look(board.nanos);
+    const at = [...image.keys()].filter((i) => i % 4 === 1 && image[i] > 200).map((i) => [(i >> 2) % w, Math.floor((i >> 2) / w)]);
+    return at.length && [...at[0], ...at.at(-1), at.length];
+  };
+  assert.deepEqual(drawn(100, 100, 139, 119), [100, 100, 139, 119, 800], 'even edges');
+  assert.deepEqual(drawn(101, 101, 140, 120), [102, 102, 139, 119, 38 * 18], 'odd edges lose a row and a column on each side');
+  assert.equal(drawn(100, 100, 139, 100), 0, 'a line one pixel high');
+  assert.equal(drawn(100, 100, 100, 139), 0, 'a line one pixel wide');
+  console.log('ok   CO5300: only whole blocks of 2x2 pixels appear');
+}
+
+// The displays of M5Stack's boards, set up as M5's own library does it: which way the memory is turned, inversion off or on, and the column and row it begins with.
+{
+  const { board } = new Bench('esp32-s3', BENCHES['esp32-s3'].demos[0], { parts: [] });
+  for (const [id, turn, invert, column, row] of [['m5stack-atoms3', 0x08, 0x20, 0, 32], ['m5stack-cardputer', 0x6c, 0x21, 40, 53]]) {
+    const own = OWN[id].find((spec) => spec.id === 'screen');
+    const screen = connect(board, { ...own, pins: { ...own.pins, BL: 'VCC' } });
+    const send = (op, ...bytes) => (screen.command(op), screen.block(Uint8Array.from(bytes)));
+    send(0x11), send(0x29), send(invert), send(0x36, turn), send(0x2a, 0, column, 0, column), send(0x2b, 0, row, 0, row), send(0x2c, 0xf8, 0);
+    const { image } = screen.look(board.nanos);
+    assert.ok(image[0] > 200 && image[1] < 50 && image[2] < 50, `${id}: a red pixel in the corner is ${[...image.slice(0, 3)]}`);
+  }
+  console.log("ok   M5Stack AtomS3 and Cardputer: true colours in the right place with M5's library");
+}
+
+// WCH's own kind of RISC-V, with its short instructions, its interrupt controller and its tick timer. The demo uses them and says whether they work.
+{
+  const id = 'xiao-ch32x035';
+  const [demo] = BENCHES[id].demos;
+  const { parts } = partsOf(planOf(demo), id);
+  const bench = new Bench(id, demo, { parts: [...OWN[id], ...parts] }).run(1500);
+  const { board, seen } = bench;
+  assert.match(bench.log.text(Infinity), /short instructions: ok, software interrupt: ok, OLED: ok/);
+  assert.equal(createHash('sha256').update(seen.oled.image).digest('hex').slice(0, 16), '9f69b4d3de9bcfe8', `the picture on the OLED, where ${lit(seen.oled)} pixels are on`);
+  assert.deepEqual([...seen.light.colors], [0, 40, 0], 'the RGB LED while the knob is in the middle');
+
+  // From the ADC to the serial port and the PWM. With 0% nothing at all may come out of the pin.
+  let edges = 0;
+  board.watch('D0', () => edges++);
+  let before = [-1, -1];
+  for (const percent of [0, 20, 40, 60, 80, 100]) {
+    bench.set('knob', percent);
+    bench.run(150);
+    edges = 0;
+    bench.run(150);
+    const now = [bench.last('volts'), seen.led.level];
+    assert.ok(now.every((value, i) => value > before[i]), `volts and light go up with the knob: ${before} at first, then ${now}`);
+    near(now[0], 0.033 * percent, 0.01, `volts at ${percent}%`);
+    near(now[1], percent / 100, 0.002, `the LED at ${percent}%`);
+    if (percent === 0) assert.deepEqual([edges, now[1]], [0, 0], 'edges and light at 0%');
+    before = now;
+  }
+
+  board.serialIn(new TextEncoder().encode('red\n'));
+  assert.deepEqual([...bench.run(100).seen.light.colors], [40, 0, 0], 'a word on the serial port changes the RGB LED');
+  bench.set('a', true);
+  assert.equal(bench.run(60).seen.buzzer.hz, 880, 'the button makes it beep');
+  assert.equal(board.fault, null);
+
+  // The same with one thing wrong: a display with another address, and a program that is all zeros behind its first jump.
+  const other = new Bench(id, demo, { parts: parts.map((part) => (part.id === 'oled' ? { ...part, address: '0x3D' } : part)) }).run(400);
+  assert.match(other.log.text(), /OLED: no answer/);
+  assert.ok(!other.seen.oled && other.last('volts') > 1.6, 'nothing is on the OLED, and the rest goes on');
+  const broken = new Bench(id, demo, { image: (bytes) => bytes.map((byte, i) => (i < 0x40 ? byte : 0)) }).run(100);
+  assert.match(broken.board.fault, /crashed at 0x[0-9a-f]{8}: the processor doesn’t know the instruction 0x00000000 there/);
+  assert.ok(broken.log.end === 0 && !broken.seen.oled, 'a broken image prints or draws something');
+
+  // Its SPI unit: colour bars in words by DMA, and in the middle a white square, byte after byte. And a sensor on I2C, read in the order in which WCH's library does it.
+  const pins = { SCK: 'D8', MOSI: 'D10', CS: 'D3', DC: 'D2', RST: 'VCC' };
+  const air = { id: 'air', type: 'bme280', address: '0x76', pins: { SDA: 'D4', SCL: 'D5' } };
+  const buses = new Bench(id, { name: 'xiao-ch32x035-tft.bin', url: '/static/firmware/xiao-ch32x035-tft.bin' }, { parts: [{ id: 'tft', type: 'st7789', size: '240x240', pins }, air] });
+  buses.set('air', { temperature: 23.4, humidity: 45, pressure: 1013 });
+  const { image } = buses.run(250).seen.tft;
+  const colorAt = (x, y) => [0, 1, 2].map((i) => (image[(y * 240 + x) * 4 + i] > 127 ? 1 : 0)).join('');
+  assert.deepEqual([...Array.from({ length: 8 }, (_, i) => colorAt(15 + 30 * i, 60)), colorAt(135, 135)], ['111', '110', '011', '010', '101', '100', '001', '000', '111'], 'the TFT');
+  near(buses.last('celsius'), 23.4, 0.02, 'the BME280');
+  console.log('ok   Seeed XIAO CH32X035: OLED, RGB LED, LED, buzzer, knob, serial both ways, SPI with and without DMA, a sensor on I2C, and a clear end when its program is broken');
+}
+
+// The same boards with the program knocked out: every instruction after the vectors becomes a NOP.
+for (const [id, from, nop] of [['uno', 0x68, [0, 0]], ['pico', 0x1c0, [0xc0, 0x46]]]) {
+  const bench = new Bench(id, BENCHES[id].demos[0], { image: (bytes) => bytes.map((byte, i) => (i < from ? byte : nop[i & 1])) }).run(500);
+  assert.equal(bench.log.end, 0, `${id}: a broken image still prints`);
+  assert.ok(!bench.seen.oled && !bench.seen.tft && !bright(bench.seen.ring), `${id}: a broken image still draws`);
+  console.log(`ok   ${bench.board.bench.name}, broken image: no display, no lights, no serial output`);
+}
+
+// The plan with one wire less, and with a second ring behind the first.
+{
+  const [demo] = BENCHES.uno.demos;
+  const plan = planOf(demo);
+  const without = { ...plan, wires: plan.wires.filter((wire) => wire.from !== 'oled:VCC') };
+  const dark = new Bench('uno', demo, { parts: partsOf(without, 'uno').parts }).run(500);
+  assert.ok(!dark.seen.oled && dark.seen.ring, 'an OLED without power shows something');
+
+  const soldered = structuredClone(without);
+  soldered.parts.push({ id: 'joint', type: 'module', name: 'Solder joint', pins: ['V contact', 'V contact'] });
+  soldered.wires.push({ from: 'mcu:5V', to: 'joint:V.1' }, { from: 'joint:V.2', to: 'oled:VCC' });
+  const { parts, missing } = partsOf(soldered, 'uno');
+  assert.deepEqual([missing, parts.find(({ id }) => id === 'oled').dead], [[], false], 'the OLED gets its power through a solder joint');
+
+  // What only the user knows. A probe that gives a voltage takes the place of the knob, and a door contact that of button B. Nobody can imitate a radio.
+  const [knob, b] = ['knob:OUT', 'b:1'].map((end) => plan.wires.find(({ to }) => to === end).from);
+  const isOld = (end) => /^(knob|b):/.test(end);
+  const own = structuredClone({ ...plan, parts: plan.parts.filter(({ id }) => id !== 'knob' && id !== 'b'), wires: plan.wires.filter(({ from, to }) => !isOld(from) && !isOld(to)) });
+  for (const [id, ...pins] of [['soil', 'VCC power', 'GND ground', 'AOUT analog'], ['door', 'GND ground', 'S out'], ['radio', 'VCC power', 'GND ground', 'TX uart-tx']]) own.parts.push({ id, type: 'module', name: `My ${id}`, pins });
+  own.wires.push(...['mcu:5V soil:VCC', 'mcu:GND soil:GND', `${knob} soil:AOUT`, 'mcu:GND door:GND', `${b} door:S`, 'mcu:5V radio:VCC', 'mcu:GND radio:GND'].map((wire) => wire.split(' ')).map(([from, to]) => ({ from, to })));
+  const known = partsOf(own, 'uno');
+  assert.deepEqual([known.missing, ...['soil', 'door'].map((id) => known.parts.find((part) => part.id === id).gives)], [['My radio (radio)'], { AOUT: [0, 5] }, { S: 5 }]);
+  const hand = new Bench('uno', demo, { parts: known.parts });
+  hand.set('soil', { AOUT: 1.5 });
+  hand.set('door', { S: 1 });
+  near(hand.run(300).last('knob'), (1.5 / 5) * 1023, 2, 'what the probe gives');
+  assert.ok(bright(hand.seen.ring) > 16, 'the ring is dark before the door has closed');
+  hand.set('door', { S: 0 });
+  assert.ok(bright(hand.run(200).seen.ring) < 16, 'the door contact did nothing');
+
+  const longer = structuredClone(plan);
+  longer.parts.push({ id: 'ring2', type: 'neopixel-ring', count: 8 });
+  longer.wires.push(...[['mcu:GND', 'ring2:GND'], ['mcu:5V', 'ring2:VCC'], ['ring:DOUT', 'ring2:DIN']].map(([from, to]) => ({ from, to })));
+  const second = partsOf(longer, 'uno').parts.find((part) => part.id === 'ring2');
+  assert.deepEqual([second.pins.DIN, second.skip, second.dead], ['D6', 16, false], 'the second ring gets what the first one passes on');
+  console.log('ok   Arduino Uno: no picture without the power wire, power through a solder joint, parts that only the user knows, and a second ring behind the first');
+}
+
+// What an agent reads about a pin, so that it needn't look again and again: a beat, a pattern, and nothing once it has stopped.
+{
+  const after = (rest, ...stretches) => {
+    const meter = new Meter();
+    let at = 0;
+    for (const ms of [...stretches, rest]) {
+      meter.set(!meter.on, at);
+      at += ms * 1e6;
+    }
+    return meter.rhythm(at);
+  };
+  assert.equal(after(400, 1000, 1000, 1000, 1000), '0.5 Hz, 50% high');
+  assert.equal(after(650, 100, 100, 100, 700, 100, 100, 100), 'low 700 ms, high 100 ms, low 100 ms, high 100 ms');
+  assert.equal(after(3000, 500, 500, 500, 500), undefined);
+  console.log('ok   a pin that blinks, one with a pattern, and one that has stopped');
+}
+
+// The plotter takes the values that a program prints, and not what an ESP32 says while it starts.
+{
+  const log = new SerialLog();
+  const lines = ['configsip: 0, SPIWP:0xee', 'mode:DIO, clock div:2', 'load:0x3fff0040,len:4632', 'I (156) boot.esp32s3: Boot SPI Speed : 80MHz', 'I (392) app_init: App version:      1', 'I (900) garden: moisture: 41 %', 'temperature:21.04'];
+  log.push(new TextEncoder().encode(lines.map((line) => `${line}\r\n`).join('')));
+  assert.deepEqual([...log.series].map(([name, series]) => [name, series.last]), [['moisture', 41], ['temperature', 21.04]]);
+
+  // A program that never ends its line: the page has to draw only a short one again.
+  log.clear();
+  for (let i = 0; i < 100; i++) log.push(new TextEncoder().encode('0123456789'.repeat(77)));
+  assert.ok(log.lines.every(({ text }) => text.length <= 2000) && log.lines.map(({ text }) => text).join('') === '0123456789'.repeat(7700));
+  console.log('ok   the values of a program, without those of a chip that starts, and a line without an end');
+}
+
+assert.throws(() => readImage('uno-bench.hex', file(BENCHES.uno.demos[0].url), BENCHES.pico), /another chip/);
+{
+  const uf2 = Uint8Array.from(file(BENCHES.pico.demos[0].url));
+  new DataView(uf2.buffer).setUint32(16, 0xffffffff, true); // how many bytes are in its first block
+  assert.throws(() => readImage('pico-bench.uf2', uf2, BENCHES.pico), /damaged/);
+}
+console.log('ok   an image for the wrong chip is refused, and a damaged one');
+
+// The voltages and currents of a wiring plan. It ends the process, so it has to be the last.
+await import('./test_analog_mna.mjs');

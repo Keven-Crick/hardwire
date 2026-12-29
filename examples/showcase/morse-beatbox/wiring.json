@@ -1,0 +1,105 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Morse Beatbox",
+  "parts": [
+    {
+      "id": "mcu",
+      "type": "pico2"
+    },
+    {
+      "id": "screen",
+      "type": "ssd1306",
+      "color": "white",
+      "size": "128x64",
+      "address": "0x3C"
+    },
+    {
+      "id": "sound",
+      "type": "buzzer"
+    },
+    {
+      "id": "key",
+      "type": "button",
+      "size": "12mm",
+      "color": "yellow"
+    },
+    {
+      "id": "rpulse",
+      "type": "resistor",
+      "value": "330"
+    },
+    {
+      "id": "pulse",
+      "type": "led",
+      "color": "yellow"
+    },
+    {
+      "id": "rhit",
+      "type": "resistor",
+      "value": "330"
+    },
+    {
+      "id": "hit",
+      "type": "led",
+      "color": "green"
+    }
+  ],
+  "wires": [
+    {
+      "from": "mcu:GP4",
+      "to": "screen:SDA"
+    },
+    {
+      "from": "mcu:GP5",
+      "to": "screen:SCL"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "screen:GND"
+    },
+    {
+      "from": "mcu:3V3",
+      "to": "screen:VCC"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "sound:-"
+    },
+    {
+      "from": "mcu:GP15",
+      "to": "sound:+"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "key:2"
+    },
+    {
+      "from": "mcu:GP10",
+      "to": "key:1"
+    },
+    {
+      "from": "mcu:GP12",
+      "to": "rpulse:1"
+    },
+    {
+      "from": "rpulse:2",
+      "to": "pulse:A"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "pulse:C"
+    },
+    {
+      "from": "mcu:GP13",
+      "to": "rhit:1"
+    },
+    {
+      "from": "rhit:2",
+      "to": "hit:A"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "hit:C"
+    }
+  ]
+}

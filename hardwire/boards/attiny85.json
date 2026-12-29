@@ -1,0 +1,37 @@
+{
+  "schema": "hardwire-board/1", "id": "attiny85", "name": "ATtiny85", "aliases": ["attiny"],
+  "vendor": "Microchip", "arch": "avr", "cpu": "1 AVR core, 8 bits, at 8 MHz, or at 16 with its PLL", "flash_kb": 8, "ram_kb": 0.5,
+  "usb": [],
+  "image": {"format": "hex"},
+  "build": {
+    "arduino": {"fqbn": "ATTinyCore:avr:attinyx5:chip=85,clock=8internal", "index": "https://drazzy.com/package_drazzy.com_index.json"},
+    "platformio": {"platform": "atmelavr", "board": "attiny85"}
+  },
+  "flash": [{"with": "arduino-cli"}],
+  "pins": {"I2C SDA": "0", "I2C SCL": "2", "SPI MOSI": "1", "SPI MISO": "0", "SPI SCK": "2", "PWM": "0, 1, 4", "analog in": "A1 (pin 2), A2 (pin 4), A3 (pin 3)"},
+  "facts": ["6 pins, one of them reset. Runs at 5 V, and at lower speed down to 2.7 V. I2C needs pull-up resistors of its own."],
+  "traps": [
+    "512 bytes of RAM. The buffer of a 128x64 screen has twice that. Use a library without a buffer, such as Tiny4kOLED.",
+    "Serial is made by the program: it sends on pin 0 and receives on pin 1, and needs a serial adapter. It never prints to USB.",
+    "In analogRead(), write A1, A2 or A3. The number of the pin means something else: analogRead(1) is pin 2.",
+    "The bare chip is flashed with a programmer on pins 0, 1, 2 and reset. Hardwire can build for it, but not do that."
+  ],
+  "sources": ["https://www.microchip.com/en-us/product/ATtiny85", "https://github.com/SpenceKonde/ATTinyCore"],
+  "boards": [
+    {
+      "id": "digispark", "name": "Digispark (ATtiny85)", "aliases": ["digispark attiny85", "attiny85 usb"], "cpu": "1 AVR core, 8 bits, at 16.5 MHz", "usb": [{"id": "16d0:0753", "is": "bootloader"}],
+      "build": {
+        "arduino": {"fqbn": "ATTinyCore:avr:attinyx5micr", "index": "https://drazzy.com/package_drazzy.com_index.json"},
+        "platformio": {"platform": "atmelavr", "board": "digispark-tiny"}
+      },
+      "pins": {"LED": "1 (0 on some boards)"},
+      "facts": ["Its boot loader (Micronucleus) leaves about 6 KB of flash for a program."],
+      "traps": [
+        "flash can't do this board, because it is on USB only for a few seconds after it is plugged in. In a terminal: arduino-cli compile --upload --fqbn ATTinyCore:avr:attinyx5micr FOLDER. Plug the board in when it asks, within 60 seconds.",
+        "Pins 3 and 4 are the lines of the USB plug, and pin 3 has a pull-up of 1.5 kOhm. Take off what hangs on them while you flash.",
+        "Pin 5 is reset. On many copies it can't be used as a pin, and where it can, it gives only little current."
+      ],
+      "sources": ["https://web.archive.org/web/2022/http://digistump.com/wiki/digispark/tutorials/basics", "https://github.com/micronucleus/micronucleus"]
+    }
+  ]
+}

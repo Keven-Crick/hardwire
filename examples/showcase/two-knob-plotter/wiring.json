@@ -1,0 +1,93 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Two-Knob Plotter",
+  "parts": [
+    {
+      "id": "mcu",
+      "type": "uno"
+    },
+    {
+      "id": "screen",
+      "type": "ssd1306",
+      "color": "white",
+      "size": "128x64",
+      "address": "0x3C"
+    },
+    {
+      "id": "x",
+      "type": "potentiometer"
+    },
+    {
+      "id": "y",
+      "type": "potentiometer"
+    },
+    {
+      "id": "clear",
+      "type": "button",
+      "size": "12mm",
+      "color": "yellow"
+    },
+    {
+      "id": "bb",
+      "type": "breadboard"
+    }
+  ],
+  "wires": [
+    {
+      "from": "mcu:A4",
+      "to": "screen:SDA"
+    },
+    {
+      "from": "mcu:A5",
+      "to": "screen:SCL"
+    },
+    {
+      "from": "bb:tn",
+      "to": "screen:GND"
+    },
+    {
+      "from": "bb:tp",
+      "to": "screen:VCC"
+    },
+    {
+      "from": "bb:tp",
+      "to": "x:VCC"
+    },
+    {
+      "from": "bb:tn",
+      "to": "x:GND"
+    },
+    {
+      "from": "mcu:A0",
+      "to": "x:OUT"
+    },
+    {
+      "from": "bb:tp",
+      "to": "y:VCC"
+    },
+    {
+      "from": "bb:tn",
+      "to": "y:GND"
+    },
+    {
+      "from": "mcu:A1",
+      "to": "y:OUT"
+    },
+    {
+      "from": "bb:tn",
+      "to": "clear:2"
+    },
+    {
+      "from": "mcu:D2",
+      "to": "clear:1"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "bb:tn"
+    },
+    {
+      "from": "mcu:5V",
+      "to": "bb:tp"
+    }
+  ]
+}

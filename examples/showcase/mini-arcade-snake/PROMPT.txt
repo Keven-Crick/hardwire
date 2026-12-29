@@ -1,0 +1,1 @@
+Build a wraparound snake game on a Pico with four direction buttons, a crunchy score beep and a tiny OLED.

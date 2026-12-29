@@ -1,0 +1,69 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Pomodoro Desk Buddy",
+  "parts": [
+    {
+      "id": "mcu",
+      "type": "xiao-esp32-s3"
+    },
+    {
+      "id": "screen",
+      "type": "ssd1306",
+      "color": "white",
+      "size": "128x64",
+      "address": "0x3C"
+    },
+    {
+      "id": "sound",
+      "type": "buzzer"
+    },
+    {
+      "id": "start",
+      "type": "button",
+      "size": "12mm",
+      "color": "yellow"
+    },
+    {
+      "id": "bb",
+      "type": "breadboard"
+    }
+  ],
+  "wires": [
+    {
+      "from": "mcu:D4",
+      "to": "screen:SDA"
+    },
+    {
+      "from": "mcu:D5",
+      "to": "screen:SCL"
+    },
+    {
+      "from": "bb:tn",
+      "to": "screen:GND"
+    },
+    {
+      "from": "mcu:3V3",
+      "to": "screen:VCC"
+    },
+    {
+      "from": "bb:tn",
+      "to": "sound:-"
+    },
+    {
+      "from": "mcu:D1",
+      "to": "sound:+"
+    },
+    {
+      "from": "bb:tn",
+      "to": "start:2"
+    },
+    {
+      "from": "mcu:D0",
+      "to": "start:1"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "bb:tn"
+    }
+  ]
+}

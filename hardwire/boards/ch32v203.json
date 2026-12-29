@@ -1,0 +1,16 @@
+{
+  "schema": "hardwire-board/1", "id": "ch32v203", "name": "CH32V203", "aliases": ["ch32v203c8t6"],
+  "vendor": "WCH", "arch": "riscv32", "cpu": "1 RISC-V core at 144 MHz", "flash_kb": 64, "ram_kb": 20,
+  "usb": [{"id": "1a86:8010", "is": "probe"}],
+  "image": {"format": "bin", "offset": "0x08000000"},
+  "build": {
+    "arduino": {"fqbn": "WCH:ch32v:CH32V20x_EVT:pnum=CH32V203C8", "index": "https://github.com/openwch/board_manager_files/raw/main/package_ch32v_index.json"},
+    "platformio": {"platform": "ch32v", "board": "ch32v203c8t6_evt_r0"}
+  },
+  "flash": [{"with": "wlink"}],
+  "pins": {"SWDIO": "PA13", "SWCLK": "PA14", "serial TX": "PA9", "serial RX": "PA10"},
+  "facts": ["3.3 V logic. Most digital pins take 5 V.", "Flashed over two wires (SWDIO, SWCLK) with a WCH-LinkE."],
+  "traps": ["The sizes here are for the C8. The C6 has half of them.", "The WCH-LinkE has to be in RISC-V mode. In ARM mode it shows up as 1a86:8012.", "For PlatformIO write platform = https://github.com/Community-PIO-CH32V/platform-ch32v.git"],
+  "sources": ["https://www.wch-ic.com/products/CH32V203.html", "https://github.com/openwch/arduino_core_ch32", "https://github.com/ch32-rs/wlink"],
+  "boards": [{"id": "ch32v203-evt", "name": "CH32V203C8T6 EVT", "usb": []}]
+}

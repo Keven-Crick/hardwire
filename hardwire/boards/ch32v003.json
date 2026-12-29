@@ -1,0 +1,21 @@
+{
+  "schema": "hardwire-board/1", "id": "ch32v003", "name": "CH32V003", "aliases": ["ch32v003f4p6", "wch v003"],
+  "vendor": "WCH", "arch": "riscv32", "cpu": "1 RISC-V core (RV32EC) at 48 MHz", "flash_kb": 16, "ram_kb": 2,
+  "usb": [{"id": "1a86:8010", "is": "probe"}],
+  "image": {"format": "bin", "offset": "0x08000000"},
+  "build": {
+    "arduino": {"fqbn": "WCH:ch32v:CH32V00x_EVT:pnum=CH32V003F4", "index": "https://github.com/openwch/board_manager_files/raw/main/package_ch32v_index.json"},
+    "platformio": {"platform": "ch32v", "board": "ch32v003f4p6_evt_r0"}
+  },
+  "flash": [{"with": "wlink"}, {"with": "minichlink"}],
+  "pins": {"I2C SDA": "PC1", "I2C SCL": "PC2", "SPI MOSI": "PC6", "SPI MISO": "PC7", "SPI SCK": "PC5", "serial TX": "PD5", "serial RX": "PD6", "SWIO": "PD1"},
+  "facts": ["Costs a few cents. Runs from 3.3 V or 5 V.", "No USB. It is flashed over one wire (SWIO, PD1) with a WCH-LinkE."],
+  "traps": [
+    "If a program uses PD1 as a pin, the chip can't be flashed any more until it is erased while it gets its power.",
+    "16 KB of flash and 2 KB of RAM. printf alone takes several KB.",
+    "The WCH-LinkE has to be in RISC-V mode. In ARM mode it shows up as 1a86:8012.",
+    "For PlatformIO write platform = https://github.com/Community-PIO-CH32V/platform-ch32v.git"
+  ],
+  "sources": ["https://www.wch-ic.com/products/CH32V003.html", "https://github.com/openwch/arduino_core_ch32", "https://github.com/ch32-rs/wlink"],
+  "boards": [{"id": "ch32v003-evt", "name": "CH32V003F4P6 EVT", "usb": []}]
+}

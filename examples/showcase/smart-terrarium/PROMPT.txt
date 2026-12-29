@@ -1,0 +1,1 @@
+Build an ESP32-C6 terrarium with a BME280, OLED sprout, relay and LED that vents hot or humid air without chattering, and show it live on a virtual XIAO ESP32-S3.

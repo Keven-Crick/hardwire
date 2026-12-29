@@ -1,0 +1,103 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Mini Arcade Snake",
+  "parts": [
+    {
+      "id": "mcu",
+      "type": "pico"
+    },
+    {
+      "id": "screen",
+      "type": "ssd1306",
+      "color": "white",
+      "size": "128x64",
+      "address": "0x3C"
+    },
+    {
+      "id": "sound",
+      "type": "buzzer"
+    },
+    {
+      "id": "right",
+      "type": "button",
+      "size": "12mm",
+      "color": "yellow"
+    },
+    {
+      "id": "down",
+      "type": "button",
+      "size": "12mm",
+      "color": "blue"
+    },
+    {
+      "id": "left",
+      "type": "button",
+      "size": "12mm",
+      "color": "red"
+    },
+    {
+      "id": "up",
+      "type": "button",
+      "size": "12mm",
+      "color": "green"
+    }
+  ],
+  "wires": [
+    {
+      "from": "mcu:GP4",
+      "to": "screen:SDA"
+    },
+    {
+      "from": "mcu:GP5",
+      "to": "screen:SCL"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "screen:GND"
+    },
+    {
+      "from": "mcu:3V3",
+      "to": "screen:VCC"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "sound:-"
+    },
+    {
+      "from": "mcu:GP15",
+      "to": "sound:+"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "right:2"
+    },
+    {
+      "from": "mcu:GP10",
+      "to": "right:1"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "down:2"
+    },
+    {
+      "from": "mcu:GP11",
+      "to": "down:1"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "left:2"
+    },
+    {
+      "from": "mcu:GP12",
+      "to": "left:1"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "up:2"
+    },
+    {
+      "from": "mcu:GP13",
+      "to": "up:1"
+    }
+  ]
+}

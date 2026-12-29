@@ -1,0 +1,387 @@
+"""What each verb does. They are the same for every board; the differences are in the board files and in adapters.py.
+
+f(call) -> the result as a dict. call is a Job, see tool_router.py. A device is a real board (usb-...) or a virtual one (sim:...).
+
+Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
+from __future__ import annotations
+
+import hashlib
+import json
+import pathlib
+import queue
+import re
+import shutil
+import sys
+import tempfile
+import time
+
+from . import adapters, boards, crashes, programs
+from .contract import Refused
+from .probe import slicers
+
+MOST_LINES = 200
+COLOUR = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def device_of(call):
+    if not call.device:
+        accepted = [*(d["id"] for d in call.app.devices.list()), *("sim:" + b["id"] for b in boards.all().values() if b.get("sim"))]
+        raise Refused("which_device", "Which board? This chat has none yet.", problems=[{"field": "device", "message": "is missing", "accepted": accepted}])
+    return call.device
+
+
+def board_of(call, device):
+    return boards.get(device[4:]) if device.startswith("sim:") else call.app.devices.board(device)
+
+
+def virtual(call, device, instead):
+    """The virtual board, for verbs that a real one can't do."""
+    if not device.startswith("sim:"):
+        raise Refused("not_possible", "This works only on a virtual board. %s" % instead)
+    return call.app.sims.get(call.chat, board_of(call, device))
+
+
+def probe(call):
+    devices, device, board = call.app.devices, call.args.get("device"), call.args.get("board")
+    if board:
+        if not device:
+            raise Refused("invalid_arguments", "Say which device is this board.", problems=[{"field": "device", "message": "is missing", "accepted": [d["id"] for d in devices.list()]}])
+        return {"device": devices.remember(device, boards.find(board)["id"])}
+    devices.look()
+    if not device:
+        call.app.rea.look(ask=call.by == "user")    # the page does this while its settings are open
+        tools = devices.tools(again=True)
+        return {"devices": devices.list(), "tools": {"installed": {t["name"]: t["version"] for t in tools if t["path"]}, "missing": [t["name"] for t in tools if not t["path"]]},
+                "slicers": {s["name"]: s["path"] for s in slicers()}}
+    with devices.use(device, "probe") as row:
+        devices.close(device)
+        found, details = adapters.identify(call, row)
+    chosen = row["board"] and boards.get(row["board"])
+    if found and not (chosen and chosen["chip"] == found and chosen["id"] not in adapters.VARIANTS):
+        devices.remember(device, found)         # else the chip fits the board that is known, which says more than the name of the chip
+    return {"device": devices.get(device), "details": details}
+
+
+def build(call):
+    if call.args.get("board"):
+        board = boards.find(call.args["board"])
+    elif call.device:
+        board = board_of(call, call.device)
+    else:
+        raise Refused("which_board", "Which board is it for? This chat has none yet.", problems=[{"field": "board", "message": "is missing", "accepted": "board id, see find"}])
+    started = time.monotonic()
+    artifact, memory = compiled(call, board)
+    return {"artifact": artifact, "memory": memory, "seconds": round(time.monotonic() - started, 1)}
+
+
+def compiled(call, board):
+    """Build the project at path -> (the artifact, how much memory it needs)"""
+    if call.device == "sim:" + board["id"]:         # QEMU has no USB port, for example, so there a sketch has to send Serial to the pins
+        board = {**board, "build": {**board["build"], **(board.get("sim") or {}).get("build", {})}}
+    folder = call.path(call.args["path"], attached=False)       # a build leaves files there
+    folder = folder.parent if folder.is_file() else folder
+    if not folder.is_dir():
+        raise Refused("not_found", "There is no folder %s." % folder, 404, problems=[{"field": "path", "message": "does not exist"}])
+    if not adapters.framework(folder):              # a sketch needs a folder of its own name, so it is often one level down
+        inside = [d for d in sorted(folder.iterdir()) if d.is_dir() and not d.name.startswith(".") and d.resolve().is_relative_to(call.folder) and adapters.framework(d)]
+        if not inside:
+            raise Refused("no_project", "%s has no platformio.ini, no CMakeLists.txt and no .ino sketch." % folder)
+        if inside[1:]:
+            names = [d.relative_to(call.folder).as_posix() for d in inside]
+            raise Refused("which_project", "There are several projects: %s." % ", ".join(names), problems=[{"field": "path", "message": "say which one", "accepted": names}])
+        folder = inside[0]
+    return adapters.build(call, folder, board, call.args.get("framework"))
+
+
+def flash(call):
+    device, devices, store = device_of(call), call.app.devices, call.app.store
+    board, more = board_of(call, device), {}
+    if ("artifact" in call.args) == ("path" in call.args):
+        raise Refused("invalid_arguments", "Say what to flash: either artifact, the id that build returned, or path, a project folder or an image file.", problems=[{"field": "artifact", "message": "give this or path"}])
+    path = call.path(call.args["path"]) if "path" in call.args else None
+    project = path is not None and (path.is_dir() or path.suffix == ".ino")
+    if "offset" in call.args and (path is None or project):
+        raise Refused("invalid_arguments", "offset is only for an image file. An artifact and a project know their own.", problems=[{"field": "offset", "message": "goes only with an image file"}])
+    if project:
+        call.tell(stoppable=True)                   # until something gets written
+        artifact, more["memory"] = compiled(call, board)
+        if not call.last_step():
+            return None
+        call.tell()
+    elif path:
+        if not path.is_file():
+            raise Refused("not_found", "There is no file %s." % path, 404, problems=[{"field": "path", "message": "does not exist"}])
+        artifact = adapters.take(call.app, path.read_bytes(), path.name, board, call.args.get("offset"))
+    else:
+        artifact = store.artifact(call.args["artifact"])
+    if artifact["chip"] != board["chip"]:
+        raise Refused("wrong_image", "This image is for the %s, but %s has the %s." % (artifact["chip"], board["name"], board["chip"]))
+    data = store.image(artifact["id"])              # these bytes, checked against their SHA-256, are the ones that get written
+    adapters.check(data, artifact["format"], board, artifact["offset"])
+    if device.startswith("sim:"):
+        call.app.sims.get(call.chat, board).load(artifact)
+        return {"device": device, "artifact": artifact, "with": board["sim"]["runner"], **more}
+    with devices.use(device, "flash"):
+        devices.close(device)
+        used = adapters.flash(call, board, devices.get(device), {**artifact, "data": data})
+        devices.flashed(device, artifact["id"])
+        try:                                        # native USB leaves and comes back when the new program starts
+            row = devices.wait_for(device, lambda r: r["mode"] == "probe" or (r["mode"] == "app" and r["port"]), 10, "come back")
+        except Refused:
+            note = "The board stayed in its boot loader. The program may have crashed at its start." if device in devices.rows else \
+                "The board is not on USB any more, so its program seems to have no USB serial port. To flash it again, hold its boot button while plugging it in."
+            return {"device": device, "artifact": artifact, "with": used, **more, "note": note}
+        if row["port"]:
+            port, how = devices.open(device), board.get("serial", {}).get("reset")
+            if how and row["mode"] == "app":
+                port.restart(how)                   # once more with the port open, so that monitor has the output from the first line on
+    return {"device": device, "artifact": artifact, "with": used, **more}
+
+
+def monitor(call):
+    device, args = device_of(call), call.args
+    if device.startswith("sim:"):
+        board = board_of(call, device)
+        stream = call.app.sims.get(call.chat, board)
+        image = stream.artifact and stream.artifact["id"]
+    else:
+        stream, image = call.app.devices.open(device, args.get("baud")), call.app.devices.running.get(device)
+        row = call.app.devices.get(device)
+        board = boards.get(row["board"]) if row["board"] else {}
+    at, until, seconds = stream.looked, args.get("until", "").encode(), args.get("seconds", 5)
+    save = call.new_path("save") if "save" in args else None
+    if "send" in args:
+        at = stream.since(at)[1]                    # an answer comes after the question
+        stream.write(args["send"].encode() + b"\n")
+    data, end, found = bytearray(), time.monotonic() + seconds, False
+    while True:
+        new, at = stream.since(at)
+        data += new
+        found = bool(until) and until in data[-len(new) - len(until):]
+        if new:
+            call.say(data[-300:].decode("utf-8", "replace").strip().rsplit("\n", 1)[-1])
+        if found or time.monotonic() >= end or call.stopped.is_set() or not stream.open:
+            break
+        stream.wait(at, min(0.25, max(0.01, end - time.monotonic())))
+    if found:                                       # and the rest of that line
+        stream.wait(at, 0.2)
+        new, at = stream.since(at)
+        data += new
+    stream.looked = at
+    if save:
+        save.write_bytes(data)
+        return {"saved": {"path": str(save), "bytes": len(data)}, "found": found}
+    text = COLOUR.sub("", data.decode("utf-8", "replace"))
+    lines = [line[:500] for line in text.splitlines() if line.strip()]
+    result = {"lines": lines[-MOST_LINES:], "found": found}
+    if len(lines) > MOST_LINES:
+        result["left_out"] = len(lines) - MOST_LINES
+    if not stream.open:
+        result["note"] = getattr(stream, "error", None) or "The board went away."
+    elif not lines:
+        result["note"] = "Nothing came within %g seconds." % seconds + ("" if device.startswith("sim:") else " The port is open at %d baud." % stream.baud)
+    crash = crashes.explain(text, board.get("arch"), image and call.app.store.elf(image))
+    return {**result, "crash": crash} if crash else result
+
+
+def reset(call):
+    device, devices, into = device_of(call), call.app.devices, call.args.get("into", "app")
+    if device.startswith("sim:"):
+        if into != "app":
+            raise Refused("not_possible", "A virtual board has no boot loader. Flash an image to it directly.")
+        call.app.sims.get(call.chat, board_of(call, device)).reset()
+        return {"device": device, "into": into}
+    board = board_of(call, device)
+    with devices.use(device, "reset") as row:
+        how = board.get("serial", {}).get("reset")
+        if into == "bootloader":
+            devices.enter_bootloader(device)
+        elif how and row["port"] and row["mode"] != "probe":
+            port = devices.open(device)
+            port.looked = port.total
+            port.restart(how)
+        else:
+            adapters.other(call, board, row, adapters.RESET)
+    return {"device": device, "into": into}
+
+
+def erase(call):
+    device, devices = device_of(call), call.app.devices
+    if device.startswith("sim:"):
+        raise Refused("not_possible", "A virtual board is erased by flashing another image.")
+    board = board_of(call, device)
+    if call.by == "agent":                          # the button on the page has asked already
+        agreed(call, device, "Erase the %s" % board["name"], "The whole flash memory of the %s on %s gets erased: the program, and settings such as Wi-Fi passwords. Without a copy, this can't be undone."
+               % (board["name"], devices.get(device)["port"] or "USB"), "Erase it")
+    with devices.use(device, "erase"):
+        devices.close(device)
+        return {"device": device, "with": adapters.other(call, board, devices.get(device), adapters.ERASE)}
+
+
+def dump(call):
+    device, devices = device_of(call), call.app.devices
+    if device.startswith("sim:"):
+        raise Refused("not_possible", "A virtual board holds nothing but the image that was flashed to it.")
+    board, path = board_of(call, device), call.new_path("path")
+    with devices.use(device, "dump"):
+        devices.close(device)
+        used = adapters.dump(call, board, devices.get(device), path, call.args.get("offset"), call.args.get("size"))
+    data = path.read_bytes()
+    return {"path": str(path), "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "with": used}
+
+
+def pins(call):
+    device = None if "board" in call.args else device_of(call)
+    board = boards.find(call.args["board"]) if device is None else board_of(call, device)
+    result = {"board": board["id"], "map": board.get("pins", {})}
+    if device and device.startswith("sim:") and board["sim"]["runner"] == "browser":
+        result.update(call.app.sims.get(call.chat, board).do("pins"))
+    return result
+
+
+def screenshot(call):
+    return virtual(call, device_of(call), "To see the screen of a real board, ask the user for a photo.").do("screenshot")
+
+
+def simulate(call):
+    device, args = device_of(call), call.args
+    sim = virtual(call, device, "On a real board, ask the user to press the button or turn the knob.")
+    wanted = [k for k in ("power", "press", "set") if k in args]
+    if len(wanted) != 1 or ("set" in args) != ("value" in args):
+        raise Refused("invalid_arguments", "Do one thing at a time: press, or set with value, or power.", problems=[{"field": k, "message": "give only one of these"} for k in wanted] or [{"field": "press", "message": "or set and value, or power"}])
+    if "press" in args:
+        sim.do("press", part=args["press"], ms=args.get("ms", 100), **{k: args[k] for k in ("at", "to") if k in args})
+    elif "set" in args:
+        sim.do("set", part=args["set"], value=args["value"])
+    elif hasattr(sim, "off"):
+        sim.off()
+    else:
+        raise Refused("not_possible", "This virtual board runs in the page. It stops by itself when nobody uses it.")
+    return {"device": device}
+
+
+ON_CHIP = {"halt": ["halt"], "resume": ["resume"], "step": ["halt", "step"], "registers": ["halt", "reg"]}        # OpenOCD's words
+
+
+def debug(call):
+    device, action, address = device_of(call), call.args["action"], call.args.get("address")
+    missing = [f for f in (("address", "value") if action == "write" else ("address",) if action == "read" else ()) if f not in call.args]
+    if missing:
+        raise Refused("invalid_arguments", "%s needs %s." % (action, " and ".join(missing)), problems=[{"field": f, "message": "is missing"} for f in missing])
+    board = board_of(call, device)
+    if device.startswith("sim:"):
+        sim = call.app.sims.get(call.chat, board)
+        if sim.artifact is None:
+            raise Refused("not_possible", "Nothing runs on this virtual board yet.", 409)
+        return sim.debug(action, address, call.args.get("count", 1), call.args.get("value"))
+    scripts = board.get("debug", {}).get("openocd")
+    if not scripts:
+        raise Refused("not_possible", "Hardwire has no debug settings for %s." % board["name"], 409)
+    words = ON_CHIP.get(action) or ["mdw %s %d" % (address, call.args.get("count", 1)) if action == "read" else "mww %s %s" % (address, call.args["value"])]
+    argv = [call.app.devices.tool("openocd")]
+    for script in scripts:
+        argv += ["-f", script]
+    for command in ["gdb_port disabled", "tcl_port disabled", "telnet_port disabled", "init", *words, "shutdown"]:
+        argv += ["-c", command]
+    with call.app.devices.use(device, "debug"):
+        text = "\n".join(adapters.run(call, argv, "debug_failed"))
+    if action == "registers":
+        return {"registers": dict(re.findall(r"\(\d+\) (\S+) \(/\d+\): (0x[0-9a-fA-F]+)", text)), "halted": True}
+    if action == "read":
+        return {"words": ["0x" + w for row in re.findall(r"^0x[0-9a-f]+:((?: [0-9a-f]{8})+)", text, re.M) for w in row.split()]}
+    return {} if action == "write" else {"halted": action != "resume"}
+
+
+def fuses(call):
+    device, devices, burn = device_of(call), call.app.devices, call.args.get("burn")
+    if device.startswith("sim:"):
+        raise Refused("not_possible", "A virtual board has no fuses.")
+    board = board_of(call, device)
+    how = next((m for m in board["flash"] if m["with"] == "esptool"), None)
+    if how is None:
+        raise Refused("not_possible", "Hardwire can read and burn fuses only on Espressif chips.", 409)
+    row, esptool = devices.get(device), pathlib.Path(devices.tool("esptool"))
+    if not row["port"]:
+        raise Refused("no_port", "This board has no serial port right now.", 409)
+    version = next(t["version"] for t in devices.tools() if t["name"] == "esptool")
+    if burn:
+        listed = ", ".join("%s = %s" % f for f in burn.items())
+        agreed(call, device, "Burn fuses of %s: %s" % (board["name"], listed), "These fuses of the %s on %s get burned: %s.\nThis can never be undone, and a wrong fuse can make the chip useless." % (board["chip"], row["port"], listed), "Burn them")
+    with devices.use(device, "fuses") as row:
+        devices.close(device)
+        tool = [str(esptool.with_name(esptool.name.replace("esptool", "espefuse"))), "--chip", how["chip"], "--port", row["port"]]
+        if burn:
+            adapters.run(call, [*tool, "--do-not-confirm", adapters.word(version, "burn-efuse"), *(x for f in burn.items() for x in f)], "fuses_failed")
+            return {"burned": burn}
+        text = "\n".join(adapters.run(call, [*tool, "summary", "--format", "json"], "fuses_failed"))
+    read = json.loads(text[text.index("\n{") if "\n{" in text else 0:text.rindex("}") + 1])
+    return {"fuses": {name: f.get("value") for name, f in read.items() if f.get("category") != "identity" and "MAC" not in name}}
+
+
+def agreed(call, device, title, text, yes):
+    """Before something that can't be undone: ask the user in the chat. Go on only if the answer is yes and the board is still the same."""
+    if call.chat is None:
+        raise Refused("invalid_arguments", "This needs a chat, because the question to the user appears there.")
+    devices, box = call.app.devices, queue.SimpleQueue()
+    same = lambda row: (row.get("port"), row.get("board"))
+    before = same(devices.get(device))
+    call.chat.question({"toolCallId": call.row["id"], "title": title, "kind": "execute", "content": [{"type": "content", "content": {"type": "text", "text": text}}]},
+                       [{"optionId": "yes", "name": yes, "kind": "allow_once"}, {"optionId": "no", "name": "Don't", "kind": "reject_once"}], "hardwire", box.put)
+    if box.get().get("optionId") != "yes":
+        raise Refused("declined", "The user said no. Nothing was changed.", 409)
+    devices.look()
+    if same(devices.rows.get(device) or {}) != before:
+        raise Refused("changed", "The board was unplugged or exchanged before the user answered. Nothing was changed.", 409)
+
+
+def own_board(app, target):
+    """The board of a helper that wasn't given one: a virtual one like that of its chat, if there is one. A real board has room for one program."""
+    if not target or target.startswith("sim:"):
+        return target
+    board = app.devices.rows.get(target, {}).get("board")
+    return "sim:" + board if board and boards.get(board).get("sim") else None
+
+
+def helper(call):
+    app, above, box, device = call.app, call.chat, queue.SimpleQueue(), call.args.get("device")
+    if above is None:
+        raise Refused("invalid_arguments", "A helper needs a chat to help.")
+    if above.depth() >= app.settings()["helper_depth"]:
+        raise Refused("too_deep", "You are a helper of a helper already, %d levels down, and it goes no deeper. Do this part yourself." % above.depth(), 409)
+    if device:                                      # refused if there is no such board
+        boards.get(device[4:]) if device.startswith("sim:") else app.devices.get(device)
+    agent, config = app.agents.choose(above, *map(call.args.get, ("agent", "model", "effort")))
+    chat = app.add_chat(above.row["cwd"], agent, parent=above, title=call.args["title"], target=device or own_board(app, above.row["target"]), config=config)
+    chat.after.append(lambda kind, data: box.put((kind, data, "".join(chat.words).strip())))
+    if not above.waits_for(call):
+        app.remove_chat(chat.id)
+        raise Refused("cancelled", "This chat was stopped before the helper could begin.", 409)
+    app.next_helper()                               # a chat with helpers makes room for one of them
+    chat.add("task", [{"type": "text", "text": call.args["task"]}])
+    call.on_stop(chat.cancel)                       # at once, if that has happened by now
+    call.answer_now({"session": chat.id, "next": "Go on with your own part, or end your turn. The answer comes to you."})
+    kind, data, answer = box.get()
+    if kind == "error":
+        raise Refused("helper_failed", data["message"], 409)
+    return {"session": chat.id, "answer": answer, **({} if data["stopReason"] == "end_turn" else {"stopped": data["stopReason"]})}
+
+
+def script(call):
+    folder, here, args = pathlib.Path(__file__).with_name("skills"), call.path("."), []
+    path = folder / call.args["name"]               # the contract allows only <skill>/<name>.py
+    if not path.is_file():
+        raise Refused("not_found", "There is no script %s." % call.args["name"], 404, problems=[{"field": "name", "message": "does not exist", "accepted": sorted(p.relative_to(folder).as_posix() for p in folder.glob("*/*.py"))}])
+    with tempfile.TemporaryDirectory() as lent:
+        for arg in call.args.get("args", []):       # none may lead out of the folder of the chat. Compilers read @file as a list of arguments
+            flag, value = re.fullmatch(r"(--[\w-]+=)?(.*)", arg, re.S).groups("")
+            if arg.startswith("@") or not flag and arg.startswith("-") and re.search(r"[/\\]|\.\.", arg):
+                raise Refused("invalid_arguments", "%s: write a path as an argument of its own." % arg, problems=[{"field": "args", "message": "has a path inside a flag"}])
+            file = call.path(value)
+            if not file.is_relative_to(here):       # an attached file. The script gets a copy, because it may write into what it is given
+                value = shutil.copy(file, lent) if file.is_file() else call.path(value, attached=False)
+            args.append(flag + value)
+        env = programs.environment(HARDWIRE_HOME=str(call.app.folder))      # there it finds the image and the ELF file of an artifact
+        return {"lines": adapters.run(call, [sys.executable, str(path), *args], "script_failed", cwd=here, env=env)[-MOST_LINES:]}
+
+
+VERBS = {f.__name__: f for f in (probe, build, flash, monitor, reset, erase, dump, pins, screenshot, simulate, debug, fuses, helper, script)}

@@ -1,0 +1,35 @@
+{
+  "schema": "hardwire-board/1", "id": "esp32-h4", "name": "ESP32-H4", "aliases": ["esp32h4", "esp32-h4-wroom-1"],
+  "vendor": "Espressif", "arch": "riscv32", "cpu": "2 RISC-V cores at 96 MHz", "flash_kb": 4096, "ram_kb": 384,
+  "usb": [{"id": "303a:1001", "is": "app"}],
+  "image": {"format": "bin", "offset": "0x0", "esp_chip_id": 28},
+  "serial": {"reset": "rts", "bootloader": "rts-dtr"},
+  "build": {"esp-idf": {"target": "esp32h4"}},
+  "flash": [{"with": "esptool", "chip": "esp32h4", "address": "0x2000"}],
+  "debug": {"openocd": ["board/esp32h4-builtin.cfg"]},
+  "pins": {"serial TX": "24", "serial RX": "23", "analog in": "28 to 32", "USB with serial port and JTAG": "13, 14", "USB device and host": "21, 22"},
+  "facts": [
+    "Bluetooth LE with LE Audio, Thread and Zigbee. No Wi-Fi.",
+    "I2C, SPI and the other serial port can use any free pin.",
+    "Very new: Espressif has published no data sheet yet (December 2026). What is said here comes from ESP-IDF 6.1.1, which has the chip as a preview."
+  ],
+  "traps": [
+    "The pins work at the voltage of VDD_IO, which the chip makes itself: 1.8 V or 3.3 V. Measure it before you connect anything. 3.3 V can destroy pins that work at 1.8 V.",
+    "Build with ESP-IDF 6.1 or later. Arduino's core doesn't have the chip.",
+    "GPIO6 to 12 belong to the flash and the PSRAM."
+  ],
+  "sources": ["https://www.espressif.com/en/products/socs/esp32-h4", "https://github.com/espressif/esp-idf/tree/v6.1.1/components/soc/esp32h4", "https://github.com/espressif/esp-idf/blob/v6.1.1/docs/en/api-reference/peripherals/gpio/esp32h4.inc"],
+  "boards": [
+    {
+      "id": "esp32-h4-devkitc-1", "name": "ESP32-H4-DevKitC-1", "aliases": ["esp32-h4 devkit"], "flash_kb": 8192, "psram_kb": 2048,
+      "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:55d4", "is": "bridge"}],
+      "pins": {"RGB LED": "38", "boot button": "STRAP0, which is not a GPIO"},
+      "facts": ["Two USB connectors: UART goes through a CP2102N or CH9102X and can flash. USB goes to GPIO21 and 22, for programs that are a USB device or host."],
+      "traps": [
+        "The connector USB has no serial port and no JTAG. Those are on GPIO13 and 14, which are only on the pin header.",
+        "The schematic says that the pins of this board work at 1.8 V. The pin VIO has their voltage. The board shifts only the serial port to 3.3 V; anything else with 3.3 V needs a level shifter."
+      ],
+      "sources": ["https://www.espressif.com/en/products/devkits", "https://dl.espressif.com/schematics/esp32-h4-devkitc-1-schematics.pdf", "https://github.com/espressif/esp-idf/blob/v6.1.1/examples/get-started/blink/sdkconfig.defaults.esp32h4"]
+    }
+  ]
+}

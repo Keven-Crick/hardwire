@@ -1,0 +1,22 @@
+{
+  "schema": "hardwire-board/1", "id": "imxrt1062", "name": "i.MX RT1062 (Teensy 4)", "aliases": ["teensy 4", "teensy4"],
+  "vendor": "NXP", "arch": "arm", "cpu": "1 Cortex-M7 core at 600 MHz", "flash_kb": 1984, "ram_kb": 1024,
+  "usb": [{"id": "16c0:0483", "is": "app"}, {"id": "16c0:0478", "is": "bootloader"}],
+  "image": {"format": "hex"},
+  "build": {"arduino": {"fqbn": "teensy:avr:teensy40", "index": "https://www.pjrc.com/teensy/package_teensy_index.json"}, "platformio": {"platform": "teensy", "board": "teensy40"}},
+  "flash": [{"with": "teensy_loader_cli", "chip": "TEENSY40"}],
+  "pins": {"LED": "13", "I2C SDA": "18", "I2C SCL": "19", "SPI MOSI": "11", "SPI MISO": "12", "SPI SCK": "13", "SPI CS": "10", "serial TX": "1", "serial RX": "0"},
+  "facts": ["Computes float and double in hardware.", "3.3 V logic. No pin takes 5 V, unlike the Teensy 3.2."],
+  "traps": ["Serial is the USB port and always runs at full speed, whatever the program sets. Pins 0 and 1 are Serial1.", "If a program breaks the USB port, press the button on the board. It starts the boot loader."],
+  "sources": ["https://www.pjrc.com/store/teensy40.html", "https://www.pjrc.com/teensy/loader_cli.html"],
+  "boards": [
+    {"id": "teensy40", "name": "Teensy 4.0", "usb": []},
+    {
+      "id": "teensy41", "name": "Teensy 4.1", "flash_kb": 7936, "usb": [],
+      "build": {"arduino": {"fqbn": "teensy:avr:teensy41", "index": "https://www.pjrc.com/teensy/package_teensy_index.json"}, "platformio": {"platform": "teensy", "board": "teensy41"}},
+      "flash": [{"with": "teensy_loader_cli", "chip": "TEENSY41"}],
+      "facts": ["Ethernet, an SD slot, and places to solder on more memory."],
+      "sources": ["https://www.pjrc.com/store/teensy41.html"]
+    }
+  ]
+}

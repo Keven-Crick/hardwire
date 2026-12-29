@@ -1,0 +1,29 @@
+{
+  "about": "What can be chosen under My Bench in the settings. bench.js and bench.py read it. printers: width, depth and height in mm of what they can print. filaments: how much air a case needs, in mm: lid between its rim and its lid, room around each part. PLA keeps its size best, PETG is stringy, ABS and ASA shrink, TPU drags. nozzles: the width of the hole in mm, and how much more air its lines need.",
+  "printers": {
+    "Bambu A1 Mini": [180, 180, 180],
+    "Bambu A1 / P1S / X1C": [256, 256, 256],
+    "Bambu H2D": [350, 320, 325],
+    "Prusa MK4S": [250, 210, 220],
+    "Prusa Core One": [250, 220, 270],
+    "Ender 3": [220, 220, 250],
+    "Voron 2.4": [350, 350, 350]
+  },
+  "nozzles": [[0.2, 0], [0.4, 0], [0.6, 0.05], [0.8, 0.1]],
+  "filaments": {
+    "PLA": { "lid": 0.2, "room": 0.4 },
+    "PETG": { "lid": 0.25, "room": 0.4 },
+    "ABS": { "lid": 0.3, "room": 0.5 },
+    "ASA": { "lid": 0.3, "room": 0.5 },
+    "TPU": { "lid": 0.35, "room": 0.5 }
+  },
+  "tools": {
+    "printer": "3D printer",
+    "iron": "Soldering iron",
+    "inserts": "Heat-set inserts",
+    "multimeter": "Multimeter",
+    "scope": "Oscilloscope / logic analyzer",
+    "psu": "Bench PSU"
+  },
+  "regions": ["US", "EU", "UK", "AU"]
+}

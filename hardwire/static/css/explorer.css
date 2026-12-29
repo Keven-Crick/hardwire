@@ -1,0 +1,556 @@
+/* Hardware Explorer: the parts the user owns, and parts lists. */
+
+@import url(parts-sheet.css);
+
+.explorer {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  container: explorer / inline-size;
+
+  > .parts-sheet {
+    display: none; /* only for paper */
+  }
+
+  .bad {
+    color: var(--red);
+  }
+  .bad:empty {
+    display: none;
+  }
+  .space {
+    flex: 1;
+  }
+}
+
+.explorer-head,
+.explorer-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px 8px;
+}
+.explorer-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.explorer-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.explorer-scroll {
+  flex: 1;
+  min-height: 0;
+  margin-top: -4px;
+  padding: 4px 14px 24px; /* above: room for the ring around what has the focus */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.explorer-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--hit);
+  padding-bottom: 4px;
+
+  > p {
+    color: var(--dim);
+    font-size: var(--fs-2);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.explorer .drop {
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  color: var(--muted);
+  font-size: var(--fs-3);
+  text-align: center;
+
+  strong {
+    color: var(--text);
+    font-size: var(--fs-5);
+    font-weight: 600;
+  }
+}
+
+/* ---- Filters ---- */
+
+.explorer .strip {
+  display: flex;
+  gap: 4px;
+  margin: -4px -14px 0;
+  padding: 4px 14px 6px; /* above and below: the same */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+/* A finger pushes a strip along. Without one, both take the rows that they need. */
+@media not (pointer: coarse) {
+  .explorer .strips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-bottom: 6px;
+  }
+  .explorer .strip {
+    display: contents;
+  }
+}
+.explorer .choice {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--hit);
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--lift-1);
+  color: var(--muted);
+  font-size: var(--fs-2);
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background 120ms var(--ease),
+    color 120ms var(--ease);
+
+  &:hover {
+    background: var(--lift-2);
+    color: var(--text);
+  }
+  &[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--bg);
+  }
+  &.with-menu {
+    padding-right: 7px;
+    background: none;
+  }
+  &.with-menu:hover,
+  &.with-menu[aria-expanded="true"] {
+    background: var(--lift-1);
+  }
+  &.with-menu[aria-pressed="true"] {
+    background: var(--lift-3);
+    color: var(--text);
+  }
+  small {
+    font-size: var(--fs-1);
+    font-variant-numeric: tabular-nums;
+    opacity: 0.7;
+  }
+}
+
+.explorer .adder {
+  display: flex;
+  gap: 6px;
+  padding: 6px 0;
+
+  .button {
+    min-height: max(34px, var(--hit));
+  }
+}
+.explorer .number {
+  flex: none;
+  width: 66px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Rows: a part, a list, a line of a list ---- */
+
+.part-head,
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 58px;
+  padding: 6px 8px;
+  border-radius: var(--r-panel);
+  transition: background 120ms var(--ease);
+}
+.parts {
+  --thumb: 52px;
+}
+.explorer .parts > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
+}
+.explorer .part:has(> .part-form) {
+  content-visibility: visible;
+  margin: 2px 0 8px;
+  border-radius: var(--r-panel);
+  background: var(--lift-1);
+}
+.part:not(:has(> .part-form)) > .part-head:hover,
+.list-row:hover {
+  background: var(--lift-1);
+}
+.part-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--r-control);
+  text-align: left;
+}
+.list-row {
+  gap: 8px;
+  text-align: left;
+}
+.part-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  margin-left: 10px;
+  font-size: var(--fs-3);
+
+  b {
+    font-size: var(--fs-4);
+    font-weight: 500;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+}
+.part-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.list-about {
+  color: var(--muted);
+  font-size: var(--fs-2);
+  overflow-wrap: anywhere;
+}
+.part[data-empty="true"] .part-main,
+.line[data-done="true"] :is(.thumb, .part-text) {
+  opacity: 0.5;
+}
+
+.stepper {
+  display: flex;
+  flex: none;
+  align-items: center;
+
+  output {
+    min-width: 26px;
+    font-family: var(--mono);
+    font-size: var(--fs-3);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .icon-button {
+    min-width: 28px;
+  }
+}
+
+/* ---- Details of a part ---- */
+
+.part-form {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 14px;
+  padding: 6px 12px 12px;
+
+  > :not(.part-look, .part-look + .fields) {
+    grid-column: 1 / -1;
+  }
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+}
+.part-look {
+  --thumb: 148px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+
+  .thumb {
+    border-radius: var(--r-panel);
+  }
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 10px;
+
+  > .label:first-child {
+    grid-column: 1 / -1;
+  }
+  .label > span:first-child::after {
+    display: inline-block;
+    margin-left: 6px;
+    color: var(--green);
+    content: "Saved";
+    opacity: 0;
+    transition: opacity 200ms var(--ease);
+  }
+  .label[data-saved] > span:first-child::after {
+    opacity: 1;
+  }
+  select.field {
+    width: 100%;
+  }
+  textarea.field {
+    max-height: 220px;
+    field-sizing: content;
+  }
+  .links {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    min-width: 0;
+  }
+  .with-link {
+    display: flex;
+    gap: 2px;
+  }
+}
+.buses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.found {
+  color: var(--muted);
+  font-size: var(--fs-2);
+
+  &:empty {
+    display: none;
+  }
+}
+
+/* ---- One list ---- */
+
+.list-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 6px;
+
+  .back .icon {
+    transform: rotate(180deg);
+  }
+  .title {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-5);
+    font-weight: 600;
+  }
+  .title:not(:hover, :focus) {
+    border-color: transparent;
+    background: none;
+  }
+  + textarea.field {
+    field-sizing: content;
+    max-height: 160px;
+  }
+}
+.list-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  color: var(--muted);
+  font-size: var(--fs-2);
+  font-variant-numeric: tabular-nums;
+
+  .meter {
+    flex: 1;
+  }
+}
+:is(.line, .source) .check {
+  margin: 0 4px;
+}
+
+/* ---- Dropped files ---- */
+
+.explorer-form {
+  .label + .label {
+    margin-top: 12px;
+  }
+  select.field {
+    width: 100%;
+  }
+  .bad {
+    margin-top: 10px;
+    color: var(--red);
+    font-size: var(--fs-3);
+  }
+}
+.sheet.import {
+  --sheet-width: 680px;
+
+  .sheet-body {
+    outline: none; /* it has the focus only so that the close button doesn't */
+  }
+}
+.source {
+  font-size: var(--fs-3);
+
+  + .source {
+    margin-top: 18px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--hit);
+
+    > .icon {
+      color: var(--muted);
+    }
+    > b {
+      min-width: 60px;
+      font-weight: 600;
+    }
+    > span {
+      flex: 1;
+      color: var(--muted);
+    }
+  }
+  &[data-state="reading"] header > .icon {
+    animation: pulse 1.3s ease-in-out infinite;
+  }
+  &[data-state="failed"] header > span {
+    color: var(--red);
+  }
+  p {
+    padding: 2px 0 6px;
+    color: var(--muted);
+  }
+  p.warn {
+    color: var(--amber);
+  }
+  li,
+  .all {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+  }
+  li.plain {
+    padding: 4px 0;
+
+    span {
+      min-width: 48px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+  }
+  .number {
+    flex: none;
+    width: 72px;
+  }
+  .chip {
+    flex: none;
+  }
+  li:has(.check:not(:checked)) :is(.field, .chip) {
+    opacity: 0.45;
+  }
+}
+
+/* ---- Narrow: a slim workbench, or a phone ---- */
+
+@container explorer (max-width: 460px) {
+  .explorer-head .explorer-tools .button,
+  .explorer-search .button,
+  .list-head .button,
+  .part-form footer .ghost {
+    width: var(--hit);
+    padding: 0;
+    font-size: 0; /* only the icon */
+    gap: 0;
+  }
+  .part-form,
+  .fields ~ .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .part-look {
+    flex-direction: row;
+    gap: 8px;
+  }
+  .parts {
+    --thumb: 44px;
+  }
+  /* The number and what is missing get a row of their own, so the name has room */
+  .line .part-head {
+    flex-wrap: wrap;
+  }
+  .line .part-text {
+    flex-basis: calc(100% - 180px);
+  }
+  .line .pill {
+    order: 1;
+    margin-left: 92px;
+  }
+  .line .number {
+    order: 1;
+    margin-left: auto;
+  }
+  .list-row {
+    flex-wrap: wrap;
+  }
+  .list-row .pill {
+    margin-left: 54px;
+  }
+  .list-row .pill + .pill {
+    margin-left: 0;
+  }
+}
+@media (max-width: 760px) {
+  .source .chip {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .explorer .stepper .icon-button {
+    min-width: 36px;
+  }
+}
+
+/* ---- Paper ---- */
+
+@media print {
+  /* The Print button puts the sheet into the tab. Without it, paper shows what is on the screen, in dark ink. */
+  .explorer:has(> .parts-sheet) > * {
+    display: none;
+  }
+  .explorer > .parts-sheet {
+    display: block;
+  }
+  .explorer {
+    --text: #111;
+    --muted: #555;
+    --dim: #666;
+    --lift-1: transparent;
+  }
+  .explorer,
+  .explorer-view,
+  .explorer-scroll {
+    display: block;
+    overflow: visible;
+  }
+  .explorer-head,
+  .explorer-search,
+  .explorer .strips,
+  .explorer .adder,
+  .stepper .icon-button {
+    display: none;
+  }
+}

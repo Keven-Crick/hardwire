@@ -1,0 +1,51 @@
+{
+  "schema": "hardwire-board/1", "id": "nrf52840", "name": "nRF52840", "aliases": ["nrf52"],
+  "vendor": "Nordic Semiconductor", "arch": "arm", "cpu": "1 Cortex-M4 core at 64 MHz", "flash_kb": 1024, "ram_kb": 256,
+  "usb": [],
+  "image": {"format": "uf2", "uf2_family": ["0xada52840"]},
+  "serial": {"bootloader": "touch1200"},
+  "build": {
+    "arduino": {"fqbn": "adafruit:nrf52:feather52840", "index": "https://adafruit.github.io/arduino-board-index/package_adafruit_index.json"},
+    "platformio": {"platform": "nordicnrf52", "board": "adafruit_feather_nrf52840"}
+  },
+  "flash": [{"with": "uf2"}],
+  "facts": ["Bluetooth LE 5, Thread and Zigbee, NFC, USB of its own.", "3.3 V logic. No pin takes 5 V."],
+  "traps": [
+    "The first part of the flash holds Nordic's Bluetooth stack and the last part the boot loader. A program for one boot loader doesn't run under another.",
+    "If a program breaks the USB port, press reset twice quickly. The board then shows up as a drive."
+  ],
+  "sources": ["https://docs.nordicsemi.com/bundle/ps_nrf52840/page/keyfeatures_html5.html", "https://github.com/adafruit/Adafruit_nRF52_Arduino"],
+  "boards": [
+    {
+      "id": "feather-nrf52840", "name": "Adafruit Feather nRF52840 Express", "aliases": ["feather nrf52840"],
+      "usb": [{"id": "239a:8029", "is": "app"}, {"id": "239a:802a", "is": "app"}, {"id": "239a:0029", "is": "bootloader"}, {"id": "239a:002a", "is": "bootloader"}],
+      "facts": ["One RGB LED, charger for a LiPo battery, 2 MB of extra flash."]
+    },
+    {
+      "id": "xiao-nrf52840", "name": "Seeed XIAO nRF52840", "aliases": ["xiao ble", "xiao nrf52840 sense"],
+      "usb": [{"id": "2886:8044", "is": "app"}, {"id": "2886:8045", "is": "app"}, {"id": "2886:0044", "is": "bootloader"}, {"id": "2886:0045", "is": "bootloader"}],
+      "build": {"arduino": {"fqbn": "Seeeduino:nrf52:xiaonRF52840", "index": "https://files.seeedstudio.com/arduino/package_seeeduino_boards_index.json"}},
+      "traps": ["The three LEDs are on when their pin is low."],
+      "sources": ["https://wiki.seeedstudio.com/XIAO_BLE/"]
+    },
+    {
+      "id": "nano-33-ble", "name": "Arduino Nano 33 BLE", "aliases": ["nano 33 ble sense"],
+      "usb": [{"id": "2341:805a", "is": "app"}, {"id": "2341:005a", "is": "bootloader"}],
+      "image": {"format": "bin", "offset": "0x10000"},
+      "build": {"arduino": {"fqbn": "arduino:mbed_nano:nano33ble"}, "platformio": {"platform": "nordicnrf52", "board": "nano33ble"}},
+      "flash": [{"with": "arduino-cli"}],
+      "pins": {"LED": "13", "I2C SDA": "A4", "I2C SCL": "A5", "SPI MOSI": "11", "SPI MISO": "12", "SPI SCK": "13"},
+      "sources": ["https://docs.arduino.cc/hardware/nano-33-ble/"]
+    },
+    {
+      "id": "nrf52840-dk", "name": "nRF52840 DK", "aliases": ["pca10056"],
+      "usb": [{"id": "1366:1015", "is": "probe"}, {"id": "1366:1051", "is": "probe"}, {"id": "1366:1061", "is": "probe"}],
+      "image": {"format": "hex"},
+      "build": {"platformio": {"platform": "nordicnrf52", "board": "nrf52840_dk"}},
+      "flash": [{"with": "probe-rs", "chip": "nRF52840_xxAA"}],
+      "pins": {"LED 1 to 4": "P0.13 to P0.16", "button 1 to 4": "P0.11, P0.12, P0.24, P0.25", "serial TX": "P0.06", "serial RX": "P0.08"},
+      "facts": ["Has a J-Link on the board, which also carries the serial port to the computer."],
+      "traps": ["The LEDs are on when their pin is low."]
+    }
+  ]
+}

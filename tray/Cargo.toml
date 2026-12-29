@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["hardwire-supervisor", "src-tauri"]
+# The supervisor builds and is tested anywhere. The app also needs the web view of the system.
+default-members = ["hardwire-supervisor"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+authors = ["Keven Crick"]
+license = "MIT"
+repository = "https://github.com/Keven-Crick/hardwire"
+
+[workspace.dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true

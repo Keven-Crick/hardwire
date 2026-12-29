@@ -1,0 +1,31 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Plant buddy",
+  "parts": [
+    {"id": "mcu", "type": "xiao-esp32-s3"},
+    {"id": "bb", "type": "breadboard"},
+    {"id": "face", "type": "gc9a01", "name": "Round display"},
+    {"id": "soil", "type": "soil-moisture"},
+    {"id": "buzzer", "type": "buzzer", "name": "Piezo buzzer (passive)", "note": "Take a passive piezo, not an active buzzer: the board plays little melodies on it.", "on": "bb:1t.a"},
+    {"id": "button", "type": "button", "size": "12mm", "color": "green", "on": "bb:8b.g", "turn": 270}
+  ],
+  "wires": [
+    {"from": "mcu:3V3", "to": "bb:tp"},
+    {"from": "mcu:GND", "to": "bb:tn"},
+    {"from": "face:VCC", "to": "bb:tp"},
+    {"from": "face:BL", "to": "bb:tp"},
+    {"from": "face:GND", "to": "bb:tn"},
+    {"from": "mcu:D8", "to": "face:SCK"},
+    {"from": "mcu:D10", "to": "face:MOSI"},
+    {"from": "mcu:D3", "to": "face:CS"},
+    {"from": "mcu:D4", "to": "face:DC"},
+    {"from": "mcu:D5", "to": "face:RST"},
+    {"from": "soil:VCC", "to": "bb:tp"},
+    {"from": "soil:GND", "to": "bb:tn"},
+    {"from": "mcu:D0", "to": "soil:OUT"},
+    {"from": "mcu:D7", "to": "buzzer:+"},
+    {"from": "buzzer:-", "to": "bb:tn"},
+    {"from": "mcu:D1", "to": "button:1"},
+    {"from": "button:2", "to": "bb:tn"}
+  ]
+}

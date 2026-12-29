@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "hardwire-board/1",
+  "title": "Hardwire board file",
+  "description": "One file per chip, with the boards that carry it. To add a chip, add a file. To add a board, add an entry under boards; it says only what differs from the chip. Files in hardwire/boards/ ship with the program, files in <data folder>/boards/ are the user's own. A file names tools and their settings. It cannot contain commands.",
+  "type": "object",
+  "required": ["schema", "id", "name", "vendor", "arch", "cpu", "flash_kb", "ram_kb", "usb", "image", "build", "flash", "facts", "traps", "sources"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "hardwire-board/1"},
+    "id": {"$ref": "#/$defs/id"},
+    "name": {"$ref": "#/$defs/line"},
+    "aliases": {"type": "array", "items": {"$ref": "#/$defs/line"}, "description": "other names people type"},
+    "vendor": {"$ref": "#/$defs/line"},
+    "arch": {"enum": ["avr", "arm", "xtensa", "riscv32"]},
+    "cpu": {"$ref": "#/$defs/line"},
+    "flash_kb": {"type": "integer", "minimum": 1},
+    "ram_kb": {"type": "number", "minimum": 0.1},
+    "psram_kb": {"type": "integer", "minimum": 1},
+    "usb": {"$ref": "#/$defs/usb"},
+    "image": {
+      "type": "object", "required": ["format"], "additionalProperties": false,
+      "description": "What an image for this chip looks like. Checked before every flash.",
+      "properties": {
+        "format": {"enum": ["bin", "hex", "uf2"]},
+        "offset": {"$ref": "#/$defs/hex32", "description": "where a .bin goes"},
+        "esp_chip_id": {"type": "integer", "minimum": 0, "description": "bytes 12 and 13 of an Espressif image header"},
+        "uf2_family": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/hex32"}}
+      }
+    },
+    "serial": {"$ref": "#/$defs/serial"},
+    "build": {"$ref": "#/$defs/build"},
+    "flash": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/method"}, "description": "Ways to write it, best first. The first one whose tool is installed and that fits the device as it is plugged in is used."},
+    "debug": {"$ref": "#/$defs/debug"},
+    "sim": {"$ref": "#/$defs/sim"},
+    "baud": {"$ref": "#/$defs/baud"},
+    "pins": {"$ref": "#/$defs/pins"},
+    "screen": {"$ref": "#/$defs/screen"},
+    "facts": {"$ref": "#/$defs/lines"},
+    "traps": {"$ref": "#/$defs/lines", "description": "what goes wrong on this chip, and what to do instead"},
+    "sources": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^https://"}, "description": "where the values come from"},
+    "boards": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["id", "name"], "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/id"}, "name": {"$ref": "#/$defs/line"}, "aliases": {"type": "array", "items": {"$ref": "#/$defs/line"}},
+          "flash_kb": {"type": "integer", "minimum": 1}, "ram_kb": {"type": "number", "minimum": 0.1}, "psram_kb": {"type": "integer", "minimum": 1},
+          "cpu": {"$ref": "#/$defs/line"},
+          "usb": {"$ref": "#/$defs/usb"}, "build": {"$ref": "#/$defs/build"}, "image": {"$ref": "#/properties/image"},
+          "serial": {"$ref": "#/$defs/serial"}, "baud": {"$ref": "#/$defs/baud"}, "debug": {"$ref": "#/$defs/debug"},
+          "flash": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/method"}},
+          "sim": {"$ref": "#/$defs/sim"},
+          "pins": {"$ref": "#/$defs/pins"}, "screen": {"$ref": "#/$defs/screen"},
+          "facts": {"$ref": "#/$defs/lines"}, "traps": {"$ref": "#/$defs/lines"},
+          "sources": {"type": "array", "items": {"type": "string", "pattern": "^https://"}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"},
+    "line": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[^\\x00-\\x1f]+$"},
+    "lines": {"type": "array", "maxItems": 12, "items": {"type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[^\\x00-\\x1f]+$"}},
+    "word": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,79}$"},
+    "hex32": {"type": "string", "pattern": "^0x[0-9a-fA-F]{1,8}$"},
+    "baud": {"type": "integer", "minimum": 300, "description": "usual serial speed, default 115200"},
+    "serial": {
+      "type": "object", "additionalProperties": false, "description": "what the serial port can do besides sending text",
+      "properties": {
+        "reset": {"enum": ["rts", "dtr"], "description": "the line that restarts the chip"},
+        "bootloader": {"enum": ["rts-dtr", "touch1200"], "description": "rts-dtr: the two lines of an Espressif board. touch1200: open the port at 1200 baud and close it."}
+      }
+    },
+    "debug": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"openocd": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^(board|interface|target)(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+\\.cfg$"}}}
+    },
+    "sim": {
+      "type": ["object", "null"], "required": ["runner"], "additionalProperties": false, "description": "The virtual version. null on a board: this one has none, although its chip has.",
+      "properties": {
+        "runner": {"enum": ["browser", "qemu", "renode"]},
+        "machine": {"type": "string", "pattern": "^[a-z0-9_]+(/[A-Za-z0-9_-]+)?$", "description": "qemu: machine name; renode: platform file, such as boards/stm32f4_discovery"},
+        "uart": {"$ref": "#/$defs/word", "description": "renode: the serial port that the firmware prints to"},
+        "build": {"$ref": "#/$defs/build", "description": "what a build for the virtual version does differently. QEMU has no USB port, so there a sketch has to send Serial to the pins"},
+        "parts": {"type": "object", "description": "what is wired to it, by the name that pins, press and set use", "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 160}}
+      }
+    },
+    "pins": {"type": "object", "description": "what a pin is for, and its name as you write it in code", "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 60}},
+    "screen": {"type": "object", "required": ["driver", "w", "h", "bus"], "additionalProperties": false, "properties": {"driver": {"$ref": "#/$defs/word"}, "w": {"type": "integer"}, "h": {"type": "integer"}, "bus": {"enum": ["spi", "qspi", "i2c", "parallel8", "parallel16", "rgb", "mipi-dsi"]}, "touch": {"$ref": "#/$defs/word"}}},
+    "usb": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["id", "is"], "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$", "description": "vendor:product"},
+          "is": {"enum": ["app", "bootloader", "bridge", "probe"], "description": "app: the program on the board. bootloader: waiting for an image. bridge: only a serial adapter, so it says little about the board. probe: a debug probe."}
+        }
+      }
+    },
+    "build": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "arduino": {"type": "object", "required": ["fqbn"], "additionalProperties": false, "properties": {"index": {"type": "string", "pattern": "^https://[^\\s]+\\.json$", "description": "where arduino-cli finds the core, if it is not Arduino's own"}, "fqbn": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+(:[A-Za-z0-9_.=,-]+)?$"}}},
+        "platformio": {"type": "object", "required": ["platform", "board"], "additionalProperties": false, "properties": {"platform": {"type": "string", "pattern": "^(https://[A-Za-z0-9_./-]+|[A-Za-z0-9][A-Za-z0-9_.+-]{0,79})$", "description": "its name, or the address of its repository if PlatformIO doesn't have it"}, "board": {"$ref": "#/$defs/word"}}},
+        "esp-idf": {"type": "object", "required": ["target"], "additionalProperties": false, "properties": {"target": {"$ref": "#/$defs/word"}}},
+        "pico-sdk": {"type": "object", "required": ["board"], "additionalProperties": false, "properties": {"board": {"$ref": "#/$defs/word"}}}
+      }
+    },
+    "method": {
+      "type": "object", "required": ["with"], "additionalProperties": false,
+      "properties": {
+        "with": {"enum": ["esptool", "arduino-cli", "avrdude", "uf2", "picotool", "dfu-util", "st-flash", "probe-rs", "teensy_loader_cli", "wlink", "minichlink"]},
+        "chip": {"$ref": "#/$defs/word", "description": "the name the tool uses for this chip"},
+        "protocol": {"$ref": "#/$defs/word", "description": "avrdude programmer type"},
+        "baud": {"type": "integer"},
+        "address": {"$ref": "#/$defs/hex32"}
+      }
+    }
+  }
+}

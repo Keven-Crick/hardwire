@@ -1,0 +1,35 @@
+{
+  "schema": "hardwire-board/1", "id": "stm32l476", "name": "STM32L476", "aliases": ["stm32l476rg"],
+  "vendor": "STMicroelectronics", "arch": "arm", "cpu": "1 Cortex-M4 core at 80 MHz", "flash_kb": 1024, "ram_kb": 128,
+  "usb": [{"id": "0483:df11", "is": "bootloader"}],
+  "image": {"format": "bin", "offset": "0x08000000"},
+  "build": {
+    "arduino": {"fqbn": "STMicroelectronics:stm32:GenL4:pnum=GENERIC_L476RGTX", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"},
+    "platformio": {"platform": "ststm32", "board": "nucleo_l476rg"}
+  },
+  "flash": [{"with": "dfu-util", "address": "0x08000000"}, {"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32L476RG"}],
+  "debug": {"openocd": ["interface/stlink.cfg", "target/stm32l4x.cfg"]},
+  "pins": {"I2C SDA": "PB7", "I2C SCL": "PB6", "SPI MOSI": "PA7", "SPI MISO": "PA6", "SPI SCK": "PA5", "SPI CS": "PA4", "serial TX": "PA0", "serial RX": "PA1", "USB": "PA11, PA12", "SWDIO": "PA13", "SWCLK": "PA14"},
+  "facts": [
+    "Made for batteries: down to 0.3 uA with the clock running. 3 ADCs, 2 DAC channels, CAN, USB, SD card, and pins that drive a bare LCD. Computes float in hardware.",
+    "3.3 V logic. PA3, PA4, PA5 and PB0 never take 5 V. The other pins do, as long as they are not used as analog inputs.",
+    "The RAM is in two pieces. An Arduino sketch has the 96 KB at 0x20000000; 32 KB more are at 0x10000000."
+  ],
+  "traps": ["To flash over USB, start the chip with BOOT0 high. It then shows up as a DFU device."],
+  "sources": ["https://www.st.com/resource/en/datasheet/stm32l476rg.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
+  "boards": [
+    {
+      "id": "nucleo-l476rg", "name": "Nucleo-L476RG", "aliases": ["nucleo l476", "nucleo l4"], "usb": [{"id": "0483:374b", "is": "probe"}, {"id": "0483:3752", "is": "probe"}],
+      "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_64:pnum=NUCLEO_L476RG", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_l476rg"}},
+      "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32L476RG"}],
+      "debug": {"openocd": ["board/st_nucleo_l4.cfg"]},
+      "pins": {"LED": "PA5", "button": "PC13", "I2C SDA": "PB9 (D14)", "I2C SCL": "PB8 (D15)", "SPI MOSI": "PA7 (D11)", "SPI MISO": "PA6 (D12)", "SPI SCK": "PA5 (D13)", "SPI CS": "PB6 (D10)", "serial TX": "PA2", "serial RX": "PA3"},
+      "facts": ["Has an ST-Link on the board, which also carries Serial to the computer. Sockets for Arduino shields."],
+      "traps": [
+        "The sockets D0 and D1 are not connected, because the ST-Link uses their pins. A serial part goes to D2 and D8: HardwareSerial Serial1(PA10, PA9).",
+        "The LED shares PA5 with the SPI clock. The button reads low while it is pressed."
+      ],
+      "sources": ["https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf"]
+    }
+  ]
+}

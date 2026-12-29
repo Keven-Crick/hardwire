@@ -1,0 +1,402 @@
+/* The 3D view of the wiring: workbench3d.js. Everything floats over one canvas. */
+
+.wiring3d {
+  position: relative;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.wiring3d > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  outline-offset: -2px;
+  touch-action: none;
+}
+
+.wiring3d > header {
+  position: absolute;
+  inset: 12px 12px auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+.wiring3d > header > div:first-child {
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: var(--r-panel);
+  background: var(--bg); /* a white breadboard can lie behind it */
+}
+.wiring3d > header strong {
+  display: block;
+  font-size: var(--fs-4);
+  font-weight: 600;
+}
+.wiring3d > header .clip {
+  max-width: 100%;
+  color: var(--muted);
+  font-size: var(--fs-2);
+}
+.wiring3d > header strong.clip {
+  color: var(--text);
+  font-size: var(--fs-4);
+}
+.wiring3d-tools {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  border-radius: var(--r-panel);
+  background: var(--bg);
+  pointer-events: auto;
+}
+
+.wiring3d > .empty {
+  position: absolute;
+  inset: 0;
+  height: fit-content;
+}
+
+/* ---- What the pointer is on ---- */
+
+.wiring3d > .tip {
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(340px, calc(100% - 16px));
+
+  small {
+    color: var(--muted);
+    font-size: var(--fs-2);
+  }
+}
+/* From where to where: pin, part and hole of both ends, line by line side by side */
+.wiring3d-ends {
+  display: grid;
+  grid-template-rows: repeat(3, auto);
+  grid-template-columns: repeat(3, auto);
+  justify-content: start;
+  column-gap: 14px;
+
+  > span {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    justify-items: start;
+  }
+  > svg {
+    align-self: center;
+    color: var(--muted);
+  }
+  b {
+    display: inline-block;
+    margin: 0 4px 5px 0;
+    padding: 0 7px;
+    border-radius: var(--r-small);
+    background: var(--lift-4);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 21px;
+  }
+}
+/* What it carries, and what is on it now */
+.wiring3d-signal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line-strong);
+
+  i {
+    width: 10px;
+    height: 10px;
+    margin-right: 1px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--line-strong);
+  }
+  b {
+    margin-right: 3px;
+    font-weight: 700;
+  }
+  .pill {
+    background: var(--lift-3);
+    color: var(--text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .pill[data-state="high"] {
+    background: color-mix(in srgb, var(--green) 20%, transparent);
+    color: var(--green);
+  }
+  .pill[data-state="busy"] {
+    background: color-mix(in srgb, var(--amber) 20%, transparent);
+    color: var(--amber);
+  }
+}
+.wiring3d-also {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 10px;
+  margin-top: 7px;
+
+  small {
+    flex-basis: 100%;
+  }
+  b {
+    font-weight: 700;
+  }
+}
+.wiring3d > .tip .wiring3d-use,
+.wiring3d > .tip .wiring3d-now {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.wiring3d-wrong {
+  display: flex;
+  gap: 7px;
+  padding-top: 5px;
+  color: var(--red);
+}
+.wiring3d-wrong > svg {
+  margin-top: 2px;
+}
+.wiring3d-wrong[data-level="warning"] {
+  color: var(--amber);
+}
+
+/* The two ends of a wire */
+.wiring3d-tag {
+  position: absolute;
+  top: -27px;
+  left: -8px;
+  padding: 0 6px;
+  border-radius: var(--r-small);
+  background: var(--bg);
+  color: var(--text);
+  font: 700 var(--fs-2) / 18px var(--mono);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* ---- What is wrong ---- */
+
+.wiring3d-signs {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.wiring3d-sign {
+  position: absolute;
+  top: -30px; /* above the thing it is about, not on it */
+  left: -10px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--red);
+  color: #000;
+  font: 700 var(--fs-3) / 20px var(--sans);
+  box-shadow: 0 0 0 3px rgb(0 0 0 / 60%);
+}
+.wiring3d-sign::after {
+  position: absolute;
+  inset: -12px;
+  content: ""; /* a target that a finger can hit */
+}
+.wiring3d-sign[data-level="warning"] {
+  background: var(--amber);
+}
+
+.wiring3d-trouble {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  max-width: min(420px, calc(100% - 28px));
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-panel);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: var(--fs-3);
+}
+.wiring3d-trouble summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: max(32px, var(--hit));
+  padding: 0 9px 0 11px;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.wiring3d-trouble summary::-webkit-details-marker {
+  display: none;
+}
+.wiring3d-trouble summary svg:first-child {
+  color: var(--red);
+}
+.wiring3d-trouble[data-level="warning"] summary svg:first-child {
+  color: var(--amber);
+}
+.wiring3d-trouble summary svg:last-child {
+  color: var(--dim);
+  transition: transform 160ms var(--ease);
+}
+.wiring3d-trouble[open] summary svg:last-child {
+  transform: rotate(-90deg);
+}
+.wiring3d-trouble ul {
+  max-height: min(260px, 40vh);
+  overflow-y: auto;
+}
+.wiring3d-trouble li > * {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 7px 12px 7px 25px;
+  line-height: 1.45;
+  text-align: left;
+}
+.wiring3d-trouble li > button:hover {
+  background: var(--lift-1);
+  color: var(--text);
+}
+.wiring3d-trouble li > *::before {
+  position: absolute;
+  top: 14px;
+  left: 12px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--red);
+  content: "";
+}
+.wiring3d-trouble li[data-level="warning"] > *::before {
+  background: var(--amber);
+}
+.wiring3d-trouble > .button {
+  margin: 6px 10px 10px;
+}
+
+/* ---- The case ---- */
+
+.wiring3d-case {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  max-width: calc(100% - 24px);
+  padding-left: 10px;
+  border-radius: var(--r-panel);
+  background: var(--bg); /* the dots of the desk would show through the text */
+  pointer-events: none;
+}
+.wiring3d-case > * {
+  pointer-events: auto;
+}
+/* In a narrow pane the bar has two lines, and the name stays with its choices */
+.wiring3d-casings {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wiring3d-label,
+.wiring3d-size {
+  color: var(--muted);
+  font-size: var(--fs-2);
+}
+/* The size and whether the bed has room for it, and below that the walls or what to do about it */
+.wiring3d-size {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+  margin-right: 8px;
+  padding: 5px 0;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+
+  b {
+    font-weight: 500;
+  }
+  small {
+    flex-basis: 100%;
+    color: var(--dim);
+    font-size: inherit;
+  }
+  small:empty {
+    display: none;
+  }
+  small[data-state="warn"] {
+    color: var(--amber);
+  }
+  small[data-state="bad"] {
+    color: var(--red);
+  }
+}
+.wiring3d-save {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+/* What follows the size may go below it, so that the buttons stay beside it */
+.wiring3d-size:has(.pill:not([hidden]), small:not(:empty)) {
+  flex-basis: 160px;
+}
+/* One button in several parts */
+.wiring3d-export {
+  display: flex;
+  border-radius: var(--r-control);
+  background: var(--lift-2);
+
+  > * + * {
+    box-shadow: -1px 0 var(--line);
+  }
+}
+.wiring3d-export > .button {
+  background: none;
+}
+.wiring3d-export > .icon-button {
+  min-width: 26px;
+}
+/* What is wrong stands above it, if there is no room beside it */
+@container (max-width: 960px) {
+  .wiring3d-trouble:has(~ .wiring3d-case:not([hidden])) {
+    bottom: calc(var(--hit) + 28px);
+  }
+}
+@container (max-width: 560px) {
+  .wiring3d-label {
+    display: none;
+  }
+  .wiring3d-case {
+    right: 8px;
+    left: 8px;
+    justify-content: center;
+    max-width: none;
+  }
+  .wiring3d-trouble:has(~ .wiring3d-case:not([hidden])) {
+    bottom: calc(2 * var(--hit) + 34px);
+  }
+}
+
+@media print {
+  .wiring3d-tools,
+  .wiring3d-case,
+  .wiring3d-trouble > .button {
+    display: none;
+  }
+}

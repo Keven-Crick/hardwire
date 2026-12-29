@@ -1,0 +1,11 @@
+blue box in the garage
+
+- battery holder 2xAA, three of them
+- little speaker out of the old doorbell
+- 2 x micro USB cable
+- heat shrink, all sizes
+- a bunch of 10k resistors
+- LDR (light sensor thing), at least 4
+- old arduino nano, the clone with the CH340. works!
+
+the uno in the photo is dead. fried it last summer :(

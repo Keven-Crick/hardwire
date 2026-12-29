@@ -1,0 +1,1 @@
+Turn two knobs into a tiny drawing machine on an Arduino Uno with an SSD1306 and a shake-to-clear button.

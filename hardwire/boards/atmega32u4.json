@@ -1,0 +1,30 @@
+{
+  "schema": "hardwire-board/1", "id": "atmega32u4", "name": "ATmega32U4", "aliases": ["32u4", "pro micro"],
+  "vendor": "Microchip", "arch": "avr", "cpu": "1 AVR core, 8 bits, at 16 MHz", "flash_kb": 32, "ram_kb": 2.5,
+  "usb": [],
+  "image": {"format": "hex"},
+  "serial": {"bootloader": "touch1200"},
+  "build": {"arduino": {"fqbn": "arduino:avr:leonardo"}, "platformio": {"platform": "atmelavr", "board": "leonardo"}},
+  "flash": [{"with": "avrdude", "chip": "m32u4", "protocol": "avr109", "baud": 57600}],
+  "pins": {"LED": "13", "I2C SDA": "2", "I2C SCL": "3", "serial TX": "1", "serial RX": "0", "PWM": "3, 5, 6, 9, 10, 11, 13", "analog in": "A0 to A5"},
+  "facts": ["5 V logic. The chip has USB of its own, so it can act as a keyboard, mouse or game pad."],
+  "traps": [
+    "Wire takes at most 32 bytes per transmission, the control byte of a screen included, and drops the rest without an error. Send a screen in pieces of 16 bytes.",
+    "Serial is the USB port. Pins 0 and 1 are Serial1.",
+    "while (!Serial) waits until somebody opens the port. Without a computer the program never gets past it.",
+    "If a program breaks the USB port, press reset twice. The boot loader then waits 8 seconds for a new program.",
+    "SPI is only on the 6-pin ICSP plug, not on pins 11 to 13."
+  ],
+  "sources": ["https://docs.arduino.cc/hardware/leonardo/", "https://github.com/arduino/ArduinoCore-avr"],
+  "boards": [
+    {
+      "id": "leonardo", "name": "Arduino Leonardo",
+      "usb": [{"id": "2341:8036", "is": "app"}, {"id": "2a03:8036", "is": "app"}, {"id": "2341:0036", "is": "bootloader"}, {"id": "2a03:0036", "is": "bootloader"}]
+    },
+    {
+      "id": "micro", "name": "Arduino Micro",
+      "usb": [{"id": "2341:8037", "is": "app"}, {"id": "2a03:8037", "is": "app"}, {"id": "2341:8237", "is": "app"}, {"id": "2341:0037", "is": "bootloader"}, {"id": "2a03:0037", "is": "bootloader"}, {"id": "2341:0237", "is": "bootloader"}],
+      "build": {"arduino": {"fqbn": "arduino:avr:micro"}, "platformio": {"platform": "atmelavr", "board": "micro"}}
+    }
+  ]
+}

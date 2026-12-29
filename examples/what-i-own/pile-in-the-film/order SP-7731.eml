@@ -1,0 +1,41 @@
+From: Sample Parts Co. <orders@sampleparts.example>
+To: A. Maker <maker@workshop.example>
+Subject: Delivered: your order SP-7731
+Date: Fri, 18 Dec 2026 15:41:07 -0500
+Message-ID: <sp-7731-d@sampleparts.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="===============7646308884267728618=="
+
+--===============7646308884267728618==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Hello A. Maker,
+
+your parcel was delivered today. In it:
+
+2 x Capacitive soil moisture sensor v1.2, analog
+1 x MAX98357A I2S amplifier, 3 W
+1 x Speaker 4 ohm 3 W, 40 mm
+1 x HC-SR04 ultrasonic distance sensor
+3 x TP4056 USB-C charger board for one LiPo cell
+
+This shop does not exist. The message was made for a demo.
+
+Sample Parts Co.
+
+--===============7646308884267728618==
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<html><body><p>Hello A. Maker,</p><p>your parcel was delivered today. In it:<=
+/p><table><tr><td>2 x</td><td>Capacitive soil moisture sensor v1.2, analog</t=
+d></tr><tr><td>1 x</td><td>MAX98357A I2S amplifier, 3 W</td></tr><tr><td>1 x<=
+/td><td>Speaker 4 ohm 3 W, 40 mm</td></tr><tr><td>1 x</td><td>HC-SR04 ultraso=
+nic distance sensor</td></tr><tr><td>3 x</td><td>TP4056 USB-C charger board f=
+or one LiPo cell</td></tr></table><p><small>This shop does not exist. The mes=
+sage was made for a demo.</small></p><p>Sample Parts Co.</p></body></html>
+
+--===============7646308884267728618==--

@@ -1,0 +1,31 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Sprout — Cute Plant Watering Buddy",
+  "parts": [
+    {"id": "mcu", "on": "bb:16t.c", "type": "xiao-esp32-s3", "turn": 90},
+    {"id": "bb", "type": "breadboard-mini"},
+    {"id": "screen", "type": "gc9a01"},
+    {"id": "soil", "type": "soil-moisture"},
+    {"id": "buzzer", "on": "bb:1b.f", "type": "buzzer"},
+    {"color": "green", "id": "btn", "on": "bb:3t.d", "type": "button", "turn": 270}
+  ],
+  "wires": [
+    {"from": "mcu:3V3", "to": "bb:1t"},
+    {"from": "screen:VCC", "to": "bb:1t"},
+    {"from": "screen:BL", "to": "bb:1t"},
+    {"from": "soil:VCC", "to": "bb:1t"},
+    {"from": "mcu:GND", "to": "bb:2t"},
+    {"from": "screen:GND", "to": "bb:2t"},
+    {"from": "soil:GND", "to": "bb:2t"},
+    {"from": "buzzer:-", "to": "bb:2t"},
+    {"from": "btn:2", "to": "bb:2t"},
+    {"from": "mcu:D8", "to": "screen:SCK"},
+    {"from": "mcu:D10", "to": "screen:MOSI"},
+    {"from": "mcu:D3", "to": "screen:CS"},
+    {"from": "mcu:D4", "to": "screen:DC"},
+    {"from": "mcu:D5", "to": "screen:RST"},
+    {"from": "mcu:D0", "to": "soil:OUT"},
+    {"from": "mcu:D1", "to": "buzzer:+"},
+    {"from": "mcu:D2", "to": "btn:1"}
+  ]
+}

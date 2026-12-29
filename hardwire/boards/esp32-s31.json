@@ -1,0 +1,42 @@
+{
+  "schema": "hardwire-board/1", "id": "esp32-s31", "name": "ESP32-S31", "aliases": ["esp32s31", "esp32-s31-wroom-3"],
+  "vendor": "Espressif", "arch": "riscv32", "cpu": "2 RISC-V cores at 320 MHz, and a small one at 40 MHz that runs while the chip sleeps", "flash_kb": 4096, "ram_kb": 512,
+  "usb": [{"id": "303a:1001", "is": "app"}],
+  "image": {"format": "bin", "offset": "0x0", "esp_chip_id": 32},
+  "serial": {"reset": "rts", "bootloader": "rts-dtr"},
+  "build": {
+    "arduino": {"fqbn": "esp32:esp32:esp32s31", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"},
+    "esp-idf": {"target": "esp32s31"}
+  },
+  "flash": [{"with": "esptool", "chip": "esp32s31", "address": "0x2000"}],
+  "debug": {"openocd": ["board/esp32s31-builtin.cfg"]},
+  "pins": {"I2C SDA": "2", "I2C SCL": "3", "SPI MOSI": "38", "SPI MISO": "39", "SPI SCK": "40", "SPI CS": "37", "serial TX": "58", "serial RX": "59", "analog in": "42 to 57", "analog out": "4, 5", "touch": "6 to 19", "USB": "33, 34", "boot button": "61"},
+  "facts": [
+    "Wi-Fi 6 at 2.4 GHz, Bluetooth Classic and LE, Thread and Zigbee, Gigabit Ethernet, fast USB, and a USB port with a serial port and JTAG.",
+    "3.3 V logic. No pin takes 5 V.",
+    "New in 2026: needs version 4 of Arduino's ESP32 core or ESP-IDF 6.1, and esptool 5.3. Espressif's data sheet is still a preliminary one."
+  ],
+  "traps": [
+    "In Arduino code, Wire takes at most 128 bytes per transmission and drops the rest without an error. Send a screen in smaller pieces.",
+    "GPIO36 low while the chip starts gives the flash 1.8 V instead of 3.3 V, and the board doesn't start. Never pull it down.",
+    "GPIO36, 37, 60 and 61 are read when the chip starts. GPIO61 low at that moment means boot loader. GPIO60 and 61 must not both be low.",
+    "GPIO26 to 32 belong to the flash. There is no GPIO29 and no GPIO41.",
+    "GPIO20 to 25 are the pins for an SD card. A program can switch them to 1.8 V for fast cards. Then they don't take 3.3 V any more.",
+    "In an Arduino sketch for the general ESP32-S31, Serial prints to GPIO58 and 59. To print over the chip's own USB port, use HWCDCSerial instead of Serial."
+  ],
+  "sources": ["https://documentation.espressif.com/esp32-s31_datasheet_en.pdf", "https://documentation.espressif.com/esp32-s31-wroom-3_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32", "https://github.com/espressif/esp-idf"],
+  "boards": [
+    {
+      "id": "esp32-s31-function-coreboard-1", "name": "ESP32-S31-Function-CoreBoard-1", "aliases": ["esp32-s31 coreboard", "esp32-s31 devkit"], "flash_kb": 16384, "psram_kb": 16384,
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32s31:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "usb": [{"id": "303a:1001", "is": "app"}, {"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:55d4", "is": "bridge"}],
+      "pins": {"RGB LED": "60", "audio I2C SDA": "51", "audio I2C SCL": "50", "audio I2S MCLK": "52", "audio I2S BCLK": "53", "audio I2S LRCK": "55", "audio I2S to the speaker": "56", "audio I2S from the microphone": "54", "loudspeaker on": "57"},
+      "facts": [
+        "Gigabit Ethernet (YT8531DC), microphone and loudspeaker output (ES8311, I2C address 0x18), and a USB-A socket for keyboards, sticks and cameras.",
+        "Two USB-C connectors: UART goes through a CP2102N or CH9102X, USB goes straight to the chip. Both can flash."
+      ],
+      "traps": ["Ethernet takes GPIO4 to 19 and the sound chip GPIO50 to 57. Of these only GPIO4 is on the pin header."],
+      "sources": ["https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-function-coreboard-1/user_guide.html", "https://dl.espressif.com/schematics/esp32-s31-function-coreboard-1-schematics.pdf"]
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "A weather station on e-paper",
+  "parts": [
+    {"id": "mcu", "type": "pico", "on": "bb:1b.h", "turn": 270},
+    {"id": "bb", "type": "breadboard", "at": [0, -62]},
+    {"id": "bb2", "type": "breadboard", "at": [0, 0]},
+    {"id": "paper", "type": "ssd1680", "size": "250x122", "color": "black", "name": "E-paper"},
+    {"id": "air", "type": "bme280", "address": "0x76", "on": "bb2:1t.a", "name": "Climate"},
+    {"id": "motion", "type": "mpu6050", "address": "0x68", "on": "bb2:1b.j", "name": "Tilt"},
+    {"id": "unit", "type": "button", "on": "bb2:9b.g", "size": "12mm", "color": "yellow", "turn": 270}
+  ],
+  "wires": [
+    {"from": "mcu:3V3", "to": "bb:tp"},
+    {"from": "mcu:GND", "to": "bb:tn"},
+    {"from": "bb:tp", "to": "bb2:tp", "note": "power for the second breadboard"},
+    {"from": "bb:tn", "to": "bb2:tn"},
+    {"from": "paper:VCC", "to": "bb2:tp"},
+    {"from": "paper:GND", "to": "bb2:tn"},
+    {"from": "mcu:GP10", "to": "paper:SCK"},
+    {"from": "mcu:GP11", "to": "paper:MOSI"},
+    {"from": "mcu:GP9", "to": "paper:CS"},
+    {"from": "mcu:GP8", "to": "paper:DC"},
+    {"from": "mcu:GP12", "to": "paper:RST"},
+    {"from": "paper:BUSY", "to": "mcu:GP13"},
+    {"from": "air:VIN", "to": "bb2:tp"},
+    {"from": "air:GND", "to": "bb2:tn"},
+    {"from": "mcu:GP4", "to": "air:SDA"},
+    {"from": "mcu:GP5", "to": "air:SCL"},
+    {"from": "motion:VCC", "to": "bb2:tp"},
+    {"from": "motion:GND", "to": "bb2:tn"},
+    {"from": "air:SDA", "to": "motion:SDA"},
+    {"from": "air:SCL", "to": "motion:SCL"},
+    {"from": "mcu:GP14", "to": "unit:1"},
+    {"from": "unit:2", "to": "bb2:tn"}
+  ]
+}

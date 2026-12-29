@@ -1,0 +1,52 @@
+{
+  "schema": "hardwire-board/1", "id": "stm32h743", "name": "STM32H743", "aliases": ["stm32h743zi", "stm32h7", "stm32h753", "stm32h753zi"],
+  "vendor": "STMicroelectronics", "arch": "arm", "cpu": "1 Cortex-M7 core at 480 MHz", "flash_kb": 2048, "ram_kb": 1024,
+  "usb": [{"id": "0483:df11", "is": "bootloader"}],
+  "image": {"format": "bin", "offset": "0x08000000"},
+  "build": {
+    "arduino": {"fqbn": "STMicroelectronics:stm32:GenH7:pnum=GENERIC_H743ZITX", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"},
+    "platformio": {"platform": "ststm32", "board": "nucleo_h743zi"}
+  },
+  "flash": [{"with": "dfu-util", "address": "0x08000000"}, {"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32H743ZI"}],
+  "debug": {"openocd": ["interface/stlink.cfg", "target/stm32h7x.cfg"]},
+  "pins": {"I2C SDA": "PB7", "I2C SCL": "PB6", "SPI MOSI": "PA7", "SPI MISO": "PA6", "SPI SCK": "PA5", "SPI CS": "PA4", "serial TX": "PA0", "serial RX": "PA1", "SWDIO": "PA13", "SWCLK": "PA14"},
+  "facts": [
+    "Ethernet, two USB, two CAN FD, a JPEG unit. Computes float and double in hardware. The STM32H753 is the same chip with hardware for encryption.",
+    "3.3 V logic. These pins never take 5 V: PA4, PA5, PA7, PB1, PC2_C, PC3_C, PC4, PC5, PE7, PE8, PE9 and PG1. The others do, as long as they are not used as analog inputs.",
+    "The RAM is in pieces. An Arduino sketch has the 512 KB at 0x24000000."
+  ],
+  "traps": [
+    "DMA can't reach the 128 KB of RAM at 0x20000000, where projects from STM32Cube often put their variables. Only the processor and the MDMA can. Buffers for DMA belong at 0x24000000 or 0x30000000.",
+    "480 MHz need a chip of revision V. Older ones run at 400 MHz.",
+    "To flash over USB, start the chip with BOOT0 high. It then shows up as a DFU device."
+  ],
+  "sources": ["https://www.st.com/resource/en/datasheet/stm32h743vi.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
+  "boards": [
+    {
+      "id": "nucleo-h743zi2", "name": "Nucleo-H743ZI2", "aliases": ["nucleo h743", "nucleo h7", "nucleo-h743zi"], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
+      "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_144:pnum=NUCLEO_H743ZI2", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_h743zi"}},
+      "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32H743ZI"}],
+      "debug": {"openocd": ["board/st_nucleo_h743zi.cfg"]},
+      "pins": {"green LED": "PB0", "yellow LED": "PE1", "red LED": "PB14", "button": "PC13", "I2C SDA": "PB9 (D14)", "I2C SCL": "PB8 (D15)", "SPI MOSI": "PB5 (D11)", "SPI MISO": "PA6 (D12)", "SPI SCK": "PA5 (D13)", "SPI CS": "PD14 (D10)", "serial TX": "PD8", "serial RX": "PD9"},
+      "facts": ["Has an ST-Link on the board, which also carries Serial to the computer. Ethernet socket, sockets for Arduino shields."],
+      "traps": [
+        "Plug in the USB connector of the ST-Link first. The other one goes to the chip and doesn't power the board. Used alone it can damage the chip.",
+        "The older NUCLEO-H743ZI, without the 2, is another board: its second LED is blue, on PB7."
+      ],
+      "sources": ["https://www.st.com/resource/en/user_manual/um2407-stm32h7-nucleo144-boards-mb1364-stmicroelectronics.pdf"]
+    },
+    {
+      "id": "nucleo-h753zi", "name": "Nucleo-H753ZI", "aliases": ["nucleo h753"], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
+      "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_144:pnum=NUCLEO_H753ZI", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_h753zi"}},
+      "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32H753ZI"}],
+      "debug": {"openocd": ["board/st_nucleo_h743zi.cfg"]},
+      "pins": {"green LED": "PB0", "yellow LED": "PE1", "red LED": "PB14", "button": "PC13", "I2C SDA": "PB9 (D14)", "I2C SCL": "PB8 (D15)", "SPI MOSI": "PB5 (D11)", "SPI MISO": "PA6 (D12)", "SPI SCK": "PA5 (D13)", "SPI CS": "PD14 (D10)", "serial TX": "PD8", "serial RX": "PD9"},
+      "facts": ["Has an ST-Link on the board, which also carries Serial to the computer. Ethernet socket, sockets for Arduino shields."],
+      "traps": [
+        "Plug in the USB connector of the ST-Link first. The other one goes to the chip and doesn't power the board. Used alone it can damage the chip.",
+        "LED_BLUE in the Arduino core is PB7, which has no LED here but is D0. The second LED is yellow, on PE1."
+      ],
+      "sources": ["https://www.st.com/resource/en/user_manual/um2407-stm32h7-nucleo144-boards-mb1364-stmicroelectronics.pdf"]
+    }
+  ]
+}

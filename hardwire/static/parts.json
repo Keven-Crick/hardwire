@@ -1,0 +1,1260 @@
+{
+  "schema": "hardwire-parts/1",
+  "about": {
+    "file": "Every kind of part a wiring plan can use. The 3D view, the build guide, the virtual boards and the checks in wiring.py all read this file, so they can't disagree. To add a part, add an entry; if it needs a look of its own, add that in parts3d.js.",
+    "like": "starts from another entry and says only what differs",
+    "mm": "width and depth of the part. x goes right and y towards you, from its far left corner, as seen from above",
+    "holes": "[x, y, diameter] of each screw hole, in mm",
+    "rows": "[x, y, right or down, pin names, pitch]: where the pins are, in mm. The pitch is 2.54 unless it says otherwise. A name that occurs more than once is numbered in this order: GND.1, GND.2. All pins that share the name before the dot are one pin inside the part. A sixth value, pins, marks a row of bare pins on a board that otherwise has sockets, and screws one of terminals on top, which stay out of a breadboard",
+    "cable": "for pins that are not 2.54 mm apart, so that jumper wires don't fit: the cable that does, one for each row",
+    "by size": "mm, holes and rows can be an object with one value for each size",
+    "pins": "role of each pin; the roles are in contracts/wiring.schema.json. Boards don't list them: GND is ground, gives are supplies, takes are power, other are inputs of the board itself, NC is nothing, the rest is io",
+    "prefix": "what stands before the number in a pin name, so 8 and IO8 are understood as GPIO8. short: the board prints the name without it, or with this instead, such as G8",
+    "also": "other names of a pin",
+    "logic": "voltage of a high signal. Parts without it use the voltage at their power pin",
+    "max": "most volts a signal pin can take. Without it: logic + 0.3. tolerant: pins that can take 5.5",
+    "high": "a signal must reach this share of the part's supply to count as high",
+    "takes": "lowest and highest voltage at the power pin. For a board: per pin",
+    "gives": "[volts, most mA] of each supply pin",
+    "ma": "most current it draws. ma_each: per pixel",
+    "pullups": "pins that the part pulls up to its supply",
+    "needs": "pins that must be wired. Default: power, ground and I2C",
+    "i2c, spi, uart": "pins of the chip's own controllers. Without the list, any io pin will do. Pins in one entry can be mixed. Pins that the chip can only move together need one entry for each set",
+    "analog": "pins that can measure a voltage",
+    "careful": "a pin that works, but with a catch. The check warns about it",
+    "closes": "contacts that a press or a flip joins",
+    "columns, hole": "a breadboard: number of columns, and where hole 1t.a is. Column 3 is 3t.a to 3t.e and 3b.f to 3b.j. rails: y of tp, tn, bp and bn, with 25 holes each: tp.1 to tp.25",
+    "links": "pins that carry the same signal at different voltages",
+    "settings": "what a plan can set. A list: only these values, the first is the default. An object: anything that fits the schema. volts sets the voltage that a supply gives",
+    "looks": "the settings that change how it looks. Each has a picture of its own in static/parts/, made by scripts/pictures.mjs",
+    "called": "a pattern for what people call such a part, so that the Hardware Explorer can show one that somebody owns. A board goes by its names in the board files",
+    "usb": "the plug of the cable that a board needs",
+    "usb_at": "[kind, x, y, side]: its USB sockets. x and y are the middle of the mouth in mm, side is the edge that it points away from. x is null for the middle of a board of any size. a-up is USB-A standing on its edge. The drawing puts the sockets there, and on a breadboard the room for the plug is kept clear",
+    "over": "[width, how far] in mm: a radio module that sticks out over the middle of the far edge",
+    "sideways": "its pins point to the side, so the wires need room beside it",
+    "solder": "headers: usually comes with loose pin headers. wires: has pads for wires",
+    "down": "a board that comes with its pins soldered on, pointing down. A case needs room for them",
+    "own_wires": "it comes with wires of its own, so it needs no jumper wires",
+    "cased": "a board that is sold in a case of its own",
+    "floats": "pins that must not meet a supply or ground",
+    "pair": "two of them can share the wire of their data, if this pin is high on one and low on the other",
+    "driver": "a pin of a board is too weak for it. This type goes in between",
+    "own": "the plan itself lists the pins",
+    "dip": "a chip with two rows of legs, its notch at the top"
+  },
+  "types": {
+    "uno": {
+      "kind": "board", "usb": "USB-B", "usb_at": [["b", -6.2, 15.3, "left"]], "name": "Arduino Uno R3", "chip": "ATmega328P", "mm": [68.6, 53.4],
+      "holes": [[13.97, 50.8, 3.2], [15.24, 2.54, 3.2], [66.04, 17.78, 3.2], [66.04, 45.72, 3.2]], "sockets": true,
+      "rows": [
+        [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5"],
+        [27.94, 50.8, "right", "NC IOREF RST 3V3 5V GND GND VIN"],
+        [45.72, 2.54, "right", "D7 D6 D5 D4 D3 D2 D1 D0"],
+        [18.8, 2.54, "right", "A5 A4 AREF GND D13 D12 D11 D10 D9 D8"]
+      ],
+      "labels": {"A5.2": "SCL", "A4.2": "SDA", "RST": "RESET", "3V3": "3.3V", "D0": "RX←0", "D1": "TX→1", "D3": "~3", "D5": "~5", "D6": "~6", "D9": "~9", "D10": "~10", "D11": "~11"},
+      "prefix": "D", "short": true, "logic": 5, "max": 5.5,
+      "gives": {"5V": [5, 450], "3V3": [3.3, 50]}, "takes": {"VIN": [7, 12]},
+      "other": {"RST": "low restarts the board", "IOREF": "tells a shield that this board uses 5 V", "AREF": "reference for the analog pins"},
+      "also": {"SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "TX": "D1", "RX": "D0", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
+      "i2c": [{"sda": ["A4"], "scl": ["A5"]}], "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}], "uart": [{"tx": ["D1"], "rx": ["D0"]}],
+      "analog": ["A0", "A1", "A2", "A3", "A4", "A5"],
+      "careful": {"D0": "also receives from USB. Unplug this wire while you upload", "D1": "also sends to USB. Unplug this wire while you upload"},
+      "notes": {"D13": "The board's own LED is on this pin"}
+    },
+    "leonardo": {
+      "like": "uno", "usb": "Micro-USB", "usb_at": [["micro", -1.4, 15.24, "left"]], "name": "Arduino Leonardo", "chip": "ATmega32U4",
+      "rows": [
+        [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5"],
+        [27.94, 50.8, "right", "NC IOREF RST 3V3 5V GND GND VIN"],
+        [45.72, 2.54, "right", "D7 D6 D5 D4 D3 D2 D1 D0"],
+        [18.8, 2.54, "right", "D3 D2 AREF GND D13 D12 D11 D10 D9 D8"],
+        [63.63, 22.86, "down", "D14 D15 RST", 2.54, "pins"],
+        [66.17, 22.86, "down", "5V D16 GND", 2.54, "pins"]
+      ],
+      "labels": {"D3.2": "SCL", "D2.2": "SDA", "RST": "RESET", "3V3": "3.3V", "D0": "RX←0", "D1": "TX→1", "D3": "~3", "D5": "~5", "D6": "~6", "D9": "~9", "D10": "~10", "D11": "~11", "D13": "~13", "D14": "ICSP 1", "5V.2": "ICSP 2", "D15": "ICSP 3", "D16": "ICSP 4", "RST.2": "ICSP 5", "GND.4": "ICSP 6"},
+      "also": {"SDA": "D2", "SCL": "D3", "SCK": "D15", "MISO": "D14", "MOSI": "D16", "TX": "D1", "RX": "D0", "A6": "D4", "A7": "D6", "A8": "D8", "A9": "D9", "A10": "D10", "A11": "D12", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
+      "i2c": [{"sda": ["D2"], "scl": ["D3"]}], "spi": [{"sck": ["D15"], "mosi": ["D16"], "miso": ["D14"]}], "uart": [{"tx": ["D1"], "rx": ["D0"]}],
+      "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "D4", "D6", "D8", "D9", "D10", "D12"],
+      "careful": {},
+      "notes": {"D13": "The board's own LED is on this pin", "D2": "Also SDA", "D3": "Also SCL", "D14": "MISO, pin 1 of the 6-pin ICSP header", "D15": "SCK, pin 3 of the 6-pin ICSP header", "D16": "MOSI, pin 4 of the 6-pin ICSP header"}
+    },
+    "mega": {
+      "like": "uno", "name": "Arduino Mega 2560", "chip": "ATmega2560", "mm": [101.6, 53.4],
+      "holes": [[13.97, 50.8, 3.2], [15.24, 2.54, 3.2], [66.04, 17.78, 3.2], [66.04, 45.72, 3.2], [90.17, 2.54, 3.2], [96.52, 50.8, 3.2]],
+      "rows": [
+        [27.94, 50.8, "right", "NC IOREF RST 3V3 5V GND GND VIN"],
+        [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5 A6 A7"],
+        [73.66, 50.8, "right", "A8 A9 A10 A11 A12 A13 A14 A15"],
+        [45.72, 2.54, "right", "D7 D6 D5 D4 D3 D2 D1 D0"],
+        [68.58, 2.54, "right", "D14 D15 D16 D17 D18 D19 D20 D21"],
+        [18.8, 2.54, "right", "D21 D20 AREF GND D13 D12 D11 D10 D9 D8"],
+        [93.98, 2.54, "down", "5V D22 D24 D26 D28 D30 D32 D34 D36 D38 D40 D42 D44 D46 D48 D50 D52 GND"],
+        [96.52, 2.54, "down", "5V D23 D25 D27 D29 D31 D33 D35 D37 D39 D41 D43 D45 D47 D49 D51 D53 GND"]
+      ],
+      "labels": {"D21.2": "SCL", "D20.2": "SDA", "RST": "RESET", "3V3": "3.3V", "D0": "RX0←0", "D1": "TX0→1"},
+      "also": {"SDA": "D20", "SCL": "D21", "SCK": "D52", "MISO": "D50", "MOSI": "D51", "SS": "D53", "TX": "D1", "RX": "D0", "TX1": "D18", "RX1": "D19", "TX2": "D16", "RX2": "D17", "TX3": "D14", "RX3": "D15", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
+      "i2c": [{"sda": ["D20"], "scl": ["D21"]}], "spi": [{"sck": ["D52"], "mosi": ["D51"], "miso": ["D50"]}],
+      "uart": [{"tx": ["D1"], "rx": ["D0"]}, {"tx": ["D18"], "rx": ["D19"]}, {"tx": ["D16"], "rx": ["D17"]}, {"tx": ["D14"], "rx": ["D15"]}],
+      "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12", "A13", "A14", "A15"]
+    },
+    "uno-r4-minima": {
+      "like": "uno", "usb": "USB-C", "usb_at": [["c", -1.3, 14.9, "left"]], "name": "Arduino Uno R4 Minima", "chip": "RA4M1",
+      "rows": [
+        [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5"],
+        [27.94, 50.8, "right", "BOOT IOREF RST 3V3 5V GND GND VIN"],
+        [45.72, 2.54, "right", "D7 D6 D5 D4 D3 D2 D1 D0"],
+        [18.8, 2.54, "right", "A5 A4 AREF GND D13 D12 D11 D10 D9 D8"]
+      ],
+      "takes": {"VIN": [6, 24]},
+      "other": {"BOOT": "low at power-up starts the loader in the chip instead of your program", "RST": "low restarts the board", "IOREF": "tells a shield that this board uses 5 V", "AREF": "reference for the analog pins"},
+      "careful": {},
+      "notes": {"D13": "The board's own LED is on this pin", "A0": "Can also put out a voltage, as a DAC"},
+      "about": ["A pin gives 8 mA at most, less than on an Uno R3. An LED needs 470 ohms or more."]
+    },
+    "uno-r4-wifi": {
+      "like": "uno", "usb": "USB-C", "usb_at": [["c", -1.3, 14.9, "left"]], "name": "Arduino Uno R4 WiFi", "chip": "RA4M1 with ESP32-S3",
+      "rows": [
+        [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5"],
+        [27.94, 50.8, "right", "BOOT IOREF RST 3V3 5V GND GND VIN"],
+        [45.72, 2.54, "right", "D7 D6 D5 D4 D3 D2 D1 D0"],
+        [18.8, 2.54, "right", "A5 A4 AREF GND D13 D12 D11 D10 D9 D8"],
+        [17.78, 50.8, "right", "OFF GND VRTC", 2.54, "pins"]
+      ],
+      "gives": {"5V": [5, 450], "3V3": [3.3, 300]}, "takes": {"VIN": [6, 24], "VRTC": [1.6, 3.6]},
+      "other": {"BOOT": "low at power-up starts the loader in the chip instead of your program", "RST": "low restarts the board", "IOREF": "tells a shield that this board uses 5 V", "AREF": "reference for the analog pins", "OFF": "low switches off the supply from VIN"},
+      "careful": {},
+      "notes": {"D13": "The board's own LED is on this pin", "A0": "Can also put out a voltage, as a DAC", "VRTC": "For a small battery that keeps the clock running"},
+      "about": ["A pin gives 8 mA at most, less than on an Uno R3. An LED needs 470 ohms or more.", "The pins take 5 V, but the six pins of the ESP header beside the USB socket belong to the ESP32-S3 and take 3.3 V only. They are not here."]
+    },
+    "zero": {
+      "like": "uno", "usb": "Micro-USB", "usb_at": [["micro", -1.4, 14.9, "left"], ["micro", -1.4, 30.8, "left"]], "name": "Arduino Zero", "chip": "ATSAMD21G18",
+      "rows": [
+        [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5"],
+        [27.94, 50.8, "right", "ATN IOREF RST 3V3 5V GND GND VIN"],
+        [45.72, 2.54, "right", "D7 D6 D5 D4 D3 D2 D1 D0"],
+        [18.8, 2.54, "right", "D21 D20 AREF GND D13 D12 D11 D10 D9 D8"],
+        [63.63, 22.86, "down", "D22 D24 RST", 2.54, "pins"],
+        [66.17, 22.86, "down", "5V D23 GND", 2.54, "pins"]
+      ],
+      "labels": {"D21": "SCL", "D20": "SDA", "RST": "RESET", "3V3": "3.3V", "D0": "RX←0", "D1": "TX→1", "D3": "~3", "D4": "~4", "D5": "~5", "D6": "~6", "D8": "~8", "D9": "~9", "D10": "~10", "D11": "~11", "D12": "~12", "D13": "~13", "D22": "SPI 1", "5V.2": "SPI 2", "D24": "SPI 3", "D23": "SPI 4", "RST.2": "SPI 5", "GND.4": "SPI 6"},
+      "logic": 3.3, "max": 3.6, "gives": {"5V": [5, 450], "3V3": [3.3, 500]},
+      "other": {"ATN": "is an extra signal of the chip, pin 38 in code", "RST": "low restarts the board", "IOREF": "tells a shield that this board uses 3.3 V", "AREF": "reference for the analog pins"},
+      "also": {"SDA": "D20", "SCL": "D21", "SCK": "D24", "MISO": "D22", "MOSI": "D23", "TX": "D1", "RX": "D0", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
+      "i2c": [{"sda": ["D20"], "scl": ["D21"]}], "spi": [{"sck": ["D24"], "mosi": ["D23"], "miso": ["D22"]}, {"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}],
+      "careful": {},
+      "notes": {"D13": "The board's own LED is on this pin", "A0": "Can also put out a voltage, as a DAC", "D22": "MISO, pin 1 of the 6-pin SPI header", "D24": "SCK, pin 3 of the 6-pin SPI header", "D23": "MOSI, pin 4 of the 6-pin SPI header"}
+    },
+    "micro": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 9, -1.5, "far"]], "down": true, "name": "Arduino Micro", "chip": "ATmega32U4", "mm": [18, 48.5],
+      "holes": [[1.38, 1.38, 1.5], [16.62, 1.38, 1.5], [1.38, 47.12, 1.5], [16.62, 47.12, 1.5]],
+      "rows": [
+        [1.38, 3.92, "down", "D13 3V3 AREF A0 A1 A2 A3 A4 A5 NC NC 5V RST GND VIN D14 D15"],
+        [16.62, 3.92, "down", "D12 D11 D10 D9 D8 D7 D6 D5 D4 D3 D2 GND RST D0 D1 D17 D16"]
+      ],
+      "labels": {"3V3": "3V", "AREF": "REF", "VIN": "VI", "RST": "RS", "D0": "RX", "D1": "TX", "D14": "MI", "D15": "SCK", "D16": "MO", "D17": "SS"},
+      "prefix": "D", "short": true, "logic": 5, "max": 5.5,
+      "gives": {"5V": [5, 450], "3V3": [3.3, 50]}, "takes": {"VIN": [6, 12]},
+      "other": {"RST": "low restarts the board", "AREF": "reference for the analog pins"},
+      "also": {"SDA": "D2", "SCL": "D3", "SCK": "D15", "MISO": "D14", "MOSI": "D16", "SS": "D17", "TX": "D1", "RX": "D0", "A6": "D4", "A7": "D6", "A8": "D8", "A9": "D9", "A10": "D10", "A11": "D12", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
+      "i2c": [{"sda": ["D2"], "scl": ["D3"]}], "spi": [{"sck": ["D15"], "mosi": ["D16"], "miso": ["D14"]}], "uart": [{"tx": ["D1"], "rx": ["D0"]}],
+      "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "D4", "D6", "D8", "D9", "D10", "D12"],
+      "notes": {"D13": "The board's own LED is on this pin", "D2": "Also SDA", "D3": "Also SCL", "D14": "MISO", "D15": "SCK", "D16": "MOSI", "D17": "SS. The board's RX light is on it too"}
+    },
+    "nano": {
+      "kind": "board", "usb": "Mini-USB", "usb_at": [["mini", 9, -1.4, "far"]], "name": "Arduino Nano", "chip": "ATmega328P", "mm": [18, 45],
+      "holes": [[1.4, 1.4, 1.6], [16.6, 1.4, 1.6], [1.4, 43.6, 1.6], [16.6, 43.6, 1.6]], "solder": "headers",
+      "rows": [
+        [1.38, 4.72, "down", "D13 3V3 AREF A0 A1 A2 A3 A4 A5 A6 A7 5V RST GND VIN"],
+        [16.62, 4.72, "down", "D12 D11 D10 D9 D8 D7 D6 D5 D4 D3 D2 GND RST D0 D1"]
+      ],
+      "labels": {"D0": "RX0", "D1": "TX1"},
+      "prefix": "D", "logic": 5, "max": 5.5,
+      "gives": {"5V": [5, 450], "3V3": [3.3, 50]}, "takes": {"VIN": [7, 12]},
+      "other": {"RST": "low restarts the board", "AREF": "reference for the analog pins"},
+      "also": {"SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "TX": "D1", "RX": "D0", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
+      "i2c": [{"sda": ["A4"], "scl": ["A5"]}], "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}], "uart": [{"tx": ["D1"], "rx": ["D0"]}],
+      "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7"], "input_only": ["A6", "A7"],
+      "careful": {"D0": "also receives from USB. Unplug this wire while you upload", "D1": "also sends to USB. Unplug this wire while you upload"},
+      "notes": {"D13": "The board's own LED is on this pin", "A6": "Can only measure", "A7": "Can only measure"}
+    },
+    "nano-old": {"like": "nano", "name": "Arduino Nano, old boot loader"},
+    "nano-33-ble": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 8.9, -1.6, "far"]], "name": "Arduino Nano 33 BLE", "chip": "nRF52840", "mm": [17.8, 44],
+      "holes": [[1.4, 1.4, 1.6], [16.4, 1.4, 1.6], [1.4, 42.6, 1.6], [16.4, 42.6, 1.6]], "solder": "headers",
+      "rows": [
+        [1.27, 3.81, "down", "D13 3V3 AREF A0 A1 A2 A3 A4 A5 A6 A7 VUSB RST GND VIN"],
+        [16.51, 3.81, "down", "D12 D11 D10 D9 D8 D7 D6 D5 D4 D3 D2 GND RST RX TX"]
+      ],
+      "labels": {"3V3": "3.3V", "AREF": "REF", "RX": "RX0", "TX": "TX1"},
+      "prefix": "D", "logic": 3.3, "max": 3.6, "pullups": ["A4", "A5"],
+      "gives": {"3V3": [3.3, 500]}, "takes": {"VIN": [4.5, 21]},
+      "other": {"RST": "low restarts the board", "AREF": "reference for the analog pins", "VUSB": "gives no voltage until you close the solder jumper VUSB on the back"},
+      "also": {"SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "D0": "TX", "D1": "RX", "5V": "VUSB", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13", "P0.13": "D13", "P1.08": "D12", "P1.01": "D11", "P1.02": "D10", "P0.27": "D9", "P0.21": "D8", "P0.23": "D7", "P1.14": "D6", "P1.13": "D5", "P1.15": "D4", "P1.12": "D3", "P1.11": "D2", "P1.10": "RX", "P1.03": "TX", "P0.04": "A0", "P0.05": "A1", "P0.30": "A2", "P0.29": "A3", "P0.31": "A4", "P0.02": "A5", "P0.28": "A6", "P0.03": "A7"},
+      "analog": ["A0", "A1", "A2", "A3", "A6", "A7"],
+      "notes": {"D13": "The board's own LED is on this pin", "A4": "The board pulls it up, so it is for I2C and not for measuring", "A5": "The board pulls it up, so it is for I2C and not for measuring", "RX": "Pin 1 in code, although the print on the back says RX0", "TX": "Pin 0 in code, although the print on the back says TX1"},
+      "about": ["VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply.", "In code TX is pin 0 and RX is pin 1. The print on the back has it the other way round."]
+    },
+    "nano-33-iot": {
+      "like": "nano-33-ble", "name": "Arduino Nano 33 IoT", "chip": "ATSAMD21G18",
+      "gives": {"3V3": [3.3, 300]},
+      "also": {"SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "D0": "RX", "D1": "TX", "5V": "VUSB", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
+      "i2c": [{"sda": ["A4"], "scl": ["A5"]}], "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}],
+      "notes": {"D13": "The board's own LED is on this pin", "A0": "Can also put out a voltage, as a DAC", "A4": "The board pulls it up, so it is for I2C and not for measuring", "A5": "The board pulls it up, so it is for I2C and not for measuring"},
+      "about": ["VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply."]
+    },
+    "mkr-wifi-1010": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 12.5, -1.4, "far"]], "name": "Arduino MKR WiFi 1010", "chip": "ATSAMD21G18", "mm": [25, 61.5],
+      "holes": [[2.2, 2.2, 2.2], [22.8, 2.2, 2.2], [2.2, 59.3, 2.2], [22.8, 59.3, 2.2]], "sockets": true,
+      "rows": [
+        [2.34, 22.13, "down", "AREF A0 A1 A2 A3 A4 A5 A6 D0 D1 D2 D3 D4 D5"],
+        [22.66, 22.13, "down", "5V VIN 3V3 GND RST D14 D13 D12 D11 D10 D9 D8 D7 D6"]
+      ],
+      "labels": {"3V3": "VCC", "RST": "RESET", "A0": "DAC0/A0", "D2": "~2", "D3": "~3", "D4": "~4", "D5": "~5", "D14": "14←TX", "D13": "13→RX", "D12": "12 SCL", "D11": "11 SDA", "D10": "10 MISO", "D9": "9 SCK", "D8": "8 MOSI"},
+      "prefix": "D", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["D11", "D12"],
+      "gives": {"5V": [5, 450], "3V3": [3.3, 500]}, "takes": {"VIN": [5, 5.5]},
+      "other": {"RST": "low restarts the board", "AREF": "reference for the analog pins"},
+      "also": {"SDA": "D11", "SCL": "D12", "SCK": "D9", "MISO": "D10", "MOSI": "D8", "SS": "D4", "TX": "D14", "RX": "D13", "DAC0": "A0", "VCC": "3V3", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D6"},
+      "i2c": [{"sda": ["D11"], "scl": ["D12"]}], "spi": [{"sck": ["D9"], "mosi": ["D8"], "miso": ["D10"]}], "uart": [{"tx": ["D14"], "rx": ["D13"]}],
+      "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "A6"],
+      "notes": {"D6": "The board's own LED is on this pin", "A0": "Can also put out a voltage, as a DAC", "5V": "Has 5 V only while USB is plugged in", "D11": "The board pulls it up for I2C", "D12": "The board pulls it up for I2C"},
+      "about": ["Its names are printed on the back only, and 3.3 V is called VCC there.", "The battery socket takes a single LiPo cell of 1024 mAh or more, because the board charges it with 512 mA."]
+    },
+    "feather-nrf52840": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 11.4, -1.4, "far"]], "name": "Adafruit Feather nRF52840", "chip": "nRF52840", "mm": [22.9, 50.8], "holes": [[2.6, 2.6, 2.5], [20.3, 2.6, 2.5]], "solder": "headers",
+      "rows": [
+        [1.27, 6.35, "down", "RST 3V3 AREF GND A0 A1 A2 A3 A4 A5 SCK MOSI MISO RX TX D2"],
+        [21.59, 16.51, "down", "BAT EN USB D13 D12 D11 D10 D9 D6 D5 SCL SDA"]
+      ],
+      "labels": {"3V3": "3V", "MOSI": "MO", "MISO": "MI", "D2": "D2"},
+      "prefix": "D", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 400], "USB": [5, 500]}, "takes": {"BAT": [3.2, 4.3]},
+      "other": {"RST": "low restarts the board", "EN": "low switches the 3.3 V supply off", "AREF": "reference for the analog pins"},
+      "also": {"P0.04": "A0", "P0.05": "A1", "P0.30": "A2", "P0.28": "A3", "P0.02": "A4", "P0.03": "A5", "P0.14": "SCK", "P0.13": "MOSI", "P0.15": "MISO", "P0.24": "RX", "P0.25": "TX", "P0.10": "D2", "P1.09": "D13", "P0.08": "D12", "P0.06": "D11", "P0.27": "D10", "P0.26": "D9", "P0.07": "D6", "P1.08": "D5", "P0.11": "SCL", "P0.12": "SDA", "D0": "TX", "D1": "RX", "D14": "A0", "D15": "A1", "D16": "A2", "D17": "A3", "D18": "A4", "D19": "A5", "D22": "SDA", "D23": "SCL", "D24": "MISO", "D25": "MOSI", "D26": "SCK", "5V": "USB", "VBUS": "USB", "VBAT": "BAT", "3V": "3V3", "3.3V": "3V3", "RESET": "RST"},
+      "analog": ["A0", "A1", "A2", "A3", "A4", "A5"],
+      "notes": {"D2": "Also the second pin of the chip's NFC", "BAT": "For a single LiPo cell, like the socket beside it. USB charges it", "USB": "Has 5 V only while USB is plugged in"},
+      "about": ["The board has no pull-ups for I2C."]
+    },
+    "pico": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 10.5, -1.3, "far"]], "name": "Raspberry Pi Pico", "chip": "RP2040", "mm": [21, 51],
+      "holes": [[4.8, 2, 2.1], [16.2, 2, 2.1], [4.8, 49, 2.1], [16.2, 49, 2.1]], "solder": "headers",
+      "rows": [
+        [1.61, 1.37, "down", "GP0 GP1 GND GP2 GP3 GP4 GP5 GND GP6 GP7 GP8 GP9 GND GP10 GP11 GP12 GP13 GND GP14 GP15"],
+        [19.39, 1.37, "down", "VBUS VSYS GND 3V3_EN 3V3 VREF GP28 GND GP27 GP26 RUN GP22 GND GP21 GP20 GP19 GP18 GND GP17 GP16"]
+      ],
+      "prefix": "GP", "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 300], "VBUS": [5, 500]}, "takes": {"VSYS": [1.8, 5.5]},
+      "other": {"RUN": "low restarts the board", "3V3_EN": "low switches the 3.3 V supply off", "VREF": "reference for the analog pins"},
+      "also": {"SDA": "GP4", "SCL": "GP5", "SCK": "GP18", "MOSI": "GP19", "MISO": "GP16", "SS": "GP17", "TX": "GP0", "RX": "GP1", "AGND": "GND", "5V": "VBUS", "3.3V": "3V3"},
+      "i2c": [{"sda": ["GP0", "GP4", "GP8", "GP12", "GP16", "GP20", "GP28"], "scl": ["GP1", "GP5", "GP9", "GP13", "GP17", "GP21"]}, {"sda": ["GP2", "GP6", "GP10", "GP14", "GP18", "GP22", "GP26"], "scl": ["GP3", "GP7", "GP11", "GP15", "GP19", "GP27"]}],
+      "spi": [{"sck": ["GP2", "GP6", "GP18", "GP22"], "mosi": ["GP3", "GP7", "GP19"], "miso": ["GP0", "GP4", "GP16", "GP20"]}, {"sck": ["GP10", "GP14", "GP26"], "mosi": ["GP11", "GP15", "GP27"], "miso": ["GP8", "GP12", "GP28"]}],
+      "uart": [{"tx": ["GP0", "GP12", "GP16"], "rx": ["GP1", "GP13", "GP17"]}, {"tx": ["GP4", "GP8", "GP20"], "rx": ["GP5", "GP9", "GP21"]}],
+      "analog": ["GP26", "GP27", "GP28"]
+    },
+    "pico2": {"like": "pico", "name": "Raspberry Pi Pico 2", "chip": "RP2350"},
+    "pico-w": {"like": "pico", "name": "Raspberry Pi Pico W"},
+    "pico2-w": {"like": "pico", "name": "Raspberry Pi Pico 2 W", "chip": "RP2350"},
+    "esp32-devkitc": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 13.95, 49.3, "near"]], "over": [18, 6.35], "down": true, "name": "ESP32 DevKitC", "chip": "ESP32", "mm": [27.9, 48.3],
+      "rows": [
+        [1.27, 1.27, "down", "3V3 EN GPIO36 GPIO39 GPIO34 GPIO35 GPIO32 GPIO33 GPIO25 GPIO26 GPIO27 GPIO14 GPIO12 GND GPIO13 GPIO9 GPIO10 GPIO11 5V"],
+        [26.67, 1.27, "down", "GND GPIO23 GPIO22 GPIO1 GPIO3 GPIO21 GND GPIO19 GPIO18 GPIO5 GPIO17 GPIO16 GPIO4 GPIO0 GPIO2 GPIO15 GPIO8 GPIO7 GPIO6"]
+      ],
+      "labels": {"GPIO36": "VP", "GPIO39": "VN", "GPIO1": "TX", "GPIO3": "RX", "GPIO9": "D2", "GPIO10": "D3", "GPIO11": "CMD", "GPIO8": "D1", "GPIO7": "D0", "GPIO6": "CLK"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "other": {"EN": "low restarts the board"},
+      "also": {"SDA": "GPIO21", "SCL": "GPIO22", "SCK": "GPIO18", "MOSI": "GPIO23", "MISO": "GPIO19", "SS": "GPIO5", "TX": "GPIO1", "RX": "GPIO3", "VP": "GPIO36", "VN": "GPIO39", "RST": "EN", "3.3V": "3V3", "VIN": "5V"},
+      "uart": [{"tx": ["GPIO1"], "rx": ["GPIO3"]}],
+      "analog": ["GPIO32", "GPIO33", "GPIO34", "GPIO35", "GPIO36", "GPIO39", "GPIO0", "GPIO2", "GPIO4", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO25", "GPIO26", "GPIO27"],
+      "input_only": ["GPIO34", "GPIO35", "GPIO36", "GPIO39"],
+      "careful": {
+        "GPIO0": "is the boot button. Low at power-up starts the loader instead of your program",
+        "GPIO2": "must be low or open while you upload",
+        "GPIO12": "must be low at power-up, or the board doesn't start",
+        "GPIO1": "sends the serial monitor", "GPIO3": "receives from the serial monitor",
+        "GPIO6": "is wired to the flash memory. Using it crashes the program", "GPIO7": "is wired to the flash memory. Using it crashes the program", "GPIO8": "is wired to the flash memory. Using it crashes the program",
+        "GPIO9": "is wired to the flash memory. Using it crashes the program", "GPIO10": "is wired to the flash memory. Using it crashes the program", "GPIO11": "is wired to the flash memory. Using it crashes the program"
+      },
+      "notes": {"GPIO34": "Input only, without a pull-up", "GPIO35": "Input only, without a pull-up", "GPIO36": "Input only, without a pull-up", "GPIO39": "Input only, without a pull-up"}
+    },
+    "esp32-s3-devkitc-1": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 5.9, 63.6, "near"], ["micro", 19.4, 63.6, "near"]], "over": [18, 6.35], "down": true, "name": "ESP32-S3 DevKitC-1", "chip": "ESP32-S3", "mm": [25.4, 62.7],
+      "rows": [
+        [1.27, 1.57, "down", "3V3 3V3 RST GPIO4 GPIO5 GPIO6 GPIO7 GPIO15 GPIO16 GPIO17 GPIO18 GPIO8 GPIO3 GPIO46 GPIO9 GPIO10 GPIO11 GPIO12 GPIO13 GPIO14 5V GND"],
+        [24.13, 1.57, "down", "GND GPIO43 GPIO44 GPIO1 GPIO2 GPIO42 GPIO41 GPIO40 GPIO39 GPIO38 GPIO37 GPIO36 GPIO35 GPIO0 GPIO45 GPIO48 GPIO47 GPIO21 GPIO20 GPIO19 GND GND"]
+      ],
+      "labels": {"GPIO43": "TX", "GPIO44": "RX", "GND": "G"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "other": {"RST": "low restarts the board"},
+      "also": {"SDA": "GPIO8", "SCL": "GPIO9", "SCK": "GPIO12", "MOSI": "GPIO11", "MISO": "GPIO13", "SS": "GPIO10", "TX": "GPIO43", "RX": "GPIO44", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
+      "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9", "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18"],
+      "careful": {
+        "GPIO0": "is the boot button. Low at power-up starts the loader instead of your program",
+        "GPIO45": "sets the voltage of the memory at power-up. High there stops the board from starting",
+        "GPIO46": "must be low or open at power-up while you upload",
+        "GPIO19": "is a data line of the USB socket", "GPIO20": "is a data line of the USB socket",
+        "GPIO35": "is used by the memory on modules with 8 MB PSRAM (R8)", "GPIO36": "is used by the memory on modules with 8 MB PSRAM (R8)", "GPIO37": "is used by the memory on modules with 8 MB PSRAM (R8)"
+      },
+      "notes": {"GPIO48": "The board's own RGB light is on this pin, on newer boards on GPIO38", "GPIO38": "The board's own RGB light is on this pin, on older boards on GPIO48", "GPIO43": "Sends to the UART socket", "GPIO44": "Receives from the UART socket"}
+    },
+    "esp32-c6-devkitc-1": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 5.5, 52.7, "near"], ["c", 19.9, 52.7, "near"]], "over": [18, 6.35], "down": true, "name": "ESP32-C6 DevKitC-1", "chip": "ESP32-C6", "mm": [25.4, 51.8],
+      "rows": [
+        [1.27, 1.58, "down", "3V3 RST GPIO4 GPIO5 GPIO6 GPIO7 GPIO0 GPIO1 GPIO8 GPIO10 GPIO11 GPIO2 GPIO3 5V GND NC"],
+        [24.13, 1.58, "down", "GND GPIO16 GPIO17 GPIO15 GPIO23 GPIO22 GPIO21 GPIO20 GPIO19 GPIO18 GPIO9 GND GPIO13 GPIO12 GND NC"]
+      ],
+      "labels": {"GPIO16": "TX", "GPIO17": "RX", "GND": "G"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "other": {"RST": "low restarts the board"},
+      "also": {"SDA": "GPIO23", "SCL": "GPIO22", "SCK": "GPIO21", "MOSI": "GPIO19", "MISO": "GPIO20", "SS": "GPIO18", "TX": "GPIO16", "RX": "GPIO17", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
+      "uart": [{"tx": ["GPIO16"], "rx": ["GPIO17"]}],
+      "analog": ["GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6"],
+      "careful": {
+        "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program",
+        "GPIO8": "drives the board's own RGB light, and must not be low at power-up while you upload",
+        "GPIO12": "is a data line of the USB socket", "GPIO13": "is a data line of the USB socket"
+      },
+      "notes": {"GPIO16": "Sends to the UART socket", "GPIO17": "Receives from the UART socket"}
+    },
+    "esp32-c5-devkitc-1": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 5.5, 54, "near"], ["c", 19.9, 54, "near"]], "over": [18, 6.5], "down": true, "name": "ESP32-C5 DevKitC-1", "chip": "ESP32-C5", "mm": [25.4, 53.6],
+      "rows": [
+        [1.27, 1.58, "down", "3V3 RST GPIO2 GPIO3 GPIO0 GPIO1 GPIO6 GPIO7 GPIO8 GPIO9 GPIO10 GPIO26 GPIO25 5V GND NC"],
+        [24.13, 1.58, "down", "GND GPIO11 GPIO12 GPIO24 GPIO23 NC GPIO27 GPIO4 GPIO5 NC GPIO28 GND GPIO14 GPIO13 GND NC"]
+      ],
+      "labels": {"GPIO11": "TX0", "GPIO12": "RX0", "GND": "G"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "other": {"RST": "low restarts the board"},
+      "also": {"SDA": "GPIO0", "SCL": "GPIO1", "SCK": "GPIO10", "MOSI": "GPIO8", "MISO": "GPIO9", "SS": "GPIO6", "TX": "GPIO11", "RX": "GPIO12", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
+      "uart": [{"tx": ["GPIO11"], "rx": ["GPIO12"]}],
+      "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6"],
+      "careful": {
+        "GPIO28": "is the boot button. Low at power-up starts the loader instead of your program",
+        "GPIO27": "drives the board's own RGB light, and must not be low at power-up while you upload",
+        "GPIO13": "is a data line of the USB socket", "GPIO14": "is a data line of the USB socket"
+      },
+      "notes": {"GPIO11": "Sends to the UART socket", "GPIO12": "Receives from the UART socket"},
+      "about": ["This is version 1.2 of the board. Version 1.1 has its pins in another order: go by the numbers printed next to them."]
+    },
+    "esp32-c61-devkitc-1": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 5.5, 52.2, "near"], ["c", 19.9, 52.2, "near"]], "over": [18, 6.35], "down": true, "name": "ESP32-C61 DevKitC-1", "chip": "ESP32-C61", "mm": [25.4, 51.8],
+      "rows": [
+        [1.27, 1.58, "down", "3V3 RST GPIO4 GPIO5 GPIO6 GPIO7 GPIO0 GPIO1 GPIO8 GPIO29 NC GPIO2 GPIO3 5V GND NC"],
+        [24.13, 1.58, "down", "GND GPIO11 GPIO10 GPIO24 GPIO23 GPIO22 GPIO28 GPIO27 GPIO26 GPIO25 GPIO9 GND GPIO13 GPIO12 GND NC"]
+      ],
+      "labels": {"GPIO11": "TX", "GPIO10": "RX", "GND": "G"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "other": {"RST": "low restarts the board"},
+      "also": {"SDA": "GPIO23", "SCL": "GPIO22", "SCK": "GPIO28", "MOSI": "GPIO26", "MISO": "GPIO27", "SS": "GPIO25", "TX": "GPIO11", "RX": "GPIO10", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
+      "uart": [{"tx": ["GPIO11"], "rx": ["GPIO10"]}],
+      "analog": ["GPIO1", "GPIO3", "GPIO4", "GPIO5"],
+      "careful": {
+        "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program",
+        "GPIO8": "drives the board's own RGB light, and must not be low at power-up while you upload",
+        "GPIO12": "is a data line of the USB socket", "GPIO13": "is a data line of the USB socket"
+      },
+      "notes": {"GPIO11": "Sends to the UART socket", "GPIO10": "Receives from the UART socket"}
+    },
+    "esp32-h4-devkitc-1": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 5.5, 67.4, "near"], ["c", 19.9, 67.4, "near"]], "over": [18, 6.35], "down": true, "name": "ESP32-H4 DevKitC-1", "chip": "ESP32-H4", "mm": [25.4, 67],
+      "rows": [
+        [1.27, 1.51, "down", "3V3 RST GPIO26 GPIO27 GPIO28 GPIO29 GPIO5 GPIO4 GPIO30 GPIO31 GPIO32 GPIO33 GPIO34 GPIO35 GPIO36 GPIO37 GND GPIO14 GPIO13 GND 5V GND"],
+        [24.13, 1.51, "down", "GND GPIO24 GPIO23 GPIO2 GPIO3 GPIO20 GPIO19 GPIO18 GPIO17 GPIO16 GPIO15 BOOT GPIO25 GPIO1 GPIO0 GPIO39 GPIO38 VIO GND GPIO22 GPIO21 GND"]
+      ],
+      "labels": {"GPIO24": "TX", "GPIO23": "RX", "3V3": "VDDX", "5V": "4V8", "GND": "G"},
+      "prefix": "GPIO", "short": true, "logic": 1.8, "max": 2.1,
+      "gives": {"3V3": [3.3, 500], "5V": [4.8, 500], "VIO": [1.8, 50]}, "other": {"RST": "low restarts the board", "BOOT": "low at power-up starts the loader instead of your program"},
+      "also": {"TX": "GPIO24", "RX": "GPIO23", "EN": "RST", "VDDX": "3V3", "3.3V": "3V3", "4V8": "5V", "VDD_IO": "VIO"},
+      "uart": [{"tx": ["GPIO24"], "rx": ["GPIO23"]}],
+      "analog": ["GPIO28", "GPIO29", "GPIO30", "GPIO31", "GPIO32"],
+      "careful": {"GPIO38": "drives the board's own RGB light", "GPIO21": "is a data line of the USB socket", "GPIO22": "is a data line of the USB socket"},
+      "notes": {"GPIO24": "Sends to the UART socket", "GPIO23": "Receives from the UART socket", "GPIO13": "A data line of the USB port with JTAG, which has no socket here", "GPIO14": "A data line of the USB port with JTAG, which has no socket here", "VIO": "The voltage that the pins work at, made by the chip"},
+      "about": ["Its pins work at the voltage of the pin VIO, which the board's schematic calls 1.8 V. 3.3 V on a pin can destroy it. Measure VIO before you connect anything.", "The chip has Bluetooth, Zigbee and Thread, but no WiFi."]
+    },
+    "esp8684-devkitm-1": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 12.7, 39.6, "near"]], "over": [13.2, 5.35], "down": true, "name": "ESP8684 DevKitM-1", "chip": "ESP32-C2", "mm": [25.4, 38.9],
+      "rows": [
+        [1.27, 2.06, "down", "GND 3V3 3V3 GPIO2 GPIO3 GND RST GND GPIO0 GPIO1 GPIO10 GND 5V 5V GND"],
+        [24.13, 2.06, "down", "GND GPIO20 GPIO19 GND GPIO9 GPIO8 GND GPIO7 GPIO6 GPIO5 GPIO4 GND GPIO18 GND GND"]
+      ],
+      "labels": {"GPIO20": "TX", "GPIO19": "RX"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "other": {"RST": "low restarts the board"},
+      "also": {"SDA": "GPIO5", "SCL": "GPIO4", "SCK": "GPIO6", "MOSI": "GPIO7", "MISO": "GPIO2", "SS": "GPIO10", "TX": "GPIO20", "RX": "GPIO19", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
+      "uart": [{"tx": ["GPIO20"], "rx": ["GPIO19"]}],
+      "analog": ["GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4"],
+      "careful": {
+        "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program",
+        "GPIO8": "drives the blue part of the board's own light, and must not be low at power-up while you upload",
+        "GPIO0": "drives the red part of the board's own light", "GPIO1": "drives the green part of the board's own light"
+      },
+      "notes": {"GPIO20": "Sends to the USB socket", "GPIO19": "Receives from the USB socket"}
+    },
+    "esp8684-devkitc-02": {
+      "like": "esp8684-devkitm-1", "over": [18, 5.7], "name": "ESP8684 DevKitC-02",
+      "rows": [
+        [1.27, 2.06, "down", "GND 3V3 3V3 RST GND GPIO4 GPIO5 GPIO6 GPIO7 GND GPIO8 GPIO9 5V 5V GND"],
+        [24.13, 2.06, "down", "GND GPIO0 GPIO1 GPIO2 GPIO3 GND GPIO10 GND GPIO19 GPIO20 GND GPIO18 NC GND GND"]
+      ],
+      "labels": {"GPIO20": "TX", "GPIO19": "RX", "GND": "G"}
+    },
+    "esp32-c3-devkitm-1": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 12.6, 39.9, "near"]], "over": [13.2, 5.35], "down": true, "name": "ESP32-C3 DevKitM-1", "chip": "ESP32-C3", "mm": [25.4, 38.9],
+      "rows": [
+        [1.27, 2.06, "down", "GND 3V3 3V3 GPIO2 GPIO3 GND RST GND GPIO0 GPIO1 GPIO10 GND 5V 5V GND"],
+        [24.13, 2.06, "down", "GND GPIO21 GPIO20 GND GPIO9 GPIO8 GND GPIO7 GPIO6 GPIO5 GPIO4 GND GPIO18 GPIO19 GND"]
+      ],
+      "labels": {"GPIO21": "TX", "GPIO20": "RX"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "other": {"RST": "low restarts the board"},
+      "also": {"SDA": "GPIO8", "SCL": "GPIO9", "SCK": "GPIO4", "MOSI": "GPIO6", "MISO": "GPIO5", "SS": "GPIO7", "TX": "GPIO21", "RX": "GPIO20", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
+      "uart": [{"tx": ["GPIO21"], "rx": ["GPIO20"]}],
+      "analog": ["GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4"],
+      "careful": {
+        "GPIO2": "should be high or open at power-up, or the board may not start",
+        "GPIO8": "drives the board's own RGB light, and must not be low at power-up while you upload",
+        "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program"
+      },
+      "notes": {"GPIO21": "Sends to the USB socket", "GPIO20": "Receives from the USB socket", "GPIO18": "A data line of the chip's own USB, which has no socket here", "GPIO19": "A data line of the chip's own USB, which has no socket here"}
+    },
+    "esp32-s2-saola-1": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 13.95, 54.9, "near"]], "over": [18, 6.3], "down": true, "name": "ESP32-S2 Saola-1", "chip": "ESP32-S2", "mm": [27.9, 53.9],
+      "rows": [
+        [1.25, 1.53, "down", "3V3 GPIO0 GPIO1 GPIO2 GPIO3 GPIO4 GPIO5 GPIO6 GPIO7 GPIO8 GPIO9 GPIO10 GPIO11 GPIO12 GPIO13 GPIO14 GPIO15 GPIO16 GPIO17 5V GND"],
+        [26.65, 1.53, "down", "GND RST GPIO46 GPIO45 GPIO44 GPIO43 GPIO42 GPIO41 GPIO40 GPIO39 GPIO38 GPIO37 GPIO36 GPIO35 GPIO34 GPIO33 GPIO26 GPIO21 GPIO20 GPIO19 GPIO18"]
+      ],
+      "labels": {"GPIO43": "TX", "GPIO44": "RX"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "other": {"RST": "low restarts the board"},
+      "also": {"SDA": "GPIO8", "SCL": "GPIO9", "SCK": "GPIO36", "MOSI": "GPIO35", "MISO": "GPIO37", "SS": "GPIO34", "TX": "GPIO43", "RX": "GPIO44", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
+      "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9", "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO20"],
+      "input_only": ["GPIO46"],
+      "careful": {
+        "GPIO0": "is the boot button. Low at power-up starts the loader instead of your program",
+        "GPIO45": "sets the voltage of the memory at power-up. High there stops the board from starting",
+        "GPIO46": "must be low or open at power-up while you upload",
+        "GPIO18": "drives the board's own RGB light",
+        "GPIO26": "is used by the memory on boards with a WROVER module"
+      },
+      "notes": {"GPIO46": "Input only", "GPIO17": "Can also put out a voltage, as a DAC", "GPIO43": "Sends to the USB socket", "GPIO44": "Receives from the USB socket", "GPIO19": "A data line of the chip's own USB, which has no socket here", "GPIO20": "A data line of the chip's own USB, which has no socket here"}
+    },
+    "esp32-h2-devkitm-1": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 6, 49.3, "near"], ["c", 19.4, 49.3, "near"]], "over": [13.2, 5.4], "down": true, "name": "ESP32-H2 DevKitM-1", "chip": "ESP32-H2", "mm": [25.4, 48.3],
+      "rows": [
+        [1.27, 1.58, "down", "3V3 RST GPIO0 GPIO1 GPIO2 GPIO3 GPIO13 GPIO14 GPIO4 GPIO5 NC VBAT GND 5V GND"],
+        [24.13, 1.58, "down", "GND GPIO24 GPIO23 GPIO10 GPIO11 GPIO25 GPIO12 GPIO8 GPIO22 GND GPIO9 GND GPIO27 GPIO26 GND"]
+      ],
+      "labels": {"GPIO24": "TX", "GPIO23": "RX", "GPIO13": "13/N", "GPIO14": "14/N", "GND": "G"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "takes": {"VBAT": [3, 3.6]}, "other": {"RST": "low restarts the board"},
+      "also": {"SDA": "GPIO12", "SCL": "GPIO22", "SCK": "GPIO10", "MOSI": "GPIO25", "MISO": "GPIO11", "SS": "GPIO0", "TX": "GPIO24", "RX": "GPIO23", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
+      "uart": [{"tx": ["GPIO24"], "rx": ["GPIO23"]}],
+      "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5"],
+      "careful": {
+        "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program",
+        "GPIO8": "drives the board's own RGB light, and must not be low at power-up while you upload",
+        "GPIO13": "has no connection to the chip on boards from 2024 on, because the clock crystal uses it", "GPIO14": "has no connection to the chip on boards from 2024 on, because the clock crystal uses it",
+        "GPIO26": "is a data line of the USB socket", "GPIO27": "is a data line of the USB socket"
+      },
+      "notes": {"GPIO24": "Sends to the UART socket", "GPIO23": "Receives from the UART socket"},
+      "about": ["The chip has Bluetooth, Zigbee and Thread, but no WiFi."]
+    },
+    "esp32-p4-function-ev": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["a", 10, 74.6, "near"], ["c", 25.4, 74.6, "near"], ["c", 40.5, 74.6, "near"], ["c", 55.5, 74.6, "near"]], "name": "ESP32-P4 Function EV Board", "chip": "ESP32-P4", "mm": [88, 74],
+      "holes": [[3.5, 3.5, 3], [61.5, 3.5, 3], [3.5, 52.5, 3], [61.5, 52.5, 3]],
+      "rows": [
+        [8.37, 2.23, "right", "5V 5V GND GPIO37 GPIO38 GPIO22 GND GPIO5 GPIO4 GND GPIO1 GPIO36 GPIO32 NC GND GPIO54 GND GPIO46 GPIO27 GPIO45"],
+        [8.37, 4.77, "right", "3V3 GPIO7 GPIO8 GPIO23 GND GPIO21 GPIO20 GPIO6 3V3 GPIO3 GPIO2 GPIO0 GND NC GPIO33 GPIO26 GPIO48 GPIO53 GPIO47 GND"]
+      ],
+      "labels": {"GPIO0": "NC(0)", "GPIO1": "NC(1)", "GPIO45": "NC(45)"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["GPIO7", "GPIO8"],
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]},
+      "also": {"SDA": "GPIO7", "SCL": "GPIO8", "SCK": "GPIO36", "MOSI": "GPIO32", "MISO": "GPIO33", "SS": "GPIO26", "TX": "GPIO37", "RX": "GPIO38", "3.3V": "3V3"},
+      "uart": [{"tx": ["GPIO37"], "rx": ["GPIO38"]}],
+      "analog": ["GPIO20", "GPIO21", "GPIO22", "GPIO23", "GPIO53", "GPIO54"],
+      "careful": {
+        "GPIO0": "has no connection to the chip until you move a resistor on the board, because the clock crystal uses it", "GPIO1": "has no connection to the chip until you move a resistor on the board, because the clock crystal uses it",
+        "GPIO45": "has no connection to the chip until you move a resistor on the board, because it switches the SD card",
+        "GPIO53": "switches the amplifier for the loudspeaker on the board", "GPIO54": "restarts the radio chip on the board"
+      },
+      "notes": {"GPIO7": "Also the I2C of the audio chip on the board", "GPIO8": "Also the I2C of the audio chip on the board", "GPIO37": "Sends what Serial0 prints. Only version 1.4 of the ESP32-P4-Function-EV-Board has a USB socket for it", "GPIO38": "Receives for Serial0. Only version 1.4 of the ESP32-P4-Function-EV-Board has a USB socket for it", "GPIO26": "Also a data line of the USB FS socket", "GPIO27": "Also a data line of the USB FS socket", "GPIO46": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO47": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO48": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does"},
+      "about": ["Its 40 pins are arranged like those of a Raspberry Pi: supplies, grounds, SDA, SCL, TX and RX are in the same places. All GPIO numbers are different."]
+    },
+    "esp32-p4x-function-ev": {"like": "esp32-p4-function-ev", "name": "ESP32-P4X Function EV Board"},
+    "esp32-s31-function-coreboard-1": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 31.4, 55, "near"], ["c", 43.7, 55, "near"], ["a-up", 65.1, 40, "right"]], "name": "ESP32-S31 Function CoreBoard-1", "chip": "ESP32-S31", "mm": [65, 55],
+      "holes": [[3.5, 3.5, 3], [61.5, 3.5, 3], [3.5, 51.5, 3], [61.5, 51.5, 3]],
+      "rows": [
+        [8.37, 1.73, "right", "GND GPIO59 GPIO60 GND GPIO3 GPIO1 GPIO48 GPIO46 GPIO44 GPIO42 GPIO38 GPIO36 GPIO20 GPIO22 GPIO24 GPIO4 GND 3V3 GND 5V"],
+        [8.37, 4.27, "right", "GND GPIO58 GPIO61 GPIO2 GPIO0 GPIO49 GPIO47 GPIO45 GPIO43 GPIO40 GPIO39 GPIO37 GPIO35 GPIO21 GPIO23 GPIO25 GND 3V3 GND 5V"]
+      ],
+      "labels": {"GPIO58": "TX0", "GPIO59": "RX0", "GPIO20": "D0", "GPIO21": "D1", "GPIO22": "D2", "GPIO23": "D3", "GPIO24": "CLK", "GPIO25": "CMD", "GND": "G"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]},
+      "also": {"SDA": "GPIO2", "SCL": "GPIO3", "SCK": "GPIO40", "MOSI": "GPIO38", "MISO": "GPIO39", "SS": "GPIO37", "TX": "GPIO58", "RX": "GPIO59", "3.3V": "3V3"},
+      "uart": [{"tx": ["GPIO58"], "rx": ["GPIO59"]}],
+      "analog": ["GPIO42", "GPIO43", "GPIO44", "GPIO45", "GPIO46", "GPIO47", "GPIO48", "GPIO49"],
+      "careful": {
+        "GPIO61": "is the boot button. Low at power-up starts the loader instead of your program",
+        "GPIO60": "drives the board's own RGB light, and must not be low at power-up while you upload",
+        "GPIO36": "sets the voltage of the memory at power-up. Low there stops the board from starting",
+        "GPIO4": "is the interrupt line of the Ethernet chip on the board"
+      },
+      "notes": {"GPIO58": "Sends to the UART socket", "GPIO59": "Receives from the UART socket", "GPIO20": "SD card, data 0", "GPIO21": "SD card, data 1", "GPIO22": "SD card, data 2", "GPIO23": "SD card, data 3", "GPIO24": "SD card, clock", "GPIO25": "SD card, command"},
+      "about": ["Its 40 pins are not arranged like those of a Raspberry Pi. The supplies are at the right end."]
+    },
+    "xiao-esp32-c6": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 8.9, -1.4, "far"]], "name": "XIAO ESP32-C6", "chip": "ESP32-C6", "mm": [17.8, 21], "solder": "headers",
+      "rows": [
+        [1.28, 2.88, "down", "D0 D1 D2 D3 D4 D5 D6"],
+        [16.52, 2.88, "down", "5V GND 3V3 D10 D9 D8 D7"]
+      ],
+      "labels": {"5V": "VBUS"},
+      "prefix": "GPIO", "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]},
+      "also": {"GPIO0": "D0", "GPIO1": "D1", "GPIO2": "D2", "GPIO21": "D3", "GPIO22": "D4", "GPIO23": "D5", "GPIO16": "D6", "GPIO17": "D7", "GPIO19": "D8", "GPIO20": "D9", "GPIO18": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V"},
+      "uart": [{"tx": ["D6"], "rx": ["D7"]}],
+      "analog": ["D0", "D1", "D2"],
+      "notes": {"D0": "GPIO0", "D1": "GPIO1", "D2": "GPIO2", "D3": "GPIO21", "D4": "GPIO22", "D5": "GPIO23", "D6": "GPIO16", "D7": "GPIO17", "D8": "GPIO19", "D9": "GPIO20", "D10": "GPIO18"}
+    },
+    "xiao-esp32-s3": {
+      "like": "xiao-esp32-c6", "name": "XIAO ESP32-S3", "chip": "ESP32-S3", "labels": {"5V": "VUSB"},
+      "also": {"GPIO1": "D0", "GPIO2": "D1", "GPIO3": "D2", "GPIO4": "D3", "GPIO5": "D4", "GPIO6": "D5", "GPIO43": "D6", "GPIO44": "D7", "GPIO7": "D8", "GPIO8": "D9", "GPIO9": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "A3": "D3", "A4": "D4", "A5": "D5", "A8": "D8", "A9": "D9", "A10": "D10", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VUSB": "5V"},
+      "analog": ["D0", "D1", "D2", "D3", "D4", "D5", "D8", "D9", "D10"],
+      "notes": {"D0": "GPIO1", "D1": "GPIO2", "D2": "GPIO3", "D3": "GPIO4", "D4": "GPIO5", "D5": "GPIO6", "D6": "GPIO43", "D7": "GPIO44", "D8": "GPIO7", "D9": "GPIO8", "D10": "GPIO9"}
+    },
+    "xiao-esp32-c3": {
+      "like": "xiao-esp32-c6", "name": "XIAO ESP32-C3", "chip": "ESP32-C3", "labels": {"5V": "VUSB"},
+      "also": {"GPIO2": "D0", "GPIO3": "D1", "GPIO4": "D2", "GPIO5": "D3", "GPIO6": "D4", "GPIO7": "D5", "GPIO21": "D6", "GPIO20": "D7", "GPIO8": "D8", "GPIO9": "D9", "GPIO10": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VUSB": "5V"},
+      "careful": {"D0": "should be high or open at power-up, or the board may not start", "D9": "is the boot button. Low at power-up starts the loader instead of your program"},
+      "notes": {"D0": "GPIO2", "D1": "GPIO3", "D2": "GPIO4", "D3": "GPIO5", "D4": "GPIO6", "D5": "GPIO7", "D6": "GPIO21", "D7": "GPIO20", "D8": "GPIO8. It must not be low at power-up while you upload", "D9": "GPIO9", "D10": "GPIO10"}
+    },
+    "xiao-esp32-c5": {
+      "like": "xiao-esp32-c6", "name": "XIAO ESP32-C5", "chip": "ESP32-C5",
+      "also": {"GPIO1": "D0", "GPIO0": "D1", "GPIO25": "D2", "GPIO7": "D3", "GPIO23": "D4", "GPIO24": "D5", "GPIO11": "D6", "GPIO12": "D7", "GPIO8": "D8", "GPIO9": "D9", "GPIO10": "D10", "A0": "D0", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V"},
+      "analog": ["D0"],
+      "notes": {"D0": "GPIO1", "D1": "GPIO0", "D2": "GPIO25", "D3": "GPIO7", "D4": "GPIO23", "D5": "GPIO24", "D6": "GPIO11", "D7": "GPIO12", "D8": "GPIO8", "D9": "GPIO9", "D10": "GPIO10"}
+    },
+    "xiao-nrf52840": {
+      "like": "xiao-esp32-c6", "name": "XIAO nRF52840", "chip": "nRF52840", "labels": {"5V": "VUSB"}, "prefix": "D", "short": true,
+      "gives": {"3V3": [3.3, 200], "5V": [5, 500]},
+      "also": {"P0.02": "D0", "P0.03": "D1", "P0.28": "D2", "P0.29": "D3", "P0.04": "D4", "P0.05": "D5", "P1.11": "D6", "P1.12": "D7", "P1.13": "D8", "P1.14": "D9", "P1.15": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "A3": "D3", "A4": "D4", "A5": "D5", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VUSB": "5V"},
+      "analog": ["D0", "D1", "D2", "D3", "D4", "D5"],
+      "notes": {"D0": "P0.02", "D1": "P0.03", "D2": "P0.28", "D3": "P0.29", "D4": "P0.04", "D5": "P0.05", "D6": "P1.11", "D7": "P1.12", "D8": "P1.13", "D9": "P1.14", "D10": "P1.15"}
+    },
+    "xiao-ch32x035": {
+      "like": "xiao-esp32-c6", "name": "XIAO CH32X035", "chip": "CH32X035", "prefix": "D", "short": true,
+      "also": {"PA0": "D0", "PA1": "D1", "PA2": "D2", "PA3": "D3", "PC19": "D4", "PC18": "D5", "PB10": "D6", "PB11": "D7", "PA5": "D8", "PA6": "D9", "PA7": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "A3": "D3", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V"},
+      "analog": ["D0", "D1", "D2", "D3", "D8", "D9", "D10"],
+      "notes": {"D0": "PA0", "D1": "PA1", "D2": "PA2", "D3": "PA3", "D4": "PC19. Also the clock of the debugger", "D5": "PC18. Also the data of the debugger", "D6": "PB10", "D7": "PB11", "D8": "PA5", "D9": "PA6", "D10": "PA7"}
+    },
+    "m5stack-cores3": {
+      "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack CoreS3", "chip": "ESP32-S3", "mm": [54, 54], "sideways": true,
+      "rows": [
+        [54, 33, "down", "GND 5V GPIO2 GPIO1", 2],
+        [27, 54, "right", "GPIO8 GPIO9 5V GND", 2],
+        [15, 54, "right", "GPIO18 GPIO17 5V GND", 2]
+      ],
+      "prefix": "GPIO", "short": "G", "logic": 3.3, "max": 3.6,
+      "gives": {"5V": [5, 500]},
+      "also": {"SDA": "GPIO2", "SCL": "GPIO1", "TX": "GPIO17", "RX": "GPIO18"},
+      "uart": [{"tx": ["GPIO17"], "rx": ["GPIO18"]}],
+      "analog": ["GPIO1", "GPIO2", "GPIO8", "GPIO9", "GPIO17", "GPIO18"],
+      "notes": {"GPIO2": "Port A, the red one, yellow wire", "GPIO1": "Port A, the red one, white wire", "GPIO9": "Port B, the black one, yellow wire", "GPIO8": "Port B, the black one, white wire", "GPIO17": "Port C, the blue one, yellow wire", "GPIO18": "Port C, the blue one, white wire"},
+      "cable": "Grove cable with loose ends",
+      "about": ["The ports take Grove cables with 2 mm sockets, not jumper wires. Use a Grove cable with loose ends."]
+    },
+    "m5stack-sticks3": {
+      "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack StickS3", "chip": "ESP32-S3", "mm": [24, 48], "holes": [[3, 39.5, 2], [21, 39.5, 2]], "sockets": true, "sideways": true,
+      "rows": [
+        [3.11, 0, "right", "GPIO3 GPIO2 GPIO44 GPIO43 GPIO7 GPIO6 GPIO4 GPIO5"],
+        [3.11, 0, "right", "VIN 3V3 BAT GPIO8 GPIO1 GPIO0 5V GND"],
+        [9, 48, "right", "GPIO10 GPIO9 5V GND", 2]
+      ],
+      "labels": {"5V": "EXT 5V", "VIN": "5VIN", "3V3": "3V3_L2"},
+      "prefix": "GPIO", "short": "G", "logic": 3.3, "max": 3.6,
+      "gives": {"5V": [5, 380], "3V3": [3.3, 200], "BAT": [3.7, 250]}, "takes": {"VIN": [4.75, 5.25]},
+      "also": {"SDA": "GPIO9", "SCL": "GPIO10", "TX": "GPIO43", "RX": "GPIO44", "5VIN": "VIN", "3.3V": "3V3", "EXT_5V": "5V"},
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
+      "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9", "GPIO10"],
+      "careful": {"GPIO0": "starts the loader instead of your program if it is low at power-up"},
+      "notes": {"GPIO9": "In port A, yellow wire", "GPIO10": "In port A, white wire", "5V": "The program can switch it off, and then it is an input. The M5Unified library switches it on", "BAT": "The battery, 3.0 to 4.2 V"},
+      "cable": "Grove cable with loose ends",
+      "about": ["Display, keys, sound, motion sensor and infrared are wired inside and need no wires here.", "The double row of sockets at its far end takes jumper wires. Go by the names on the sticker on its back: which of the two rows is the upper one in the drawing isn't checked.", "Port A at the near end takes a Grove cable."]
+    },
+    "waveshare-s3-amoled-1-8": {
+      "kind": "board", "usb": "USB-C", "cased": true, "name": "Waveshare ESP32-S3-Touch-AMOLED-1.8", "chip": "ESP32-S3", "mm": [37.6, 45.2], "solder": "wires", "sideways": true,
+      "rows": [[9.7, 3.4, "right", "5V GND 3V3 GND GPIO43 GPIO44 GPIO14 GPIO15 GPIO17 GPIO18 GPIO38 GPIO39 GPIO40 GPIO41 GPIO42", 1.27]],
+      "labels": {"5V": "VBUS", "GPIO43": "TXD", "GPIO44": "RXD", "GPIO14": "SCL/IO14", "GPIO15": "SDA/IO15"},
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]},
+      "also": {"SDA": "GPIO15", "SCL": "GPIO14", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
+      "analog": ["GPIO17", "GPIO18"],
+      "notes": {"5V": "Only while the USB cable is plugged in", "GPIO14": "The touch panel and other chips of the board are on the same I2C lines", "GPIO15": "The touch panel and other chips of the board are on the same I2C lines"},
+      "about": ["Display, touch, sound, motion sensor, clock and SD slot are wired inside and need no wires here.", "Its free pins are 15 small pads for wires to solder on, 1.27 mm apart, on the back of the board. Open the back of its case to get to them.", "GPIO17 and GPIO18 can measure a voltage, but not well while Wi-Fi is on."]
+    },
+    "waveshare-c6-lcd-1-47": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 10.16, 37.6, "near"]], "name": "Waveshare ESP32-C6-LCD-1.47", "chip": "ESP32-C6", "mm": [20.32, 36.37], "holes": [[3.52, 1.97, 2], [16.8, 1.97, 2], [2, 33.97, 2], [18.32, 33.97, 2]], "solder": "headers", "sideways": true,
+      "rows": [
+        [1.27, 4.74, "down", "GPIO5 GPIO4 GPIO3 GPIO2 GPIO1 GPIO0 3V3 GND 5V"],
+        [19.05, 4.74, "down", "GPIO9 GPIO18 GPIO19 GPIO20 GPIO23 GPIO12 GPIO13 GPIO17 GPIO16"]
+      ],
+      "labels": {"GPIO17": "RXD", "GPIO16": "TXD"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]},
+      "also": {"SDA": "GPIO0", "SCL": "GPIO1", "TX": "GPIO16", "RX": "GPIO17", "3.3V": "3V3", "VIN": "5V"},
+      "uart": [{"tx": ["GPIO16"], "rx": ["GPIO17"]}],
+      "analog": ["GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5"],
+      "careful": {
+        "GPIO4": "selects the SD card on the board", "GPIO5": "is the data line of the SD card on the board",
+        "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program",
+        "GPIO12": "is a data line of the USB socket", "GPIO13": "is a data line of the USB socket"
+      },
+      "about": ["The display, the SD slot and the RGB light are wired on the board and need no wires here.", "The pins are printed on the back, because the display covers the front. The screw holes are M2 threads on the back."]
+    },
+    "waveshare-p4-touch-lcd-4-3": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 104.7, 21.4, "right"], ["c", 104.7, 38.6, "right"]], "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3", "chip": "ESP32-P4", "mm": [102.5, 60], "holes": [[5.6, 5, 2.5], [97.25, 5, 2.5], [5.6, 55, 2.5], [97.25, 55, 2.5]], "sockets": true, "sideways": true,
+      "rows": [
+        [19.7, 54.5, "right", "3V3 GPIO7 GPIO8 GPIO2 GND GPIO3 GPIO4 GPIO28 3V3 GPIO29 GPIO30 GPIO31 GND GPIO34 GPIO35 GPIO49 GPIO50 GPIO51 GPIO52 GND"],
+        [19.7, 57.04, "right", "5V 5V GND GPIO37 GPIO38 GPIO5 GND GPIO21 GPIO22 GND GPIO24 GPIO25 USB_N USB_P GND GPIO32 GND GPIO46 GPIO47 GPIO48"]
+      ],
+      "labels": {"GPIO7": "SDA", "GPIO8": "SCL", "USB_N": "DM", "USB_P": "DP"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["GPIO7", "GPIO8"],
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "other": {"USB_N": "a data line of the socket USB", "USB_P": "a data line of the socket USB"},
+      "also": {"SDA": "GPIO7", "SCL": "GPIO8", "TX": "GPIO37", "RX": "GPIO38", "MOSI": "GPIO49", "MISO": "GPIO50", "SCK": "GPIO51", "SS": "GPIO52", "3.3V": "3V3", "DM": "USB_N", "DP": "USB_P"},
+      "uart": [{"tx": ["GPIO37"], "rx": ["GPIO38"]}],
+      "analog": ["GPIO21", "GPIO22", "GPIO49", "GPIO50", "GPIO51", "GPIO52"],
+      "careful": {"GPIO35": "is the boot button. Low at power-up starts the loader instead of your program"},
+      "notes": {"GPIO7": "Also the I2C of the touch panel and the audio chips on the board", "GPIO8": "Also the I2C of the touch panel and the audio chips on the board", "GPIO37": "Sends to the socket USB TO UART", "GPIO38": "Receives from the socket USB TO UART", "GPIO46": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO47": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO48": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does"},
+      "about": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here.", "Its 40-pin socket is on the back; the drawing shows it in front of the glass. It is not arranged like that of a Raspberry Pi."]
+    },
+    "waveshare-p4-touch-lcd-7b": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["a", -1, 49.9, "left"], ["c", -1, 68.3, "left"], ["c", -1, 83.5, "left"]], "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-7B", "chip": "ESP32-P4", "mm": [164, 97], "holes": [[4, 4, 2.5], [160, 4, 2.5], [4, 93, 2.5], [160, 93, 2.5]], "sideways": true,
+      "rows": [
+        [164, 31.8, "down", "GPIO8 GPIO7 GND 3V3", 2],
+        [164, 46.7, "down", "GPIO37 GPIO38 GND 3V3", 2],
+        [164, 61.6, "down", "CANL CANH GND 5V", 2],
+        [164, 76.5, "down", "B A GND 5V", 2],
+        [32.5, 97, "right", "GPIO52 GPIO51 GPIO50 GPIO49 GPIO48 GPIO47 GPIO46 GND VO4 3V3 GND BAT", 2],
+        [110.5, 97, "right", "GPIO36 GPIO34 GPIO31 GPIO30 GPIO29 GPIO28 GPIO5 GPIO4 GPIO3 GPIO2 GND 3V3", 2]
+      ],
+      "labels": {"GPIO8": "SCL", "GPIO7": "SDA", "GPIO37": "TXD", "GPIO38": "RXD", "CANL": "L", "CANH": "H", "3V3.1": "VCC", "3V3.2": "VCC"},
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO7", "GPIO8"],
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500], "VO4": [3.3, 100], "BAT": [3.7, 1000]},
+      "other": {"CANL": "a line of the CAN bus, from a chip on the board", "CANH": "a line of the CAN bus, from a chip on the board", "A": "a line of the RS-485 bus, from a chip on the board", "B": "a line of the RS-485 bus, from a chip on the board"},
+      "also": {"SDA": "GPIO7", "SCL": "GPIO8", "TX": "GPIO37", "RX": "GPIO38", "TXD": "GPIO37", "RXD": "GPIO38", "MOSI": "GPIO49", "MISO": "GPIO50", "SCK": "GPIO51", "SS": "GPIO52", "3.3V": "3V3", "VCC": "3V3"},
+      "uart": [{"tx": ["GPIO37"], "rx": ["GPIO38"]}],
+      "analog": ["GPIO49", "GPIO50", "GPIO51", "GPIO52"],
+      "careful": {"GPIO36": "is read when the chip starts", "GPIO34": "is read when the chip starts"},
+      "notes": {"GPIO7": "Also the I2C of the touch panel and the audio chips on the board", "GPIO8": "Also the I2C of the touch panel and the audio chips on the board", "GPIO37": "Sends to the socket USB TO UART", "GPIO38": "Receives from the socket USB TO UART", "GPIO46": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO47": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO48": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "VO4": "The chip's regulator VO4, off until the program switches it on", "BAT": "The battery, 3.0 to 4.2 V"},
+      "cable": "PH 2.0 mm cable with loose ends",
+      "about": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here.", "Its sockets are on the back and take plugs with 2 mm between the pins, not jumper wires.", "The sockets I2C and UART give 3.3 V. A bridge on the board changes that to 5 V."]
+    },
+    "cyd": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 86.8, 33.8, "right"]], "name": "ESP32-2432S028R (Cheap Yellow Display)", "chip": "ESP32", "mm": [86, 50], "holes": [[4, 4, 3.2], [82, 4, 3.2], [4, 46, 3.2], [82, 46, 3.2]], "sideways": true,
+      "rows": [
+        [86, 13.4, "down", "5V GPIO1 GPIO3 GND", 1.25],
+        [29.1, 50, "right", "GND GPIO22 GPIO27 3V3", 1.25],
+        [13, 50, "right", "GND GPIO35 GPIO22 GPIO21", 1.25]
+      ],
+      "labels": {"5V": "P1 VIN", "GPIO1": "P1 TX", "GPIO3": "P1 RX", "GND.1": "P1 GND", "GND.2": "CN1 GND", "GPIO22.1": "CN1 IO22", "GPIO27": "CN1 IO27", "3V3": "CN1 3.3V", "GND.3": "P3 GND", "GPIO35": "P3 IO35", "GPIO22.2": "P3 IO22", "GPIO21": "P3 IO21"},
+      "prefix": "GPIO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO27"],
+      "gives": {"5V": [5, 500], "3V3": [3.3, 300]},
+      "also": {"SDA": "GPIO27", "SCL": "GPIO22", "TX": "GPIO1", "RX": "GPIO3", "VIN": "5V", "3.3V": "3V3"},
+      "uart": [{"tx": ["GPIO1"], "rx": ["GPIO3"]}],
+      "analog": ["GPIO27", "GPIO35"], "input_only": ["GPIO35"],
+      "careful": {"GPIO1": "sends the serial monitor", "GPIO3": "receives from the serial monitor", "GPIO21": "switches the backlight of the display"},
+      "notes": {"5V": "Comes from the USB socket through a diode, so it is a little below 5 V", "GPIO22": "On CN1 and on P3. The oldest boards have it on P3 only", "GPIO27": "The board pulls it up with 10k", "GPIO35": "Input only, without a pull-up"},
+      "cable": "JST 1.25 mm cable, 4 wires with loose ends",
+      "about": ["Display, touch, SD card, light sensor and RGB LED are wired on the board and need no wires here.", "Its sockets P1, P3 and CN1 are on the back and take plugs with 1.25 mm between the pins, not jumper wires.", "I2C goes to CN1: GPIO27 for SDA and GPIO22 for SCL."]
+    },
+    "lilygo-t-display-s3": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 12.75, 62, "near"]], "name": "LilyGO T-Display-S3", "chip": "ESP32-S3", "mm": [25.5, 60.8], "holes": [[2.83, 3.12, 1.9], [22.67, 3.12, 1.9]], "solder": "headers", "sideways": true,
+      "rows": [
+        [1.32, 8.84, "down", "GND GND GPIO43 GPIO44 GPIO18 GPIO17 GPIO21 GPIO16 NC GND GND 3V3"],
+        [24.18, 8.84, "down", "3V3 GPIO1 GPIO2 GPIO3 GPIO10 GPIO11 GPIO12 GPIO13 NC NC GND 5V"]
+      ],
+      "labels": {"GND": "G", "3V3": "3V"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]},
+      "also": {"SDA": "GPIO18", "SCL": "GPIO17", "SCK": "GPIO12", "MOSI": "GPIO11", "MISO": "GPIO13", "SS": "GPIO10", "TX": "GPIO43", "RX": "GPIO44", "3V": "3V3", "3.3V": "3V3", "VIN": "5V"},
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
+      "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO16", "GPIO17", "GPIO18"],
+      "careful": {"GPIO16": "belongs to the touch panel, if your board has one", "GPIO21": "belongs to the touch panel, if your board has one"},
+      "notes": {"GPIO17": "If your board has a touch panel, it is on the same I2C lines", "GPIO18": "If your board has a touch panel, it is on the same I2C lines"},
+      "about": ["The display and the two buttons (GPIO0 and GPIO14) are wired on the board and need no wires here. GPIO15 has to be high, or the display stays dark on battery or 5V pin power.", "The pins are printed on the back, because the display covers the front."]
+    },
+    "bluepill": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 11.45, -1.2, "far"]], "name": "STM32 Blue Pill", "chip": "STM32F103C8", "mm": [22.9, 53.3], "solder": "headers",
+      "rows": [
+        [3.83, 2.5, "down", "PB12 PB13 PB14 PB15 PA8 PA9 PA10 PA11 PA12 PA15 PB3 PB4 PB5 PB6 PB7 PB8 PB9 5V GND 3V3"],
+        [19.07, 2.5, "down", "GND GND 3V3 RST PB11 PB10 PB1 PB0 PA7 PA6 PA5 PA4 PA3 PA2 PA1 PA0 PC15 PC14 PC13 VBAT"]
+      ],
+      "labels": {"GND": "G", "RST": "R", "3V3": "3.3", "VBAT": "VB"},
+      "prefix": "P", "short": true, "logic": 3.3, "max": 3.6,
+      "tolerant": ["PB12", "PB13", "PB14", "PB15", "PA8", "PA9", "PA10", "PA11", "PA12", "PA15", "PB3", "PB4", "PB6", "PB7", "PB8", "PB9", "PB10", "PB11"],
+      "gives": {"3V3": [3.3, 200], "5V": [5, 500]}, "takes": {"VBAT": [1.8, 3.6]}, "other": {"RST": "low restarts the board"},
+      "also": {"SDA": "PB7", "SCL": "PB6", "SCK": "PA5", "MISO": "PA6", "MOSI": "PA7", "SS": "PA4", "TX": "PA9", "RX": "PA10", "RESET": "RST", "LED_BUILTIN": "PC13"},
+      "i2c": [{"sda": ["PB7"], "scl": ["PB6"]}, {"sda": ["PB9"], "scl": ["PB8"]}, {"sda": ["PB11"], "scl": ["PB10"]}],
+      "spi": [{"sck": ["PA5"], "mosi": ["PA7"], "miso": ["PA6"]}, {"sck": ["PB3"], "mosi": ["PB5"], "miso": ["PB4"]}, {"sck": ["PB13"], "mosi": ["PB15"], "miso": ["PB14"]}],
+      "uart": [{"tx": ["PA9", "PB6"], "rx": ["PA10", "PB7"]}, {"tx": ["PA2"], "rx": ["PA3"]}, {"tx": ["PB10"], "rx": ["PB11"]}],
+      "analog": ["PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PB0", "PB1"],
+      "careful": {"PA11": "is a data line of the USB socket", "PA12": "is a data line of the USB socket", "PC14": "is weak and belongs to the clock crystal. It can't light an LED", "PC15": "is weak and belongs to the clock crystal. It can't light an LED"},
+      "notes": {"PC13": "The board's own LED is on this pin and lights when it is low"}
+    },
+    "blackpill": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 10.4, -1.3, "far"]], "name": "STM32 Black Pill", "chip": "STM32F411CE", "mm": [20.8, 52.8], "solder": "headers",
+      "rows": [
+        [2.78, 1.38, "down", "PB12 PB13 PB14 PB15 PA8 PA9 PA10 PA11 PA12 PA15 PB3 PB4 PB5 PB6 PB7 PB8 PB9 5V GND 3V3"],
+        [18.02, 1.38, "down", "5V GND 3V3 PB10 PB2 PB1 PB0 PA7 PA6 PA5 PA4 PA3 PA2 PA1 PA0 RST PC15 PC14 PC13 VBAT"]
+      ],
+      "labels": {"GND": "G", "RST": "R", "VBAT": "VB"},
+      "prefix": "P", "short": true, "logic": 3.3, "max": 3.6,
+      "tolerant": ["PB12", "PB13", "PB14", "PB15", "PA8", "PA9", "PA10", "PA11", "PA12", "PA15", "PB3", "PB4", "PB6", "PB7", "PB8", "PB9", "PB10", "PB2", "PB1", "PB0", "PA7", "PA6", "PA5", "PA4", "PA3", "PA2", "PA1"],
+      "gives": {"3V3": [3.3, 200], "5V": [5, 500]}, "takes": {"VBAT": [1.8, 3.6]}, "other": {"RST": "low restarts the board"},
+      "also": {"SDA": "PB7", "SCL": "PB6", "SCK": "PA5", "MISO": "PA6", "MOSI": "PA7", "SS": "PA4", "TX": "PA9", "RX": "PA10", "RESET": "RST", "NRST": "RST", "3.3V": "3V3", "LED_BUILTIN": "PC13"},
+      "i2c": [{"sda": ["PB7", "PB9"], "scl": ["PB6", "PB8"]}, {"sda": ["PB3", "PB9"], "scl": ["PB10"]}, {"sda": ["PB4", "PB8"], "scl": ["PA8"]}],
+      "spi": [{"sck": ["PA5", "PB3"], "mosi": ["PA7", "PB5"], "miso": ["PA6", "PB4"]}, {"sck": ["PB13", "PB10"], "mosi": ["PB15"], "miso": ["PB14"]}, {"sck": ["PB3", "PB12"], "mosi": ["PB5"], "miso": ["PB4"]}, {"sck": ["PB13"], "mosi": ["PA1"], "miso": ["PA11"]}, {"sck": ["PB0"], "mosi": ["PA10", "PB8"], "miso": ["PA12"]}],
+      "uart": [{"tx": ["PA9", "PB6", "PA15"], "rx": ["PA10", "PB7", "PB3"]}, {"tx": ["PA2"], "rx": ["PA3"]}, {"tx": ["PA11"], "rx": ["PA12"]}],
+      "analog": ["PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PB0", "PB1"],
+      "careful": {"PA11": "is a data line of the USB socket", "PA12": "is a data line of the USB socket", "PC14": "is weak and belongs to the clock crystal. It can't light an LED", "PC15": "is weak and belongs to the clock crystal. It can't light an LED"},
+      "notes": {"PC13": "The board's own LED is on this pin and lights when it is low", "PA0": "The KEY button connects it to ground. It can't take 5 V", "PB5": "It can't take 5 V"}
+    },
+    "stm32f4-discovery": {
+      "kind": "board", "usb": "Mini-USB", "usb_at": [["mini", 33.4, -1.6, "far"], ["micro", 36.8, 98, "near"]], "name": "STM32F4 Discovery", "chip": "STM32F407VG", "mm": [66, 97],
+      "rows": [
+        [6.33, 33.82, "down", "GND VDD GND PC1 PC3 PA1 PA3 PA5 PA7 PC5 PB1 GND PE7 PE9 PE11 PE13 PE15 PB11 PB13 PB15 PD9 PD11 PD13 PD15 GND"],
+        [8.87, 33.82, "down", "GND VDD NRST PC0 PC2 PA0 PA2 PA4 PA6 PC4 PB0 PB2 PE8 PE10 PE12 PE14 PB10 PB12 PB14 PD8 PD10 PD12 PD14 NC GND"],
+        [57.13, 33.82, "down", "GND 5V 3V PH0 PC14 PE6 PE4 PE2 PE0 PB8 BOOT0 PB6 PB4 PD7 PD5 PD3 PD1 PC12 PC10 PA14 PA10 PA8 PC8 PC6 GND"],
+        [59.67, 33.82, "down", "GND 5V 3V PH1 PC15 PC13 PE5 PE3 PE1 PB9 VDD PB7 PB5 PB3 PD6 PD4 PD2 PD0 PC11 PA15 PA13 PA9 PC9 PC7 GND"]
+      ],
+      "prefix": "P", "logic": 3, "max": 3.6,
+      "tolerant": ["PC1", "PC3", "PA1", "PA3", "PA7", "PC5", "PB1", "PE7", "PE9", "PE11", "PE13", "PE15", "PB11", "PB13", "PB15", "PD9", "PD11", "PD13", "PD15", "PC0", "PC2", "PA0", "PA2", "PA6", "PC4", "PB0", "PB2", "PE8", "PE10", "PE12", "PE14", "PB10", "PB12", "PB14", "PD8", "PD10", "PD12", "PD14", "PE6", "PE4", "PE2", "PE0", "PB8", "PB6", "PB4", "PD7", "PD5", "PD3", "PD1", "PC12", "PC10", "PA14", "PA10", "PA8", "PC8", "PC6", "PC13", "PE5", "PE3", "PE1", "PB9", "PB7", "PB5", "PB3", "PD6", "PD4", "PD2", "PD0", "PC11", "PA15", "PA13", "PA9", "PC9", "PC7"],
+      "gives": {"3V": [3, 100], "5V": [5, 100], "VDD": [3, 100]},
+      "other": {"NRST": "low restarts the board", "BOOT0": "high at power-up starts the loader in the chip instead of your program"},
+      "also": {"SDA": "PB7", "SCL": "PB8", "SCK": "PA5", "MISO": "PA6", "MOSI": "PA7", "SS": "PB12", "TX": "PA2", "RX": "PA3", "RST": "NRST", "RESET": "NRST", "3V3": "3V", "3.3V": "3V", "LED_BUILTIN": "PD12"},
+      "i2c": [{"sda": ["PB7", "PB9"], "scl": ["PB6", "PB8"]}, {"sda": ["PB11"], "scl": ["PB10"]}, {"sda": ["PC9"], "scl": ["PA8"]}],
+      "spi": [{"sck": ["PA5", "PB3"], "mosi": ["PA7", "PB5"], "miso": ["PA6", "PB4"]}, {"sck": ["PB10", "PB13"], "mosi": ["PB15", "PC3"], "miso": ["PB14", "PC2"]}, {"sck": ["PB3", "PC10"], "mosi": ["PB5", "PC12"], "miso": ["PB4", "PC11"]}],
+      "uart": [{"tx": ["PA9", "PB6"], "rx": ["PA10", "PB7"]}, {"tx": ["PA2", "PD5"], "rx": ["PA3", "PD6"]}, {"tx": ["PB10", "PC10", "PD8"], "rx": ["PB11", "PC11", "PD9"]}, {"tx": ["PA0", "PC10"], "rx": ["PA1", "PC11"]}, {"tx": ["PC12"], "rx": ["PD2"]}, {"tx": ["PC6"], "rx": ["PC7"]}],
+      "analog": ["PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PB0", "PB1", "PC0", "PC1", "PC2", "PC3", "PC4", "PC5"],
+      "careful": {
+        "PA4": "goes to the audio chip on the board", "PC7": "goes to the audio chip on the board", "PC10": "goes to the audio chip on the board", "PC12": "goes to the audio chip on the board", "PD4": "goes to the audio chip on the board",
+        "PA5": "also goes to the motion sensor on the board. Keep PE3 high, so that it stays quiet", "PA6": "also goes to the motion sensor on the board. Keep PE3 high, so that it stays quiet", "PA7": "also goes to the motion sensor on the board. Keep PE3 high, so that it stays quiet",
+        "PE3": "selects the motion sensor on the board", "PE0": "comes from the motion sensor on the board", "PE1": "comes from the motion sensor on the board",
+        "PB10": "goes to the microphone on the board", "PC3": "comes from the microphone on the board",
+        "PC0": "switches the power of the Micro-USB socket", "PD5": "belongs to the Micro-USB socket and a red LED", "PA9": "belongs to the Micro-USB socket and a green LED", "PA10": "belongs to the Micro-USB socket",
+        "PA13": "is needed to load programs", "PA14": "is needed to load programs",
+        "PH0": "has no connection to the chip until you close the solder bridge SB13", "PH1": "has no connection to the chip until you close the solder bridge SB14"
+      },
+      "notes": {"PD12": "The board's green LED is on this pin", "PD13": "The board's orange LED is on this pin", "PD14": "The board's red LED is on this pin", "PD15": "The board's blue LED is on this pin", "PA0": "The blue button connects it to 3 V", "PB6": "Also the I2C of the audio chip on the board, address 0x4A", "PB9": "Also the I2C of the audio chip on the board, address 0x4A"},
+      "about": ["The chip runs at 3 V. PA4 and PA5 can't take 5 V, the other pins can."]
+    },
+    "nucleo-f411re": {
+      "kind": "board", "usb": "Mini-USB", "usb_at": [["mini", 47, -1.2, "far"]], "name": "STM32 Nucleo F411RE", "chip": "STM32F411RE", "mm": [70, 82.5], "holes": [[10.87, 27.93, 3.2], [59.13, 29.2, 3.2], [43.89, 80, 3.2]], "sockets": true,
+      "rows": [
+        [10.87, 64.76, "down", "A0 A1 A2 A3 A4 A5"],
+        [10.87, 41.9, "down", "NC IOREF RST 3V3 5V GND GND VIN"],
+        [59.13, 32.76, "down", "D15 D14 AREF GND D13 D12 D11 D10 D9 D8"],
+        [59.13, 59.68, "down", "D7 D6 D5 D4 D3 D2 D1 D0"]
+      ],
+      "prefix": "D", "logic": 3.3, "max": 3.6, "tolerant": ["D0", "D1", "D2", "D3", "D5", "D6", "D7", "D8", "D9", "D10", "D14", "D15"],
+      "gives": {"3V3": [3.3, 500], "5V": [5, 300]}, "takes": {"VIN": [7, 12]},
+      "other": {"RST": "low restarts the board", "IOREF": "tells a shield that this board uses 3.3 V", "AREF": "reference for the analog pins"},
+      "also": {"PB8": "D15", "PB9": "D14", "PA5": "D13", "PA6": "D12", "PA7": "D11", "PB6": "D10", "PC7": "D9", "PA9": "D8", "PA8": "D7", "PB10": "D6", "PB4": "D5", "PB5": "D4", "PB3": "D3", "PA10": "D2", "PA2": "D1", "PA3": "D0", "PA0": "A0", "PA1": "A1", "PA4": "A2", "PB0": "A3", "PC1": "A4", "PC0": "A5", "SDA": "D14", "SCL": "D15", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "TX": "D8", "RX": "D2", "RESET": "RST", "LED_BUILTIN": "D13"},
+      "i2c": [{"sda": ["D14"], "scl": ["D15"]}], "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}], "uart": [{"tx": ["D8"], "rx": ["D2"]}],
+      "analog": ["A0", "A1", "A2", "A3", "A4", "A5"],
+      "careful": {"D0": "is not connected, because the USB chip of the board uses it. For a serial part use D2 and D8", "D1": "is not connected, because the USB chip of the board uses it. For a serial part use D2 and D8"},
+      "notes": {"D13": "The board's own LED is on this pin", "D4": "Never takes 5 V, unlike the pins beside it"}
+    },
+    "ch32v003-evt": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 19.9, -1.2, "far"]], "name": "CH32V003 EVT", "chip": "CH32V003F4P6", "mm": [39, 45.2],
+      "rows": [
+        [4.7, 21.46, "down", "3V3 PD4 PD6 PA1 PD0 GND GND"],
+        [7.24, 21.46, "down", "3V3 PD5 NRST PA2 PC0 GND GND"],
+        [30.48, 21.46, "down", "3V3 GND PD3 PD2 PC6 PC4 PC2"],
+        [33.02, 21.46, "down", "3V3 GND PD1 PC7 PC5 PC3 PC1"],
+        [30.48, 17.53, "right", "LED1 LED2"]
+      ],
+      "labels": {"3V3": "VCC"},
+      "prefix": "P", "logic": 3.3, "max": 3.6, "tolerant": ["PC1", "PC2", "PC5", "PC6"],
+      "gives": {"3V3": [3.3, 250]},
+      "other": {"NRST": "low restarts the board, if the option bytes of the chip allow it", "LED1": "low lights the blue LED1", "LED2": "low lights the blue LED2"},
+      "also": {"SDA": "PC1", "SCL": "PC2", "SCK": "PC5", "MISO": "PC7", "MOSI": "PC6", "TX": "PD5", "RX": "PD6", "SWIO": "PD1", "PD7": "NRST", "RST": "NRST", "RESET": "NRST", "VCC": "3V3", "3.3V": "3V3"},
+      "i2c": [{"sda": ["PC1"], "scl": ["PC2"]}, {"sda": ["PD0"], "scl": ["PD1"]}, {"sda": ["PC6"], "scl": ["PC5"]}], "spi": [{"sck": ["PC5"], "mosi": ["PC6"], "miso": ["PC7"]}],
+      "uart": [{"tx": ["PD5", "PD0", "PD6", "PC0"], "rx": ["PD6", "PD1", "PD5", "PC1"]}],
+      "analog": ["PC4", "PD2", "PD3", "PD4", "PD5", "PD6"],
+      "careful": {
+        "PA1": "has no connection to the chip until you solder in R5, because the crystal uses it", "PA2": "has no connection to the chip until you solder in R4, because the crystal uses it",
+        "PD1": "is needed to load programs"
+      },
+      "about": ["The USB socket only supplies power. To load programs you need a WCH-LinkE at PD1, VCC and GND.", "No LED is wired to the chip: connect LED1 or LED2 to a pin."]
+    },
+    "ch32v203-evt": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["a", 19.6, -1, "far"], ["a", 19.6, 57, "near"], ["c", 32.3, 57, "near"]], "name": "CH32V203 EVT", "chip": "CH32V203C8T6", "mm": [45.8, 56],
+      "rows": [
+        [2.54, 17.67, "down", "GND PA0 PA2 PA4 PA6 PB0 PB2 PB11 PB13 PB15 BOOT0 BOOT1"],
+        [5.08, 17.67, "down", "3V3 PA1 PA3 PA5 PA7 PB1 PB10 PB12 PB14 3V3 GND GND"],
+        [40.51, 17.67, "down", "LED1 VBAT PB9 PC13 PB8 PB7 PB6 PB4 PA15 PA11 PA9"],
+        [43.05, 17.67, "down", "LED2 3V3 GND PA13 PA14 NRST PB5 PB3 PA12 PA10 PA8"]
+      ],
+      "prefix": "P", "logic": 3.3, "max": 3.6,
+      "tolerant": ["PA8", "PA9", "PA10", "PA11", "PA12", "PA13", "PA14", "PA15", "PB2", "PB3", "PB4", "PB5", "PB6", "PB7", "PB8", "PB9", "PB10", "PB11", "PB12", "PB13", "PB14", "PB15"],
+      "gives": {"3V3": [3.3, 250]}, "takes": {"VBAT": [1.8, 3.6]},
+      "other": {"NRST": "low restarts the board", "BOOT0": "high at power-up starts the loader in the chip instead of your program", "BOOT1": "chooses the loader together with BOOT0", "LED1": "low lights LED1", "LED2": "low lights LED2"},
+      "also": {"SDA": "PB11", "SCL": "PB10", "SCK": "PA5", "MISO": "PA6", "MOSI": "PA7", "SS": "PA4", "TX": "PA9", "RX": "PA10", "SWDIO": "PA13", "SWCLK": "PA14", "RST": "NRST", "RESET": "NRST", "VCC": "3V3", "3.3V": "3V3"},
+      "i2c": [{"sda": ["PB7"], "scl": ["PB6"]}, {"sda": ["PB9"], "scl": ["PB8"]}, {"sda": ["PB11"], "scl": ["PB10"]}],
+      "spi": [{"sck": ["PA5"], "mosi": ["PA7"], "miso": ["PA6"]}, {"sck": ["PB3"], "mosi": ["PB5"], "miso": ["PB4"]}, {"sck": ["PB13"], "mosi": ["PB15"], "miso": ["PB14"]}],
+      "uart": [{"tx": ["PA9", "PB6", "PB15", "PA6"], "rx": ["PA10", "PB7", "PA8", "PA7"]}, {"tx": ["PA2"], "rx": ["PA3"]}, {"tx": ["PB10"], "rx": ["PB11"]}, {"tx": ["PB0", "PA5"], "rx": ["PB1", "PB5"]}],
+      "analog": ["PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PB0", "PB1"],
+      "careful": {"PA11": "is a data line of a USB socket", "PA12": "is a data line of a USB socket", "PB6": "is a data line of a USB socket", "PB7": "is a data line of a USB socket", "PA13": "is needed to load programs", "PA14": "is needed to load programs"},
+      "about": ["To load programs you need a WCH-Link at PA13, PA14, 3V3 and GND.", "No LED is wired to the chip: connect LED1 or LED2 to a pin."]
+    },
+    "ch32v307-evt": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 37, -1.2, "far"], ["c", 19.2, 104.4, "near"], ["c", 54.8, 104.4, "near"]], "name": "CH32V307 EVT", "chip": "CH32V307VCT6", "mm": [74, 103.4],
+      "holes": [[17.6, 24.5, 3.2], [55.6, 24.5, 3.2], [5.9, 99.7, 3.2], [69.2, 99.7, 3.2]], "sockets": true,
+      "rows": [
+        [12.87, 38.46, "down", "NC 3V3 NRST 3V3 5V GND GND 5V"],
+        [12.87, 61.32, "down", "PA0 PA1 PA2 PA3 PA4 PA5"],
+        [61.13, 29.32, "down", "PB10 PB11 VDDA GND PB13 PB14 PB15 PB12 PB0 PB1"],
+        [61.13, 56.24, "down", "PB9 PB8 PB5 PA6 PA7 PA8 PA9 PA10"],
+        [5.25, 28.3, "down", "3V3 3V3 PB2 GND GND ELED1 ELED2 3V3 5V LED1 LED2 PC0 GND PA14 PA13 KEY PC1 PC2 PC3 PC4 PB2 PE8 PE10 PE12 PE14 PD8 PD10", 2.54, "pins"],
+        [7.79, 28.3, "down", "3V3 3V3 BOOT0 GND NC 3V3 NRST 3V3 5V GND GND 5V GND PA0 PA1 PA2 PA3 PA4 PA5 PC5 PE7 PE9 PE11 PE13 PE15 PD9 PD11", 2.54, "pins"],
+        [66.21, 28.81, "down", "PB10 PB11 VDDA GND PB13 PB14 PB15 PB12 PB0 PB1 PD6 PB9 PB8 PB5 PA6 PA7 PA8 PA9 PA10 PD0 PC11 PA15 PA12 PC9 PC7 PD15 PD13", 2.54, "pins"],
+        [68.75, 28.81, "down", "PC13 VBAT PE6 PE5 PE4 PE3 PE2 PE1 PE0 PB7 PB6 PB4 PB3 PD7 PD5 PD4 PD3 PD2 PD1 PC12 PC10 VIO PA11 PC8 PC6 PD14 PD12", 2.54, "pins"]
+      ],
+      "labels": {"5V": "+5V", "PB2.1": "BOOT1"},
+      "prefix": "P", "logic": 3.3, "max": 3.6,
+      "tolerant": ["PA8", "PA9", "PA10", "PA11", "PA12", "PA13", "PA14", "PA15", "PB2", "PB3", "PB4", "PB5", "PB6", "PB7", "PB8", "PB9", "PB10", "PB11", "PB12", "PB13", "PB14", "PB15", "PC6", "PC7", "PC8", "PC9", "PC10", "PC11", "PC12", "PD0", "PD1", "PD2", "PD3", "PD4", "PD5", "PD6", "PD7", "PD8", "PD9", "PD10", "PD11", "PD12", "PD13", "PD14", "PD15", "PE0", "PE1", "PE2", "PE3", "PE4", "PE5", "PE6", "PE7", "PE8", "PE9", "PE10", "PE11", "PE12", "PE13", "PE14", "PE15"],
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500], "VDDA": [3.3, 100], "VIO": [3.3, 100]}, "takes": {"VBAT": [1.8, 3.6]},
+      "other": {"NRST": "low restarts the board", "BOOT0": "high at power-up starts the loader in the chip instead of your program", "LED1": "low lights the blue LED1", "LED2": "low lights the blue LED2", "KEY": "is low while you press USER", "ELED1": "low lights an LED in the network socket", "ELED2": "low lights an LED in the network socket"},
+      "also": {"SDA": "PB11", "SCL": "PB10", "SCK": "PA5", "MISO": "PA6", "MOSI": "PA7", "SS": "PA4", "TX": "PA2", "RX": "PA3", "BOOT1": "PB2", "SWDIO": "PA13", "SWCLK": "PA14", "RST": "NRST", "RESET": "NRST", "+5V": "5V", "VCC": "3V3", "3.3V": "3V3"},
+      "i2c": [{"sda": ["PB7"], "scl": ["PB6"]}, {"sda": ["PB9"], "scl": ["PB8"]}, {"sda": ["PB11"], "scl": ["PB10"]}],
+      "spi": [{"sck": ["PA5"], "mosi": ["PA7"], "miso": ["PA6"]}, {"sck": ["PB3"], "mosi": ["PB5"], "miso": ["PB4"]}, {"sck": ["PB13"], "mosi": ["PB15"], "miso": ["PB14"]}, {"sck": ["PC10"], "mosi": ["PC12"], "miso": ["PC11"]}],
+      "uart": [{"tx": ["PA9", "PB6", "PB15", "PA6"], "rx": ["PA10", "PB7", "PA8", "PA7"]}, {"tx": ["PA2", "PD5"], "rx": ["PA3", "PD6"]}, {"tx": ["PB10", "PC10", "PA13", "PD8"], "rx": ["PB11", "PC11", "PA14", "PD9"]}, {"tx": ["PC10", "PB0", "PE0"], "rx": ["PC11", "PB1", "PE1"]}, {"tx": ["PC12", "PB4", "PE8"], "rx": ["PD2", "PB5", "PE9"]}, {"tx": ["PC0", "PB8", "PE10"], "rx": ["PC1", "PB9", "PE11"]}, {"tx": ["PC2", "PA6", "PE12"], "rx": ["PC3", "PA7", "PE13"]}, {"tx": ["PC4", "PA14", "PE14"], "rx": ["PC5", "PA15", "PE15"]}],
+      "analog": ["PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PB0", "PB1", "PC0", "PC1", "PC2", "PC3", "PC4", "PC5"],
+      "careful": {
+        "PC6": "goes to the network socket", "PC7": "goes to the network socket", "PC8": "goes to the network socket", "PC9": "goes to the network socket",
+        "PA11": "is a data line of a USB socket", "PA12": "is a data line of a USB socket", "PB6": "is a data line of a USB socket", "PB7": "is a data line of a USB socket",
+        "PA13": "is needed to load programs", "PA14": "is needed to load programs",
+        "PA9": "also sends to the serial monitor, as long as its jumper beside the USB socket is in place", "PA10": "also receives from the serial monitor, as long as its jumper beside the USB socket is in place"
+      },
+      "notes": {"PB2": "Also BOOT1"},
+      "about": ["The part of the board at the far edge is a WCH-Link. Load programs through its USB socket, not through the two at the near edge.", "No LED or button is wired to the chip: connect LED1, LED2 or KEY to a pin."]
+    },
+    "nrf52840-dk": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 32, -1.2, "far"], ["micro", -1.2, 90.2, "left"]], "name": "nRF52840 DK", "chip": "nRF52840", "mm": [63.5, 136.7],
+      "holes": [[7.6, 14, 3.2], [55.7, 15.2, 3.2], [12.5, 66, 3.2], [40.6, 66, 3.2], [7.6, 96.5, 3.2], [55.7, 90.3, 3.2], [46.2, 128.3, 3.2]], "sockets": true,
+      "rows": [
+        [7.62, 27.94, "down", "VDD VDD RESET VDD 5V GND GND NC"],
+        [7.62, 50.8, "down", "P0.03 P0.04 P0.28 P0.29 P0.30 P0.31"],
+        [55.88, 18.8, "down", "P0.27 P0.26 P0.02 GND P1.15 P1.14 P1.13 P1.12 P1.11 P1.10"],
+        [55.88, 45.72, "down", "P1.08 P1.07 P1.06 P1.05 P1.04 P1.03 P1.02 P1.01"],
+        [55.88, 68.58, "down", "P0.10 P0.09 P0.08 P0.07 P0.06 P0.05 P0.01 P0.00"],
+        [33.02, 93.98, "right", "P1.09 P0.25 P0.23 P0.21 P0.19 P0.17 P0.15 P0.13 P0.11"],
+        [33.02, 96.52, "right", "GND P1.00 P0.24 P0.22 P0.20 P0.18 P0.16 P0.14 P0.12"]
+      ],
+      "prefix": "P", "logic": 3, "gives": {"VDD": [3, 200], "5V": [5, 400]},
+      "other": {"RESET": "has no connection to the chip until you close the solder bridge SB44. Then low restarts the board"},
+      "also": {"D0": "P1.01", "D1": "P1.02", "D2": "P1.03", "D3": "P1.04", "D4": "P1.05", "D5": "P1.06", "D6": "P1.07", "D7": "P1.08", "D8": "P1.10", "D9": "P1.11", "D10": "P1.12", "D11": "P1.13", "D12": "P1.14", "D13": "P1.15", "D14": "P0.26", "D15": "P0.27", "A0": "P0.03", "A1": "P0.04", "A2": "P0.28", "A3": "P0.29", "A4": "P0.30", "A5": "P0.31", "AREF": "P0.02", "SDA": "P0.26", "SCL": "P0.27", "SCK": "P1.15", "MISO": "P1.14", "MOSI": "P1.13", "SS": "P1.12", "TX": "P1.02", "RX": "P1.01", "RST": "RESET", "VCC": "VDD", "3V": "VDD", "3V3": "VDD", "3.3V": "VDD", "LED_BUILTIN": "P0.13"},
+      "analog": ["P0.02", "P0.03", "P0.04", "P0.05", "P0.28", "P0.29", "P0.30", "P0.31"],
+      "careful": {"P0.00": "has no connection to the chip until you close the solder bridge SB4, because the clock crystal uses it", "P0.01": "has no connection to the chip until you close the solder bridge SB3, because the clock crystal uses it", "P0.09": "has no connection to the chip until you move a resistor on the board, because NFC uses it", "P0.10": "has no connection to the chip until you move a resistor on the board, because NFC uses it", "P0.17": "has no connection to the chip until you close the solder bridge SB23, because the memory uses it", "P0.19": "has no connection to the chip until you close the solder bridge SB21, because the memory uses it", "P0.20": "has no connection to the chip until you close the solder bridge SB22, because the memory uses it", "P0.21": "has no connection to the chip until you close the solder bridge SB24, because the memory uses it", "P0.22": "has no connection to the chip until you close the solder bridge SB25, because the memory uses it", "P0.23": "has no connection to the chip until you close the solder bridge SB20, because the memory uses it", "P0.18": "is the reset pin of the chip", "P0.06": "sends to the serial monitor", "P0.08": "receives from the serial monitor"},
+      "notes": {"P0.13": "The board's LED1 is on this pin and lights when it is low", "P0.14": "The board's LED2 is on this pin and lights when it is low", "P0.15": "The board's LED3 is on this pin and lights when it is low", "P0.16": "The board's LED4 is on this pin and lights when it is low", "P0.11": "Button 1 on the board connects it to ground", "P0.12": "Button 2 on the board connects it to ground", "P0.24": "Button 3 on the board connects it to ground", "P0.25": "Button 4 on the board connects it to ground"},
+      "about": ["It runs at 3.0 V, and so do all its pins.", "Load programs through the USB socket at the far edge, not through the one marked nRF USB."]
+    },
+    "nrf5340-dk": {
+      "like": "nrf52840-dk", "usb_at": [["micro", 32, -1.2, "far"], ["micro", 64.7, 109.2, "right"]], "name": "nRF5340 DK", "chip": "nRF5340",
+      "rows": [
+        [7.62, 27.94, "down", "VDD VDD RESET VDD 5V GND GND NC"],
+        [7.62, 50.8, "down", "P0.04 P0.05 P0.06 P0.07 P0.25 P0.26"],
+        [55.88, 18.8, "down", "P1.03 P1.02 P0.27 GND P1.15 P1.14 P1.13 P1.12 P1.11 P1.10"],
+        [55.88, 45.72, "down", "P1.09 P1.08 P1.07 P1.06 P1.05 P1.04 P1.01 P1.00"],
+        [55.88, 68.58, "down", "P0.10 P0.09 P0.08 P0.07 P0.03 P0.02 P0.01 P0.00"],
+        [25.4, 93.98, "right", "NC RTS CTS P0.30 P0.28 P0.23 P0.21 P0.19 P0.17 P0.15 P0.13 P0.11"],
+        [25.4, 96.52, "right", "GND RXD TXD P0.31 P0.29 P0.24 P0.22 P0.20 P0.18 P0.16 P0.14 P0.12"]
+      ],
+      "labels": {"RXD": "RxD", "TXD": "TxD"},
+      "other": {"RESET": "has no connection to the chip until you close the solder bridge SB44. Then low restarts the board", "RXD": "belongs to a second serial port of the USB socket, not to the nRF5340", "TXD": "belongs to a second serial port of the USB socket, not to the nRF5340", "RTS": "belongs to a second serial port of the USB socket, not to the nRF5340", "CTS": "belongs to a second serial port of the USB socket, not to the nRF5340"},
+      "also": {"D0": "P1.00", "D1": "P1.01", "D2": "P1.04", "D3": "P1.05", "D4": "P1.06", "D5": "P1.07", "D6": "P1.08", "D7": "P1.09", "D8": "P1.10", "D9": "P1.11", "D10": "P1.12", "D11": "P1.13", "D12": "P1.14", "D13": "P1.15", "D14": "P1.02", "D15": "P1.03", "A0": "P0.04", "A1": "P0.05", "A2": "P0.06", "A3": "P0.07", "A4": "P0.25", "A5": "P0.26", "AREF": "P0.27", "SDA": "P1.02", "SCL": "P1.03", "SCK": "P1.15", "MISO": "P1.14", "MOSI": "P1.13", "SS": "P1.12", "TX": "P1.01", "RX": "P1.00", "RST": "RESET", "VCC": "VDD", "3V": "VDD", "3V3": "VDD", "3.3V": "VDD", "LED_BUILTIN": "P0.28"},
+      "analog": ["P0.04", "P0.05", "P0.06", "P0.07", "P0.25", "P0.26", "P0.27", "P0.28"],
+      "careful": {"P0.00": "has no connection to the chip until you close the solder bridge SB4, because the clock crystal uses it", "P0.01": "has no connection to the chip until you close the solder bridge SB3, because the clock crystal uses it", "P0.02": "has no connection to the chip until you move a resistor on the board, because NFC uses it", "P0.03": "has no connection to the chip until you move a resistor on the board, because NFC uses it", "P0.13": "has no connection to the chip until you close the solder bridge SB22, because the memory uses it", "P0.14": "has no connection to the chip until you close the solder bridge SB24, because the memory uses it", "P0.15": "has no connection to the chip until you close the solder bridge SB25, because the memory uses it", "P0.16": "has no connection to the chip until you close the solder bridge SB20, because the memory uses it", "P0.17": "has no connection to the chip until you close the solder bridge SB21, because the memory uses it", "P0.18": "has no connection to the chip until you close the solder bridge SB23, because the memory uses it", "P0.20": "sends to the serial monitor", "P0.22": "receives from the serial monitor"},
+      "notes": {"P0.28": "The board's LED1 is on this pin and lights when it is low", "P0.29": "The board's LED2 is on this pin and lights when it is low", "P0.30": "The board's LED3 is on this pin and lights when it is low", "P0.31": "The board's LED4 is on this pin and lights when it is low", "P0.23": "Button 1 on the board connects it to ground", "P0.24": "Button 2 on the board connects it to ground", "P0.08": "Button 3 on the board connects it to ground", "P0.09": "Button 4 on the board connects it to ground"}
+    },
+    "teensy40": {
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 8.9, -1.4, "far"]], "name": "Teensy 4.0", "chip": "IMXRT1062", "mm": [17.8, 35.6], "solder": "headers",
+      "rows": [
+        [1.27, 1.27, "down", "GND D0 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 D11 D12"],
+        [16.51, 1.27, "down", "5V GND 3V3 D23 D22 D21 D20 D19 D18 D17 D16 D15 D14 D13"]
+      ],
+      "labels": {"GND": "G", "3V3": "3V"},
+      "prefix": "D", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"5V": [5, 500], "3V3": [3.3, 250]},
+      "also": {"A0": "D14", "A1": "D15", "A2": "D16", "A3": "D17", "A4": "D18", "A5": "D19", "A6": "D20", "A7": "D21", "A8": "D22", "A9": "D23", "SDA": "D18", "SCL": "D19", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "TX": "D1", "RX": "D0", "3.3V": "3V3", "VIN": "5V", "LED_BUILTIN": "D13"},
+      "i2c": [{"sda": ["D18"], "scl": ["D19"]}, {"sda": ["D17"], "scl": ["D16"]}],
+      "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}],
+      "uart": [{"tx": ["D1"], "rx": ["D0"]}, {"tx": ["D8"], "rx": ["D7"]}, {"tx": ["D14"], "rx": ["D15"]}, {"tx": ["D17"], "rx": ["D16"]}, {"tx": ["D20"], "rx": ["D21"]}],
+      "analog": ["D14", "D15", "D16", "D17", "D18", "D19", "D20", "D21", "D22", "D23"],
+      "notes": {"D13": "The board's own LED is on this pin"},
+      "about": ["Only the two long rows of pins are here, not the short row beside the button and the pads on the back."]
+    },
+    "teensy41": {
+      "like": "teensy40", "name": "Teensy 4.1", "mm": [17.8, 61],
+      "rows": [
+        [1.27, 1.27, "down", "GND D0 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 D11 D12 3V3 D24 D25 D26 D27 D28 D29 D30 D31 D32"],
+        [16.51, 1.27, "down", "5V GND 3V3 D23 D22 D21 D20 D19 D18 D17 D16 D15 D14 D13 GND D41 D40 D39 D38 D37 D36 D35 D34 D33"]
+      ],
+      "also": {"A0": "D14", "A1": "D15", "A2": "D16", "A3": "D17", "A4": "D18", "A5": "D19", "A6": "D20", "A7": "D21", "A8": "D22", "A9": "D23", "A10": "D24", "A11": "D25", "A12": "D26", "A13": "D27", "A14": "D38", "A15": "D39", "A16": "D40", "A17": "D41", "SDA": "D18", "SCL": "D19", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "TX": "D1", "RX": "D0", "3.3V": "3V3", "VIN": "5V", "LED_BUILTIN": "D13"},
+      "i2c": [{"sda": ["D18"], "scl": ["D19"]}, {"sda": ["D17"], "scl": ["D16"]}, {"sda": ["D25"], "scl": ["D24"]}],
+      "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}, {"sck": ["D27"], "mosi": ["D26"], "miso": ["D1", "D39"]}],
+      "uart": [{"tx": ["D1"], "rx": ["D0"]}, {"tx": ["D8"], "rx": ["D7"]}, {"tx": ["D14"], "rx": ["D15"]}, {"tx": ["D17"], "rx": ["D16"]}, {"tx": ["D20"], "rx": ["D21"]}, {"tx": ["D24"], "rx": ["D25"]}, {"tx": ["D29"], "rx": ["D28"]}, {"tx": ["D35"], "rx": ["D34"]}],
+      "analog": ["D14", "D15", "D16", "D17", "D18", "D19", "D20", "D21", "D22", "D23", "D24", "D25", "D26", "D27", "D38", "D39", "D40", "D41"],
+      "about": ["Only the two long rows of pins are here, not the holes for Ethernet, a USB host socket, VBAT and ON/OFF."]
+    },
+    "teensy32": {
+      "like": "teensy40", "name": "Teensy 3.2", "chip": "MK20DX256", "labels": {"3V3": "3V", "GND.2": "AGND"},
+      "tolerant": ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "D11", "D12", "D13", "D14", "D15", "D16", "D17", "D18", "D19", "D20", "D21", "D22", "D23"],
+      "also": {"A0": "D14", "A1": "D15", "A2": "D16", "A3": "D17", "A4": "D18", "A5": "D19", "A6": "D20", "A7": "D21", "A8": "D22", "A9": "D23", "SDA": "D18", "SCL": "D19", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "TX": "D1", "RX": "D0", "AGND": "GND", "3.3V": "3V3", "VIN": "5V", "LED_BUILTIN": "D13"},
+      "i2c": [{"sda": ["D18", "D17"], "scl": ["D19", "D16"]}],
+      "spi": [{"sck": ["D13", "D14"], "mosi": ["D11", "D7"], "miso": ["D12", "D8"]}],
+      "uart": [{"tx": ["D1", "D5"], "rx": ["D0", "D21"]}, {"tx": ["D10"], "rx": ["D9"]}, {"tx": ["D8"], "rx": ["D7"]}]
+    },
+
+    "ssd1306": {
+      "kind": "display", "name": "OLED display", "chip": "SSD1306", "called": "^(?!.*(?:sh110\\d|ssd13(?!06)|1[.,]3\\b|1[.,]5|2[.,]4)).*(?:ssd1306|\\boled\\b.*(?:0[.,]96|128x64)|(?:0[.,]96|128x64).*\\boled\\b)", "looks": ["size"],
+      "mm": {"128x64": [27.3, 27.8], "128x32": [38, 12]},
+      "holes": {"128x64": [[1.95, 2.2, 2.1], [25.35, 2.2, 2.1], [1.95, 25.6, 2.1], [25.35, 25.6, 2.1]]},
+      "rows": {"128x64": [[9.84, 1.6, "right", "GND VCC SCL SDA"]], "128x32": [[1.5, 2.1, "down", "SDA SCL VCC GND"]]},
+      "pins": {"GND": "ground", "VCC": "power", "SCL": "i2c-scl", "SDA": "i2c-sda"},
+      "takes": [3, 5.5], "ma": 25, "pullups": ["SCL", "SDA"],
+      "settings": {"size": ["128x64", "128x32"], "color": ["white", "blue", "yellow-blue"], "address": ["0x3C", "0x3D"]},
+      "about": ["Some of these modules have VCC and GND the other way round. Go by the print on yours."]
+    },
+    "sh1106": {
+      "like": "ssd1306", "name": "OLED display, 1.3 inch", "chip": "SH1106", "called": "sh1106|\\boled\\b.*1[.,]3\\b|1[.,]3\\b.*\\boled\\b", "mm": [35.4, 33.5], "holes": [[2.5, 2.5, 3], [32.9, 2.5, 3], [2.5, 31, 3], [32.9, 31, 3]],
+      "rows": [[13.89, 2, "right", "GND VCC SCL SDA"]],
+      "ma": 30, "settings": {"size": ["128x64"], "color": ["white", "blue"], "address": ["0x3C", "0x3D"]},
+      "about": ["It needs a driver for the SH1106. With one for the SSD1306 the picture is shifted by two dots.", "Some of these modules have VCC and GND the other way round. Go by the print on yours."]
+    },
+    "st7735": {
+      "kind": "display", "name": "Colour TFT, 0.96 inch", "chip": "ST7735", "called": "^(?!.*(?:1[.,]8|1[.,]44|128)).*(?:st7735)", "mm": [30, 24],
+      "holes": [[2.6, 2.6, 2], [27.4, 2.6, 2], [2.6, 21.4, 2], [27.4, 21.4, 2]],
+      "rows": [[6.11, 1.44, "right", "GND VCC SCK MOSI RST DC CS BL"]],
+      "labels": {"SCK": "SCL", "MOSI": "SDA", "RST": "RES", "BL": "BLK"},
+      "pins": {"GND": "ground", "VCC": "power", "SCK": "spi-sck", "MOSI": "spi-mosi", "RST": "in", "DC": "in", "CS": "spi-cs", "BL": "in"},
+      "also": {"SCL": "SCK", "SDA": "MOSI", "RES": "RST", "BLK": "BL", "LED": "BL", "DIN": "MOSI", "CLK": "SCK"},
+      "takes": [3, 3.6], "ma": 30, "max": 3.6, "needs": ["GND", "VCC", "SCK", "MOSI", "RST", "DC", "CS"],
+      "settings": {"size": ["80x160"]},
+      "notes": {"SCK": "Printed SCL on the module, but it is SPI, not I2C", "MOSI": "Printed SDA on the module, but it is SPI, not I2C", "DC": "Tells pictures from commands", "RST": "Low restarts the display", "BL": "Backlight. Wire it to 3.3 V to keep it on"},
+      "about": ["Only 80 of the 132 columns of the chip have glass, so the driver has to be told: in most libraries that is the variant mini 160x80."]
+    },
+    "st7735-large": {
+      "like": "st7735", "name": "Colour TFT, 1.8 inch", "called": "^(?=.*(?:1[.,]8|128x160)).*st7735", "mm": [34.5, 58], "holes": [[3, 3, 3.2], [31.5, 3, 3.2], [3, 55, 3.2], [31.5, 55, 3.2]],
+      "rows": [[8.36, 55.5, "right", "VCC GND CS RST DC MOSI SCK BL"]],
+      "labels": {"RST": "RESET", "DC": "A0", "MOSI": "SDA", "BL": "LED"},
+      "also": {"RESET": "RST", "A0": "DC", "RS": "DC", "SDA": "MOSI", "SCL": "SCK", "LED": "BL", "DIN": "MOSI", "CLK": "SCK"},
+      "takes": [3, 5.5], "ma": 50, "needs": ["VCC", "GND", "CS", "RST", "DC", "MOSI", "SCK", "BL"], "settings": {"size": ["128x160"]},
+      "notes": {"DC": "Printed A0. Tells pictures from commands", "RST": "Low restarts the display", "BL": "Backlight. Wire it to 3.3 V to keep it on"},
+      "about": ["The four holes at the far edge belong to its SD card and are not here."]
+    },
+    "gc9a01": {
+      "like": "st7735", "name": "Round colour TFT, 1.28 inch", "chip": "GC9A01", "called": "^(?!.*(?:touch|cst816)).*(?:gc9a01)", "mm": [38, 45.8], "holes": [[9.3, 39.98, 2], [28.7, 39.98, 2]],
+      "rows": [[10.12, 44.33, "right", "BL CS DC RST MOSI SCK VCC GND"]],
+      "ma": 40, "settings": {"size": ["240x240"]},
+      "about": ["Dots outside the circle are never seen.", "There are two kinds of this module with their pins in a different order. Go by the print on yours."]
+    },
+    "gc9a01-touch": {
+      "kind": "display", "name": "Round touch display", "chip": "GC9A01 with CST816S", "called": "^(?=.*(?:touch|cst816)).*gc9a01", "mm": [38.5, 39.9], "holes": [[5.95, 9.75, 2], [32.55, 9.75, 2], [5.95, 28.6, 2], [32.55, 28.6, 2]], "sideways": true, "own_wires": true,
+      "rows": [[4.01, -2.6, "right", "VCC GND MISO MOSI SCK CS DC RST BL T_SDA T_SCL T_INT T_RST"]],
+      "labels": {"SCK": "SCLK", "CS": "LCD_CS", "DC": "LCD_DC", "RST": "LCD_RST", "BL": "LCD_BL", "T_SDA": "TP_SDA", "T_SCL": "TP_SCL", "T_INT": "TP_INT", "T_RST": "TP_RST"},
+      "pins": {"VCC": "power", "GND": "ground", "MISO": "spi-miso", "MOSI": "spi-mosi", "SCK": "spi-sck", "CS": "spi-cs", "DC": "in", "RST": "in", "BL": "in", "T_SDA": "i2c-sda", "T_SCL": "i2c-scl", "T_INT": "out", "T_RST": "in"},
+      "also": {"SCLK": "SCK", "CLK": "SCK", "LCD_CS": "CS", "LCD_DC": "DC", "LCD_RST": "RST", "LCD_BL": "BL", "TP_SDA": "T_SDA", "TP_SCL": "T_SCL", "TP_INT": "T_INT", "TP_RST": "T_RST", "SDA": "T_SDA", "SCL": "T_SCL"},
+      "takes": [3, 5.5], "ma": 60, "pullups": ["T_SDA", "T_SCL"], "needs": ["VCC", "GND", "MOSI", "SCK", "CS", "DC", "BL", "T_SDA", "T_SCL", "T_INT"],
+      "settings": {"size": ["240x240"], "address": ["0x15"]},
+      "notes": {"MISO": "Only to read back from the display. It can stay open", "DC": "Tells pictures from commands", "RST": "Low restarts the display. It can stay open, if the program restarts it with a command", "BL": "Backlight. Wire it to VCC to keep it on", "T_SDA": "Touch: I2C data", "T_SCL": "Touch: I2C clock", "T_INT": "Touch: low for a moment when a finger moves", "T_RST": "Touch: low restarts it, and wakes it up. It can stay open, then only a finger wakes it"},
+      "about": ["1.28 inch. Dots outside the circle are never seen.", "Its wires are one cable that plugs into the socket on its back. The drawing shows the free end of the cable.", "Power it with the voltage of the board's pins: 3.3 V for an ESP32 or a Pico."]
+    },
+    "ssd1680": {
+      "kind": "display", "name": "E-paper display", "chip": "SSD1680", "called": "ssd1680", "looks": ["size"], "sideways": true, "own_wires": true,
+      "mm": {"250x122": [65, 30.2], "122x250": [30.2, 65], "296x128": [89.5, 38], "128x296": [38, 89.5]},
+      "holes": {"296x128": [[2.5, 2.5, 2], [87, 2.5, 2], [2.5, 35.5, 2], [87, 35.5, 2]], "128x296": [[2.5, 2.5, 2], [35.5, 2.5, 2], [2.5, 87, 2], [35.5, 87, 2]]},
+      "rows": {
+        "250x122": [[68.9, 6.21, "down", "BUSY RST DC CS SCK MOSI GND VCC"]], "122x250": [[6.21, 68.9, "right", "VCC GND MOSI SCK CS DC RST BUSY"]],
+        "296x128": [[91.2, 10.11, "down", "BUSY RST DC CS SCK MOSI GND VCC"]], "128x296": [[10.11, 91.2, "right", "VCC GND MOSI SCK CS DC RST BUSY"]]
+      },
+      "labels": {"SCK": "CLK", "MOSI": "DIN"},
+      "pins": {"VCC": "power", "GND": "ground", "MOSI": "spi-mosi", "SCK": "spi-sck", "CS": "spi-cs", "DC": "in", "RST": "in", "BUSY": "out"},
+      "also": {"CLK": "SCK", "SCL": "SCK", "DIN": "MOSI", "SDA": "MOSI", "RES": "RST", "D/C": "DC"},
+      "takes": [3, 5.5], "ma": 20, "needs": ["VCC", "GND", "MOSI", "SCK", "CS", "DC", "RST", "BUSY"],
+      "settings": {"size": ["250x122", "122x250", "296x128", "128x296"], "color": ["black", "red", "yellow"]},
+      "notes": {"DC": "Tells pictures from commands", "RST": "Low restarts the display", "BUSY": "High while it draws. Wait until it is low"},
+      "about": ["It keeps its picture without power. A new one takes about 2 s and flickers, one with red or yellow about 15 s.", "250x122 is 2.13 inch and 296x128 is 2.9 inch, lying on their side. 122x250 and 128x296 are the same standing up.", "Its wires are one cable that plugs into the socket on its back. The drawing shows the free end of the cable.", "Power it with the voltage of the board's pins: 3.3 V for an ESP32 or a Pico."]
+    },
+    "ssd1681": {
+      "like": "ssd1680", "name": "E-paper display, 1.54 inch", "chip": "SSD1681", "called": "ssd1681", "mm": [48, 33], "holes": [[2.5, 2.5, 2], [45.5, 2.5, 2], [2.5, 30.5, 2], [45.5, 30.5, 2]],
+      "rows": [[50.4, 7.61, "down", "BUSY RST DC CS SCK MOSI GND VCC"]],
+      "settings": {"size": ["200x200"], "color": ["black", "red", "yellow"]},
+      "about": ["It keeps its picture without power. A new one takes about 2 s and flickers, one with red or yellow about 15 s.", "Its wires are one cable that plugs into the socket on its back. The drawing shows the free end of the cable.", "Power it with the voltage of the board's pins: 3.3 V for an ESP32 or a Pico."]
+    },
+    "st7789": {
+      "kind": "display", "name": "Colour TFT", "chip": "ST7789", "called": "^(?!.*(?:170|172|135|280|touch)).*(?:st7789)", "looks": ["size"],
+      "mm": {"240x240": [32, 43.7], "240x320": [36.5, 61.1]},
+      "holes": {"240x240": [[2.5, 2.5, 2], [29.5, 2.5, 2], [2.5, 41.2, 2], [29.5, 41.2, 2]], "240x320": [[2.5, 2.5, 2], [34, 2.5, 2], [2.5, 58.6, 2], [34, 58.6, 2]]},
+      "rows": {"240x240": [[7.11, 1.5, "right", "GND VCC SCK MOSI RST DC CS BL"]], "240x320": [[9.35, 1.5, "right", "GND VCC SCK MOSI RST DC CS BL"]]},
+      "labels": {"SCK": "SCL", "MOSI": "SDA", "RST": "RES", "BL": "BLK"},
+      "pins": {"GND": "ground", "VCC": "power", "SCK": "spi-sck", "MOSI": "spi-mosi", "RST": "in", "DC": "in", "CS": "spi-cs", "BL": "in"},
+      "also": {"SCL": "SCK", "SDA": "MOSI", "RES": "RST", "BLK": "BL", "LED": "BL", "DIN": "MOSI", "CLK": "SCK"},
+      "takes": [3, 5.5], "ma": 60, "max": 3.6, "needs": ["GND", "VCC", "SCK", "MOSI", "DC"],
+      "settings": {"size": ["240x240", "240x320"]},
+      "notes": {"SCK": "Printed SCL on the module, but it is SPI, not I2C", "MOSI": "Printed SDA on the module, but it is SPI, not I2C", "DC": "Tells pictures from commands", "RST": "Low restarts the display", "BL": "Backlight. Open means on"},
+      "about": ["The 1.3 inch module has no CS pin. Leave that wire out and use SPI mode 3."]
+    },
+    "ili9341": {
+      "kind": "display", "name": "Colour TFT with touch", "chip": "ILI9341", "called": "ili9341", "mm": [50, 86], "holes": [[3, 3, 3.2], [47, 3, 3.2], [3, 79.1, 3.2], [47, 79.1, 3.2]],
+      "rows": [[8.49, 84, "right", "VCC GND CS RST DC MOSI SCK BL MISO T_CLK T_CS T_DIN T_DO T_IRQ"]],
+      "labels": {"RST": "RESET", "MOSI": "SDI", "BL": "LED", "MISO": "SDO"},
+      "pins": {"VCC": "power", "GND": "ground", "CS": "spi-cs", "RST": "in", "DC": "in", "MOSI": "spi-mosi", "SCK": "spi-sck", "BL": "in", "MISO": "spi-miso", "T_CLK": "spi-sck", "T_CS": "spi-cs", "T_DIN": "spi-mosi", "T_DO": "spi-miso", "T_IRQ": "out"},
+      "also": {"RESET": "RST", "SDI": "MOSI", "SDO": "MISO", "LED": "BL", "SCL": "SCK", "SDA": "MOSI"},
+      "takes": [3, 5.5], "ma": 100, "logic": 3.3, "max": 3.6, "needs": ["VCC", "GND", "CS", "RST", "DC", "MOSI", "SCK", "BL"],
+      "settings": {"size": ["240x320"]},
+      "notes": {"DC": "Tells pictures from commands", "RST": "Low restarts the display", "BL": "Backlight. Wire it to 3.3 V to keep it on", "MISO": "Only to read back from the display", "T_CLK": "Touch: shares the wire of SCK", "T_CS": "Touch: needs a pin of its own", "T_DIN": "Touch: shares the wire of MOSI", "T_DO": "Touch: shares the wire of MISO", "T_IRQ": "Touch: low while something presses"}
+    },
+    "lcd1602": {
+      "kind": "display", "name": "Character display 16x2", "chip": "HD44780", "called": "^(?!.*(?:i2c|iic|pcf8574|backpack|shield|keypad)).*(?:(?:lcd ?|\\b)1602|\\b16x2\\b)", "looks": ["color"], "mm": [80, 36],
+      "holes": [[2.5, 2.5, 3.2], [77.5, 2.5, 3.2], [2.5, 33.5, 3.2], [77.5, 33.5, 3.2]], "solder": "headers",
+      "rows": [[8, 2.5, "right", "VSS VDD V0 RS RW E D0 D1 D2 D3 D4 D5 D6 D7 A K"]],
+      "pins": {"VSS": "ground", "VDD": "power", "V0": "in", "RS": "in", "RW": "in", "E": "in", "D0": "in", "D1": "in", "D2": "in", "D3": "in", "D4": "in", "D5": "in", "D6": "in", "D7": "in", "A": "power", "K": "ground"},
+      "also": {"GND": "VSS", "VCC": "VDD", "VEE": "V0", "VO": "V0", "EN": "E", "LED+": "A", "LED-": "K"},
+      "takes": [4.5, 5.5], "ma": 80, "needs": ["VSS", "VDD", "V0", "RS", "RW", "E", "D4", "D5", "D6", "D7"],
+      "settings": {"size": ["16x2"], "color": ["blue", "green"]},
+      "notes": {"V0": "Contrast. To GND, or to the middle of a 10k knob", "RS": "Tells text from commands", "RW": "To GND. High would make the display put 5 V on D0 to D7", "E": "A pulse here takes the data in", "D0": "Leave it open in 4-bit mode", "D1": "Leave it open in 4-bit mode", "D2": "Leave it open in 4-bit mode", "D3": "Leave it open in 4-bit mode", "A": "Backlight +", "K": "Backlight -"},
+      "about": ["Many of these have a resistor for the backlight. If R8 on the back is empty, put 220 ohms before A."]
+    },
+    "lcd1602-i2c": {
+      "kind": "display", "name": "Character display 16x2, I2C", "chip": "HD44780 with PCF8574", "called": "^(?=.*(?:i2c|iic|pcf8574|backpack)).*(?:(?:lcd ?|\\b)1602|\\b16x2\\b)", "looks": ["color"], "mm": [80, 36],
+      "holes": [[2.5, 2.5, 3.2], [77.5, 2.5, 3.2], [2.5, 33.5, 3.2], [77.5, 33.5, 3.2]],
+      "rows": [[-3, 9, "down", "GND VCC SDA SCL"]],
+      "pins": {"GND": "ground", "VCC": "power", "SDA": "i2c-sda", "SCL": "i2c-scl"},
+      "takes": [4.5, 5.5], "ma": 80, "pullups": ["SDA", "SCL"],
+      "settings": {"size": ["16x2"], "color": ["blue", "green"], "address": ["0x27", "0x3F", "0x20", "0x21", "0x22", "0x23", "0x24", "0x25", "0x26", "0x38", "0x39", "0x3A", "0x3B", "0x3C", "0x3D", "0x3E"]},
+      "about": ["If the display stays empty, turn the blue screw on its back. It sets the contrast."]
+    },
+    "lcd2004": {
+      "like": "lcd1602", "name": "Character display 20x4", "called": "^(?!.*(?:i2c|iic|pcf8574|backpack|shield|keypad)).*(?:(?:lcd ?|\\b)2004|\\b20x4\\b)", "mm": [98, 60],
+      "holes": [[2.5, 2.5, 3.2], [95.5, 2.5, 3.2], [2.5, 57.5, 3.2], [95.5, 57.5, 3.2]], "ma": 120,
+      "rows": [[10.2, 2.5, "right", "VSS VDD V0 RS RW E D0 D1 D2 D3 D4 D5 D6 D7 A K"]],
+      "settings": {"size": ["20x4"], "color": ["blue", "green"]}
+    },
+    "lcd2004-i2c": {
+      "like": "lcd1602-i2c", "name": "Character display 20x4, I2C", "called": "^(?=.*(?:i2c|iic|pcf8574|backpack)).*(?:(?:lcd ?|\\b)2004|\\b20x4\\b)", "mm": [98, 60],
+      "holes": [[2.5, 2.5, 3.2], [95.5, 2.5, 3.2], [2.5, 57.5, 3.2], [95.5, 57.5, 3.2]], "ma": 120, "rows": [[-3, 11, "down", "GND VCC SDA SCL"]],
+      "settings": {"size": ["20x4"], "color": ["blue", "green"], "address": ["0x27", "0x3F", "0x20", "0x21", "0x22", "0x23", "0x24", "0x25", "0x26", "0x38", "0x39", "0x3A", "0x3B", "0x3C", "0x3D", "0x3E"]}
+    },
+    "7seg-1": {
+      "kind": "display", "name": "7-segment digit", "called": "^(?!.*(?:[2-8][ -]?digit|four|clock|tm1637|max7219)).*(?:(?:7|seven)[ -]?seg)", "mm": [12.6, 19],
+      "rows": [[1.22, 1.88, "right", "G F COM A B"], [1.22, 17.12, "right", "E D COM C DP"]],
+      "pins": {"A": "anode", "B": "anode", "C": "anode", "D": "anode", "E": "anode", "F": "anode", "G": "anode", "DP": "anode", "COM": "cathode"},
+      "settings": {"common": ["cathode", "anode"], "color": ["red", "green", "blue", "yellow", "white"]},
+      "about": ["Each segment needs a resistor of its own: 220 to 470 ohms."]
+    },
+    "7seg-4": {
+      "kind": "display", "name": "4-digit 7-segment display", "called": "^(?=.*(?:4|four)[ -]?digit)(?!.*(?:clock|tm1637|max7219)).*(?:7|seven)[ -]?seg", "mm": [50.3, 19],
+      "rows": [[18.8, 1.88, "right", "D1 A F D2 D3 B"], [18.8, 17.12, "right", "E D DP C G D4"]],
+      "pins": {"A": "anode", "B": "anode", "C": "anode", "D": "anode", "E": "anode", "F": "anode", "G": "anode", "DP": "anode", "D1": "cathode", "D2": "cathode", "D3": "cathode", "D4": "cathode"},
+      "settings": {"common": ["cathode", "anode"], "color": ["red", "green", "blue", "yellow", "white"]},
+      "notes": {"D1": "Leftmost digit", "D4": "Rightmost digit"},
+      "about": ["Each segment needs a resistor: 220 to 470 ohms. The four digits take turns, so eight resistors are enough."]
+    },
+    "tm1637": {
+      "kind": "display", "name": "4-digit clock display", "chip": "TM1637", "called": "tm1637", "mm": [42, 24], "holes": [[2, 2, 2.1], [40, 2, 2.1], [2, 22, 2.1], [40, 22, 2.1]],
+      "rows": [[2, 8.19, "down", "CLK DIO VCC GND"]],
+      "pins": {"CLK": "in", "DIO": "in", "VCC": "power", "GND": "ground"},
+      "takes": [3.3, 5.5], "ma": 80, "pullups": ["CLK", "DIO"], "needs": ["CLK", "DIO", "VCC", "GND"],
+      "settings": {"color": ["red", "green", "blue", "yellow", "white"]},
+      "about": ["Two wires that look like I2C, but it is a protocol of its own without an address. Give it two free pins."]
+    },
+
+    "bme280": {
+      "kind": "sensor", "name": "BME280 climate sensor", "chip": "BME280", "called": "bme280", "mm": [15.5, 11.6], "holes": [[12.8, 3, 2.8]], "solder": "headers",
+      "rows": [[3.94, 10, "right", "VIN GND SCL SDA"]],
+      "pins": {"VIN": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda"}, "also": {"VCC": "VIN"},
+      "takes": [3, 5.5], "ma": 1, "pullups": ["SCL", "SDA"],
+      "settings": {"address": ["0x76", "0x77"]},
+      "about": ["Measures temperature, humidity and air pressure.", "This is the module with four pins and its own regulator. The one with six pins is bme280-6pin and takes 3.3 V only."]
+    },
+    "bme280-6pin": {
+      "kind": "sensor", "name": "BME280 climate sensor", "chip": "BME280", "mm": [15.3, 11.5], "holes": [[12.6, 3, 2.8]], "solder": "headers",
+      "rows": [[1.3, 10, "right", "VCC GND SCL SDA CSB SDO"]],
+      "pins": {"VCC": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda", "CSB": "in", "SDO": "in"}, "also": {"VIN": "VCC"},
+      "takes": [1.8, 3.6], "ma": 1, "max": 3.6, "pullups": ["SCL", "SDA"],
+      "settings": {"address": ["0x76", "0x77"]},
+      "notes": {"CSB": "Open or high for I2C", "SDO": "Sets the address: open or GND is 0x76, VCC is 0x77"}
+    },
+    "mpu6050": {
+      "kind": "sensor", "name": "MPU-6050 motion sensor", "chip": "MPU-6050", "called": "mpu-?6050|gy-?521", "mm": [21.2, 16.4], "holes": [[3, 13.4, 3], [18.2, 13.4, 3]], "solder": "headers",
+      "rows": [[1.71, 1.6, "right", "VCC GND SCL SDA XDA XCL AD0 INT"]],
+      "pins": {"VCC": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda", "XDA": "none", "XCL": "none", "AD0": "in", "INT": "out"},
+      "takes": [3, 5.5], "ma": 4, "logic": 3.3, "max": 3.6, "pullups": ["SCL", "SDA"],
+      "settings": {"address": ["0x68", "0x69"]},
+      "about": ["Measures how it is held, how fast it turns, and when it is moved or shaken."],
+      "notes": {"AD0": "Sets the address: open or GND is 0x68, 3.3 V is 0x69", "INT": "A pulse when new data is ready", "XDA": "For a compass behind the sensor. Leave it open", "XCL": "For a compass behind the sensor. Leave it open"}
+    },
+    "ads1115": {
+      "kind": "sensor", "name": "ADS1115 voltage meter", "chip": "ADS1115", "called": "ads1115", "mm": [28, 17.5], "holes": [[3, 14.4, 3], [25, 14.4, 3]], "solder": "headers",
+      "rows": [[2.57, 1.6, "right", "VDD GND SCL SDA ADDR ALRT A0 A1 A2 A3"]],
+      "pins": {"VDD": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda", "ADDR": "in", "ALRT": "out", "A0": "in", "A1": "in", "A2": "in", "A3": "in"}, "also": {"VCC": "VDD"},
+      "takes": [2, 5.5], "ma": 1, "pullups": ["SCL", "SDA"],
+      "settings": {"address": ["0x48", "0x49", "0x4A", "0x4B"]},
+      "notes": {"ADDR": "Sets the address: open or GND is 0x48, VDD 0x49, SDA 0x4A, SCL 0x4B", "ALRT": "Low when a limit is passed", "A0": "Measures up to the voltage at VDD", "A1": "Measures up to the voltage at VDD", "A2": "Measures up to the voltage at VDD", "A3": "Measures up to the voltage at VDD"}
+    },
+    "inmp441": {
+      "kind": "sensor", "name": "I2S microphone", "chip": "INMP441", "called": "inmp441", "mm": [14, 14], "solder": "headers",
+      "rows": [[4.46, 3.19, "right", "SCK WS LR"], [4.46, 10.81, "right", "SD VDD GND"]], "labels": {"LR": "L/R"},
+      "pins": {"SCK": "i2s-sck", "WS": "i2s-ws", "SD": "out", "LR": "in", "VDD": "power", "GND": "ground"},
+      "also": {"L/R": "LR", "VCC": "VDD", "3V3": "VDD", "BCLK": "SCK", "LRC": "WS", "LRCLK": "WS", "DOUT": "SD"},
+      "takes": [1.8, 3.6], "ma": 3, "max": 3.6, "needs": ["SCK", "WS", "SD", "LR", "VDD", "GND"], "pair": "LR",
+      "notes": {"SCK": "The clock of the bits, from the board", "WS": "Says which channel is on the line, from the board", "SD": "The sound, as 24-bit numbers", "LR": "To GND for the left channel, to 3.3 V for the right one. Open, it can be either"},
+      "about": ["It needs a chip with I2S or PIO, such as an ESP32 or RP2040. An Uno or Nano has neither.", "The sound goes in through the small hole between the names, so that side has to look out of a case."]
+    },
+    "pdm-mic": {
+      "kind": "sensor", "name": "PDM microphone", "chip": "MP34DT01-M", "called": "mp34dt01|\\bpdm\\b.*\\bmic", "mm": [14, 12.7], "holes": [[2.54, 2.54, 2.5], [11.46, 2.54, 2.5]], "solder": "headers",
+      "rows": [[1.92, 10.16, "right", "3V GND SEL CLK DAT"]],
+      "pins": {"3V": "power", "GND": "ground", "SEL": "in", "CLK": "i2s-sck", "DAT": "out"},
+      "also": {"3V3": "3V", "VCC": "3V", "VDD": "3V", "DATA": "DAT", "CLOCK": "CLK", "LR": "SEL"},
+      "takes": [1.8, 3.6], "ma": 1, "max": 3.6, "needs": ["3V", "GND", "CLK", "DAT"], "pair": "SEL",
+      "notes": {"CLK": "A clock of 1 to 3 MHz, from the board", "DAT": "The sound, as a stream of single bits", "SEL": "Open or GND is the left channel, 3.3 V the right one"},
+      "about": ["It needs a chip that can read PDM, such as an ESP32, ESP32-S3, RP2040 or nRF52840. An Uno or Nano can't.", "The sound goes in through the small hole in the lid of the chip, so that side has to look out of a case."]
+    },
+    "tmp36": {
+      "kind": "sensor", "name": "TMP36 temperature sensor", "chip": "TMP36", "called": "tmp-?36", "mm": [4.8, 3.8],
+      "rows": [[-0.14, 1.9, "right", "VCC OUT GND"]],
+      "pins": {"VCC": "power", "OUT": "analog", "GND": "ground"}, "takes": [2.7, 5.5], "ma": 1, "needs": ["VCC", "OUT", "GND"],
+      "notes": {"OUT": "0.5 V at 0 degrees, and 10 mV more for each degree"},
+      "about": ["VCC is on the left when you look at the flat side. The other way round it gets hot enough to burn you."]
+    },
+    "light-sensor": {
+      "kind": "sensor", "name": "Light sensor", "called": "\\bky-?018\\b|\\b(?:ldr|light|photoresistor)[ -](?:sensor )?module", "mm": [15, 20], "holes": [[2.6, 12, 2.8], [12.4, 12, 2.8]], "solder": "headers",
+      "rows": [[4.96, 18.2, "right", "OUT VCC GND"]], "labels": {"OUT": "S", "VCC": "+", "GND": "-"},
+      "pins": {"OUT": "analog", "VCC": "power", "GND": "ground"}, "takes": [3, 5.5], "ma": 1, "needs": ["OUT", "VCC", "GND"]
+    },
+    "soil-moisture": {
+      "kind": "sensor", "name": "Soil moisture sensor", "called": "^(?!.*(?:resisti|yl-?\\d|fc-?28|fork)).*(?:\\bsoil\\b|\\bmoisture\\b)", "mm": [23, 98], "own_wires": true, "outside": true,
+      "rows": [[9.5, -7.2, "right", "GND VCC OUT", 2]], "labels": {"OUT": "AOUT"},
+      "pins": {"GND": "ground", "VCC": "power", "OUT": "analog"}, "also": {"AOUT": "OUT", "AUOUT": "OUT", "SIG": "OUT"},
+      "takes": [3.3, 5.5], "ma": 5, "logic": 3, "needs": ["GND", "VCC", "OUT"],
+      "notes": {"OUT": "About 2.5 V in dry air and 1.25 V in water: the wetter, the lower"},
+      "about": ["Tells when a plant needs water. This is the capacitive one, version 1.2, which doesn't rust. Put it into the soil no deeper than its two notches, and keep the electronics above them dry.",
+                "Every one differs a little: let the program take its own values for dry and wet.",
+                "It stays outside of the printed case. Its cable goes through a notch between base and lid, so lay it in before you close the case."]
+    },
+    "potentiometer": {
+      "kind": "input", "name": "Knob", "called": "^(?!.*(?:trim|slid|fader|digital|multi|encoder|motor)).*(?:\\b(?:potentiometers?|pots?|knobs?)\\b)", "mm": [16, 20],
+      "rows": [[2.92, 19, "right", "GND OUT VCC", 5.08]],
+      "pins": {"GND": "ground", "OUT": "analog", "VCC": "power"}, "ma": 1, "needs": ["GND", "OUT", "VCC"],
+      "settings": {"value": {"default": "10k"}},
+      "notes": {"OUT": "0 V to VCC as you turn it"}
+    },
+    "button": {
+      "kind": "input", "name": "Button", "called": "^(?!.*(?:cell|batter|arcade|illuminated|led|metal|touch|capacitive|keypad|matrix|emergency|membrane|module)).*(?:\\btact|\\bbuttons?\\b)", "looks": ["size", "color"],
+      "mm": {"6mm": [6, 6], "12mm": [12, 12]},
+      "rows": {"6mm": [[-0.81, 0.46, "right", "1 1", 7.62], [-0.81, 5.54, "right", "2 2", 7.62]], "12mm": [[-0.35, 3.46, "right", "1 1", 12.7], [-0.35, 8.54, "right", "2 2", 12.7]]},
+      "pins": {"1": "contact", "2": "contact"}, "needs": ["1", "2"], "closes": [["1", "2"]],
+      "settings": {"size": ["6mm", "12mm"], "color": ["black", "red", "yellow", "green", "blue", "white"]},
+      "about": ["Wire it between a pin and GND and switch the pin's pull-up on in code. Then it needs no resistor and reads low while pressed."]
+    },
+    "switch": {
+      "kind": "input", "name": "Slide switch", "called": "\\bslide\\b.*\\bswitch|\\bss-?12", "mm": [8.6, 4.4],
+      "rows": [[1.76, 2.2, "right", "1 COM 2"]],
+      "pins": {"1": "contact", "COM": "contact", "2": "contact"}, "needs": ["COM"], "closes": [["COM", "1"], ["COM", "2"]],
+      "notes": {"COM": "Joined to 1 or to 2, depending on the position"}
+    },
+
+    "led": {
+      "kind": "light", "name": "LED", "called": "^(?!.*(?:strip|matrix|ring|driver|display|panel|holder|\\bbar|lamp|rgb|ws28|sk68|neo ?pixel|bulb|filament|module|\\bir\\b|infrared|smd)).*(?:\\bleds?\\b)", "looks": ["color"], "mm": [5.8, 5.8],
+      "rows": [[1.63, 2.9, "right", "A C"]], "labels": {"A": "+", "C": "-"},
+      "pins": {"A": "anode", "C": "cathode"}, "also": {"+": "A", "-": "C", "K": "C"}, "needs": ["A", "C"],
+      "settings": {"color": ["red", "green", "blue", "yellow", "orange", "white"]},
+      "notes": {"A": "The long leg", "C": "The short leg, on the flat side"}
+    },
+    "rgb-led": {
+      "kind": "light", "name": "RGB LED", "called": "^(?!.*(?:strip|matrix|ring|driver|display|panel|ws28|sk68|neo ?pixel|module|controller)).*(?:\\brgb\\b.*\\bleds?\\b|\\bleds?\\b.*\\brgb\\b)", "mm": [5.8, 5.8],
+      "rows": [[-0.91, 2.9, "right", "R COM G B"]],
+      "pins": {"R": "anode", "COM": "cathode", "G": "anode", "B": "anode"}, "needs": ["COM"],
+      "settings": {"common": ["cathode", "anode"]},
+      "notes": {"COM": "The longest leg"},
+      "about": ["Each colour needs a resistor of its own: 220 to 330 ohms."]
+    },
+    "neopixel-ring": {
+      "kind": "light", "name": "NeoPixel ring", "chip": "WS2812B", "called": "^(?=.*\\brings?\\b).*(?:neo ?pixel|ws28\\d\\d|sk68\\d\\d)", "looks": ["count"], "solder": "wires",
+      "pins": {"VCC": "power", "GND": "ground", "DIN": "in", "DOUT": "out"}, "also": {"5V": "VCC", "PWR": "VCC", "DI": "DIN", "IN": "DIN", "DO": "DOUT", "OUT": "DOUT"},
+      "takes": [3.3, 5.5], "ma_each": 60, "high": 0.7, "needs": ["VCC", "GND", "DIN"],
+      "settings": {"count": [16, 8, 12, 24]},
+      "notes": {"DOUT": "To DIN of the next ring or strip"}
+    },
+    "neopixel-strip": {
+      "like": "neopixel-ring", "name": "NeoPixel strip", "called": "^(?!.*(?:connector|controller|profile|power)).*(?:(?:\\bled|neo ?pixel|ws28\\d\\d|sk68\\d\\d).*\\bstrips?\\b|\\bstrips?\\b.*(?:\\bled|neo ?pixel|ws28\\d\\d|sk68\\d\\d))", "looks": [], "settings": {"count": {"default": 8}},
+      "notes": {"DIN": "At the end that the arrows point away from", "DOUT": "To DIN of the next ring or strip"}
+    },
+    "neopixel-matrix": {"like": "neopixel-ring", "name": "NeoPixel matrix", "called": "^(?=.*\\b(?:matrix|panel)\\b).*(?:neo ?pixel|ws28\\d\\d|sk68\\d\\d)", "looks": ["size"], "settings": {"size": ["8x8", "16x16", "32x8"]}},
+    "buzzer": {
+      "kind": "output", "name": "Buzzer", "called": "^(?!.*(?:module|unit|ky-)).*(?:\\bbuzzers?\\b)", "mm": [12, 12],
+      "rows": [[2.19, 6, "right", "+ -", 7.62]],
+      "pins": {"+": "in", "-": "ground"}, "also": {"VCC": "+", "SIG": "+", "GND": "-"}, "needs": ["+", "-"], "ma": 30
+    },
+    "max98357a": {
+      "kind": "output", "name": "I2S amplifier", "chip": "MAX98357A", "called": "max98357", "mm": [17.8, 19.1], "holes": [[2.54, 2.54, 2.5], [15.24, 2.54, 2.5]], "solder": "headers",
+      "rows": [[1.27, 16.51, "right", "LRC BCLK DIN GAIN SD GND VIN"], [7.09, 3.56, "right", "- +", 3.5, "screws"]], "labels": {"VIN": "Vin"},
+      "pins": {"LRC": "i2s-ws", "BCLK": "i2s-sck", "DIN": "in", "GAIN": "in", "SD": "in", "GND": "ground", "VIN": "power", "-": "contact", "+": "contact"},
+      "also": {"WS": "LRC", "LRCLK": "LRC", "SCK": "BCLK", "VCC": "VIN", "VDD": "VIN", "5V": "VIN", "OUT+": "+", "OUT-": "-", "PLUS": "+", "MINUS": "-"},
+      "takes": [2.5, 5.5], "ma": 400, "max": 5.5, "needs": ["LRC", "BCLK", "DIN", "GND", "VIN", "+", "-"], "floats": ["+", "-"],
+      "notes": {"LRC": "Says which channel is on the line, from the board", "BCLK": "The clock of the bits, from the board", "DIN": "The sound, as numbers", "GAIN": "Loudness. Open is 9 dB, GND 12 dB, VIN 6 dB", "SD": "Open plays both channels mixed. Low switches it off", "+": "To the loudspeaker", "-": "To the loudspeaker. It is not ground"},
+      "about": ["It needs a chip with I2S or PIO, such as an ESP32 or RP2040. An Uno or Nano has neither.", "For a loudspeaker of 4 ohms or more. It is louder at 5 V than at 3.3 V.", "A microphone with I2S can share LRC and BCLK with it."]
+    },
+    "speaker": {
+      "kind": "output", "name": "Loudspeaker", "called": "^(?!.*(?:bluetooth|usb|enclos|cabinet|box|terminal|connector)).*(?:\\bspeakers?\\b)", "mm": [30, 20], "sideways": true, "own_wires": true, "driver": "max98357a",
+      "pins": {"+": "contact", "-": "contact"}, "also": {"PLUS": "+", "MINUS": "-", "RED": "+", "BLACK": "-"}, "needs": ["+", "-"],
+      "notes": {"+": "The red wire", "-": "The black wire"},
+      "about": ["8 ohms, 2 W, 30 x 20 x 7 mm. It is in a small box of its own, which makes it much louder than a bare one."]
+    },
+    "relay": {
+      "kind": "output", "name": "Relay module", "called": "^(?=.*(?:module|board|channel))(?!.*(?:solid|ssr|\\bdin\\b|reed|(?:[2-9]|1\\d|two|four|eight)[ -]?(?:ch|relay|way))).*\\brelays?\\b", "mm": [26, 50],
+      "holes": [[2.4, 2.4, 2.8], [23.6, 2.4, 2.8], [2.4, 47.6, 2.8], [23.6, 47.6, 2.8]],
+      "rows": [[10.46, 47.6, "right", "VCC GND IN"], [7.92, 5, "right", "NO COM NC", 5.08]],
+      "pins": {"VCC": "power", "GND": "ground", "IN": "in", "NO": "contact", "COM": "contact", "NC": "contact"}, "also": {"SIG": "IN", "S": "IN"},
+      "takes": [4.5, 5.5], "ma": 75, "needs": ["VCC", "GND", "IN"], "closes": [["COM", "NO"], ["COM", "NC"]],
+      "settings": {"active": ["low", "high"]},
+      "notes": {"NO": "Joined to COM while the relay is on", "NC": "Joined to COM while the relay is off"},
+      "about": ["Mains voltage on its screws can kill. Practise with a 5 V or 12 V load."]
+    },
+
+    "resistor": {
+      "kind": "small", "name": "Resistor", "called": "\\bresistors?\\b(?!.*(?:network|array))|\\d ?k?(?:Ω|ohms?\\b)", "mm": [10.16, 2.4], "rows": [[0, 1.2, "right", "1 2", 10.16]],
+      "pins": {"1": "contact", "2": "contact"}, "needs": ["1", "2"], "settings": {"value": {"default": "220"}}
+    },
+    "capacitor": {
+      "kind": "small", "name": "Capacitor", "called": "^(?!.*(?:ceramic|film|tantal|mica|disc|smd|poly|super|\\d ?[np]f)).*(?:\\bcap(?:acitor)?s?\\b)", "mm": [8, 8], "rows": [[2.73, 4, "right", "+ -"]],
+      "pins": {"+": "contact", "-": "contact"}, "needs": ["+", "-"], "settings": {"value": {"default": "1000uF"}},
+      "notes": {"-": "The side with the stripe"}, "about": ["The side with the stripe goes to GND. The wrong way round it can burst."]
+    },
+    "level-shifter": {
+      "kind": "small", "name": "Level shifter", "chip": "4 x BSS138", "called": "^(?!.*(?:txs|74|8[ -]?ch)).*(?:\\blevel[ -](?:shifter|converter)|\\bbss138\\b)", "mm": [15.3, 13], "solder": "headers",
+      "rows": [[1.3, 1.42, "right", "LV1 LV2 LV GND LV3 LV4"], [1.3, 11.58, "right", "HV1 HV2 HV GND HV3 HV4"]],
+      "pins": {"LV": "power", "HV": "power", "GND": "ground", "LV1": "contact", "LV2": "contact", "LV3": "contact", "LV4": "contact", "HV1": "contact", "HV2": "contact", "HV3": "contact", "HV4": "contact"},
+      "takes": [1.8, 5.5], "ma": 2, "pullups": ["LV1", "LV2", "LV3", "LV4", "HV1", "HV2", "HV3", "HV4"],
+      "links": [["LV1", "HV1"], ["LV2", "HV2"], ["LV3", "HV3"], ["LV4", "HV4"]],
+      "notes": {"LV": "The lower voltage, such as 3.3 V", "HV": "The higher voltage, such as 5 V"}
+    },
+    "supply": {
+      "kind": "power", "name": "Power supply", "mm": [34, 24], "rows": [[14.46, 22.6, "right", "+ -", 5.08]],
+      "pins": {"+": "supply", "-": "ground"}, "also": {"GND": "-", "VCC": "+"}, "needs": ["+", "-"], "gives": {"+": [5, 2000]},
+      "settings": {"volts": {"default": 5}}
+    },
+    "breadboard-mini": {"kind": "breadboard", "name": "Mini breadboard", "called": "^(?=.*(?:mini|170|tiny))(?!.*(?:power|jumper|wire)).*\\bbread ?boards?\\b", "mm": [46.5, 35], "columns": 17, "hole": [2.93, 3.53]},
+    "breadboard": {"kind": "breadboard", "name": "Breadboard", "called": "^(?!.*(?:mini|170|tiny|power|supply|jumper|wire|830|full)).*(?:\\bbread ?boards?\\b)", "mm": [82.6, 54.6], "columns": 30, "hole": [4.47, 13.33], "rails": [3.2, 5.74, 48.86, 51.4]},
+
+    "module": {"kind": "module", "name": "Module", "own": true, "settings": {"address": {}}},
+    "chip": {"kind": "module", "name": "Chip", "own": true, "dip": true, "settings": {"address": {}}},
+    "board": {"kind": "board", "usb_at": [["c", null, -1.2, "far"]], "name": "Board", "own": true}
+  }
+}

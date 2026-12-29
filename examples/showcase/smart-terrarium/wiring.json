@@ -1,0 +1,115 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Smart Terrarium",
+  "parts": [
+    {
+      "id": "mcu",
+      "type": "xiao-esp32-s3"
+    },
+    {
+      "id": "screen",
+      "type": "ssd1306",
+      "color": "white",
+      "size": "128x64",
+      "address": "0x3C"
+    },
+    {
+      "id": "air",
+      "type": "bme280",
+      "address": "0x76"
+    },
+    {
+      "id": "vent",
+      "type": "relay",
+      "active": "high"
+    },
+    {
+      "id": "rfan",
+      "type": "resistor",
+      "value": "330"
+    },
+    {
+      "id": "fan",
+      "type": "led",
+      "color": "green"
+    },
+    {
+      "id": "bb",
+      "type": "breadboard"
+    }
+  ],
+  "wires": [
+    {
+      "from": "bb:1t",
+      "to": "screen:SDA"
+    },
+    {
+      "from": "bb:2t",
+      "to": "screen:SCL"
+    },
+    {
+      "from": "bb:tn",
+      "to": "screen:GND"
+    },
+    {
+      "from": "bb:tp",
+      "to": "screen:VCC"
+    },
+    {
+      "from": "bb:1t",
+      "to": "air:SDA"
+    },
+    {
+      "from": "bb:2t",
+      "to": "air:SCL"
+    },
+    {
+      "from": "bb:tp",
+      "to": "air:VIN"
+    },
+    {
+      "from": "bb:tn",
+      "to": "air:GND"
+    },
+    {
+      "from": "mcu:5V",
+      "to": "vent:VCC"
+    },
+    {
+      "from": "bb:tn",
+      "to": "vent:GND"
+    },
+    {
+      "from": "mcu:D0",
+      "to": "vent:IN"
+    },
+    {
+      "from": "mcu:D1",
+      "to": "rfan:1"
+    },
+    {
+      "from": "rfan:2",
+      "to": "fan:A"
+    },
+    {
+      "from": "bb:tn",
+      "to": "fan:C"
+    },
+    {
+      "from": "mcu:GND",
+      "to": "bb:tn"
+    },
+    {
+      "from": "mcu:3V3",
+      "to": "bb:tp"
+    },
+    {
+      "from": "mcu:D4",
+      "to": "bb:1t"
+    },
+    {
+      "from": "mcu:D5",
+      "to": "bb:2t"
+    }
+  ]
+}

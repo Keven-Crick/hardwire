@@ -1,0 +1,813 @@
+/* Shared controls. Every pane uses these classes, so a button looks and works the same everywhere. */
+
+/* ---- Buttons ---- */
+
+.icon-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: var(--hit);
+  min-height: var(--hit);
+  border-radius: var(--r-control);
+  color: var(--muted);
+  transition:
+    background 120ms var(--ease),
+    color 120ms var(--ease);
+}
+.icon-button.round {
+  border-radius: 999px;
+}
+.icon-button:hover:not(:disabled),
+.icon-button[aria-expanded="true"] {
+  background: var(--lift-1);
+  color: var(--text);
+}
+.icon-button[aria-pressed="true"] {
+  background: var(--lift-2);
+  color: var(--text);
+}
+
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--hit);
+  padding: 0 12px;
+  border-radius: var(--r-control);
+  font-size: var(--fs-3);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background 120ms var(--ease),
+    color 120ms var(--ease);
+}
+.button.primary {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 700;
+}
+.button.primary:hover:not(:disabled) {
+  background: #fff;
+}
+.button.tonal {
+  background: var(--lift-2);
+}
+.button.tonal:hover:not(:disabled) {
+  background: var(--lift-3);
+}
+.button.ghost {
+  color: var(--muted);
+}
+.button.ghost:hover:not(:disabled) {
+  background: var(--lift-1);
+  color: var(--text);
+}
+.button.danger {
+  background: color-mix(in srgb, var(--red) 13%, transparent);
+  color: var(--red);
+}
+.button.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 22%, transparent);
+}
+
+/* A switch between a few views */
+.segmented {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-panel);
+  background: var(--field);
+}
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--hit-small);
+  padding: 0 10px;
+  border-radius: var(--r-control);
+  color: var(--muted);
+  font-size: var(--fs-3);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background 120ms var(--ease),
+    color 120ms var(--ease);
+}
+.segmented button:hover:not(:disabled) {
+  color: var(--text);
+}
+.segmented button[aria-pressed="true"],
+.segmented button[aria-selected="true"] {
+  background: var(--lift-3);
+  color: var(--text);
+}
+
+/* ---- Fields ---- */
+
+.field {
+  width: 100%;
+  min-height: max(34px, var(--hit));
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--field);
+  font-size: var(--fs-3);
+  transition: border-color 120ms var(--ease);
+}
+.field:hover {
+  border-color: var(--line-strong);
+}
+.field:focus {
+  border-color: rgb(var(--accent-rgb) / 60%);
+}
+.field::placeholder {
+  color: var(--dim);
+}
+.field.mono {
+  font-family: var(--mono);
+}
+textarea.field {
+  padding: 8px 10px;
+  line-height: 1.5;
+  resize: vertical;
+}
+/* Lies over the name of a chat while the user changes it, see rename() in rail.js */
+.field.rename {
+  position: absolute;
+  z-index: 2;
+  min-height: 0;
+  padding: 0 6px;
+  background: var(--bg);
+  font-size: var(--fs-4);
+  font-weight: 600;
+}
+select.field {
+  width: auto;
+  cursor: pointer;
+}
+input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* iPhones zoom into a field with small text */
+@media (max-width: 760px) {
+  .field,
+  .field.rename {
+    font-size: 16px;
+  }
+}
+
+.label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--fs-2);
+}
+
+/* An on/off switch: <input type="checkbox" class="switch" role="switch"> */
+.switch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--lift-3);
+  appearance: none;
+  cursor: pointer;
+  transition: background 160ms var(--ease);
+}
+.switch::before {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--muted);
+  content: "";
+  transition:
+    transform 160ms var(--ease),
+    background 160ms var(--ease);
+}
+/* A finger needs more room than the switch takes up */
+.switch::after {
+  position: absolute;
+  inset: min(0px, (20px - var(--hit)) / 2) min(0px, (34px - var(--hit)) / 2);
+  content: "";
+}
+.switch:checked {
+  background: color-mix(in srgb, var(--text) 82%, #000);
+}
+.switch:checked::before {
+  background: #000;
+  transform: translateX(14px);
+}
+
+/* A box to tick: <input type="checkbox" class="check"> */
+.check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--dim);
+  border-radius: var(--r-small);
+  appearance: none;
+  cursor: pointer;
+}
+.check:hover:not(:disabled) {
+  border-color: var(--text);
+}
+.check:checked,
+.check:checked:hover {
+  border-color: var(--check, var(--accent));
+  background: var(--check, var(--accent));
+}
+.check:checked::before {
+  width: 60%;
+  height: 55%;
+  background: var(--bg);
+  clip-path: polygon(14% 44%, 0 62%, 40% 100%, 100% 16%, 83% 0, 38% 66%);
+  content: "";
+}
+.check:disabled {
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .check {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+/* Set --at to the share in percent, so the part before the thumb can be lighter */
+input[type="range"] {
+  height: var(--hit);
+  margin: 0;
+  background: none;
+  appearance: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--muted) var(--at, 50%), var(--lift-3) var(--at, 50%));
+}
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--muted) var(--at, 50%), var(--lift-3) var(--at, 50%));
+}
+input[type="range"]::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--accent);
+  appearance: none;
+}
+input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ---- Small marks ---- */
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.dot[data-state="ready"],
+.dot[data-state="working"] {
+  background: var(--green);
+}
+.dot[data-state="working"] {
+  animation: pulse 1.3s ease-in-out infinite;
+}
+.dot[data-state="attention"] {
+  background: var(--amber);
+}
+.dot[data-state="failed"] {
+  background: var(--red);
+}
+.dot[data-state="off"] {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--dim);
+}
+
+/* A fact in a few letters: a pin, a port, a size */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 1px 6px;
+  border-radius: var(--r-small);
+  background: var(--lift-1);
+  color: var(--muted);
+  font: 400 var(--fs-1) / 16px var(--mono);
+  white-space: nowrap;
+}
+
+/* A state in a word */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--lift-2);
+  color: var(--muted);
+  font-size: var(--fs-2);
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.pill[data-state="ok"] {
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+  color: var(--green);
+}
+.pill[data-state="warn"] {
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+  color: var(--amber);
+}
+.pill[data-state="bad"] {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--red);
+}
+
+.meter {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--lift-2);
+}
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 180ms var(--ease);
+}
+
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What a pane says while it has nothing to show */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 340px;
+  margin: auto;
+  padding: 32px 20px;
+  color: var(--muted);
+  font-size: var(--fs-3);
+  text-align: center;
+}
+.empty > .icon {
+  color: var(--dim);
+}
+.empty strong {
+  color: var(--text);
+  font-size: var(--fs-4);
+  font-weight: 600;
+}
+
+/* Names and values. Wide enough: two columns. */
+.facts {
+  display: grid;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: var(--fs-3);
+}
+.facts > div {
+  display: grid;
+  grid-template-columns: minmax(84px, 26%) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Floating layers ---- */
+
+/* They can lie over anything, a white breadboard too. So their edges are clearer than those of the page, and their second lines lighter and a little stronger. */
+.panel,
+.tip,
+.toast,
+.sheet {
+  --line-strong: rgb(255 255 255 / 20%);
+  --muted: #b7bdc7;
+  --dim: #9ea5b0;
+
+  font-weight: 450;
+}
+
+.panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-panel);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+}
+
+.menu {
+  min-width: 220px;
+  max-width: min(400px, calc(100vw - 16px));
+}
+.menu > .field {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin-bottom: 5px;
+  background: var(--bg);
+  box-shadow: 0 -5px 0 5px var(--bg); /* or rows would show in the padding above it */
+}
+.menu-heading {
+  padding: 10px 8px 4px;
+  color: var(--dim);
+  font-size: var(--fs-2);
+  font-weight: 600;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: max(32px, var(--hit));
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: var(--fs-3);
+  font-weight: 500;
+  text-align: left;
+}
+.menu-item:hover:not(:disabled),
+.menu-item:focus-visible,
+.menu-item[aria-selected="true"] {
+  background: var(--lift-2);
+  outline: none;
+}
+.menu-item > svg {
+  color: var(--muted);
+}
+.menu-item.danger,
+.menu-item.danger > svg {
+  color: var(--red);
+}
+/* A line keeps what can't be undone apart from the rest */
+.menu-item + .menu-item.danger {
+  position: relative;
+  margin-top: 9px;
+
+  &::before {
+    position: absolute;
+    inset: -5px -5px auto;
+    height: 1px;
+    background: var(--line);
+    content: "";
+  }
+}
+.menu-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.menu-text small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-2);
+  text-overflow: ellipsis;
+}
+
+/* Explains the thing under the pointer. Position it yourself. */
+.tip {
+  position: absolute;
+  z-index: 5;
+  max-width: 320px;
+  padding: 11px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-panel);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-3);
+  font-weight: 500;
+  line-height: 1.45;
+  pointer-events: none;
+  box-shadow: var(--shadow-float);
+
+  strong {
+    display: block;
+    font-size: var(--fs-4);
+    font-weight: 700;
+  }
+  p {
+    margin-top: 4px;
+    color: var(--muted);
+  }
+}
+
+/* What a part looks like. --thumb: how large */
+.thumb {
+  display: grid;
+  flex: none;
+  grid-template: 100% / 100%;
+  place-items: center;
+  width: var(--thumb, 44px);
+  height: var(--thumb, 44px);
+  overflow: hidden;
+  border-radius: var(--r-control);
+  background: var(--lift-3); /* many parts are black */
+  color: var(--muted);
+
+  img {
+    width: 100%;
+    height: 100%;
+  }
+  /* A photo of any shape lies on the tile like a card. Most of them have a white ground, which would glare here. */
+  &[data-photo="true"] {
+    padding: 3px;
+
+    img {
+      width: auto;
+      height: auto;
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: var(--r-small);
+
+      @media screen {
+        filter: brightness(0.9);
+      }
+    }
+  }
+  &[data-waiting="true"] {
+    animation: pulse 1.3s ease-in-out infinite;
+  }
+}
+button.thumb:hover {
+  background: var(--lift-4);
+}
+
+/* Covers a place that takes files while some are over it */
+.drop {
+  position: absolute;
+  z-index: 10;
+  inset: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1px dashed rgb(var(--accent-rgb) / 55%);
+  border-radius: var(--r-panel);
+  background: rgb(0 0 0 / 96%);
+  pointer-events: none;
+}
+
+.toast {
+  position: fixed;
+  inset: auto auto 24px 50%;
+  max-width: min(520px, calc(100vw - 24px));
+  margin: 0;
+  padding: 10px 14px;
+  transform: translateX(-50%);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-panel);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-3);
+  box-shadow: var(--shadow-float);
+  cursor: pointer; /* a press takes it away */
+}
+.toast[data-kind="error"] {
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+}
+@media (max-width: 760px) {
+  /* The buttons of a small screen are at its bottom */
+  .toast {
+    inset: calc(env(safe-area-inset-top) + 56px) auto auto 50%;
+    width: max-content;
+  }
+}
+
+/* ---- Sheets (modal dialogs) ---- */
+
+/* One of another size sets --sheet-width and --sheet-height. On a phone each of them fills the screen. */
+.sheet {
+  width: min(var(--sheet-width, 560px), calc(100vw - 24px));
+  max-width: none;
+  height: var(--sheet-height, fit-content);
+  max-height: min(840px, calc(100dvh - 24px));
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-frame);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+}
+.sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+.sheet > form {
+  display: contents;
+}
+.sheet::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+.sheet-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 9px 9px 18px;
+  border-bottom: 1px solid var(--hairline);
+}
+.sheet-head h2 {
+  font-size: var(--fs-4);
+  font-weight: 700;
+}
+.sheet-body {
+  flex: 1 1 auto; /* as high as its content. With a basis of 0, Safari's engine shows nothing of it */
+  min-height: 0;
+  padding: 16px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.sheet-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 58px;
+  padding: 10px 14px 10px 18px;
+  border-top: 1px solid var(--hairline);
+}
+.sheet-foot > .clip {
+  flex: 1;
+  color: var(--muted);
+  font-size: var(--fs-3);
+}
+@media (max-width: 760px) {
+  .sheet {
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .sheet-foot {
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+}
+
+/* ---- Code ---- */
+
+/* One command to copy */
+.command {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding-left: 12px;
+  border-radius: var(--r-control);
+  background: var(--code-fill);
+
+  code {
+    padding: 5px 0; /* for a command of several lines. One line is lower than the button beside it */
+    color: var(--text);
+    font-size: var(--fs-3);
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+}
+
+.code {
+  margin: 10px 0;
+  overflow: hidden;
+  border-radius: var(--r-panel);
+  background: var(--code-fill);
+}
+.code figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 4px 0 14px;
+  color: var(--dim);
+  font-size: var(--fs-2);
+}
+.code figcaption .icon-button {
+  min-width: 28px;
+  min-height: 28px;
+  color: var(--dim);
+}
+.code pre {
+  max-height: 440px;
+  padding: 6px 14px 13px;
+  overflow: auto;
+  font-size: var(--fs-3);
+  line-height: 1.62;
+  tab-size: 4;
+}
+/* As wide as its longest line. So a coloured one has its colour all the way, and at its end there is room too. */
+.code pre code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+.drawn,
+.code pre.drawn {
+  line-height: 1.32; /* of JetBrains Mono itself, so that lines and blocks join */
+}
+/* The last lines that a build or an update has said */
+:is(.job, .settings-rows) pre {
+  max-height: 200px;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--r-panel);
+  background: var(--code-fill);
+  color: var(--prose);
+  font-size: var(--fs-2);
+  line-height: 1.55;
+}
+.settings-rows pre {
+  margin-bottom: 12px;
+}
+.code .tally {
+  margin-right: 10px;
+  font-family: var(--mono);
+}
+.c-comment {
+  color: #74747d;
+  font-style: italic;
+}
+.c-string {
+  color: #d2c7b9;
+}
+.c-number {
+  color: #cbb6c1;
+}
+.c-keyword {
+  color: var(--accent);
+  font-weight: 600;
+}
+.c-name {
+  color: #c6c3d0;
+}
+.code :is(.line, .lines) {
+  display: block;
+}
+.code .left-out {
+  color: var(--dim);
+}
+.code .added {
+  background: color-mix(in srgb, var(--green) 11%, transparent);
+  color: color-mix(in srgb, var(--green) 75%, var(--text));
+}
+.code .removed {
+  background: color-mix(in srgb, var(--red) 11%, transparent);
+  color: color-mix(in srgb, var(--red) 70%, var(--text));
+}

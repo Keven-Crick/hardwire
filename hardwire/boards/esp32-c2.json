@@ -1,0 +1,39 @@
+{
+  "schema": "hardwire-board/1", "id": "esp32-c2", "name": "ESP32-C2 (ESP8684)", "aliases": ["esp32c2", "esp8684", "esp8684h2", "esp8684h4", "esp8684-mini-1", "esp8684-wroom-02c"],
+  "vendor": "Espressif", "arch": "riscv32", "cpu": "1 RISC-V core at 120 MHz", "flash_kb": 2048, "ram_kb": 272,
+  "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}],
+  "image": {"format": "bin", "offset": "0x0", "esp_chip_id": 12},
+  "serial": {"reset": "rts", "bootloader": "rts-dtr"},
+  "build": {"esp-idf": {"target": "esp32c2"}},
+  "flash": [{"with": "esptool", "chip": "esp32c2", "address": "0x0"}],
+  "debug": {"openocd": ["board/esp32c2-ftdi.cfg"]},
+  "baud": 74880,
+  "pins": {"I2C SDA": "5", "I2C SCL": "4", "SPI MOSI": "7", "SPI MISO": "2", "SPI SCK": "6", "SPI CS": "10", "serial TX": "20", "serial RX": "19", "analog in": "0 to 4", "boot button": "9"},
+  "facts": [
+    "Wi-Fi 2.4 GHz (up to Wi-Fi 4) and Bluetooth LE 5. A cheap successor of the ESP8266. It has no USB of its own and can't use PSRAM.",
+    "3.3 V logic. No pin takes 5 V.",
+    "Usable pins are GPIO0 to 10 and 18 to 20. I2C can use any of them; the SPI pins named here are the fast ones."
+  ],
+  "traps": [
+    "Espressif's modules have a 26 MHz crystal, but ESP-IDF builds for 40 MHz. Put CONFIG_XTAL_FREQ_26=y into sdkconfig.defaults. Without it the serial port shows garbage and the radio doesn't work.",
+    "With the 26 MHz crystal the serial speed is 74880 baud, with 40 MHz it is 115200.",
+    "Build with ESP-IDF. Arduino's core knows the chip but has no libraries for it, so a sketch doesn't build with arduino-cli.",
+    "GPIO8 and 9 are read when the chip starts. GPIO9 low at that moment means boot loader, and that only works with GPIO8 high.",
+    "debug needs an adapter such as ESP-PROG on GPIO4 to 7."
+  ],
+  "sources": ["https://documentation.espressif.com/esp8684_datasheet_en.pdf", "https://documentation.espressif.com/esp8684-mini-1_mini-1u_datasheet_en.pdf", "https://github.com/espressif/esp-idf", "https://docs.espressif.com/projects/arduino-esp32/en/latest/getting_started.html"],
+  "boards": [
+    {
+      "id": "esp8684-devkitm-1", "name": "ESP8684-DevKitM-1", "aliases": ["esp32-c2-devkitm-1", "esp32-c2 devkit"], "flash_kb": 4096, "usb": [{"id": "10c4:ea60", "is": "bridge"}],
+      "pins": {"red LED": "0", "green LED": "1", "blue LED": "8"},
+      "traps": ["The three LEDs are on when their pin is low.", "Version 1.0 of the board has one addressable RGB LED on GPIO8 instead."],
+      "sources": ["https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp8684/esp8684-devkitm-1/user_guide.html", "https://dl.espressif.com/dl/schematics/esp8684-devkitm-1-schematics_V1.1.pdf"]
+    },
+    {
+      "id": "esp8684-devkitc-02", "name": "ESP8684-DevKitC-02", "flash_kb": 4096, "usb": [{"id": "10c4:ea60", "is": "bridge"}],
+      "pins": {"red LED": "0", "green LED": "1", "blue LED": "8"},
+      "traps": ["The three LEDs are on when their pin is low."],
+      "sources": ["https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp8684/esp8684-devkitc-02/user_guide.html", "https://dl.espressif.com/dl/schematics/esp8684-devkitc-02-schematics_V1.0.pdf"]
+    }
+  ]
+}

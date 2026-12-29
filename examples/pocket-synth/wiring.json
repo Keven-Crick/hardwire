@@ -1,0 +1,33 @@
+{
+  "schema": "hardwire-wiring/1",
+  "title": "Pocket Synth • 25 notes",
+  "enclosure": {"wall": 2.4, "room": 0.6, "inserts": false, "ring": false},
+  "parts": [
+    {"id": "mcu", "type": "pico2"},
+    {"id": "oled", "type": "ssd1306"},
+    {"id": "knob", "type": "potentiometer", "note": "Linear taper. Splice its supply lead to the OLED 3.3 V lead."},
+    {"id": "voice", "type": "button", "size": "12mm", "color": "yellow"},
+    {"id": "amp", "type": "max98357a"},
+    {"id": "speaker", "type": "speaker"},
+    {"id": "splice", "type": "module", "name": "Insulated solder splice", "mm": [4, 6], "pins": ["V contact", "V contact", "V contact"], "note": "Join all three wires under heat shrink."}
+  ],
+  "wires": [
+    {"from": "mcu:GP4", "to": "oled:SDA"},
+    {"from": "mcu:GP5", "to": "oled:SCL"},
+    {"from": "mcu:3V3", "to": "splice:V"},
+    {"from": "mcu:GND", "to": "oled:GND"},
+    {"from": "mcu:GP26", "to": "knob:OUT"},
+    {"from": "splice:V", "to": "knob:VCC"},
+    {"from": "mcu:GND", "to": "knob:GND"},
+    {"from": "mcu:GP14", "to": "voice:1"},
+    {"from": "mcu:GND", "to": "voice:2"},
+    {"from": "mcu:GP10", "to": "amp:BCLK"},
+    {"from": "mcu:GP11", "to": "amp:LRC"},
+    {"from": "mcu:GP12", "to": "amp:DIN"},
+    {"from": "mcu:VBUS", "to": "amp:VIN"},
+    {"from": "mcu:GND", "to": "amp:GND"},
+    {"from": "amp:+", "to": "speaker:+"},
+    {"from": "amp:-", "to": "speaker:-"},
+    {"from": "splice:V", "to": "oled:VCC"}
+  ]
+}

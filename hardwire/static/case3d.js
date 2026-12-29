@@ -1,0 +1,194 @@
+// The finished device in 3D: the printed case with its screws, where each part sits in it, and the wires that join them. The shape comes from enclosure.js.
+// The case can be opened: then its lid, the parts and the base hang above each other, in the order in which they are put together.
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, Vector3 } from './vendor/three.js';
+import { gramsOf, onBed, printFile, soldered } from './enclosure.js';
+import { turned } from './netlist.js';
+import { spun, Surface } from './parts3d.js';
+
+const SHARP = Math.cos((32 * Math.PI) / 180); // where two faces meet at more than that, there is an edge
+
+export class Case {
+  group = new Group();
+  places = new Map(); // part id -> { part, x, y, up, turn, over }. up: height of its underside, over: does it hang in the lid
+  open = 0; // from 0 to 1
+  #own = [];
+  #layers = []; // [thing, how far it moves up when the case opens]
+
+  // models: a boxed Model for each part. fit: from fit() or given() in enclosure.js
+  constructor(models, fit) {
+    this.fit = fit;
+    const { places, size: [w, d, h], room, base, lid, beside, screws, seam, inside, turn } = fit;
+    this.size = [w, d, h];
+    this.turn = turn;
+    this.middle = [room[0] / 2, room[1] / 2];
+    // Heights of the layers when it is open. Each gets clear of the one below.
+    const far = 9 + 0.1 * Math.max(w, d);
+    const down = screws ? screws.long + 3 : 0;
+    const [board, front] = [down + Math.max(far, seam), down + seam + 2.4 * far];
+    const above = beside ? 0 : front + far + (inside - seam);
+    for (const { part } of models) {
+      const place = places.get(part.id);
+      const over = place.part.front.length > 0 && place.part.kind !== 'board';
+      const [x, y] = this.#onDesk(place.x, place.y);
+      this.places.set(part.id, { part, x, y, up: place.z, turn: (place.turn + turn) % 360, over, lift: over ? front : board });
+    }
+    this.halves = [this.#half(base, '#737983', down)];
+    if (lid) this.halves.push(this.#half(lid, '#b2b6bf', above));
+    if (screws) {
+      const [metal, bolt] = [this.#keep(new Surface({ color: '#d3d5d8', roughness: 0.26, metalness: 1, vertexColors: false })), this.#keep(boltOf(screws))];
+      for (const [x, y] of screws.at) {
+        const screw = new Mesh(bolt, metal);
+        screw.castShadow = screw.receiveShadow = true;
+        screw.position.set(x, 0, y);
+        this.#layers.push([screw, 0]);
+      }
+    }
+    const all = new Group();
+    all.add(...this.#layers.map(([thing]) => thing));
+    all.position.set(-this.middle[0], 0, -this.middle[1]);
+    this.group.add(all);
+    this.group.rotation.y = (-turn * Math.PI) / 180;
+  }
+
+  #keep(thing) {
+    this.#own.push(thing);
+    return thing;
+  }
+
+  // A place in the case as one on the desk
+  #onDesk(x, y) {
+    return turned([x - this.middle[0], y - this.middle[1]], this.turn);
+  }
+
+  #half(mesh, color, lift) {
+    const { surface, edges } = surfaceOf(mesh);
+    const half = new Group();
+    const body = new Mesh(this.#keep(surface), this.#keep(new Surface({ color, roughness: 0.62, kind: 'PRINTED', vertexColors: false })));
+    const lines = new LineSegments(this.#keep(edges), this.#keep(new LineBasicMaterial({ color: '#e6e7ee', transparent: true, opacity: 0.34, depthWrite: false })));
+    lines.raycast = () => {};
+    body.receiveShadow = true;
+    half.add(body, lines);
+    this.#layers.push([half, lift]);
+    return { body, lines, color };
+  }
+
+  // Can one look through it?
+  clear(yes) {
+    for (const { body, lines, color } of this.halves) {
+      const { material } = body;
+      Object.assign(material, yes ? { kind: 'CLEAR', transparent: true, opacity: 0.1, depthWrite: false, side: DoubleSide, roughness: 0.2 } : { kind: 'PRINTED', transparent: false, opacity: 1, depthWrite: true, side: 0, roughness: 0.62 });
+      material.color.set(yes ? '#dfe6f5' : color);
+      material.needsUpdate = true;
+      body.castShadow = !yes;
+      body.renderOrder = yes ? 2 : 0;
+      lines.visible = yes;
+    }
+  }
+
+  // Opens or closes it. open: from 0 to 1
+  spread(open) {
+    this.open = open;
+    for (const [thing, lift] of this.#layers) thing.position.y = lift * open;
+  }
+
+  // How high a part is
+  heightOf({ up, lift }, open = this.open) {
+    return up + lift * open;
+  }
+
+  // The opening for the cable of a part that stays outside: its middle on the inside of the wall, and the way out
+  exit(id) {
+    const { at, out } = this.fit.exits.get(id);
+    const [[x, y], [dx, dy]] = [this.#onDesk(...at), turned(out, this.turn)];
+    return { at: new Vector3(x, this.fit.seam + this.#layers[0][1] * this.open, y), out: new Vector3(dx, 0, dy) };
+  }
+
+  // Everything of it that can be hit
+  get bodies() {
+    return this.halves.map((half) => half.body);
+  }
+
+  // The wires, as pairs of pins: [[{ part, pin }, { part, pin }], ...]. placed: part id -> its Model
+  wires(plan, placed) {
+    const at = new Vector3();
+    return soldered(plan, [...placed].flatMap(([part, { pins, group, boxed }]) => pins.map(({ pin, x, y, up }) => ({ part, pin, outside: !boxed, ...group.localToWorld(at.set(x, up, y)) }))));
+  }
+
+  // How far a wire may go up or down from a height above a part before it meets the case
+  slack({ up }, height, down) {
+    const { inside, seam } = this.fit;
+    const wide = this.open * (inside + seam);
+    return Math.max(1.5, 1.2 * (down ? up + height - 3 : inside - up - height - 1) + wide);
+  }
+
+  file(...how) {
+    return printFile(this.fit, ...how);
+  }
+
+  onBed(...how) {
+    return onBed(this.fit, ...how);
+  }
+
+  get grams() {
+    return gramsOf(this.fit);
+  }
+
+  dispose() {
+    this.group.removeFromParent();
+    for (const thing of this.#own) thing.dispose();
+  }
+}
+
+// A countersunk screw that stands on its head, with a socket in it for a hex key. shaft, head: radius
+function boltOf({ thread, long, shaft, head }) {
+  const pitch = { M3: 0.5, 'M2.5': 0.45, M2: 0.4 }[thread];
+  const [from, key] = [head - shaft + 0.2, 0.62 * shaft];
+  const turns = Math.floor((long - from - 0.6) / pitch);
+  const ridges = Array.from({ length: turns }, (_, i) => [[shaft, from + (i + 0.5) * pitch], [0.82 * shaft, from + (i + 1) * pitch]]).flat();
+  return spun([[0, 1.2], [key, 1.2], [key, 0], [head - 0.1, 0], [head, 0.15], [0.82 * shaft, from], ...ridges, [0.6 * shaft, long - 0.1], [0, long - 0.1]], 24);
+}
+
+// What a graphics card needs to draw a body from solid.js: soft light on what is round, and a line along every sharp edge
+function surfaceOf(mesh) {
+  const position = new Float32Array(mesh.length);
+  const flat = new Float32Array(mesh.length); // for each corner the direction that its face looks in, longer for a larger face
+  const places = new Map(); // where a corner can be -> the number of that place
+  const spots = new Uint32Array(mesh.length / 3); // for each corner the number of its place
+  const looks = new Int16Array(mesh.length / 9); // for each face roughly where it looks, as one number. 0 if it has no area
+  for (let i = 0; i < mesh.length; i += 9) {
+    const [a, b, c] = [i, i + 3, i + 6].map((k) => [mesh[k], mesh[k + 2], mesh[k + 1]]); // here y is up
+    const [u, v] = [b, c].map((p) => p.map((n, k) => n - a[k]));
+    const face = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const long = Math.hypot(...face);
+    looks[i / 9] = face.reduce((all, n) => 17 * all + Math.round((8 * n) / long), 0);
+    [a, b, c].forEach((p, k) => {
+      position.set(p, i + 3 * k);
+      flat.set(face, i + 3 * k);
+      const name = p.join();
+      if (!places.has(name)) places.set(name, places.size);
+      spots[i / 3 + k] = places.get(name);
+    });
+  }
+  const share = ([x, y, z], [u, v, w]) => (x * u + y * v + z * w) / (Math.hypot(x, y, z) * Math.hypot(u, v, w)); // cosine between two directions
+  const wayOf = (i) => flat.subarray(3 * i, 3 * i + 3);
+  const normal = new Float32Array(mesh.length);
+  for (const corners of Map.groupBy(spots.keys(), (i) => spots[i]).values()) {
+    // Faces that look nearly the same way count as one. So it takes no longer where thousands of them meet.
+    const ways = [...Map.groupBy(corners, (i) => looks[Math.floor(i / 3)]).values()].map((some) => ({ some, sum: some.reduce((sum, i) => sum.map((n, k) => n + flat[3 * i + k]), [0, 0, 0]) }));
+    for (const { some, sum } of ways) {
+      const light = ways.reduce((all, other) => (share(sum, other.sum) > SHARP ? all.map((n, k) => n + other.sum[k]) : all), [0, 0, 0]);
+      for (const i of some) normal.set(light, 3 * i);
+    }
+  }
+  const lines = [];
+  const halves = new Map(); // edge -> one of its faces
+  spots.forEach((spot, i) => {
+    const next = i % 3 === 2 ? i - 2 : i + 1;
+    const other = halves.get(spots[next] * places.size + spot);
+    if (other === undefined) halves.set(spot * places.size + spots[next], i);
+    else if (share(wayOf(i), wayOf(other)) < SHARP) lines.push(...position.subarray(3 * i, 3 * i + 3), ...position.subarray(3 * next, 3 * next + 3));
+  });
+  const surface = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(position, 3)).setAttribute('normal', new Float32BufferAttribute(normal, 3));
+  surface.normalizeNormals();
+  return { surface, edges: new BufferGeometry().setAttribute('position', new Float32BufferAttribute(lines, 3)) };
+}

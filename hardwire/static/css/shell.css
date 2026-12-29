@@ -1,0 +1,549 @@
+/* The frame: agents on the left, the chat in the middle, the workbench on the right.
+   Under 1080 px the left column slides in over the page. Under 760 px one column shows at a time. */
+
+.app {
+  display: flex;
+  height: 100dvh;
+  overflow: hidden;
+}
+.rail {
+  flex: none;
+  width: var(--rail, 268px);
+}
+/* In percent, because factors that add up to less than 1 leave a gap, as when only one of the two is shown. */
+.chat {
+  flex: calc(100 - 100 * var(--split, 0.52)) 1 0;
+  min-width: 340px;
+}
+.work {
+  flex: calc(100 * var(--split, 0.52)) 1 0;
+  min-width: 340px;
+}
+.app[data-rail="closed"] :is(.rail, .gutter[data-side="rail"]),
+.app[data-work="closed"] :is(.work, .gutter[data-side="work"]) {
+  display: none;
+}
+.app[data-work="wide"] :is(.chat, .gutter[data-side="work"]) {
+  display: none;
+}
+/* A pane under the pointer would swallow the drag */
+.resizing {
+  user-select: none;
+
+  > :not(.gutter) {
+    pointer-events: none;
+  }
+}
+
+/* ---- Handles between columns ---- */
+
+.gutter {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  width: 9px;
+  margin: 0 -4px;
+  outline: none;
+  cursor: col-resize;
+  touch-action: none;
+
+  /* a small grip at rest */
+  &::before {
+    position: absolute;
+    top: 50%;
+    left: 3px;
+    width: 3px;
+    height: 36px;
+    margin-top: -18px;
+    border-radius: 999px;
+    background: var(--lift-4);
+    content: "";
+    transition: opacity 120ms var(--ease);
+  }
+  /* the whole edge while it is used */
+  &::after {
+    position: absolute;
+    inset: 0 4px;
+    background: rgb(var(--accent-rgb) / 45%);
+    content: "";
+    opacity: 0;
+    transition: opacity 120ms var(--ease);
+  }
+  &:hover::before,
+  &:focus-visible::before,
+  &.active::before {
+    opacity: 0;
+  }
+  &:hover::after,
+  &:focus-visible::after,
+  &.active::after {
+    opacity: 1;
+  }
+}
+.gutter.across {
+  width: auto;
+  height: 9px;
+  margin: -4px 0;
+  cursor: row-resize;
+
+  &::before {
+    top: 3px;
+    left: 50%;
+    width: 36px;
+    height: 3px;
+    margin: 0 0 0 -18px;
+  }
+  &::after {
+    inset: 4px 0;
+  }
+}
+
+/* ---- Agents ---- */
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+.rail-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 8px 5px 14px;
+}
+.wordmark {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-4);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.rail-tools {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 4px 8px 8px;
+
+  .field {
+    min-height: var(--hit);
+    font-size: var(--fs-2);
+  }
+  .icon-button {
+    background: var(--lift-2);
+    color: var(--text);
+  }
+  .icon-button:hover {
+    background: var(--lift-3);
+  }
+}
+.rail-list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+/* What the user has put away: at the bottom, and closed at first */
+.rail-archive {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-height: 45%;
+  padding: 6px 8px 0;
+  border-top: 1px solid var(--hairline);
+
+  > .agent-fold {
+    flex: none;
+    align-self: start;
+    margin-left: 0;
+  }
+  > ul {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .agent-title {
+    color: var(--muted);
+  }
+}
+.rail-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px max(8px, env(safe-area-inset-bottom));
+
+  .button {
+    padding: 0 8px;
+  }
+  .offline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    padding-right: 6px;
+    color: var(--muted);
+    font-size: var(--fs-2);
+  }
+}
+
+.agent {
+  position: relative;
+}
+.agent-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: 78px;
+  padding: 8px 10px;
+  border-radius: var(--r-panel);
+  text-align: left;
+  transition: background 120ms var(--ease);
+
+  &:hover,
+  &:has(+ .agent-more[aria-expanded="true"]) {
+    background: var(--lift-1);
+  }
+  &[aria-current="true"] {
+    background: var(--lift-3);
+  }
+  > span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .clip {
+    min-width: 0;
+  }
+}
+.agent-top {
+  min-height: 18px;
+  color: var(--muted);
+  font-size: var(--fs-2);
+
+  time {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  time::before {
+    margin-right: 6px;
+    content: "·";
+  }
+}
+.agent-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+.agent-title {
+  font-weight: 600;
+}
+.agent-now {
+  color: var(--muted);
+  font-size: var(--fs-2);
+
+  .icon {
+    flex: none;
+  }
+}
+.agent-bottom {
+  flex-wrap: wrap-reverse; /* If both don't fit, the board takes the place of the effort, which is then below and out of sight */
+  align-content: flex-end;
+  height: 18px;
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--dim);
+  font-size: var(--fs-1);
+
+  .chip {
+    gap: 4px;
+    padding-inline: 4px;
+    overflow: hidden;
+  }
+  .dot {
+    width: 6px;
+    height: 6px;
+  }
+}
+
+/* The menu of a row takes the place of its status, so the row keeps its size */
+.agent-more {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  min-width: 28px;
+  min-height: 26px;
+  opacity: 0;
+
+  &:focus-visible,
+  &[aria-expanded="true"],
+  .agent:hover > & {
+    opacity: 1;
+  }
+}
+@media (hover: hover) {
+  .agent:hover > .agent-row .agent-status,
+  .agent:has(> .agent-more:is(:focus-visible, [aria-expanded="true"])) > .agent-row .agent-status {
+    visibility: hidden;
+  }
+  .agent .agent:hover ~ .agent-more {
+    opacity: 0;
+  }
+}
+@media (hover: none) {
+  .agent-more {
+    display: none; /* the header of the open chat has the same menu */
+  }
+}
+
+/* Helpers hang under the agent that started them */
+.agent-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 22px;
+  margin: 1px 0 1px 8px;
+  padding: 0 8px 0 3px;
+  border-radius: var(--r-control);
+  color: var(--muted);
+  font-size: var(--fs-2);
+
+  &:hover {
+    background: var(--lift-1);
+    color: var(--text);
+  }
+  .icon {
+    transition: transform 200ms var(--ease);
+  }
+  &[aria-expanded="true"] .icon {
+    transform: rotate(90deg);
+  }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .agent-fold {
+    min-height: var(--hit);
+  }
+}
+.agent > ul {
+  position: relative;
+  margin-left: 14px;
+  padding-left: 6px;
+
+  &::before {
+    position: absolute;
+    top: 2px;
+    bottom: 10px;
+    left: 0;
+    width: 1px;
+    background: var(--line);
+    content: "";
+  }
+  .agent-row {
+    min-height: 52px;
+    padding-block: 6px;
+  }
+  .agent-title,
+  .rename {
+    font-size: var(--fs-3);
+  }
+}
+
+/* ---- Workbench ---- */
+
+.work {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  container: work / inline-size;
+}
+.work-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 8px 6px;
+
+  .segmented {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+.tab {
+  &:focus-visible {
+    outline-offset: -2px; /* a row that scrolls would cut it off */
+  }
+  .short {
+    display: none;
+  }
+  .dot {
+    margin-left: 1px;
+  }
+}
+@container work (max-width: 590px) {
+  .tab .long {
+    display: none;
+  }
+  .tab .short {
+    display: inline;
+  }
+}
+@container work (max-width: 380px) {
+  .tab .icon {
+    display: none;
+  }
+}
+.panes {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+/* Every pane stays alive. A closed one isn't drawn and can't be reached. */
+.pane {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+
+  &[inert] {
+    display: none;
+  }
+}
+/* What a tab with files of its own mounts into. It may style this element as it likes without moving the pane. */
+.module {
+  height: 100%;
+}
+
+/* ---- Phones ---- */
+
+.phone-bar {
+  display: none;
+}
+.scrim {
+  display: none;
+}
+
+/* For screens only: a sheet of paper is as narrow as a phone, and these rules would hide what is to be printed */
+@media screen and (max-width: 1080px) {
+  .rail,
+  .app[data-rail="closed"] .rail {
+    position: fixed;
+    z-index: 20;
+    inset: 0 auto 0 0;
+    display: flex;
+    width: min(320px, calc(100vw - 48px));
+    padding-top: env(safe-area-inset-top);
+    border-right: 1px solid var(--line-strong);
+    transform: translateX(-102%);
+    visibility: hidden;
+    transition:
+      transform 200ms var(--ease),
+      visibility 0s 200ms;
+  }
+  .app[data-drawer="open"] .rail {
+    transform: none;
+    visibility: visible;
+    transition: transform 200ms var(--ease);
+  }
+  .app[data-drawer="open"] .scrim {
+    position: fixed;
+    z-index: 19;
+    inset: 0;
+    display: block;
+    background: rgb(0 0 0 / 65%);
+  }
+  .gutter[data-side="rail"] {
+    display: none;
+  }
+}
+
+@media screen and (max-width: 760px) {
+  .app {
+    flex-direction: column;
+  }
+  .phone-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    padding: max(2px, env(safe-area-inset-top)) 6px 2px 2px;
+
+    .segmented {
+      flex: 1;
+      min-width: 0;
+    }
+    .segmented button {
+      flex: 1 1 auto;
+      padding: 0 6px;
+    }
+  }
+  .chat,
+  .work {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+  .app:not([data-view="chat"]) .chat,
+  .app[data-view="chat"] .work,
+  .app .gutter[data-side],
+  .work-head,
+  .app .open-rail,
+  .app .open-work {
+    display: none;
+  }
+  .app[data-work][data-view]:not([data-view="chat"]) .work {
+    display: flex;
+  }
+  .app[data-work="wide"][data-view="chat"] .chat {
+    display: flex;
+  }
+  .chat-head {
+    padding: 4px 8px 4px 16px;
+  }
+}
+
+/* ---- Paper: only the open tab, over as many pages as it needs ---- */
+
+@media print {
+  :root {
+    color-scheme: light;
+  }
+  html,
+  body,
+  .app,
+  .work,
+  .panes,
+  .pane:not([inert]),
+  .module {
+    position: static;
+    display: block;
+    height: auto;
+    overflow: visible;
+    background: #fff;
+    color: #000;
+  }
+  .rail,
+  .chat,
+  .gutter,
+  .work-head,
+  .phone-bar,
+  .toast {
+    display: none !important;
+  }
+}

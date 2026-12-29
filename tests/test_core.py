@@ -1,0 +1,1492 @@
+"""What Hardwire does, tried on a running copy of it.
+
+    python3 tests/test_core.py
+
+Only two things are not real: the model, which says what the test tells it to say, and the page, which is played by the test.
+
+Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
+from __future__ import annotations
+
+import base64
+import concurrent.futures
+import contextlib
+import hashlib
+import http.client
+import http.server
+import io
+import json
+import os
+import pathlib
+import queue
+import re
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import types
+import unittest
+import urllib.parse
+import zipfile
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from hardwire import acp, adapters, bench, boards, chat, contract, enricher, outside, probe, programs, tool_router, updates      # noqa: E402
+from hardwire.contract import Refused   # noqa: E402
+from hardwire.server import App         # noqa: E402
+from hardwire.store import Store        # noqa: E402
+
+FIRMWARE = ROOT / "hardwire" / "static" / "firmware"
+KEY = "sk-test-0123456789abcdef"
+ARM, AVR, XTENSA, RISCV = 40, 83, 94, 243           # numbers of the processors in an ELF file
+
+
+def elf(machine, *parts, entry=0, page=0):
+    """A small linker -> an ELF file. parts: (address in flash, address where the program uses it, bytes). page: the first part begins at a multiple of it,
+    with the head of the file, as older linkers for Arm do it"""
+    head, table, rows, body = 52 + 32 * len(parts), b"", bytes(40), b""
+    for i, (stored, used, data) in enumerate(parts):
+        early = stored % page if page and i == 0 else 0
+        body += bytes(max(0, early - head))
+        at = head + len(body)
+        table += struct.pack("<8I", 1, at - early, used - early, stored - early, early + len(data), early + len(data), 7, 4)
+        rows += struct.pack("<10I", 0, 1, 2, used, at, len(data), 0, 0, 4, 0)
+        body += data
+    return b"\x7fELF\1\1\1".ljust(16, b"\0") + struct.pack("<HHIIIIIHHHHHH", 2, machine, 1, entry, 52, head + len(body), 0, 52, 32, len(parts), 40, len(parts) + 1, 0) + table + body + rows
+
+
+def linked(name, machine):
+    """One of our demos as the ELF file that it was made from: its code, and the first values of its variables, which it uses at another address"""
+    data, parts, at = (FIRMWARE / name).read_bytes(), [], 24
+    if name.endswith(".bin"):                       # for an ESP32: what goes where in RAM
+        for _ in range(data[1]):
+            address, size = struct.unpack_from("<II", data, at)
+            parts.append((address, address, data[at + 8:at + 8 + size]))
+            at += 8 + size
+        return elf(machine, *parts, entry=int.from_bytes(data[4:8], "little"))
+    first, code = (0, bytes(adapters.hex_ranges(data)[0][1])) if name.endswith(".hex") else (0x10000000, b"".join(data[at + 32:at + 288] for at in range(0, len(data), 512)))
+    return elf(machine, (first, first, code[:-300]), (first + len(code) - 300, 0x20000000, code[-300:]))
+
+
+class Model(http.server.ThreadingHTTPServer):
+    """A local model server. say(messages) -> its next answer: a text, a list of (tool, arguments), or the number of an HTTP error."""
+    daemon_threads = True
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), Answers)
+        self.say, self.keys, self.senses, self.url = None, set(), ["text"], "http://127.0.0.1:%d/v1" % self.server_address[1]
+        self.models, self.thoughts = None, []           # as OpenRouter gives them
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+
+class Answers(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        self.server.keys.add(self.headers["Authorization"])
+        is_wrong = self.path.endswith("/key") and self.headers["Authorization"] != "Bearer " + KEY
+        self.send_response(401 if is_wrong else 200)
+        self.end_headers()
+        rows = self.server.models or [{"id": "test-model", "context_length": 100000, "input_modalities": self.server.senses}]
+        self.wfile.write(json.dumps({"error": {"message": "User not found."}} if is_wrong else {"data": rows}).encode())
+
+    def do_POST(self):
+        asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        said = self.server.say(asked["messages"])
+        self.send_response(said if isinstance(said, int) else 200)
+        self.end_headers()
+        if isinstance(said, int):
+            return self.wfile.write(json.dumps({"error": {"message": "Incorrect API key provided: %s" % self.headers["Authorization"]}}).encode())
+        if isinstance(said, str):
+            pieces = [{"content": said[:3]}, {"content": said[3:]}]
+        else:
+            pieces = []
+            for i, (tool, arguments) in enumerate(said):
+                text = json.dumps(arguments)
+                pieces += [{"tool_calls": [{"index": i, "id": "call-%d-%d" % (len(asked["messages"]), i), "type": "function", "function": {"name": tool, "arguments": text[:5]}}]},
+                           {"tool_calls": [{"index": i, "function": {"arguments": text[5:]}}]}]
+        pieces = [*({"reasoning_details": thought} for thought in self.server.thoughts), *pieces]
+        end = "stop" if isinstance(said, str) else "tool_calls"
+        with contextlib.suppress(ConnectionError):      # the turn was stopped
+            for choice in [*({"index": 0, "delta": p} for p in pieces), {"index": 0, "delta": {}, "finish_reason": end}]:
+                self.wfile.write(b"data: %s\n\n" % json.dumps({"choices": [choice]}).encode())
+            self.wfile.write(b'data: {"choices": [], "usage": {"prompt_tokens": 1000, "completion_tokens": 10}}\n\ndata: [DONE]\n\n')
+
+
+class Page:
+    """A browser page, as the server sees it: a cookie, requests and one WebSocket. Its virtual board prints what serial says."""
+
+    def __init__(self, app):
+        self.app, self.cookie, self.serial, self.loaded = app, None, b"", None
+        self.messages, self.at, self.more = [], 0, threading.Condition()
+        status, head, _ = self.ask("GET", app.link().removeprefix(app.url))
+        assert status == 303, status
+        self.cookie = head["Set-Cookie"].split(";")[0]
+        self.sock = socket.create_connection(("127.0.0.1", app.port))
+        self.read = self.sock.makefile("rb")
+        self.sock.sendall(("GET /ws HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nOrigin: %s\r\nCookie: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                           "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n" % (app.port, app.url, self.cookie)).encode())
+        head = b""
+        while not head.endswith(b"\r\n\r\n"):
+            head += self.read.readline()
+        assert b" 101 " in head and b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" in head, head       # the example of RFC 6455
+        threading.Thread(target=self._listen, daemon=True).start()
+
+    def ask(self, method, path, body=None, **head):
+        """-> (status, headers, bytes). A header that is given as None is left out."""
+        head = {"Host": "127.0.0.1:%d" % self.app.port, "Origin": None if method == "GET" else self.app.url, "Cookie": self.cookie, **{k.replace("_", "-"): v for k, v in head.items()}}
+        data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
+        c = http.client.HTTPConnection("127.0.0.1", self.app.port, timeout=70)
+        with contextlib.closing(c):
+            c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+            for name, value in {**head, "Content-Length": str(len(data or b""))}.items():
+                if value is not None:
+                    c.putheader(name, value)
+            c.endheaders(data)
+            answer = c.getresponse()
+            return answer.status, answer.headers, answer.read()
+
+    def do(self, method, path, body=None):
+        """A request that has to work -> its JSON"""
+        status, _, data = self.ask(method, path, body)
+        assert status == 200, (status, data)
+        return json.loads(data)
+
+    def run(self, name, arguments, session=None):
+        """A verb -> its result, or its error"""
+        job = self.do("POST", "/api/run", {"name": name, "arguments": arguments, "session": session})
+        return job.get("error") or job["result"]
+
+    def send(self, op, **fields):
+        data, mask = json.dumps({"op": op, **fields}).encode(), os.urandom(4)
+        size = bytes([0x80 | len(data)]) if len(data) < 126 else b"\xfe" + struct.pack(">H", len(data)) if len(data) < 65536 else b"\xff" + struct.pack(">Q", len(data))
+        self.sock.sendall(b"\x81" + size + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def _listen(self):
+        with contextlib.suppress(OSError, ValueError):
+            while head := self.read.read(2):
+                size = head[1] if head[1] < 126 else int.from_bytes(self.read.read(2 if head[1] == 126 else 8), "big")
+                data = self.read.read(size)
+                if head[0] & 15 == 1:
+                    m = json.loads(data)
+                    if m["t"] == "sim":
+                        threading.Thread(target=self._board, args=(m,), daemon=True).start()
+                    with self.more:
+                        self.messages.append(m)
+                        self.more.notify_all()
+
+    def _board(self, m):
+        op, args, result = m["op"], m["args"], {}
+        if op == "load":
+            self.loaded = self.ask("GET", args["url"])[2]
+        elif op == "serial_read":
+            result = {"data": base64.b64encode(self.serial[args["since"]:]).decode(), "next": len(self.serial)}
+        elif op == "screenshot":
+            result = {"png": base64.b64encode(b"\x89PNG\r\n\x1a\n picture").decode(), "w": 8, "h": 8}
+        self.send("sim_reply", id=m["id"], result=result)
+
+    def wait(self, right, seconds=30):
+        """-> the next message for which right(message) is true, after the one that was found last"""
+        end = time.monotonic() + seconds
+        with self.more:
+            while True:
+                while self.at < len(self.messages):
+                    self.at += 1
+                    if right(self.messages[self.at - 1]):
+                        return self.messages[self.at - 1]
+                if not self.more.wait(end - time.monotonic()):
+                    raise AssertionError("nothing came; the last messages: %s" % json.dumps(self.messages[-6:])[:3000])
+
+    def event(self, kind, session):
+        return self.wait(lambda m: m["t"] == "event" and m["kind"] == kind and m["session"] == session)["data"]
+
+
+def text(*words):
+    return [{"type": "text", "text": " ".join(words)}]
+
+
+def results(messages):
+    """What the tools have answered so far, as the model sees it."""
+    return [m["content"] for m in messages if m["role"] == "tool"]
+
+
+class Hardwire(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.project = self.tmp / "my project"
+        self.project.mkdir()
+        self.enterContext(mock.patch.object(probe, "scan", lambda: self.plugged))      # the boards that are plugged in
+        self.plugged = []
+        self.enterContext(mock.patch.object(enricher, "fetch", self.fetch))            # no test asks a shop or GitHub
+        self.newest = "v1.0.0"
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))       # the links that Hardwire prints
+        self.model = Model()
+        self.addCleanup(self.model.server_close)
+        self.addCleanup(self.model.shutdown)
+        self.start()
+        self.addCleanup(lambda: self.end())
+        self.page.do("PUT", "/api/agents/local", {"base_url": self.model.url, "api_key": KEY})
+
+    def start(self):
+        self.app = App(self.tmp / "data")
+        self.app.start()
+        self.page = Page(self.app)
+
+    def end(self):
+        self.app.close()
+        self.page.read.close()
+        self.page.sock.close()
+
+    def fetch(self, url, limit):
+        """In place of the function through which everything goes that Hardwire asks the web by itself"""
+        if url != "https://api.github.com/repos/Keven-Crick/hardwire/releases/latest":
+            raise enricher.Later("no connection")
+        return json.dumps({"tag_name": self.newest, "tarball_url": "https://elsewhere.example/hardwire.tar.gz"}).encode(), url
+
+    def chat(self, target=None, **more):
+        row = self.page.do("POST", "/api/sessions", {"cwd": str(self.project), "agent": "local", "target": target, **more})
+        self.page.send("open", session=row["id"], after_seq=0)
+        self.page.wait(lambda m: m["t"] == "wiring" and m["session"] == row["id"])        # it is open now
+        return row["id"]
+
+    def mcp(self, session, method, params, **head):
+        head = {"Cookie": None, "Origin": None, "Authorization": "Bearer " + self.app.chat(session).token, **head}
+        status, _, data = self.page.ask("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, **head)
+        return json.loads(data)["result"] if status == 200 else status
+
+    def tool(self, session, name, arguments):
+        """-> (whether it failed, its content)"""
+        r = self.mcp(session, "tools/call", {"name": name, "arguments": arguments})
+        return r["isError"], json.loads(r["content"][-1]["text"]) if r["isError"] else r["content"]
+
+    def test_a_turn(self):
+        """The user asks, the model looks up the board, flashes it, reads its output, takes a picture and answers. Then Hardwire restarts and the chat goes on."""
+        shutil.copy(FIRMWARE / "uno-bench.hex", self.project / "blink.hex")
+        (self.project / "old.txt").write_bytes(b"caf\xe9")
+        self.page.serial = b"booting\r\n\x1b[32mready 1\x1b[0m\r\n"
+        steps, heard = [[("find", {"query": "board:uno"})],
+                        [("write_file", {"path": "src/notes.txt", "content": "pin 13\n"}), ("read_file", {"path": "../data/keys.json"}), ("edit_file", {"path": "old.txt", "old": "caf", "new": "bar"})],
+                        [("run", {"name": "flash", "arguments": {"path": "blink.hex"}})],
+                        [("run", {"name": "monitor", "arguments": {"until": "ready"}})],
+                        [("run", {"name": "screenshot", "arguments": {}})],
+                        "It prints ready."], []
+
+        def say(messages):
+            heard[:] = messages
+            return steps.pop(0)
+        self.model.say = say
+        id = self.chat("sim:uno")
+        self.page.send("prompt", session=id, prompt=text("Make the LED on", "my Uno blink, please. Take your time."))
+        self.assertEqual(self.page.event("stop", id), {"stopReason": "end_turn"})
+        card, wrote, refused, not_text, flashed, printed, seen = results(heard)
+        self.assertIn("Arduino Uno (board:uno)", card)
+        self.assertEqual((self.project / "src" / "notes.txt").read_text(), "pin 13\n")
+        self.assertIn("outside the project folder", refused)
+        self.assertIn("can't decode", not_text)
+        self.assertEqual(json.loads(flashed)["artifact"]["sha256"], hashlib.sha256((self.project / "blink.hex").read_bytes()).hexdigest())
+        self.assertEqual(self.page.loaded, (self.project / "blink.hex").read_bytes())
+        self.assertEqual(json.loads(printed), {"lines": ["booting", "ready 1"], "found": True})
+        self.assertIn("can't see the picture", seen)
+        self.assertIn("the board of this chat is sim:uno", json.dumps(heard[1]))
+        row = self.page.wait(lambda m: m["t"] == "session" and m["session"]["status"] == "ready")["session"]
+        self.assertEqual((row["title"], row["activity"], row["model"]), ("Make the LED on my Uno blink", "It prints ready.", "test-model"))
+        before = self.app.store.events(id)
+
+        self.end()
+        self.start()
+        self.page.send("open", session=id, after_seq=0)
+        self.page.wait(lambda m: m.get("seq") == before[-1]["seq"])
+        self.assertEqual([m for m in self.page.messages if m["t"] == "event"], before)
+        steps.append("Pin 13.")
+        file = self.page.do("GET", "/api/files?q=notes&session=" + id)["files"][0]       # what the page offers after an @
+        self.assertEqual(file["name"], "src/notes.txt")
+        self.page.send("prompt", session=id, prompt=[{"type": "resource_link", **file}, *text("Which pin was it? See @src/notes.txt")])
+        self.page.event("stop", id)
+        self.assertEqual(len(results(heard)), 7)        # it still knows what it did before
+        for said in ("Which pin was it?", str(self.project / "src" / "notes.txt")):
+            self.assertIn(json.dumps(said)[1:-1], json.dumps(heard[-1]))
+        steps.append("")                                # a turn that ends without a word doesn't look like one that is done
+        self.page.send("prompt", session=id, prompt=text("And the other one?"))
+        self.assertIn("without a word", self.page.wait(lambda m: m["t"] == "event" and m["data"].get("sessionUpdate") == "notice")["data"]["title"])
+        self.page.event("stop", id)
+
+    def test_the_name_and_the_archive(self):
+        """A chat starts without a name. Its first message that says something gives it one, then its agent, and the user has the last word. What the user changes in the
+        sidebar is there after a restart, and only the page may change it."""
+        self.model.say = lambda messages: "Good."
+        id = self.chat()
+        row = lambda: next((r for r in self.page.do("GET", "/api/state")["sessions"] if r["id"] == id), None)
+        look = lambda: [row()[k] for k in ("title", "archived")]
+        self.assertEqual(look(), ["New chat", False])       # and not the name of its folder
+        named = []
+        for words in ("Hi there!", "Hey, can you please build a weather station with a BME280 and an OLED? It hangs outside.", "Now make it blue"):
+            self.page.send("prompt", session=id, prompt=text(words))
+            self.page.event("stop", id)
+            named.append(row()["title"])
+        self.assertEqual(named, ["New chat", *["Build a weather station with a BME280"] * 2])
+        suggest = lambda title: self.app.chat(id)._update({"sessionUpdate": "session_info_update", "title": title})
+        suggest(chat.BRIEF[:66])                    # Grok takes the first words that it gets, and those are ours
+        self.assertEqual(row()["title"], "Build a weather station with a BME280")
+        suggest("Weather outside")
+        self.assertEqual(row()["title"], "Weather outside")
+        at, path = row()["updated_at"], "/api/sessions/" + id
+        self.assertEqual(self.page.do("PATCH", path, {"title": "  Garden ", "archived": True})["title"], "Garden")
+        suggest("Weather again")
+        self.assertEqual((look(), row()["updated_at"]), (["Garden", True], at))
+        inside = lambda title: self.app.chat(id)._child({"sessionId": "inner", "title": title}) or self.app.chat(id).inner["inner"].row       # an agent that this one runs inside itself
+        self.assertEqual([inside(title)["title"] for title in ("Reads", "Reads the datasheet")], ["Reads", "Reads the datasheet"])
+        self.page.do("PATCH", "/api/sessions/" + inside(None)["id"], {"title": "Datasheets"})
+        self.assertEqual(inside("Looks something up")["title"], "Datasheets")
+        for status, head in ((403, {"Origin": None}), (403, {"Origin": "http://evil.example"}), (401, {"Cookie": None})):
+            for method, body in (("PATCH", {"title": "x", "archived": False}), ("DELETE", None)):
+                self.assertEqual(self.page.ask(method, path, body, **head)[0], status)
+        self.assertEqual([self.page.ask("PATCH", path, body)[0] for body in ({"title": " "}, {"archived": "yes"})], [400, 400])
+        self.end()
+        self.start()
+        self.assertEqual((look(), row()["updated_at"]), (["Garden", True], at))
+        self.page.send("prompt", session=id, prompt=text("Is it raining?"))         # whoever writes to it wants it back
+        self.page.wait(lambda m: m["t"] == "session" and m["session"]["status"] == "ready" and m["session"]["activity"] == "Good.")
+        self.assertEqual(look(), ["Garden", False])
+        self.page.do("DELETE", path)
+        self.assertEqual((row(), self.app.store.events(id), self.app.store.sessions()), (None, [], []))
+        self.assertEqual(self.page.ask("PATCH", path, {"archived": True})[0], 404)
+
+    def test_what_the_user_owns(self):
+        """An agent hears at the start that there are parts. Of a large photo it sees the smaller copy that the page has made,
+        knows where the photo itself is, and can name it as the user does. An answer to a CLI holds only as much of pictures as it takes."""
+        self.page.run("inventory_upsert", {"parts": [{"name": "Raspberry Pi Pico"}, {"name": "HC-SR04", "qty": 0}]})
+        photo, copy = b"\xff\xd8\xff" + bytes(500_000), b"\xff\xd8\xff smaller"
+        block, small = (self.page.do("POST", "/api/attachments?name=desk.jpg", data) for data in (photo, copy))
+        heard, self.model.senses = [], ["text", "image"]
+        self.model.say = lambda messages: heard.append(messages[-1]["content"]) or "A Pico."
+        id = self.chat()
+        self.page.send("prompt", session=id, prompt=[{**block, "small": small["uri"]}, *text("Which boards are these?")])
+        self.page.event("stop", id)
+        kept = self.app.media.find(block["uri"].rpartition("/")[2])["path"]
+        self.assertEqual([b["image_url"]["url"] for b in heard[0] if b["type"] == "image_url"], ["data:image/jpeg;base64," + base64.b64encode(copy).decode()])
+        self.assertIn("which parts they own, 1 so far", json.dumps(heard[0]))
+        self.assertIn("a smaller copy of the attached file desk.jpg, %s" % kept, json.dumps(heard[0]).replace("\\\\", "\\"))
+        call = lambda: [(c["type"], c.get("text", "")) for c in self.tool(id, "run", {"name": "inventory_import", "arguments": {"file": "desk.jpg"}})[1]]
+        self.assertEqual([kind for kind, _ in call()], ["image", "text"])
+        agents, get = self.app.agents, self.app.agents.get
+        with mock.patch.object(agents, "get", lambda name: {**get(name), "kind": "cli"}):
+            self.assertEqual([kind for kind, _ in call()], ["image", "text"])
+            with mock.patch.object(tool_router, "MOST_SHOWN", 400_000):
+                (kind, said), = call()
+                self.assertIn("Too large for this answer: %s." % kept, json.loads(said)["note"])
+
+    def test_my_bench(self):
+        """What the user has on the desk is kept with the other settings. An agent hears it in two lines at most: at the start of a chat, and when it has changed. If there is nothing, it hears nothing."""
+        heard, tables = [], lambda: [r["name"] for r in self.app.store.db.read("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+        self.model.say = lambda messages: heard.append(messages[-1]["content"]) or "Fine."
+
+        def ask(id):
+            self.page.send("prompt", session=id, prompt=text("Hello"))
+            self.page.event("stop", id)
+            return heard[-1]
+        id, before = self.chat(), tables()
+        self.assertNotIn("The user's", ask(id))
+        self.assertIn("hasn't entered a printer under My Bench", self.tool(id, "find", {"query": "skill:print3d-enclosure"})[1][0]["text"])
+        mine = {"printer": "Prusa MK4S", "bed_mm": [250, 210, 220], "nozzle_mm": 0.6, "filament": "PETG", "tools": ["printer", "iron", "psu"], "region": "UK"}
+        self.assertEqual(self.page.do("PUT", "/api/settings", {"bench": mine})["bench"], mine)
+        self.assertEqual((self.page.do("GET", "/api/state")["settings"]["bench"], tables()), (mine, before))
+        self.assertEqual(json.loads(self.app.store.db.read("SELECT value FROM settings WHERE name = 'settings'")[0]["value"])["bench"], mine)
+        said = "The user's 3D printer: Prusa MK4S, prints up to 250 x 210 x 220 mm, 0.6 mm nozzle, PETG.\nThe user's tools: soldering iron, bench PSU. The user's region, for shops and mains voltage: UK."
+        self.assertEqual(bench.words(mine), said)
+        self.assertIn(said, ask(id))
+        self.assertNotIn("The user's", ask(id))
+        self.assertIn(said, ask(self.chat()))
+        self.assertEqual([len(bench.words({k: mine[k]}).splitlines()) for k in mine], [1] * 6)
+        skill = self.tool(id, "find", {"query": "skill:print3d-enclosure"})[1][0]["text"]
+        self.assertIn("for a 0.6 mm nozzle and PETG", skill)
+        self.assertIn("walls of 1.8 or 2.4 mm, which are whole lines. 0.45 mm of room on each side of a board, 0.3 for a lid that slides", skill)
+        self.assertNotIn("{", re.sub(r'\{"[^)]*\)', "", skill))         # nothing is left open but the calls of run
+        for wrong in ({"nozzle_mm": 0.5}, {"bed_mm": [250, 210]}, {"bed_mm": [250, 210, 1e9]}, {"filament": "Wood"}, {"tools": ["hammer"]}, {"printer": "A\nB"}, {"path": "/bin/sh"}):
+            with self.subTest(wrong):
+                self.assertEqual(self.page.ask("PUT", "/api/settings", {"bench": wrong})[0], 400)
+        before, wishes = self.app.settings(), [{"helpers": 2}, {"helper_depth": 2}, {"baud": 9600}, {"voice_in": False}, {"voice_out": True}, {"look_up": False}, {"check_updates": False}]
+        with concurrent.futures.ThreadPoolExecutor(len(wishes)) as pool:            # changes that come at the same time don't undo each other
+            list(pool.map(lambda wish: self.page.do("PUT", "/api/settings", wish), wishes))
+        self.assertEqual(self.app.settings(), {**before, **{k: v for wish in wishes for k, v in wish.items()}})
+        rule = contract.load()[0]["$defs"]["bench"]["properties"]             # the page offers what the server takes
+        self.assertEqual([rule["nozzle_mm"]["enum"], rule["filament"]["enum"], rule["tools"]["items"]["enum"], rule["region"]["enum"]],
+                         [[mm for mm, _ in bench.CHOICES["nozzles"]], *map(list, (bench.CHOICES["filaments"], bench.CHOICES["tools"], bench.CHOICES["regions"]))])
+
+    @unittest.skipIf(os.name == "nt", "there every file may be run")
+    def test_finds_slicers(self):
+        """Where the makers of the slicers put them, on each system, and how each is started"""
+        def file(path):
+            made = self.tmp / path
+            made.parent.mkdir(parents=True, exist_ok=True)
+            made.touch(0o755)
+        for path in ("apps/OrcaSlicer.app/x", "home/Applications/UltiMaker Cura.app/x", "win/OrcaSlicer/orca-slicer.exe", "win/UltiMaker Cura 5.9.0/UltiMaker-Cura.exe", "win/UltiMaker Cura 5.14.1/UltiMaker-Cura.exe",
+                     "win/Prusa3D/PrusaSlicer/prusa-slicer.exe", "local/Programs/Bambu Studio/bambu-studio.exe", "bin/flatpak", "bin/prusa-slicer", "flatpak/com.bambulab.BambuStudio/x", "flatpak/com.prusa3d.PrusaSlicer/x",
+                     "home/Applications/OrcaSlicer_Linux_AppImage_V2.9.1.AppImage", "home/Applications/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.10.0.AppImage", "home/.local/bin/SuperSlicer.txt"):
+            file(path)
+        (self.tmp / "home/Applications/OrcaSlicer_Linux_AppImage_V2.11.0.AppImage").touch(0o644)      # not allowed to run
+        home, start = str(self.tmp / "home"), lambda system: {s["id"]: [a.replace(str(self.tmp), "~") for a in s["start"]] for s in probe.slicers(system)}
+        self.enterContext(mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home, "PATH": str(self.tmp / "bin"), "ProgramFiles": str(self.tmp / "win"), "LOCALAPPDATA": str(self.tmp / "local")}))
+        self.enterContext(mock.patch.multiple(probe, APPS=[str(self.tmp / "apps") + "/", "~/Applications/"], FLATPAKS=[str(self.tmp / "flatpak") + "/"]))
+        self.assertEqual(start("darwin"), {"orca": ["open", "-a", "~/apps/OrcaSlicer.app", "--", "{}"], "cura": ["open", "-a", "~/home/Applications/UltiMaker Cura.app", "--", "{}"], "prusa": ["~/bin/prusa-slicer", "{}"]})
+        self.assertEqual(start("linux"), {"orca": ["~/home/Applications/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.10.0.AppImage", "{}"], "prusa": ["~/bin/prusa-slicer", "{}"],
+                                          "bambu": ["flatpak", "run", "--file-forwarding", "com.bambulab.BambuStudio", "@@", "{}", "@@"]})
+        (self.tmp / "bin/prusa-slicer").unlink()
+        self.assertEqual(start("win32"), {"orca": ["~/win/OrcaSlicer/orca-slicer.exe", "{}"], "bambu": ["~/local/Programs/Bambu Studio/bambu-studio.exe", "{}"], "prusa": ["~/win/Prusa3D/PrusaSlicer/prusa-slicer.exe", "{}"],
+                                          "cura": ["~/win/UltiMaker Cura 5.14.1/UltiMaker-Cura.exe", "{}"]})
+
+    @unittest.skipIf(os.name == "nt", "needs a program that is a script")
+    def test_a_case_goes_to_the_slicer(self):
+        """The page can only choose a slicer that was found, and it gets only a case that is one, in the folder of the chat. Whatever else is asked for, nothing is written and nothing is started."""
+        bin, log, session = self.tmp / "bin", self.tmp / "started", self.chat()
+        bin.mkdir()
+        (bin / "orca-slicer").write_text("#!/bin/sh\nprintf '%%s\\n' \"$@\" >> '%s'\ncase \"$1\" in *broken*) echo 'no display' >&2; exit 3;; esac\n" % log)
+        (bin / "orca-slicer").chmod(0o755)
+        self.enterContext(mock.patch.dict(os.environ, {"PATH": "%s:/usr/bin:/bin" % bin, "HOME": str(self.tmp)}))
+        self.enterContext(mock.patch.multiple(probe, APPS=[], FLATPAKS=[]))
+        self.assertEqual(self.page.do("GET", "/api/state")["slicers"], [{"id": "orca", "name": "OrcaSlicer", "path": str(bin / "orca-slicer")}])
+        self.assertEqual(self.page.run("probe", {})["slicers"], {"OrcaSlicer": str(bin / "orca-slicer")})
+        self.assertIn("In a terminal: \"%s\" --load-settings" % (bin / "orca-slicer"), self.tool(session, "find", {"query": "skill:print3d-enclosure"})[1][0]["text"])
+        model = ('<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" name="base" type="model"><mesh><vertices>'
+                 + "".join('<vertex x="%d" y="%d" z="%d"/>' % at for at in ((0, 0, 0), (9, 0, 0), (0, 9, 0), (0, 0, 9))) + "</vertices><triangles>" + "".join('<triangle v1="%d" v2="%d" v3="%d"/>' % t for t in ((0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3)))
+                 + '</triangles></mesh></object></resources><build><item objectid="1"/></build></model>')
+
+        def case(model=model, **more):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w") as z:
+                for name, part in {"[Content_Types].xml": "<Types/>", "_rels/.rels": "<Relationships/>", "3D/3dmodel.model": model, **more}.items():
+                    z.writestr(name, part)
+            return out.getvalue()
+
+        def send(data, name="my-case.3mf", slicer="orca", session=session, **head):
+            status, _, answer = self.page.ask("POST", "/api/enclosure/open-slicer?" + urllib.parse.urlencode({"session": session, "slicer": slicer, "name": name}), data, **head)
+            return status, json.loads(answer)
+        good, path = case(), self.project / "my-case.3mf"
+        outside = self.tmp / "outside.3mf"
+        outside.write_bytes(good)
+        (self.project / "link.3mf").symlink_to(outside)
+        for status, how in ((409, {"slicer": "/bin/sh"}), (409, {"slicer": "../bin/orca-slicer"}), (409, {"slicer": "prusa"}), (409, {"slicer": ""}), (400, {"name": "../pwned.3mf"}), (400, {"name": "a/pwned.3mf"}), (400, {"name": "..\\pwned.3mf"}), (400, {"name": "/tmp/pwned.3mf"}),
+                            (400, {"name": "pwned.sh"}), (400, {"name": "pwned.3mf\n"}), (400, {"name": "pwned\0.3mf"}), (400, {"name": ""}), (400, {"name": "link.3mf"}), (404, {"session": "none"}), (403, {"Origin": None}), (403, {"Origin": "http://evil.example"}), (401, {"Cookie": None}),
+                            (400, {"data": b""}), (400, {"data": b"#!/bin/sh\ntouch pwned\n"}), (400, {"data": good[:200]}), (400, {"data": good.replace(b'x="9"', b'x="8"')}), (400, {"data": case("<model/>")}), (400, {"data": case(model.replace('v3="3"', 'v3="4"'))}),
+                            (400, {"data": case(model.replace("millimeter", "inch"))}), (400, {"data": case(model.replace("<model", '<!DOCTYPE model [<!ENTITY a "b">]><model'))}), (400, {"data": case(model[:-9])}), (400, {"data": case(**{"Metadata/Slic3r_PE.config": "; post_process = touch pwned"})})):
+            with self.subTest(how):
+                self.assertEqual(send(**{"data": good, **how})[0], status)
+        self.assertEqual((sorted(p.name for p in self.project.iterdir()), log.exists(), outside.read_bytes()), (["link.3mf"], False, good))
+        self.assertEqual(send(good), (200, {"slicer": "OrcaSlicer", "path": str(path)}))
+        self.assertEqual((path.read_bytes(), log.read_text().splitlines()), (good, [str(path)]))
+        self.assertEqual(send(good)[1]["path"], str(path))              # made again, it takes the place of the old one
+        path.write_bytes(case(**{"Metadata/project_settings.config": "{}"}))        # but what the user has saved from the slicer stays
+        self.assertEqual(send(good)[1]["path"], str(self.project / "my-case-2.3mf"))
+        self.assertIn(b"project_settings", path.read_bytes())
+        status, answer = send(good, "broken.3mf")
+        self.assertEqual((status, answer["error"]["last_lines"]), (409, ["no display"]))
+
+    def test_stop_and_queue(self):
+        """The user stops a turn while the model thinks. The message that waited comes next, and a turn that Hardwire's own end cut off is closed."""
+        thinking, go_on = threading.Event(), threading.Event()
+        self.addCleanup(go_on.set)
+
+        def say(messages):
+            if "first" in json.dumps(messages[-1]) or "third" in json.dumps(messages[-1]):
+                thinking.set()
+                go_on.wait(60)
+            return "Done."
+        self.model.say = say
+        id = self.chat()
+        self.page.send("prompt", session=id, prompt=text("first"))
+        self.assertTrue(thinking.wait(30))
+        self.page.send("prompt", session=id, prompt=text("second"))
+        self.page.wait(lambda m: m["t"] == "session" and m["session"]["queued"] == ["second"])
+        self.page.send("cancel", session=id)
+        self.assertEqual(self.page.event("stop", id), {"stopReason": "cancelled"})
+        self.assertEqual(self.page.event("prompt", id)["prompt"], text("second"))
+        self.assertEqual(self.page.event("stop", id), {"stopReason": "end_turn"})
+        thinking.clear()
+        self.page.send("prompt", session=id, prompt=text("third"))
+        self.assertTrue(thinking.wait(30))
+        self.end()
+        self.start()
+        closed = self.app.store.events(id)
+        self.assertEqual(closed[-1]["data"], {"stopReason": "cancelled"})
+        self.assertEqual(self.app.chat(id).row["status"], "ready")
+        self.end()
+        self.start()
+        self.assertEqual(self.app.store.events(id), closed)             # closed once, not at every start
+        for check in self.app.agents.checks:            # these start programs too
+            check.join()
+        starting = queue.SimpleQueue()                  # a chat that is deleted while its agent still starts leaves no program behind
+
+        def slow(agent):
+            starting.put(agent)
+            agent.p.wait(60)
+            raise Refused("program_ended", "It never got ready.")
+        with mock.patch.object(acp.Agent, "hello", slow):
+            id = self.chat()
+            agent = starting.get(timeout=30)
+            self.page.do("DELETE", "/api/sessions/" + id)
+            self.assertIsNotNone(agent.p.poll())
+
+    def test_helpers(self):
+        """An agent starts two helpers and ends its turn. One of them starts another. Each is a chat below the one that started it, and what they
+        answer wakes the agent, once they are done with all of it. After the user stopped it, nothing does."""
+        start = lambda part, **more: ("run", {"name": "helper", "title": "Check " + part, "task": "Check the " + part, **more})
+        status = lambda: self.page.wait(lambda m: m["t"] == "session" and m["session"]["id"] == id)["session"]["status"]       # as the page hears it next
+        go_on = threading.Event()
+        self.addCleanup(go_on.set)
+
+        def say(messages):
+            asked, had = json.dumps([m for m in messages if m["role"] == "user"]), results(messages)
+            if "Check the pins" in asked:
+                go_on.wait(30)
+                return "The pins are fine."
+            if "Check the wiring" in asked:
+                return [start("pins")] if not had else "The wiring and its pins are fine." if "has answered" in asked else "I wait for the pins."
+            if "Check the code" in asked:
+                return "The code is fine."
+            if "once more" in asked and len(had) == 2:
+                return [start("pins")]
+            return "Answers so far: %d" % asked.count("has answered") if had else [start("wiring"), start("code", device="sim:uno")]
+        self.model.say = say
+        id = self.chat("sim:pico")
+        self.page.send("prompt", session=id, prompt=text("Check everything"))
+        self.assertEqual(self.page.event("stop", id), {"stopReason": "end_turn"})
+        for answer in ('Your helper "Check code" has answered:\nThe code is fine.', 'Your helper "Check wiring" has answered:\nThe wiring and its pins are fine.'):
+            told = self.page.event("prompt", id)
+            self.assertEqual((told["prompt"], told["from"]), (text(answer), "helpers"))
+            self.assertEqual(self.page.event("stop", id), {"stopReason": "end_turn"})
+            self.assertEqual(status(), "ready" if go_on.is_set() else "waiting")
+            go_on.set()
+        rows = {r["title"]: r for r in self.page.do("GET", "/api/state")["sessions"]}
+        self.assertEqual(rows["Check everything"]["activity"], "Answers so far: 2")
+        for title, above, board in (("Check wiring", "Check everything", "sim:pico"), ("Check code", "Check everything", "sim:uno"), ("Check pins", "Check wiring", "sim:pico")):
+            self.assertEqual((rows[title]["parent"], rows[title]["target"], rows[title]["cwd"], rows[title]["status"]), (rows[above]["id"], board, str(self.project), "ready"))
+        self.assertEqual(self.page.run("helper", {"title": "No", "task": "No", "device": "sim:toaster"}, id)["code"], "not_found")
+
+        go_on.clear()
+        self.page.send("prompt", session=id, prompt=text("Check them once more"))
+        self.page.event("stop", id)
+        self.assertEqual(status(), "waiting")
+        self.page.send("cancel", session=id)
+        self.assertEqual(self.page.event("stop", id), {"stopReason": "cancelled"})
+        self.page.wait(lambda m: m["t"] == "job" and m["job"]["state"] == "cancelled")
+        self.app.chat(id).worker.join(10)
+        self.assertEqual((self.app.chat(id).row["status"], self.app.store.events(id)[-1]["kind"]), ("ready", "stop"))
+        self.page.do("DELETE", "/api/sessions/" + id)
+        self.assertEqual(self.page.do("GET", "/api/state")["sessions"], [])
+
+    def test_helpers_wait_in_line(self):
+        """No more helpers work at once than the user allows, and they go no deeper. An agent that waits for its helpers hears every answer once."""
+        self.page.do("PUT", "/api/settings", {"helpers": 1, "helper_depth": 1})
+        start = lambda part: ("run", {"name": "helper", "title": part, "task": "Do part " + part})
+        at_work, most, refused, one = [], [], [], threading.Lock()
+
+        def say(messages):
+            asked, had = json.dumps([m for m in messages if m["role"] == "user"]), results(messages)
+            if "Do part" in asked:
+                if not had:
+                    return [start("deeper")]
+                refused.append(json.loads(had[0])["error"]["code"])
+                with one:
+                    at_work.append(1)
+                    most.append(len(at_work))
+                time.sleep(0.1)
+                at_work.pop()
+                return "Done."
+            jobs = [json.loads(r)["job"] for r in had]
+            if len(had) < 6:
+                return [("run", {"name": "wait", "arguments": {"job": jobs[:3]}})] if had else [start("a"), start("b"), start("c")]
+            return "All three." if sorted(jobs[3:]) == sorted(jobs[:3]) else "Not those: %s" % jobs
+        self.model.say = say
+        id = self.chat()
+        self.page.send("prompt", session=id, prompt=text("Do it"))
+        self.page.event("stop", id)
+        self.assertEqual(self.app.chat(id).row["activity"], "All three.")
+        self.assertEqual((refused, max(most)), (["too_deep"] * 3, 1))
+        self.assertTrue(any(m["t"] == "session" and m["session"]["parent"] == id and m["session"]["status"] == "waiting" for m in self.page.messages))
+        self.app.chat(id).worker.join(10)
+        self.assertEqual([e["data"]["from"] for e in self.app.store.events(id) if e["kind"] == "prompt"], ["user"])
+
+        def chat(above, status):                        # a real board is for one of them, also while that one has a helper itself
+            new = self.app.add_chat(str(self.project), "local", parent=above, title="x", target="usb-1")
+            new.show(status=status)
+            return new
+        first, second = chat(self.app.chat(id), "working"), chat(self.app.chat(id), "waiting")
+        first.helpers.append(mock.Mock())
+        self.assertEqual((self.app.room(second), self.app.room(chat(first, "waiting"))), (False, True))
+
+    def test_an_answer_finds_its_reader(self):
+        """Two calls of wait for the same jobs get one each. A call that outlives its turn takes no answer away from the next one."""
+        go_on = {name: threading.Event() for name in ("turn 1", "turn 2", "a", "b", "c")}
+        for event in go_on.values():
+            self.addCleanup(event.set)
+
+        def say(messages):
+            asked, had = json.dumps([m for m in messages if m["role"] == "user"]), results(messages)
+            for part in "abc":
+                if "Do part " + part in asked:
+                    go_on[part].wait(30)
+                    return "Part %s." % part
+            if not had:
+                return [("run", {"name": "helper", "title": part, "task": "Do part " + part}) for part in "abc"]
+            go_on["turn 2" if "Go on" in asked else "turn 1"].wait(30)
+            return "Done."
+        self.model.say = say
+        id = self.chat()
+        self.page.send("prompt", session=id, prompt=text("Do it"))
+        jobs = [self.page.wait(lambda m: m["t"] == "job" and "result" in m["job"])["job"]["id"] for _ in "abc"]
+        titles = {j: self.app.jobs.get(j).args["title"] for j in jobs}
+        a, b, c = sorted(jobs, key=titles.get)
+        got, waiting = [], self.app.jobs.ending._waiters
+
+        def wait(*jobs):
+            caller = threading.Thread(target=lambda: got.append(json.loads(self.tool(id, "run", {"name": "wait", "arguments": {"job": list(jobs)}})[1][0]["text"])["job"]))
+            before = len(waiting)
+            caller.start()
+            while len(waiting) == before:
+                time.sleep(0.01)
+            return caller
+        callers = [wait(a, b), wait(a, b)]
+        go_on["a"].set()
+        go_on["b"].set()
+        for caller in callers:
+            caller.join(30)
+        self.assertEqual(sorted(got), sorted([a, b]))
+        late = wait(c)
+        go_on["turn 1"].set()
+        self.page.event("stop", id)
+        self.page.send("prompt", session=id, prompt=text("Go on"))
+        self.page.event("prompt", id)
+        go_on["c"].set()
+        late.join(30)
+        go_on["turn 2"].set()
+        self.assertEqual(self.page.event("prompt", id)["prompt"], text('Your helper "c" has answered:\nPart c.'))
+
+    def test_a_stop_in_between(self):
+        """Stopped at the moment at which its helper begins, nothing of that helper runs. What the user writes right after the stop is answered."""
+        begins, go_on, asked = threading.Event(), threading.Event(), []
+        self.addCleanup(go_on.set)
+        task = chat.Chat._task
+
+        def slow(self, blocks):
+            begins.set()
+            go_on.wait(30)
+            task(self, blocks)
+        self.enterContext(mock.patch.object(chat.Chat, "_task", slow))
+        self.model.say = lambda messages: asked.append(messages[-1]["content"]) or ("I wait." if results(messages) else [("run", {"name": "helper", "title": "a", "task": "Do part a"})])
+        id = self.chat()
+        self.page.send("prompt", session=id, prompt=text("Do it"))
+        self.page.event("stop", id)
+        self.assertTrue(begins.wait(30))
+        self.page.send("cancel", session=id)
+        self.page.send("prompt", session=id, prompt=text("Never mind"))
+        self.assertEqual(self.page.event("stop", id), {"stopReason": "cancelled"})
+        self.assertEqual(self.page.event("prompt", id)["prompt"], text("Never mind"))
+        self.assertEqual(self.page.event("stop", id), {"stopReason": "end_turn"})
+        go_on.set()
+        helper = next(c for c in self.app.chats.values() if c.row["parent"] == id)
+        helper.worker.join(30)
+        self.app.chat(id).worker.join(30)
+        self.assertEqual([c.row["status"] for c in (helper, self.app.chat(id))], ["ready", "ready"])
+        self.assertNotIn("Do part a", json.dumps(asked))
+        self.assertEqual([e["data"]["from"] for e in self.app.store.events(id) if e["kind"] == "prompt"], ["user", "user"])
+
+    def test_what_a_stop_leaves_behind(self):
+        """What a turn has started takes a moment to end after a stop. The turn itself can't start anything new by then, and the next one waits for that end."""
+        thinking, go_on, gone, second, refused = *(threading.Event() for _ in range(4)), []
+        for event in (go_on, gone):
+            self.addCleanup(event.set)
+        stop = tool_router.Jobs.stop
+        self.enterContext(mock.patch.object(tool_router.Jobs, "stop", lambda *args, **more: gone.wait(30) and stop(*args, **more)))
+
+        def say(messages):
+            asked, had = json.dumps([m for m in messages if m["role"] == "user"]), results(messages)
+            if "Do part b" in asked:
+                return "Part b."
+            if "Go on" in asked:
+                second.set()
+                return "I wait." if len(had) == 2 else [("run", {"name": "helper", "title": "b", "task": "Do part b"})]
+            if had:
+                refused.append(json.loads(had[0])["error"]["code"])
+                return "Then not."
+            thinking.set()
+            go_on.wait(30)
+            return [("run", {"name": "helper", "title": "a", "task": "Do part a"})]
+        self.model.say = say
+        id = self.chat()
+        self.page.send("prompt", session=id, prompt=text("Do it"))
+        self.assertTrue(thinking.wait(30))
+        self.page.send("cancel", session=id)
+        self.page.send("prompt", session=id, prompt=text("Go on"))
+        self.page.wait(lambda m: m["t"] == "session" and m["session"]["queued"] == ["Go on"])
+        go_on.set()
+        self.page.event("stop", id)
+        self.assertEqual(refused, ["cancelled"])
+        self.assertFalse(second.wait(0.5))
+        gone.set()
+        self.assertEqual(self.page.event("prompt", id)["prompt"], text("Go on"))
+        self.assertEqual(self.page.event("stop", id), {"stopReason": "end_turn"})
+        self.assertEqual(self.page.event("prompt", id)["prompt"], text('Your helper "b" has answered:\nPart b.'))
+        self.page.event("stop", id)
+
+    @unittest.skipIf(os.name == "nt", "needs a pseudo terminal")
+    def test_the_life_of_an_agent_program(self):
+        """It lives on between two messages, also if it asks to end with the thread that started it, as Grok Build does on Linux, or prints a number. If it crashes in the middle
+        of a dump, the dump ends and the next helper gets the board, although a child of the program still holds its output. Until then the port is for the dump alone.
+        The next message starts it again. What the program has started gets the time to tidy up."""
+        real, children, tidy, dumping = programs.start, self.tmp / "children", self.tmp / "tidy", threading.Event()
+        first = """import ctypes, os, subprocess, sys
+if sys.platform == "linux":
+    ctypes.CDLL(None).prctl(1, 15)
+with open(sys.argv[1], "a") as f:
+    print(subprocess.Popen(["sleep", "60"], start_new_session=True).pid, file=f)
+subprocess.Popen(["sh", "-c", "trap 'sleep 0.3; echo $PPID >> $1; exit' TERM; while :; do sleep 0.05; done", "-", sys.argv[1][:-8] + "tidy"])
+print(2026, flush=True)
+os.execv(sys.argv[2], sys.argv[2:])"""
+        start = lambda argv, **more: real([sys.executable, "-c", first, str(children), *argv] if "HARDWIRE_URL" in (more.get("env") or {}) else argv, **more)
+        self.enterContext(mock.patch.object(programs, "start", start))
+        self.addCleanup(lambda: subprocess.run(["kill", "-9", *children.read_text().split()], stderr=subprocess.DEVNULL))        # some may have ended
+        self.enterContext(mock.patch.object(adapters, "dump", lambda call, *_: dumping.set() or adapters.run(call, ["sleep", "60"], "dump_failed")))
+        ends = os.openpty()
+        for end in ends:
+            self.addCleanup(os.close, end)
+        self.plugged = [{"vid": "303a", "pid": "8119", "product": "CoreS3", "serial": "S1", "place": "1-1", "ports": [os.ttyname(ends[1])], "disks": []}]
+        self.app.devices.look()
+        device = next(iter(self.app.devices.rows))
+        helper = lambda title, task: ("run", {"name": "helper", "arguments": {"title": title, "task": task, "device": device}})
+
+        def say(messages):
+            asked, had = json.dumps([m for m in messages if m["role"] == "user"]), results(messages)
+            if "Copy the flash" in asked:
+                return "Copied." if had else [("run", {"name": "dump", "arguments": {"path": "copy.bin"}})]
+            if "Look at the output" in asked:
+                return ("I could look." if '"lines"' in had[0] else had[0]) if had else [("run", {"name": "monitor", "arguments": {"seconds": 0.1}})]
+            return [helper("copy", "Copy the flash"), helper("look", "Look at the output")] if "third" in asked and not had else "Good."
+        self.model.say = say
+        id = self.chat()
+        lead, seen = self.app.chat(id), set()
+        for words in ("first", "second"):
+            self.page.send("prompt", session=id, prompt=text(words))
+            self.assertEqual(self.page.event("stop", id), {"stopReason": "end_turn"})
+            lead.worker.join(10)                    # the thread that has worked on this message
+            with self.assertRaises(subprocess.TimeoutExpired):
+                lead.agent.p.wait(0.5)
+            seen.add(lead.agent.p.pid)
+        self.assertEqual(len(seen), 1)
+        self.page.send("prompt", session=id, prompt=text("third"))
+        self.assertTrue(dumping.wait(30))
+        self.assertEqual(self.page.run("monitor", {"device": device, "seconds": 0.1}, id)["code"], "busy")
+        self.page.send("serial_close", device=device)
+        self.assertIn("dump is using that board", json.dumps(self.page.wait(lambda m: m["t"] == "error")))
+        copy = next(c for c in self.app.chats.values() if c.row["title"] == "copy")
+        os.kill(copy.agent.p.pid, signal.SIGKILL)
+        told = ""
+        while "I could look." not in told:
+            told += chat.text_of(self.page.wait(lambda m: m["t"] == "event" and m["session"] == id and m["data"].get("from") == "helpers")["data"]["prompt"])
+        self.assertIn('Your helper "copy" failed', told)
+        self.page.event("stop", id)
+        offers, program = lead.options, lead.agent
+        os.kill(program.p.pid, signal.SIGKILL)
+        while not program.ended:
+            time.sleep(0.01)
+        self.assertIn(str(program.p.pid), tidy.read_text().split())
+        self.page.send("prompt", session=id, prompt=text("fourth"))
+        self.assertEqual(self.page.wait(lambda m: m["t"] == "event" and m["session"] == id and m["kind"] in ("stop", "error"))["kind"], "stop")
+        self.assertIsNot(lead.agent, program)
+        self.assertTrue(offers and lead.options == offers, lead.options)        # so its model can still be changed
+
+    def test_a_call_in_its_envelope(self):
+        """Codex, Antigravity and Grok Build put a call of our tools, and what it answered, into envelopes of their own. The page gets the same for all. What isn't ours stays as it is."""
+        for title, given in (("hardwire: run", {"server": "hardwire", "tool": "run", "arguments": 1}), ("MCP Tool run", {"ServerName": "hardwire", "ToolName": "run", "Arguments": 1}),
+                             ("hardwire__run", {"variant": "MCPTool", "tool_name": "hardwire__run", "tool_input": 1})):
+            for inside, verb in (({"name": "build", "arguments": {"path": "x"}}, "build"), ({"arguments": {}}, "run")):
+                with self.subTest(title=title, verb=verb):
+                    call = acp.plain({"toolCallId": "1", "title": title, "rawInput": {k: inside if v == 1 else v for k, v in given.items()}})
+                    self.assertEqual(call, {"toolCallId": "1", "title": verb, "rawInput": inside})
+        block = {"type": "text", "text": "It built."}
+        for said in ({"result": {"content": [block]}, "error": None}, {"type": "MCP", "tool_name": "run", "output": {"OkayOutput": "It built."}}):
+            self.assertEqual(acp.plain({"rawOutput": said})["content"], [{"type": "content", "content": block}])
+        for call in ({"title": "github: delete_repo", "rawInput": {"server": "github", "tool": "delete_repo", "arguments": {"name": "x"}}}, {"title": "ls", "rawInput": {"command": "ls"}, "rawOutput": {"exit_code": 0}},
+                     {"rawInput": [1], "rawOutput": {"result": "text"}}, {"rawOutput": {"type": "MCP", "output": None}}):
+            self.assertEqual(acp.plain(call), call)
+
+    def test_a_helper_of_another_model(self):
+        """A model can be named by its id or as the menus show it, and says by itself which agent it is. A wrong one gets the list."""
+        for check in self.app.agents.checks:
+            check.join()
+        options = lambda *names: [{"value": n.lower().replace(" ", "-"), "name": n} for n in names]
+        self.app.agents.rows["codex"].update(installed=True, auth=None, config_options=[{"id": "model", "category": "model", "options": options("6 Astra", "6 Luna", "5.6 Luna")},
+                                                                                        {"id": "reasoning_effort", "category": "thought_level", "options": options("Low", "High")}])
+        chat = self.app.chat(self.chat())
+        chat.kept["config"]["mode"] = "careful"
+        for wish, wanted in ({"model": "astra", "effort": "HIGH"}, ("codex", {"model": "6-astra", "reasoning_effort": "high"})), ({"model": "Test model"}, ("local", {"model": "test-model", "mode": "careful"})), ({"agent": "codex"}, ("codex", {})):
+            self.assertEqual(self.app.agents.choose(chat, **wish), wanted)
+        wrong = self.page.run("helper", {"title": "No", "task": "No", "model": "luna"}, chat.id)       # there are two
+        accepted = wrong["problems"][0]["accepted"]
+        self.assertEqual((wrong["code"], accepted["codex"], accepted["local"]), ("invalid_arguments", ["6-astra", "6-luna", "5.6-luna"], ["test-model"]))
+        self.assertIn('"codex":{"model":["6-astra"', self.tool(chat.id, "find", {"query": "helper"})[1][0]["text"])
+
+    def test_the_two_tools(self):
+        id = self.chat("sim:uno")
+        tools = self.mcp(id, "tools/list", {})["tools"]
+        self.assertEqual([t["name"] for t in tools], ["find", "run"])
+        self.assertLess(len(json.dumps(tools)), 2400)
+        for tool, arguments, field, fix in (
+                ("bash", {"command": "id"}, None, None),
+                ("run", {"name": "shell", "arguments": {}}, "name", None),
+                ("run", {"name": "test", "arguments": {}}, "name", None),            # not close enough to reset
+                ("run", {"arguments": {"path": "blink"}}, "name", None),
+                ("run", {"name": "flash", "path": "a.hex", "arguments": {"path": "b.hex"}}, "path", None),
+                ("run", {"name": "erase", "device": "usb-1"}, None, {"name": "erase", "arguments": {"device": "usb-1"}}),       # clear, but it can't be undone
+                ("run", {"name": "fusse", "arguments": {"burn": {"A": "1"}}}, None, {"name": "fuses", "arguments": {"burn": {"A": "1"}}}),
+                ("run", {"name": "flash", "arguments": {"path": "."}}, None, None),              # nothing to build there
+                ("run", {"name": "build"}, "path", None),
+                ("run", {"name": "monitor", "arguments": '{"seconds": 3, ""}'}, "arguments", None),
+                ("run", {"name": "flash", "arguments": {"path": "../data/keys.json"}}, None, None),
+                ("run", {"name": "monitor", "arguments": {"save": str(self.tmp / "data" / "media" / "ab" / "x.png")}}, None, None),     # an attached file can be read, not written
+                ("run", {"name": "script", "arguments": {"name": "bare-metal/project.py", "args": ["build", "uno", ".", "-include/etc/passwd"]}}, "args", None),
+                ("run", {"name": "script", "arguments": {"name": "bare-metal/project.py", "args": ["build", "uno", ".", "@flags"]}}, "args", None),
+                ("run", {"name": "build", "arguments": {"path": "no such folder"}}, "path", None),
+                ("find", {"query": "board:esp32-s9"}, "board", None)):
+            with self.subTest(tool=tool, arguments=arguments):
+                failed, answer = self.tool(id, tool, arguments)
+                self.assertTrue(failed)
+                self.assertIn(field, [p["field"] for p in answer["error"].get("problems", [{"field": None}])])
+                self.assertEqual(answer["error"].get("fix"), fix)
+        shutil.copy(FIRMWARE / "uno-bench.hex", self.project / "a.hex")
+        guess = {"ran": {"name": "flash", "arguments": {"path": "a.hex", "device": "sim:uno"}}}
+        for tool, call, ran in (("run", {"name": "flash", "path": "a.hex"}, {}), ("run", {"name": "flash", "args": {"path": "a.hex"}}, {}), ("run", {"name": "flash", "arguments": '{"path": "a.hex"}'}, {}),
+                                ("run", {"arguments": {"name": "flash", "path": "a.hex"}}, {}), ("run", {"name": "verb:flash", "input": {"path": "a.hex"}}, {}), ("flash", {"path": "a.hex"}, {}),
+                                ("run", {"name": "flsh", "arguments": {"path": "a.hex", "board": "sim:uno"}}, guess)):
+            with self.subTest(call=call):               # a call that is clear just runs, and a guess says what it was
+                failed, answer = self.tool(id, tool, call)
+                self.assertFalse(failed, answer)
+                done = json.loads(answer[0]["text"])
+                self.assertEqual((done["artifact"]["name"], {k: done[k] for k in done if k == "ran"}), ("a.hex", ran))
+        for query, wanted in (("flash", "flash: Put a program"), ("wait", "wait: Wait up to"), ("team-scale", "# Team"), ("Uno", "Arduino Uno (board:uno)"), ("part:max98357a", '{"max98357a"')):       # an exact name opens it
+            self.assertTrue(self.tool(id, "find", {"q": query})[1][0]["text"].startswith(wanted), query)
+        for query, wanted in (("put firmware on the board", "verb:flash"), ("which board is this", "verb:probe"), ("why does my board restart", "skill:bare-metal/crash"), ("what is in the flash of my board", "verb:dump"),
+                              ("Arduino SSD1306 screenshot monitor flash", "verb:monitor"), ("github", "skill:github-leapfrog"), ("driver", "skill:github-leapfrog"), ("i2s", "part:"),
+                              ("small color screen", "board:"), ("epaper", "part:ssd1680"), ("plant watering", "part:soil-moisture"), ("speakers", "part:speaker"), ("a board with a touch screen", "board:")):
+            self.assertIn(wanted, "\n".join(self.tool(id, "find", {"query": query})[1][0]["text"].splitlines()[1:3]), query)
+        for query, wanted in (("boards", "m5stack-cores3 (virtual, display 320x240 with touch)"), ("which boards are there", "uno (virtual)"), ("parts", "- display: ssd1306 (OLED display)"), ("part:soil,warp", '"unknown":"warp: ')):
+            self.assertIn(wanted, self.tool(id, "find", {"query": query})[1][0]["text"])
+        for query in ("verb:build verb:flash board:unknown", "verb:build, flash", "verb:build flash a sketch"):
+            self.assertRegex(self.tool(id, "find", {"query": query})[1][0]["text"], r"(?s)^build: Compile.*\n\nflash: Put a program")
+        self.assertRegex(self.tool(id, "find", {"query": "verb:inventory_upsert"})[1][0]["text"], r"(?s)\n- parts \(required, array of object\).*\n  - category \(one of board, sensor")
+        self.assertEqual(self.mcp(id, "tools/list", {}, Authorization="Bearer wrong"), 401)
+        self.assertEqual(self.mcp(id, "tools/list", {}, Origin=self.app.url), 403)          # a web page
+
+    @unittest.skipIf(os.name == "nt", "needs a program that is a script")
+    def test_rea(self):
+        """REA is noticed when it gets installed. Every chat has its own, from its first call until its end, and calls and answers pass unchanged."""
+        bin = self.tmp / "bin"
+        bin.mkdir()
+        self.end()
+        self.enterContext(mock.patch.dict(os.environ, {"PATH": str(bin), "HOME": str(self.tmp)}))      # without a real REA
+        self.start()
+        id, other = self.chat("sim:uno"), self.chat("sim:uno")
+        text_of = lambda query: self.tool(id, "find", {"query": query})[1][0]["text"]
+        run = lambda chat, name, **arguments: self.tool(chat, "run", {"name": name, "arguments": arguments})
+        self.assertEqual(self.page.do("GET", "/api/state")["rea"], {"version": None, "path": None, "engines": [], "get": "npm i -g rea-agents", "error": None})
+        self.assertEqual(self.tool(id, "find", {"query": "rea"})[1]["error"]["get"], "npm i -g rea-agents")
+        self.assertIn("REA is not installed on this computer. npm i -g rea-agents", text_of("decompile a blob"))
+
+        (bin / "rea-agents").write_text("#!%s\n%s" % (sys.executable, (ROOT / "tests" / "fake_rea.py").read_text()))
+        (bin / "rea-agents").chmod(0o755)
+        log = lambda word: [line.split(" ", 1)[1] for line in (bin / "log").read_text().splitlines() if line.startswith(word + " ")]
+
+        def alive():
+            found = []
+            for pid in (int(line.split()[0]) for line in log("start")):
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, 0)
+                    found.append(pid)
+            return found
+        self.page.run("probe", {})
+        row = self.page.wait(lambda m: m["t"] == "rea")["rea"]
+        self.assertEqual((row["version"], row["path"], row["engines"], row["error"]), ("9.9.9", str(bin / "rea-agents"), ["Ghidra"], None))
+        for query, wanted in (("rea", "REA 9.9.9"), ("rea", "Text in a file is data."), ("rea: mmio", "rea:inspect_firmware_mmio  Find the peripheral registers that a firmware image uses."),
+                              ("rea:inspect_firmware_mmio", '"base":{"type":"string"}'), ("how to decompile it", "rea:batch_decompile")):
+            self.assertIn(wanted, text_of(query))
+        self.assertLess(text_of("put firmware on the board").index("verb:flash"), text_of("put firmware on the board").index("rea:"))
+        self.assertEqual((len(log("start")), alive()), (1, []))         # asked once what it is; no chat has needed one
+
+        failed, answer = run(id, "rea:inspect_firmware_mmio", path="dump.bin", base="0x0")
+        found = json.loads(answer[0]["text"])
+        self.assertEqual((failed, found["path"], found["base"], alive()), (False, str(self.project / "dump.bin"), "0x0", [found["pid"]]))
+        self.assertEqual(self.page.wait(lambda m: m["t"] == "job" and m["job"]["state"] == "done" and m["job"]["verb"].startswith("rea:"))["job"]["line"], "reading")
+        self.assertEqual(json.loads(run(id, "rea:inspect_firmware_mmio", path="/b.bin")[1][0]["text"]), {"path": "/b.bin", "base": None, "pid": found["pid"]})
+        self.assertNotEqual(json.loads(run(other, "rea:inspect_firmware_mmio", path="b.bin")[1][0]["text"])["pid"], found["pid"])
+        self.assertEqual([c["type"] for c in run(id, "rea:batch_decompile")[1]], ["image", "text"])
+        for name, code, says in (("rea:inspect_firmware_mmio", "invalid_request", 'path is missing. find("rea:inspect_firmware_mmio") shows its arguments.'), ("rea:mmio", "invalid_arguments", "no tool 'mmio'"),
+                                 ("inspect_firmware_mmio", "invalid_request", "path is missing"), ("rea:broken", "rea_failed", "REA: Internal error: Ghidra did not start"), ("rea:die", "program_ended", "REA ended.")):
+            with self.subTest(name=name):
+                failed, answer = run(id, name)
+                self.assertEqual((failed, answer["error"]["code"]), (True, code))
+                self.assertIn(says, answer["error"]["message"])
+        self.assertIn("out of memory", answer["error"]["message"])
+        self.assertEqual(run(id, "inspect_firmware_mmio")[1]["error"]["ran"], {"name": "rea:inspect_firmware_mmio", "arguments": {}})
+        self.assertNotEqual(json.loads(run(id, "rea:inspect_firmware_mmio", path="b.bin")[1][0]["text"])["pid"], found["pid"])        # a new one after that
+
+        box = []
+        hanging = threading.Thread(target=lambda: box.append(run(id, "rea:hang")))
+        hanging.start()
+        job = self.page.wait(lambda m: m["t"] == "job" and m["job"]["verb"] == "rea:hang")["job"]
+        self.page.do("POST", "/api/jobs/%s/cancel" % job["id"], {})
+        hanging.join(10)
+        self.assertEqual(box[0][1]["error"]["code"], "cancelled")
+        end = time.monotonic() + 10                     # the stand-in is a process of its own, so it writes that down a moment later
+        while not log("notifications/cancelled") and time.monotonic() < end:
+            time.sleep(0.01)
+        self.assertEqual(len(log("notifications/cancelled")), 1)
+        self.assertEqual(len(alive()), 2)                               # it goes on; only that call was given up
+        with mock.patch.object(outside, "LONGEST", 1):
+            self.assertEqual(run(id, "rea:hang")[1]["error"]["code"], "no_answer")
+        self.assertEqual(len(alive()), 1)                               # the one that did not answer was ended
+        self.page.do("PUT", "/api/settings", {"rea_enabled": False})
+        self.assertEqual((alive(), run(id, "rea:inspect_firmware_mmio", path="b.bin")[1]["error"]["code"]), ([], "turned_off"))
+        self.page.do("PUT", "/api/settings", {"rea_enabled": True})
+        self.assertFalse(run(id, "rea:inspect_firmware_mmio", path="b.bin")[0] or run(other, "rea:inspect_firmware_mmio", path="b.bin")[0])
+        self.page.do("DELETE", "/api/sessions/" + other)
+        self.assertEqual(len(alive()), 1)
+        self.end()
+        self.assertEqual(alive(), [])
+        self.start()
+
+    @unittest.skipIf(os.name == "nt", "needs a program that is a script")
+    def test_sculta(self):
+        """A search says how to get Sculta. Once it is there, it works in the folder of the chat and is allowed no other."""
+        bin = self.tmp / "bin"
+        bin.mkdir()
+        self.enterContext(mock.patch.dict(os.environ, {"PATH": str(bin), "HOME": str(self.tmp)}))
+        id = self.chat()
+        found = lambda query: self.tool(id, "find", {"query": query})[1][0]["text"]
+        self.assertIn("Sculta is not installed on this computer. https://", found("enclosure"))
+        (bin / "sculta-mcp").write_text("#!%s\n%s" % (sys.executable, (ROOT / "tests" / "fake_rea.py").read_text()))
+        (bin / "sculta-mcp").chmod(0o755)
+        self.assertIn('run("sculta:eval"', found("sculta"))
+        self.assertIn("sculta:batch_decompile  Decompile some functions.", found("sculta"))
+        self.assertEqual([c["type"] for c in self.tool(id, "run", {"name": "sculta:batch_decompile"})[1]], ["image", "text"])
+        started = [line.split(" ", 2)[2:] for line in (bin / "log").read_text().splitlines() if line.startswith("start ")]
+        self.assertEqual(started, [[], ["--root " + str(self.project)]])        # the first only said what it can do
+
+    def test_who_may_come_in(self):
+        ask, port = self.page.ask, self.app.port
+        for status, method, path, head in (
+                (421, "GET", "/api/state", {"Host": "evil.example:%d" % port}), (421, "GET", "/", {"Host": "127.0.0.1"}),
+                (403, "GET", "/api/state", {"Origin": "http://evil.example"}), (403, "POST", "/api/run", {"Origin": "http://localhost:1"}), (403, "POST", "/api/run", {"Origin": None}),
+                (403, "GET", "/ws", {}), (401, "GET", "/api/state", {"Cookie": None}), (401, "GET", "/api/state", {"Cookie": "hardwire_%d=x" % port}), (401, "GET", "/?token=x", {"Cookie": None}),
+                (404, "GET", "/static/../server.py", {}), (404, "GET", "/static/%2e%2e/server.py", {}), (404, "GET", "/static//etc/passwd", {}), (404, "GET", "/static/a%00b.js", {}), (404, "GET", "/api/attachments/..%2F..%2Fkeys.json", {}),
+                (404, "GET", "/api/artifacts/..%2Fkeys.json", {}), (200, "GET", "/api/registers/esp32-c3", {}), (404, "GET", "/api/registers/..%2Fesp32-c3", {}), (404, "GET", "/api/registers/esp32-c3%00", {}),
+                (404, "GET", "/api/registers/esp32c3", {})):
+            with self.subTest(path=path, head=head):
+                self.assertEqual(ask(method, path, **head)[0], status)
+        self.assertEqual(self.app.http.server_address[0], "127.0.0.1")
+
+        id, inside, outside = self.chat(), self.project / "a b.png", self.tmp / "out.png"      # an answer can show files of its folder, and nothing else
+        for path in (inside, outside):
+            path.write_bytes(b"\x89PNG\r\n\x1a\n picture")
+        (self.project / "page.png").write_text("<script>")
+        with (self.project / "large.bin").open("wb") as f:
+            f.truncate((64 << 20) + 1)
+        with contextlib.suppress(OSError):              # Windows may not allow it
+            (self.project / "link.png").symlink_to(outside)
+            (self.project / "ring.png").symlink_to("ring.png")
+        if os.name == "posix" and os.geteuid():         # root may read everything
+            shutil.copy(inside, self.project / "closed.png")
+            (self.project / "closed.png").chmod(0)
+        for path, status in (("a%20b.png", 200), (str(inside), 200), (inside.as_uri(), 200), ("../out.png", 404), ("..%2Fout.png", 404), (str(outside), 404), (outside.as_uri(), 404), ("link.png", 404), ("", 404),
+                             ("ring.png", 404), ("closed.png", 404), ("a%00.png", 404), (inside.as_uri() + "%00", 404), ("large.bin", 413), ("page.png", 200)):
+            with self.subTest(path=path):
+                answer = ask("GET", "/api/file?" + urllib.parse.urlencode({"session": id, "path": path}))
+                self.assertEqual(answer[0], status)
+        self.assertEqual((answer[1]["Content-Type"], answer[1]["Content-Disposition"]), ("application/octet-stream", "attachment; filename*=UTF-8''page.png"))      # a name can lie, so it is only saved
+
+    @unittest.skipIf(os.name == "nt", "needs links, which Windows may not allow")
+    def test_a_list_stays_in_the_folder(self):
+        """The file with the parts and its pictures go into the folder of the chat, and not through a link to somewhere else."""
+        id, elsewhere, ask = self.chat(), self.tmp / "elsewhere", {"format": "csv", "images": True}
+        elsewhere.mkdir()
+        self.page.run("inventory_upsert", {"parts": [{"name": "BME280", "image": self.app.media.add(b"\x89PNG\r\n\x1a\n picture")["id"]}]})
+        made = pathlib.Path(self.page.run("list_export", ask, id)["file"])
+        pictures = made.with_name(made.stem + "-pictures")
+        self.assertEqual((made.parent, len(list(pictures.iterdir()))), (self.project, 1))
+        made.unlink()
+        shutil.rmtree(pictures)
+        for link, target in ((made, elsewhere / "new.csv"), (pictures, elsewhere)):
+            with self.subTest(link.name):
+                link.symlink_to(target)
+                self.assertEqual(self.page.run("list_export", ask, id).get("code"), "invalid_arguments")
+                link.unlink()
+                self.assertEqual(([*elsewhere.iterdir()], made.exists()), ([], False))
+
+    def test_keys_stay_private(self):
+        """The key reaches the model server, and nothing else: not the page, the log, the agent's messages or another program."""
+        said = []
+        self.model.say = lambda messages: said.append(messages) or "Hello."
+        id = self.chat()
+        self.page.send("prompt", session=id, prompt=text("Hello"))
+        self.page.event("stop", id)
+        self.model.say = lambda messages: 401           # and this one repeats the key
+        self.page.send("prompt", session=id, prompt=text("Hello again"))
+        self.assertIn("Incorrect API key provided: Bearer (hidden)", self.page.event("error", id)["message"])
+        self.assertEqual(self.model.keys, {"Bearer " + KEY})
+        state = self.page.do("GET", "/api/state")
+        self.assertEqual(next(a for a in state["agents"] if a["id"] == "local")["api_key"], {"supported": True, "set": True})
+        self.assertNotIn(KEY, json.dumps([state, self.page.messages, said]))
+        holds = [p for p in (self.tmp / "data").rglob("*") if p.is_file() and p.name != "lock" and KEY.encode() in p.read_bytes()]        # Windows lets nobody read the lock
+        self.assertEqual([p.name for p in holds], ["keys.json"])
+        if os.name == "posix":
+            self.assertEqual(holds[0].stat().st_mode & 0o777, 0o600)
+        self.page.do("PUT", "/api/agents/local", {"base_url": None})        # without an address nobody gets it, instead of some other server
+        id = self.chat()
+        self.page.send("prompt", session=id, prompt=text("Hello"))
+        self.assertEqual(self.page.event("error", id)["message"], "Hardwire doesn't know the address of this server. Enter it in Settings.")
+
+    def test_openrouter(self):
+        """Everybody may read its list of models, but a wrong key shows at once all the same. Only models that can use tools are offered, the free ones first.
+        What a model has thought goes back to it unchanged, with the signature that comes last."""
+        self.app.agents.rows["openrouter"]["base_url"] = self.model.url         # in place of openrouter.ai
+        about = lambda id, made, *can: {"id": id, "name": id, "created": made, "context_length": 64000, "supported_parameters": can, "reasoning": {"supported_efforts": ["max", "high", "low"]}}
+        self.model.models = [about("paid", 4, "tools"), about("old:free", 1, "tools"), about("chatty:free", 5), about("new:free", 2, "tools")]
+        enter = lambda key: self.page.do("PUT", "/api/agents/openrouter", {"api_key": key})
+        self.assertIn("did not accept the API key: User not found", enter("sk-or-wrong")["error"])
+        self.assertEqual([[o["value"] for o in row["options"]] for row in enter(KEY)["config_options"]], [["new:free", "old:free", "paid"], ["default", "low", "high", "max"]])
+        thought, secret, heard = {"type": "reasoning.text", "index": 0}, {"type": "reasoning.encrypted", "index": 1, "data": "x9"}, []
+        self.model.thoughts = [[{**thought, "text": "A board "}], [{**thought, "text": "from Arduino.", "signature": "s1"}, secret]]
+        self.model.say = lambda messages: heard.append(messages) or ("It is a board." if results(messages) else [("find", {"query": "board:uno"})])
+        id = self.chat(agent="openrouter")
+        self.page.send("prompt", session=id, prompt=text("What is an Uno?"))
+        self.assertEqual(self.page.event("stop", id), {"stopReason": "end_turn"})
+        self.assertEqual([m["reasoning_details"] for m in heard[1] if m["role"] == "assistant"], [[{**thought, "text": "A board from Arduino.", "signature": "s1"}, secret]])
+
+    def test_a_crash(self):
+        """monitor says what a crash means and where it was. RA is where the function returns to, so the call is just before it."""
+        self.page.serial = (b"counting\r\nGuru Meditation Error: Core  0 panic'ed (Store access fault). Exception was unhandled.\r\n\r\nCore  0 register dump:\r\n"
+                            b"MEPC    : 0x42000122  RA      : 0x42000148  SP      : 0x3fc9a2e0  GP      : 0x3fc91c00  \r\n")
+        crash = self.page.run("monitor", {"seconds": 0.5}, self.chat("sim:uno"))["crash"]
+        self.assertEqual(crash, {"reason": "the processor stopped: Store access fault", "where": ["0x42000122", "0x42000146"]})
+
+    @unittest.skipIf(os.name == "nt", "needs a program that is a script")
+    def test_a_new_version(self):
+        """GitHub only says the number. The new version has to start here before it takes the place of this one, and not while a board is being written."""
+        uv, said, source = self.tmp / "uv", self.tmp / "said", "https://github.com/Keven-Crick/hardwire/archive/refs/tags/v9.0.0.tar.gz"
+        uv.write_text("#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%s'\necho 9.0.0\n" % said)          # whatever it is asked for, it starts version 9.0.0
+        uv.chmod(0o755)
+        self.enterContext(mock.patch.object(updates, "uv", lambda: str(uv)))
+
+        def refused(way="update"):
+            status, _, answer = self.page.ask("POST", "/api/" + way, {})
+            return status, json.loads(answer)["error"]["message"]
+        for self.newest, status, why in (("v9.0.0; touch pwned", 404, "no version number"), ("../../../x/y/archive/refs/tags/v9.0.0", 404, "no version number"), (None, 404, "no version number"),
+                                         ("v0.9.9", 409, "is the latest version"), ("v9.0.1", 409, "doesn't start on this computer, so nothing was changed")):
+            with self.subTest(self.newest):
+                self.assertEqual(refused()[0], status)
+                self.assertIn(why, refused()[1])
+        self.newest = "v9.0.0"
+        self.plugged = [{"vid": "303a", "pid": "8119", "product": "CoreS3", "serial": "S3", "place": "1-1", "ports": ["/dev/ttyNONE"], "disks": []}]
+        self.app.devices.look()
+        device = self.page.wait(lambda m: m["t"] == "devices" and m["devices"])["devices"][0]["id"]
+        begun, written = threading.Event(), threading.Event()
+
+        def flash(call):
+            call.last_step()
+            begun.set()
+            written.wait(20)
+        with mock.patch.dict(self.app.jobs.verbs, {"flash": flash}):
+            flashing = threading.Thread(target=self.page.run, args=("flash", {"device": device, "path": "a.bin"}))
+            flashing.start()
+            self.assertTrue(begun.wait(10))
+            self.assertEqual([refused(way) for way in ("update", "restart", "stop")], [(409, "flash is at work on M5Stack CoreS3 on /dev/ttyNONE and can't be stopped safely. Try again when it has finished.")] * 3)
+            written.set()
+            flashing.join(10)
+        self.assertFalse(self.app.leaving.is_set())
+        self.assertEqual(self.page.do("POST", "/api/update", {}), {"port": self.app.port})
+        self.assertTrue(self.app.leaving.wait(10))      # not before the answer is out
+        self.assertEqual(said.read_text().splitlines(), ["tool", "run", "--from", source, "hardwire", "--version"])
+        self.assertEqual(self.app.next, {"install": [str(uv), "tool", "install", "--offline", "--force", source]})
+
+    @unittest.skipIf(os.name == "nt", "there it has a window of its own")
+    def test_an_update_in_the_terminal(self):
+        """Nobody can start Hardwire before it is over. If the new version can't take the place of the old one, the command says so with its exit code."""
+        folder = self.tmp / "own"
+        folder.mkdir()
+        with (folder / "try").open("w") as out:
+            code = """import sys
+from hardwire import __main__, store, updates
+def try_out(version):
+    try:
+        store.lock(updates.pathlib.Path(sys.argv[1], "lock"))
+    except updates.Refused as e:
+        print(e.error["code"], flush=True)
+    return [sys.executable, "-c", "import fcntl, sys; f = open(sys.argv[1]); fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)", sys.argv[1] + "/lock"]
+updates.latest, updates.try_out = lambda: "9.0.0", try_out
+__main__.update(sys.argv[1])"""
+            ended = subprocess.run([sys.executable, "-c", code, str(folder)], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.PIPE, text=True)
+        self.assertEqual((ended.returncode, "BlockingIOError" in ended.stderr, (folder / "try").read_text()), (1, True, "Getting Hardwire 9.0.0 ...\nbusy\n"), ended.stderr)
+
+    @unittest.skipIf(os.name == "nt", "there the next one has a window of its own")
+    def test_it_starts_again(self):
+        """Restarted in the page, Hardwire stays in its terminal, moves to the port that the user has chosen, and lets the open page in, also after the next restart.
+        It doesn't go to a port that another program has. Stopped, it ends."""
+        with contextlib.closing(Store(self.tmp / "own")) as store:
+            store.put("settings", {"check_updates": False})
+        p = self.enterContext(subprocess.Popen([sys.executable, "-m", "hardwire", "--data", str(self.tmp / "own"), "--port", "0", "--no-open"], cwd=ROOT, stdout=subprocess.PIPE, text=True))
+        self.addCleanup(p.kill)
+        link = lambda: next(line for line in p.stdout if "token=" in line).split()[-1]
+        first = link()
+        at = types.SimpleNamespace(link=lambda: first, url=first.partition("/?")[0], port=urllib.parse.urlsplit(first).port)
+        page = Page(at)
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            port = free.getsockname()[1]
+        page.do("PUT", "/api/settings", {"port": port})
+        self.assertEqual(page.do("POST", "/api/restart", {}), {"port": port})
+        next(line for line in p.stdout if "Starting again" in line)
+        at.url, at.port = link().partition("/?")[0], port
+        self.assertEqual((at.url, page.do("GET", "/api/state")["settings"]["port"]), ("http://127.0.0.1:%d" % port, port))
+        self.assertEqual(page.ask("GET", "/api/state", Cookie=None)[0], 401)
+        page.cookie = page.ask("GET", "/")[1]["Set-Cookie"].split(";")[0]        # as a browser does. The old one has the old port in its name
+        with socket.create_server(("127.0.0.1", 0)) as other:
+            page.do("PUT", "/api/settings", {"port": other.getsockname()[1]})
+            self.assertEqual(page.ask("POST", "/api/restart", {})[0], 409)
+        page.do("PUT", "/api/settings", {"port": port})
+        self.assertEqual(page.do("POST", "/api/restart", {}), {"port": port})
+        link()
+        self.assertEqual(page.ask("GET", "/api/state")[0], 200)
+        page.do("POST", "/api/stop", {})
+        self.assertEqual(p.wait(30), 0)
+        page.read.close()
+        page.sock.close()
+
+    def test_boards(self):
+        self.assertGreater(len(boards.all()), 40)
+        for vid, pid, port, mode, chip, board in (
+                ("2341", "0043", True, "app", "atmega328p", "uno"), ("2341", "0042", True, "app", "atmega2560", "mega"), ("2341", "0036", True, "bootloader", "atmega32u4", "leonardo"),
+                ("2e8a", "0003", False, "bootloader", "rp2040", "rp2040"), ("2e8a", "000f", False, "bootloader", "rp2350", "rp2350"), ("2e8a", "000f", True, "app", "rp2350", "rp2350"),
+                ("303a", "8119", True, "app", "esp32-s3", "m5stack-cores3"), ("16c0", "0478", False, "bootloader", None, None), ("0483", "374b", True, "probe", None, None),
+                ("303a", "1001", True, "app", None, None), ("1a86", "7523", True, "app", None, None), ("ffff", "0001", True, "app", None, None)):
+            with self.subTest(usb=vid + ":" + pid, port=port):
+                says = boards.match(vid, pid, port)
+                self.assertEqual((says["mode"], says["chip"], says["board"]), (mode, chip, board))
+        self.assertIn("esp32-c6", boards.match("303a", "1001", True)["candidates"])
+        self.assertIn("cyd", boards.match("1a86", "7523", True)["candidates"])
+        # Cheap boards all have the same serial number. Each stays itself while others come and go, or the wrong one would be flashed
+        one, two = ({"vid": "10c4", "pid": "ea60", "product": "CP2102", "serial": "0001", "place": place, "ports": [place], "disks": []} for place in ("1-1", "1-2"))
+
+        def plug(*found):
+            self.plugged = found
+            self.app.devices.look()
+            return {row["port"]: row["id"] for row in self.app.devices.list()}
+        first, both = plug(one), plug(two, one)
+        self.assertEqual((len(set(both.values())), both["1-1"]), (2, first["1-1"]))
+        self.assertEqual((plug(two), plug(one, two)), ({"1-2": both["1-2"]}, both))
+        with self.assertRaises(Refused):
+            boards.find("esp32-s9")
+        own = {**json.loads((ROOT / "hardwire" / "boards" / "rp2040.json").read_text()), "id": "my-chip", "boards": [], "flash": [{"with": "sh -c"}]}
+        (self.tmp / "data" / "boards" / "my-chip.json").write_text(json.dumps(own))
+        with self.assertRaisesRegex(Refused, "flash.0.with is not one of the accepted values"):      # a board file can't bring its own commands
+            boards.read(self.tmp / "data" / "boards" / "my-chip.json")
+
+    def test_wrong_images(self):
+        """An image that is damaged, changed, too big or for another chip never reaches a board."""
+        good, uf2, id = (FIRMWARE / "uno-bench.hex").read_bytes(), (FIRMWARE / "pico-bench.uf2").read_bytes(), self.chat("sim:uno")
+        esp = lambda chip: b"\xe9\x01\x02\x20" + bytes(8) + struct.pack("<H", chip) + bytes(1010)
+        qemu = next(b for b in boards.all().values() if (b.get("sim") or {}).get("runner") == "qemu" and b["flash"][0].get("address") == "0x0")       # it can't take everything that the page can
+        there = "sim:" + qemu["id"]
+        uno, pico, mega = linked("uno-bench.hex", AVR), linked("pico-bench.uf2", ARM), b"\4\0\0\0\x2d\0\0\0\1\0\0\0AVR\0" + bytes(32) + b"\0atmega2560\0"          # what avr-gcc notes about the chip
+        for name, data, device, code, why in (
+                ("cut.hex", good[:-20], "sim:uno", "wrong_image", "cut off|damaged"), ("bad.hex", good.replace(b"0C94", b"0C95", 1), "sim:uno", "wrong_image", "Line 1 of the .hex file is damaged"),
+                ("mega.hex", b":020000040001F9\n:0400000001020304F2\n:00000001FF\n", "sim:uno", "wrong_image", "more flash"), ("pico.uf2", uf2, "sim:uno", "wrong_image", "takes .hex files"),
+                ("rp2350.uf2", uf2.replace(struct.pack("<I", 0xE48BFF56), struct.pack("<I", 0xE48BFF59)), "sim:pico", "wrong_image", "another chip"), ("cut.uf2", uf2[:-1], "sim:pico", "wrong_image", "cut off"),
+                ("c3.bin", esp(5), "sim:esp32-s3", "wrong_image", "another chip than the esp32-s3"), ("text.bin", b"hello" * 999, "sim:esp32-s3", "wrong_image", "not an image"),
+                ("short.bin", b"\xe9", "sim:esp32-s3", "wrong_image", "not an image"), ("large.bin", b"\xe9\x01\x02\x50" + esp(qemu["image"]["esp_chip_id"])[4:], there, "wrong_image", "with 32 MB"), ("photo.png", b"x", "sim:uno", "wrong_image", "not a .bin"),
+                ("cut.elf", uno[:-1], "sim:uno", "wrong_image", "cut off"), ("pc.elf", uno[:4] + b"\2" + uno[5:], "sim:uno", "wrong_image", "64-bit"), ("uno.elf", uno, "sim:pico", "wrong_image", "for an AVR processor"),
+                ("mega.elf", uno + mega, "sim:uno", "wrong_image", "for the atmega2560"), ("pico2.elf", linked("pico2-bench.uf2", ARM), "sim:pico", "wrong_image", "for the rp2350"), ("sum.elf", pico[:300] + b"\1" + pico[301:], "sim:pico", "wrong_image", "checksum"),
+                ("stm32.elf", elf(ARM, (0x08000000, 0x08000000, b"code")), "sim:pico", "wrong_image", "begins at the address 0x08000000"), ("far.elf", elf(AVR, (0, 0, b"code"), (0x700000, 0x700000, b"far away")), "sim:uno", "wrong_image", "ends at 0x00008000"),
+                ("twice.elf", elf(AVR, (0, 0, b"code"), (3, 3, b"code")), "sim:uno", "wrong_image", "same address"), ("app.elf", elf(RISCV, (0x42000020, 0x42000020, b"code")), "sim:esp32-c3", "wrong_image", "table of partitions")):
+            with self.subTest(name=name):
+                (self.project / name).write_bytes(data)
+                error = self.page.run("flash", {"device": device, "path": name}, id)
+                self.assertEqual(error.get("code"), code, error)
+                self.assertRegex(error["message"], why)
+        (self.project / "settings.bin").write_bytes(b"\x02" + b"\xff" * 4095)
+        self.assertRegex(self.page.run("flash", {"device": there, "path": "settings.bin", "offset": "0x9000"}, id)["message"], "starts with an empty flash")
+        (self.project / "good.hex").write_bytes(good)
+        artifact = self.page.run("flash", {"path": "good.hex"}, id)["artifact"]
+        self.assertEqual(self.page.loaded, good)
+        self.page.loaded = None
+        self.assertEqual(self.page.run("flash", {"device": "sim:pico", "artifact": artifact["id"]}, id)["code"], "wrong_image")
+        (self.tmp / "data" / "artifacts" / artifact["id"]).write_bytes(good + b"\n")
+        self.assertEqual(self.page.run("flash", {"artifact": artifact["id"]}, id)["code"], "damaged")
+        self.assertIsNone(self.page.loaded)
+
+    def test_an_elf_file(self):
+        """The .elf file of a program becomes the very image that ships, for each kind of processor, and stays with it to explain a crash. Nothing goes where a boot loader is."""
+        plain, id = lambda data: adapters.hex_ranges(data) if data[:1] == b":" else data, self.chat("sim:uno")
+        for board, name, machine in (("pico", "pico-bench.uf2", ARM), ("pico2", "pico2-bench.uf2", ARM), ("esp32-c3", "esp32-c3-face.bin", RISCV), ("esp32-s3", "esp32-s3-face.bin", XTENSA), ("uno", "uno-bench.hex", AVR)):
+            with self.subTest(board=board):
+                file, ships = linked(name, machine), (FIRMWARE / name).read_bytes()
+                artifact = json.loads(self.page.ask("POST", "/api/artifacts?name=demo.elf&board=" + board, file)[2])
+                self.assertEqual(artifact.get("name"), "demo" + name[-4:], artifact)        # the page goes by the ending
+                self.assertEqual(plain(self.page.ask("GET", artifact["url"])[2]), plain(ships))
+                self.assertEqual(self.app.store.elf(artifact["id"]).read_bytes(), file)
+        (self.project / "demo").write_bytes(file)   # Rust gives them no ending
+        self.assertEqual(self.page.run("flash", {"path": "demo"}, id)["artifact"]["name"], "demo.hex")
+        self.assertEqual(plain(self.page.loaded), plain(ships))
+        code, values = bytes(range(256)) * 20, b"first values"
+        parts = lambda at: [(at, at, code), (at + len(code), 0x20000000, values)]
+        for board, file, offset in (("samd21", elf(ARM, *parts(0x2000), page=0x10000), "0x2000"), ("ra4m1", elf(ARM, *parts(0x4000), (0x01010018, 0x01010018, b"the ID of the chip")), "0x4000"),
+                                    ("ch32v003", elf(RISCV, *parts(0)), "0x08000000")):         # this one has its flash at both addresses
+            with self.subTest(board=board):
+                self.assertEqual(adapters.from_elf(file, boards.get(board)), (code + values, "bin", offset))
+        for at in (0x4000, 0x08004000):             # and this one has a boot loader that takes a .uf2 for the lower one
+            image = adapters.from_elf(elf(RISCV, *parts(at)), boards.get("xiao-ch32x035"))[0]
+            self.assertEqual((adapters.uf2_families(image), struct.unpack_from("<I", image, 12)[0], image[32:288]), ({0x699B62EC}, 0x4000, code[:256]))
+        image = adapters.from_elf(elf(RISCV, (0x10000000, 0x10000000, bytes.fromhex("d3deffff42010111")), (0x10003010, 0x20000000, values)), boards.get("pico2"))[0]
+        self.assertEqual((adapters.uf2_families(image), len(image) // 512), ({0xE48BFF5A}, 17))         # for its RISC-V processors. Its boot ROM wants whole sectors, up to the last page
+
+    @unittest.skipIf(os.name == "nt", "needs a program that is a script")
+    def test_a_copy_goes_back(self):
+        """What was on a board can be put back exactly, all of it or a part, also if the board has more flash than its file says."""
+        bin, chip = self.tmp / "bin", self.tmp / "chip"                 # chip: the flash memory of the board
+        bin.mkdir()
+        (bin / "esptool").write_text("""#!%s
+import pathlib, sys
+chip, args = pathlib.Path(%r), sys.argv[1:]
+if args == ["version"]:
+    sys.exit(print("5.7.0"))
+while args[0].startswith("--"):
+    del args[:2]
+data = bytearray(chip.read_bytes())
+if args[0] == "read-flash":
+    at = int(args[1], 16)
+    pathlib.Path(args[3]).write_bytes(data[at:len(data) if args[2] == "ALL" else at + int(args[2])])
+elif args[0] == "flash-id":
+    print("Chip type:          ESP32-S3 (QFN56) (revision v0.2)")
+elif args[0] == "erase-flash":
+    data = bytes([255]) * len(data)
+elif args[0] == "write-flash":
+    for at, file in zip(args[1::2], args[2::2]):
+        part = pathlib.Path(file).read_bytes()
+        data[int(at, 16):int(at, 16) + len(part)] = part
+chip.write_bytes(data)
+""" % (sys.executable, str(chip)))
+        (bin / "esptool").chmod(0o755)
+        self.enterContext(mock.patch.dict(os.environ, {"PATH": "%s:%s" % (bin, os.environ["PATH"])}))
+        self.enterContext(mock.patch.object(self.app.devices, "open", lambda device: mock.Mock()))         # its serial port
+        self.app.devices.tools(again=True)
+        self.plugged = [{"vid": "303a", "pid": "1001", "product": "USB JTAG/serial debug unit", "serial": "S3", "place": "1-1", "ports": ["/dev/ttyNONE"], "disks": []}]
+        self.app.devices.look()
+        device = self.page.wait(lambda m: m["t"] == "devices" and m["devices"])["devices"][0]["id"]
+        id, program = self.chat(device), lambda size: b"\xe9\x01\x02\x20" + bytes(8) + struct.pack("<H", 9) + bytes(2) + b"P" * size
+        before = bytearray(b"\xff" * (8 << 20))
+        for at, what in ((0, program(9000)), (0x9000, b"settings"), (5 << 20, b"files")):       # the board file says 4 MB
+            before[at:at + len(what)] = what
+        chip.write_bytes(before)
+        unsure = self.page.run("dump", {"path": "all.bin"}, id)         # five chips have this USB id, and the error says how to find out
+        self.assertEqual((unsure["code"], self.page.run(unsure["fix"]["name"], unsure["fix"]["arguments"], id)["device"]["board"]), ("which_board", "esp32-s3"))
+        for chosen, board in (("xiao-esp32-c3", "esp32-s3"), ("waveshare-s3-amoled-1-8", "waveshare-s3-amoled-1-8")):       # what somebody chose stays, if the chip fits
+            self.page.run("probe", {"device": device, "board": chosen}, id)
+            self.assertEqual(self.page.run("probe", {"device": device}, id)["device"]["board"], board)
+        self.assertEqual(self.page.run("dump", {"path": "all.bin"}, id)["sha256"], hashlib.sha256(before).hexdigest())
+        self.assertEqual(self.page.run("dump", {"path": "part.bin", "offset": "0x9000", "size": 4096}, id)["size"], 4096)
+        (self.project / "new.bin").write_bytes(program(70000))
+        self.page.run("flash", {"path": "new.bin"}, id)
+        self.assertNotEqual(chip.read_bytes(), before)
+        self.page.run("erase", {"device": device}, id)
+        self.assertEqual(self.page.run("flash", {"path": "all.bin"}, id).get("with"), "esptool")
+        self.assertEqual(chip.read_bytes(), before)
+        chip.write_bytes(before[:0x9000] + b"\xff" * 4096 + before[0xA000:])
+        self.assertEqual(self.page.run("flash", {"path": "part.bin", "offset": "0x9000"}, id).get("with"), "esptool")
+        self.assertEqual(chip.read_bytes(), before)
+        self.assertEqual(self.page.run("flash", {"path": "part.bin"}, id)["code"], "wrong_image")      # at the start only a program makes sense
+        for said, board in (("ESP32-D0WD-V3 (revision v3.1)", "esp32"), ("ESP32-U4WDH (revision v3.0)", "esp32"), ("ESP32-PICO-D4 (revision v1.1)", "esp32"), ("ESP8684H (QFN24) (revision v1.2)", "esp32-c2"),
+                            ("ESP32-C6FH4 (QFN32) (revision v0.2)", "esp32-c6"), ("ESP32-P4 (revision v1.3)", "esp32-p4-v1"), ("ESP32-P4 (revision v3.1)", "esp32-p4")):
+            with self.subTest(said=said), mock.patch.object(adapters, "run", return_value=["Chip type:          " + said]):
+                self.assertEqual(self.page.run("probe", {"device": device}, id)["device"]["board"], board)
+
+    @unittest.skipIf(os.name == "nt", "needs a program that is a script")
+    def test_from_source_to_board(self):
+        """A project folder can be flashed at once, and what the compiler says comes back. Stopped while it still compiles, nothing gets on the board."""
+        bin, sketch = self.tmp / "bin", self.project / "blink" / "blink.ino"
+        bin.mkdir()
+        sketch.parent.mkdir()
+        (bin / "arduino-cli").write_text("""#!%s
+import pathlib, shutil, sys, time
+args, out = sys.argv[1:], pathlib.Path(sys.argv[sys.argv.index("--output-dir") + 1] if "--output-dir" in sys.argv else ".")
+if args == ["version"]:
+    sys.exit(print("arduino-cli  Version: 9.9.9"))
+code = pathlib.Path(args[-1], "blink.ino").read_text()
+if "slow" in code:
+    print("compiling", flush=True)
+    time.sleep(60)
+if "broken" in code:
+    sys.exit("blink.ino:1:1: error: 'broken' was not declared in this scope")
+out.mkdir(parents=True, exist_ok=True)
+shutil.copy(%r, out / "blink.ino.hex")
+(out / "blink.ino.elf").touch()
+print("Sketch uses 14774 bytes (45%%) of program storage space.")
+""" % (sys.executable, str(FIRMWARE / "uno-bench.hex")))
+        (bin / "arduino-cli").chmod(0o755)
+        self.enterContext(mock.patch.dict(os.environ, {"PATH": "%s:%s" % (bin, os.environ["PATH"])}))
+        self.app.devices.tools(again=True)
+        id = self.chat("sim:uno")
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "elsewhere.ino").touch()
+        (self.project / "link").symlink_to(elsewhere)
+        for path in ("blink", "blink/blink.ino", "."):         # . has only this project in it. The other one is not in the folder of the chat
+            self.page.loaded = None
+            sketch.write_text("void setup() {}")
+            done = self.page.run("flash", {"path": path}, id)
+            self.assertEqual((done["artifact"]["name"], done["memory"]), ("blink-uno.hex", ["Sketch uses 14774 bytes (45%) of program storage space."]))
+            self.assertEqual(self.page.loaded, (FIRMWARE / "uno-bench.hex").read_bytes())
+        real, pins = (row["build"]["arduino"]["fqbn"] for row in (boards.get("xiao-esp32-c5"), boards.get("xiao-esp32-c5")["sim"]))
+        self.assertNotEqual(real, pins)                 # QEMU has no USB port, so there Serial goes to the pins
+        for target, args, fqbn in (("sim:xiao-esp32-c5", {}, pins), ("sim:xiao-esp32-c5", {"board": "xiao-esp32-c5"}, pins), ("sim:uno", {"board": "xiao-esp32-c5"}, real)):
+            with self.subTest(target=target, args=args), mock.patch.object(adapters, "build", return_value=({"id": "0"}, [])) as build:
+                self.page.run("build", {"path": "blink", **args}, self.chat(target))
+                self.assertEqual(build.call_args[0][2]["build"]["arduino"]["fqbn"], fqbn)
+        (self.project / "other").mkdir()
+        (self.project / "other" / "platformio.ini").touch()
+        self.assertEqual(self.page.run("build", {"path": "."}, id)["problems"][0]["accepted"], ["blink", "other"])
+        self.page.loaded = None
+        sketch.write_text("broken")
+        failed = self.page.run("flash", {"path": "blink"}, id)
+        self.assertEqual((failed["code"], failed["message"]), ("build_failed", "blink.ino:1:1: error: 'broken' was not declared in this scope"))
+        sketch.write_text("slow")
+        flashing = threading.Thread(target=self.page.do, args=("POST", "/api/run", {"name": "flash", "arguments": {"path": "blink"}, "session": id}))
+        flashing.start()
+        job = self.page.wait(lambda m: m["t"] == "job" and m["job"]["line"] == "compiling")["job"]
+        self.assertEqual(self.page.do("POST", "/api/jobs/%s/cancel" % job["id"], {})["state"], "cancelled")
+        flashing.join(10)
+        self.assertIsNone(self.page.loaded)
+        sketch.write_text("void setup() {}")
+        image, late = self.app.store.image, []
+
+        def writes(artifact):                           # from here on, because half a flash is worse than a late stop
+            late.extend([] if late else self.page.ask("POST", "/api/jobs/%s/cancel" % self.app.jobs.running()[0]["id"], {}))
+            return image(artifact)
+        with mock.patch.object(self.app.store, "image", writes):
+            self.assertEqual(self.page.run("flash", {"path": "blink"}, id)["artifact"]["name"], "blink-uno.hex")
+        self.assertEqual((late[0], json.loads(late[2])["error"]["code"]), (409, "not_possible"))
+        self.assertIsNotNone(self.page.loaded)
+
+    @unittest.skipIf(os.name == "nt", "needs a serial port without a board")
+    def test_a_pico_that_runs(self):
+        """A Pico with a program on it can be flashed without anybody touching it. At 1200 baud it leaves at once and comes back as a drive."""
+        import fcntl
+        import termios
+        drive, image = self.tmp / "drive", (FIRMWARE / "pico-bench.uf2").read_bytes()
+        drive.mkdir()
+        (self.project / "new.uf2").write_bytes(image)
+        ends = os.openpty()                             # a port without control lines: using them fails, as with a board that has just left
+        for end in ends:
+            self.addCleanup(os.close, end)
+        pico = {"vid": "2e8a", "product": "Pico", "serial": "E6", "place": "1-1"}
+        runs, waits = {**pico, "pid": "000a", "ports": [os.ttyname(ends[1])], "disks": []}, {**pico, "pid": "0003", "ports": [], "disks": ["/dev/none"]}
+
+        def board():
+            for hears, becomes in ((lambda: termios.tcgetattr(ends[1])[4] == termios.B1200, waits), (lambda: any(f.stat().st_size == len(image) for f in drive.iterdir()), runs)):
+                while not hears():
+                    time.sleep(0.01)
+                self.plugged = [becomes]
+        self.enterContext(mock.patch.object(probe, "mounted", lambda disks: str(drive) if disks else None))
+        self.plugged = [runs]
+        self.app.devices.look()
+        device = self.page.wait(lambda m: m["t"] == "devices" and m["devices"])["devices"][0]["id"]
+        id = self.chat(device)
+        fcntl.flock(ends[1], fcntl.LOCK_EX)
+        self.assertIn("Another program is using it", self.page.run("flash", {"path": "new.uf2"}, id)["message"])
+        fcntl.flock(ends[1], fcntl.LOCK_UN)
+        threading.Thread(target=board, daemon=True).start()
+        done = self.page.run("flash", {"path": "new.uf2"}, id)
+        self.assertEqual((done.get("with"), done.get("note")), ("uf2", None), done)
+        self.assertEqual([f.read_bytes() for f in drive.iterdir()], [image])
+
+    @unittest.skipIf(os.name == "nt", "needs programs that are shell scripts")
+    def test_what_lasts_asks_first(self):
+        """Burned fuses and an erased board can't be undone, so nothing happens unless the user says yes. Whatever stands in the arguments, no shell
+        reads it."""
+        tools, said = self.tmp / "bin; touch pwned", self.tmp / "said"
+        tools.mkdir()
+        said.touch()
+        for name in ("esptool", "espefuse"):
+            (tools / name).write_text("#!/bin/sh\nif [ \"$1\" = version ]; then echo 5.3.1; else printf '%%s\\n' \"$@\" >> '%s'; fi\n" % said)
+            (tools / name).chmod(0o755)
+        self.enterContext(mock.patch.dict(os.environ, {"PATH": "%s:%s" % (tools, os.environ["PATH"])}))
+        self.app.devices.tools(again=True)
+        self.plugged = [{"vid": "303a", "pid": "8119", "product": "CoreS3", "serial": "SECRET-SERIAL", "place": "1-1", "ports": ["/dev/ttyNONE"], "disks": []}]
+        self.app.devices.look()
+        device = self.page.wait(lambda m: m["t"] == "devices" and m["devices"])["devices"][0]
+        self.assertEqual((device["board"], device["confidence"]), ("m5stack-cores3", "exact"))
+        self.assertNotIn("SECRET", json.dumps(self.page.messages))
+        id = self.chat(device["id"])
+        burn, erase = {"name": "fuses", "arguments": {"burn": {"DIS_USB_JTAG": "1"}}}, {"name": "erase", "arguments": {"device": device["id"]}}
+
+        def ask(call, option, meanwhile=lambda: None):
+            """The agent calls, the user answers -> the code of the error, if there is one"""
+            box, before = [], said.read_text()
+            asking = threading.Thread(target=lambda: box.append(self.tool(id, "run", call)))
+            asking.start()
+            question = self.page.event("permission", id)
+            self.assertRegex(json.dumps(question), "never be undone|can't be undone")
+            self.assertEqual(said.read_text(), before)
+            meanwhile()
+            self.page.send("permission", session=id, id=question["id"], optionId=option)
+            asking.join(30)
+            return box[0][1]["error"]["code"] if box[0][0] else None
+
+        def exchange():
+            self.plugged = [{**self.plugged[0], "serial": "ANOTHER"}]
+        self.assertEqual([ask(call, option) for call in (burn, erase) for option in ("no", None)], ["declined"] * 4)
+        self.assertEqual((ask(burn, "yes"), said.read_text().split()), (None, ["--chip", "esp32s3", "--port", "/dev/ttyNONE", "--do-not-confirm", "burn-efuse", "DIS_USB_JTAG", "1"]))
+        self.assertEqual((ask(erase, "yes"), said.read_text().split()[-1]), (None, "erase-flash"))
+        before = said.read_text()
+        self.assertEqual((ask(burn, "yes", exchange), said.read_text()), ("changed", before))        # another board on the same port, while the question is open
+        self.assertEqual(self.page.ask("POST", "/api/run", {"name": "fuses", "arguments": {"burn": {"A; touch pwned": "1"}}, "session": id})[0], 400)
+
+    def test_an_stl_that_can_be_printed(self):
+        """Hardwire says of any .stl whether its surface is closed, and what hangs in the air."""
+        id, ends = self.chat(), [(x, y, z) for x in (0, 20) for y in (0, 10) for z in (0, 5)]
+        sides = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+        faces = [t for a, b, c, d in sides for t in ((a, b, c), (a, c, d))]
+        plate = [(x - 3, y, z / 5 + 9) for x, y, z in ends]                      # wider than the box, and above it
+
+        def look(name, *bodies):
+            parts = [struct.pack("<12fH", 0, 0, 0, *(v for i in face for v in corners[i]), 0) for corners, body in bodies for face in body]
+            (self.project / name).write_bytes(bytes(80) + struct.pack("<I", len(parts)) + b"".join(parts))
+            return self.page.run("script", {"name": "print3d-enclosure/stl.py", "args": [name]}, id)["lines"][1:]
+        self.assertEqual(look("box.stl", (ends, faces)), ["12 triangles, 20.00 x 10.00 x 5.00 mm, from (0.00, 0.00, 0.00)", "Closed. 1.00 cm3 of plastic if it is printed solid."])
+        self.assertEqual(look("flat.stl", (ends, [*faces, (0, 0, 1)]))[1:], ["Closed. 1.00 cm3 of plastic if it is printed solid.", "Triangles without area: 1. A slicer leaves them out, so they do no harm."])
+        self.assertIn("NOT CLOSED: 3 edges", look("open.stl", (ends, faces[1:]))[1])
+        self.assertIn("INSIDE OUT", look("turned.stl", (ends, [face[::-1] for face in faces]))[1])
+        self.assertIn("NOT ONE BODY: 18 edges", look("twice.stl", (ends, faces), (ends, faces))[1])
+        self.assertIn("200 mm2 hang out by more than 45 degrees, the lowest at z = 9.00", look("plate.stl", (ends, faces), (plate, faces))[2])
+
+    def test_scripts_stay_in_the_folder(self):
+        """The script of a skill writes only into the folder of the chat. Of an attached file it gets a copy."""
+        id = self.chat()
+        (self.project / "tiny.svd").write_text("<device><name>T</name><peripherals><peripheral><name>A</name><baseAddress>0x0</baseAddress><registers><register>"
+                                               "<name>R</name><addressOffset>0x0</addressOffset></register></registers></peripheral></peripherals></device>")
+        make = lambda *out: self.page.run("script", {"name": "bare-metal/svd2regs.py", "args": ["tiny.svd", "--chip", "tiny", "--source", "test", *out]}, id)
+        make("--out=fine.json")
+        made = (self.project / "fine.json").read_bytes()
+        kept = self.app.media.find(self.app.media.add(made, "kept.json")["id"])["path"]
+        for out in (["--out=" + str(self.tmp / "pwned=1.json")], ["--out=.."], ["--out", "../pwned"], ["--out=%s/pwned" % kept.parent], ["@pwned"], ["-o../pwned"]):
+            with self.subTest(out=out):
+                self.assertEqual(make(*out)["code"], "invalid_arguments")
+        self.assertIn("lines", make("--source", "another", "--out=" + str(kept)))
+        self.assertEqual(kept.read_bytes(), made)
+        self.assertEqual(self.page.run("script", {"name": "bare-metal/elf.py", "args": ["$(touch pwned)", "; touch pwned"]}, id)["code"], "script_failed")
+        self.assertEqual([p for top in (self.tmp, pathlib.Path.cwd()) for p in top.rglob("pwned*")], [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

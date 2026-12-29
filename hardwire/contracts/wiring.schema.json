@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "hardwire-wiring/1",
+  "title": "Hardwire wiring plan",
+  "description": "What is wired to what: the file wiring.json in a project folder, next to the code. The 3D view, the build guide, the virtual board and the agent all read this one file. The part types, with their pins and settings, are in hardwire/static/parts.json. Hardwire passes the plan on with every setting filled in and every pin under its own name, so whoever reads it has nothing left to guess.",
+  "type": "object",
+  "required": ["schema", "parts", "wires"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "hardwire-wiring/1"},
+    "title": {"$ref": "#/$defs/line", "description": "what is being built, such as Desk weather station"},
+    "parts": {"type": "array", "maxItems": 80, "items": {"$ref": "#/$defs/part"}, "description": "in the order in which they are put in"},
+    "wires": {"type": "array", "maxItems": 500, "items": {"$ref": "#/$defs/wire"}, "description": "in the order in which they are plugged in"},
+    "enclosure": {
+      "type": "object", "additionalProperties": false,
+      "description": "What is special about the printed case. It fits itself around the parts, so it needs none of this. The page shows it and saves its .stl files. With base and parts it shows a case that you made yourself.",
+      "properties": {
+        "wall": {"type": "number", "minimum": 1.6, "maximum": 6, "description": "thickness of its walls in mm. Default 2.4. If the user has entered a nozzle under My Bench in the settings, it is rounded up to whole lines of that"},
+        "room": {"type": "number", "minimum": 0.1, "maximum": 2, "description": "mm of air around each part. Default 0.4, or up to 0.6 for the nozzle and the filament that the user has entered"},
+        "space": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number", "minimum": 1, "maximum": 200}, "description": "width, depth and height in mm of a place to keep free on its floor, such as for a battery"},
+        "screws": {"enum": ["M3", "M2.5", "M2"], "description": "the four countersunk screws that close it, from below. Default M3"},
+        "inserts": {"type": "boolean", "description": "do they go into heat-set inserts, or straight into the plastic? Default true"},
+        "ring": {"type": "boolean", "description": "an eye for a key ring. Default: true if the title says keychain"},
+
+        "base": {"type": "string", "maxLength": 200, "pattern": "\\.stl$", "description": "a case of your own in place of that one: the .stl file of its lower half in the project folder, in mm. The page draws it around its own models of the parts. Say in parts where they lie. The fields above don't change it"},
+        "lid": {"type": "string", "maxLength": 200, "pattern": "\\.stl$", "description": "the .stl file of its lid: as it is printed, with its outside on the bed, or where it sits on base when the case is closed"},
+        "high": {"type": "number", "minimum": 1, "maximum": 500, "description": "height of your closed case in mm. A lid as it is printed is then turned over, left to right, and put on. Without high it lies beside base"},
+        "parts": {
+          "type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/id"},
+          "additionalProperties": {"type": "array", "minItems": 3, "maxItems": 4, "items": {"type": "number", "minimum": -500, "maximum": 500}},
+          "description": "where each part lies in your case, such as {\"mcu\": [0, 0, 3.6]}: x, y and z of the middle of its underside, as in base, where x goes right, y away from you and z up. Its far edge is the one with y 0 in its mm. A fourth number turns it clockwise: 90, 180 or 270. Only these parts are shown"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$"},
+    "line": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[^\\x00-\\x1f]+$"},
+    "pin": {"type": "string", "pattern": "^[A-Za-z0-9_+-][A-Za-z0-9_+./-]{0,15}$"},
+    "end": {
+      "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}:[A-Za-z0-9_+-][A-Za-z0-9_+./-]{0,15}$",
+      "description": "part:pin, such as mcu:GPIO8 or oled:SDA. Pins that share the name before the dot are one pin inside the part: mcu:GND is any free ground pin, mcu:GND.2 the second one."
+    },
+    "wire": {
+      "type": "object", "required": ["from", "to"], "additionalProperties": false,
+      "description": "One jumper wire. Its id is <from>-<to>, such as mcu:GPIO8-oled:SDA.",
+      "properties": {
+        "from": {"$ref": "#/$defs/end"},
+        "to": {"$ref": "#/$defs/end"},
+        "color": {"enum": ["black", "brown", "red", "orange", "yellow", "green", "blue", "purple", "gray", "white"], "description": "of the real wire. Default: by what it carries"},
+        "note": {"$ref": "#/$defs/line"}
+      }
+    },
+    "part": {
+      "type": "object", "required": ["id", "type"], "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id", "description": "short, such as mcu, oled or red_led"},
+        "type": {"type": "string", "minLength": 1, "maxLength": 40, "description": "a type from parts.json. module, chip (with two rows of legs) and board are for anything that isn't there; they need name and pins"},
+        "name": {"$ref": "#/$defs/line", "description": "what people call it. Default: the name of the type"},
+        "note": {"$ref": "#/$defs/line", "description": "shown in the build guide"},
+        "item": {"type": "integer", "minimum": 1, "description": "id of this part in the user's own hardware, from inventory_search"},
+
+        "size": {"type": "string", "maxLength": 20, "description": "such as 128x64"},
+        "color": {"type": "string", "maxLength": 20},
+        "address": {"type": "string", "pattern": "^0x[0-9A-F]{2}$", "description": "I2C address"},
+        "count": {"type": "integer", "minimum": 1, "maximum": 1024, "description": "number of pixels"},
+        "value": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?[a-zA-Z]{0,2}$", "description": "of a resistor or capacitor: 220, 4.7k, 100uF"},
+        "common": {"enum": ["cathode", "anode"], "description": "what the LEDs in it share"},
+        "active": {"enum": ["low", "high"], "description": "the level that switches it on"},
+        "volts": {"type": "number", "minimum": 1, "maximum": 60, "description": "of a power supply"},
+
+        "on": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}(:[0-9]{1,2}[tb]\\.[a-j])?$", "description": "plugged into a breadboard. Its id alone, such as bb: Hardwire finds a free place and writes it down. Or the hole of the first pin, such as bb:3t.a"},
+        "at": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": -2000, "maximum": 2000}, "description": "middle of the part on the desk in mm: right, towards you. Default: Hardwire finds a place"},
+        "turn": {"enum": [0, 90, 180, 270], "description": "degrees clockwise"},
+        "model": {"type": "string", "maxLength": 200, "pattern": "\\.(glb|gltf)$", "description": "your own 3D model, a file in the project folder, in metres as glTF wants"},
+
+        "pins": {"type": "array", "minItems": 1, "maxItems": 120, "items": {"$ref": "#/$defs/own_pin"}, "description": "module, chip and board only: name and role of each pin, in the order on the part, such as [\"VCC power\", \"TRIG in\", \"ECHO out\", \"GND ground\"]. A name can occur more than once. A board has the first half on its left and the rest on its right, both from the top. A chip is counted around as in its datasheet: down its left side, then up its right side"},
+        "takes": {"$ref": "#/$defs/range", "description": "module, chip and board only: lowest and highest voltage of its power pin"},
+        "gives": {"type": "object", "propertyNames": {"$ref": "#/$defs/pin"}, "additionalProperties": {"type": "number", "minimum": 0.5, "maximum": 60}, "description": "module, chip and board only: volts of each supply pin, such as {\"5V\": 5}"},
+        "logic": {"type": "number", "minimum": 0.8, "maximum": 24, "description": "module, chip and board only: voltage of a high signal. Default: that of its power pin"},
+        "max": {"type": "number", "minimum": 0.8, "maximum": 60, "description": "module, chip and board only: the most volts a signal pin can take. Default: logic + 0.3, if logic is given"},
+        "pullups": {"type": "array", "items": {"$ref": "#/$defs/pin"}, "description": "module, chip and board only: pins that it pulls up to its supply. Most I2C modules do that with SDA and SCL"},
+        "mm": {"$ref": "#/$defs/range", "description": "module, chip and board only: width and depth"}
+      }
+    },
+    "range": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 500}},
+    "own_pin": {
+      "type": "string", "pattern": "^[A-Za-z0-9_+-][A-Za-z0-9_+./-]{0,15} (ground|power|supply|io|i2c-sda|i2c-scl|spi-sck|spi-mosi|spi-miso|spi-cs|uart-tx|uart-rx|i2s-sck|i2s-ws|in|out|analog|anode|cathode|contact|none)$",
+      "description": "Name and role. The role says what a pin is for. power takes power, supply gives it. io is a pin of a board that a program controls. in and out are digital, seen from the part; so are uart-tx, which the part sends on, and uart-rx. i2s-sck and i2s-ws are the two clocks of digital sound, which several parts may share; its data is in or out. analog is a voltage that the part gives. contact is one side of a switch, resistor or socket. none has no function."
+    }
+  }
+}

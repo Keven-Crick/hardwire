@@ -1,0 +1,36 @@
+{
+  "schema": "hardwire-board/1", "id": "stm32f411", "name": "STM32F411", "aliases": ["stm32f411ce", "stm32f411re"],
+  "vendor": "STMicroelectronics", "arch": "arm", "cpu": "1 Cortex-M4 core at 100 MHz", "flash_kb": 512, "ram_kb": 128,
+  "usb": [{"id": "0483:df11", "is": "bootloader"}],
+  "image": {"format": "bin", "offset": "0x08000000"},
+  "build": {
+    "arduino": {"fqbn": "STMicroelectronics:stm32:GenF4:pnum=BLACKPILL_F411CE", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"},
+    "platformio": {"platform": "ststm32", "board": "blackpill_f411ce"}
+  },
+  "flash": [{"with": "dfu-util", "address": "0x08000000"}, {"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32F411CE"}],
+  "debug": {"openocd": ["interface/stlink.cfg", "target/stm32f4x.cfg"]},
+  "pins": {"I2C SDA": "PB7", "I2C SCL": "PB6", "SPI MOSI": "PA7", "SPI MISO": "PA6", "SPI SCK": "PA5", "SPI CS": "PA4", "SWDIO": "PA13", "SWCLK": "PA14"},
+  "facts": ["3.3 V logic. PA0 and PB5 never take 5 V. The other pins do, as long as they are not used as analog inputs."],
+  "traps": ["To flash over USB, start the chip with BOOT0 high. It then shows up as a DFU device."],
+  "sources": ["https://www.st.com/resource/en/datasheet/stm32f411ce.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
+  "boards": [
+    {
+      "id": "blackpill", "name": "Black Pill (STM32F411CE)", "aliases": ["black pill", "weact blackpill"], "usb": [{"id": "0483:3748", "is": "probe"}],
+      "pins": {"LED": "PC13", "button": "PA0", "serial TX": "PA9", "serial RX": "PA10"},
+      "traps": ["The LED is on when PC13 is low.", "To flash over USB-C: hold BOOT0, press NRST, let go of BOOT0.", "Serial prints to pins, not to USB. Printing over USB needs a build with USB serial turned on."]
+    },
+    {
+      "id": "nucleo-f411re", "name": "Nucleo-F411RE", "aliases": ["nucleo f411", "nucleo-64"], "usb": [{"id": "0483:374b", "is": "probe"}],
+      "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_64:pnum=NUCLEO_F411RE", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_f411re"}},
+      "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32F411RE"}],
+      "debug": {"openocd": ["board/st_nucleo_f4.cfg"]},
+      "pins": {"LED": "PA5", "button": "PC13", "I2C SDA": "PB9 (D14)", "I2C SCL": "PB8 (D15)", "SPI MOSI": "PA7 (D11)", "SPI MISO": "PA6 (D12)", "SPI SCK": "PA5 (D13)", "SPI CS": "PB6 (D10)", "serial TX": "PA2", "serial RX": "PA3"},
+      "facts": ["Has an ST-Link on the board, which also carries Serial to the computer."],
+      "traps": [
+        "The LED shares PA5 with the SPI clock.",
+        "The sockets D0 and D1 are not connected, because the ST-Link uses their pins. A serial part goes to D2 and D8: HardwareSerial Serial1(PA10, PA9)."
+      ],
+      "sources": ["https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf"]
+    }
+  ]
+}

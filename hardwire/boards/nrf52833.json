@@ -1,0 +1,43 @@
+{
+  "schema": "hardwire-board/1", "id": "nrf52833", "name": "nRF52833", "aliases": [],
+  "vendor": "Nordic Semiconductor", "arch": "arm", "cpu": "1 Cortex-M4 core at 64 MHz", "flash_kb": 512, "ram_kb": 128,
+  "usb": [],
+  "image": {"format": "hex"},
+  "build": {
+    "arduino": {"fqbn": "sandeepmistry:nRF5:Generic_nRF52833", "index": "https://sandeepmistry.github.io/arduino-nRF5/package_nRF5_boards_index.json"},
+    "platformio": {"platform": "nordicnrf52", "board": "nrf52833_dk"}
+  },
+  "flash": [{"with": "probe-rs", "chip": "nRF52833_xxAA"}],
+  "debug": {"openocd": ["interface/cmsis-dap.cfg", "target/nrf52.cfg"]},
+  "facts": ["Bluetooth LE 5, Thread and Zigbee, NFC, USB of its own.", "3.3 V logic. No pin takes 5 V."],
+  "traps": [
+    "In Arduino code, Wire takes at most 63 bytes per transmission and drops the rest without an error. Send a screen in smaller pieces.",
+    "On a computer with an ARM chip and Linux, such as a Raspberry Pi, this Arduino core has no compiler. PlatformIO works there with platform_packages = toolchain-gccarmnoneeabi@1.90301.200702."
+  ],
+  "sources": ["https://docs.nordicsemi.com/bundle/ps_nrf52833/page/keyfeatures_html5.html", "https://github.com/sandeepmistry/arduino-nRF5"],
+  "boards": [
+    {
+      "id": "microbit-v2", "name": "BBC micro:bit V2", "aliases": ["microbit", "micro:bit", "bbc microbit", "microbit v2.2"], "usb": [{"id": "0d28:0204", "is": "probe"}],
+      "build": {
+        "arduino": {"fqbn": "sandeepmistry:nRF5:BBCmicrobitV2", "index": "https://sandeepmistry.github.io/arduino-nRF5/package_nRF5_boards_index.json"},
+        "platformio": {"platform": "nordicnrf52", "board": "bbcmicrobit_v2"}
+      },
+      "pins": {
+        "button A": "5", "button B": "11", "touch logo": "26", "LED rows": "21, 22, 23, 24, 25", "LED columns": "4, 7, 3, 6, 10", "loudspeaker": "27", "microphone": "29 (on while 28 is high)",
+        "I2C SDA": "20", "I2C SCL": "19", "SPI MOSI": "15", "SPI MISO": "14", "SPI SCK": "13", "SPI CS": "16 or any free pin", "analog in": "0, 1, 2"
+      },
+      "facts": [
+        "25 LEDs, two buttons, touch logo, motion sensor with compass, microphone and loudspeaker. The numbers are those of the pins on its edge.",
+        "A second chip on the board carries flashing, debugging and Serial over USB.",
+        "The first version, V1, has another chip (nRF51822). Programs for this one don't run on it."
+      ],
+      "traps": [
+        "The 25 LEDs are a matrix. One is on while its row is high and its column is low, so a program draws the picture row by row, over and over. LED_BUILTIN is none of them.",
+        "Pins 3, 4, 6, 7 and 10 also drive the LEDs, and 5 and 11 are the buttons. Free for your parts are 0, 1, 2, 8, 9 and 12 to 16, and 19 and 20 for I2C.",
+        "The motion sensor is on Wire1, not Wire: an LSM303AGR at 0x19 and 0x1E, or on some boards an FXOS8700CQ at 0x1F.",
+        "A .hex file from MakeCode or the Python editor is for V1 and V2 at once, and probe-rs sees only the part for V1. Copy such a file to the drive MICROBIT instead of flashing it here."
+      ],
+      "sources": ["https://tech.microbit.org/hardware/edge-connector/", "https://tech.microbit.org/hardware/schematic/", "https://tech.microbit.org/hardware/i2c/", "https://tech.microbit.org/firmware/spec-universal-hex/"]
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "schema": "hardwire-board/1", "id": "esp8266", "name": "ESP8266", "aliases": ["esp8266ex", "esp-12e", "esp-12f", "esp-01"],
+  "vendor": "Espressif", "arch": "xtensa", "cpu": "1 Xtensa L106 core at 80 MHz", "flash_kb": 4096, "ram_kb": 80,
+  "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}],
+  "image": {"format": "bin", "offset": "0x0"},
+  "serial": {"reset": "rts", "bootloader": "rts-dtr"},
+  "build": {
+    "arduino": {"fqbn": "esp8266:esp8266:generic", "index": "https://arduino.esp8266.com/stable/package_esp8266com_index.json"},
+    "platformio": {"platform": "espressif8266", "board": "esp01_1m"}
+  },
+  "flash": [{"with": "esptool", "chip": "esp8266", "address": "0x0"}],
+  "pins": {"I2C SDA": "4", "I2C SCL": "5", "SPI MOSI": "13", "SPI MISO": "12", "SPI SCK": "14", "SPI CS": "15", "serial TX": "1", "serial RX": "3", "analog in": "A0", "boot button": "0"},
+  "facts": [
+    "Wi-Fi 2.4 GHz, no Bluetooth. 3.3 V logic. No pin takes 5 V.",
+    "Of its 80 KB of RAM about 50 are left while Wi-Fi is on.",
+    "Modules have 512 KB (old ESP-01) to 4 MB of flash (ESP-12E, ESP-12F). The settings for the bare chip take 1 MB for granted."
+  ],
+  "traps": [
+    "GPIO0 and 2 have to be high and GPIO15 low while the chip starts. A part that pulls them the other way keeps it from starting.",
+    "GPIO6 to 11 belong to the flash chip. A program that uses them crashes.",
+    "GPIO16 has no interrupt and no pull-up. To wake the chip from deep sleep, it has to be connected to RST.",
+    "A loop that runs for about 3 seconds without delay() or yield() makes the watchdog restart the chip.",
+    "What it prints right after a start looks like garbage, because its boot ROM speaks at 74880 baud.",
+    "Code for the ESP32 doesn't fit. Here it is ESP8266WiFi.h and ESP8266WebServer.h instead of WiFi.h and WebServer.h, and analogWrite() instead of ledcWrite().",
+    "In Arduino code, Wire takes at most 128 bytes per transmission and drops the rest without an error. Send a screen in smaller pieces."
+  ],
+  "sources": ["https://documentation.espressif.com/0a-esp8266ex_datasheet_en.pdf", "https://github.com/esp8266/Arduino", "https://arduino-esp8266.readthedocs.io/en/latest/reference.html"],
+  "boards": [
+    {
+      "id": "nodemcu", "name": "NodeMCU (ESP8266)", "aliases": ["nodemcu v2", "nodemcu v3", "nodemcu 1.0", "nodemcu esp8266", "esp8266 nodemcu", "lolin nodemcu"], "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}],
+      "build": {"arduino": {"fqbn": "esp8266:esp8266:nodemcuv2", "index": "https://arduino.esp8266.com/stable/package_esp8266com_index.json"}, "platformio": {"platform": "espressif8266", "board": "nodemcuv2"}},
+      "pins": {"LED": "D4", "second LED": "D0 (not on all copies)", "I2C SDA": "D2", "I2C SCL": "D1", "SPI MOSI": "D7", "SPI MISO": "D6", "SPI SCK": "D5", "SPI CS": "D8", "serial TX": "1 (printed TX)", "serial RX": "3 (printed RX)", "boot button": "D3"},
+      "facts": ["On the chip, D0 to D8 are GPIO16, 5, 4, 0, 2, 14, 12, 13 and 15. A0 takes 0 to 3.3 V through a divider on the board; the chip itself takes only 1 V."],
+      "traps": [
+        "The names printed on the board are not GPIO numbers. In Arduino code write D2, not 2: a plain 2 is GPIO2, which is printed D4.",
+        "For buttons and sensors take D1, D2, D5, D6 and D7. D3, D4 and D8 are read when the chip starts (GPIO0, 2 and 15).",
+        "The LEDs are on when their pin is low."
+      ],
+      "sources": ["https://github.com/nodemcu/nodemcu-devkit-v1.0"]
+    },
+    {
+      "id": "d1-mini", "name": "LOLIN (WEMOS) D1 mini", "aliases": ["d1 mini", "wemos d1 mini", "lolin d1 mini", "wemos"], "usb": [{"id": "1a86:7523", "is": "bridge"}],
+      "build": {"arduino": {"fqbn": "esp8266:esp8266:d1_mini", "index": "https://arduino.esp8266.com/stable/package_esp8266com_index.json"}, "platformio": {"platform": "espressif8266", "board": "d1_mini"}},
+      "pins": {"LED": "D4", "I2C SDA": "D2", "I2C SCL": "D1", "SPI MOSI": "D7", "SPI MISO": "D6", "SPI SCK": "D5", "SPI CS": "D8", "serial TX": "1 (printed TX)", "serial RX": "3 (printed RX)"},
+      "facts": ["On the chip, D0 to D8 are GPIO16, 5, 4, 0, 2, 14, 12, 13 and 15. A0 takes 0 to about 3.3 V through a divider on the board; the chip itself takes only 1 V."],
+      "traps": [
+        "The names printed on the board are not GPIO numbers. In Arduino code write D2, not 2: a plain 2 is GPIO2, which is printed D4.",
+        "For buttons and sensors take D1, D2, D5, D6 and D7. D3, D4 and D8 are read when the chip starts (GPIO0, 2 and 15).",
+        "The LED is on when D4 is low."
+      ],
+      "sources": ["https://www.wemos.cc/en/latest/d1/d1_mini.html"]
+    }
+  ]
+}

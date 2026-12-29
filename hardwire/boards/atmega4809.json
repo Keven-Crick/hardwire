@@ -1,0 +1,26 @@
+{
+  "schema": "hardwire-board/1", "id": "atmega4809", "name": "ATmega4809", "aliases": ["megaavr"],
+  "vendor": "Microchip", "arch": "avr", "cpu": "1 AVR core, 8 bits, at 16 MHz", "flash_kb": 48, "ram_kb": 6,
+  "usb": [],
+  "image": {"format": "hex"},
+  "build": {"arduino": {"fqbn": "arduino:megaavr:nona4809"}, "platformio": {"platform": "atmelmegaavr", "board": "nano_every"}},
+  "flash": [{"with": "arduino-cli"}],
+  "pins": {"LED": "13", "I2C SDA": "A4", "I2C SCL": "A5", "SPI MOSI": "11", "SPI MISO": "12", "SPI SCK": "13", "SPI CS": "any free pin", "serial TX": "1", "serial RX": "0", "PWM": "3, 5, 6, 9, 10", "analog in": "A0 to A7"},
+  "facts": ["5 V logic. Analog inputs with 10 bits, no analog output."],
+  "traps": [
+    "Its registers are not those of the ATmega328P. Arduino imitates the simple ones, such as PORTB and DDRB. Code and libraries that set up timers of the 328P don't compile or don't work.",
+    "Many new sensors and screens take only 3.3 V. Their signal lines need a level shifter."
+  ],
+  "sources": ["https://www.microchip.com/en-us/product/ATmega4809", "https://github.com/arduino/ArduinoCore-megaavr"],
+  "boards": [
+    {
+      "id": "nano-every", "name": "Arduino Nano Every", "aliases": ["abx00028", "abx00033"], "usb": [{"id": "2341:0058", "is": "app"}],
+      "facts": ["Fits where an Arduino Nano was, with three times the RAM and half as much flash again. VIN takes up to 21 V."],
+      "traps": [
+        "Serial is the USB port. Pins 0 and 1 are Serial1.",
+        "PWM works on 3, 5, 6, 9 and 10, but not on 11 as on the Nano."
+      ],
+      "sources": ["https://docs.arduino.cc/hardware/nano-every/", "https://docs.arduino.cc/resources/datasheets/ABX00028-datasheet.pdf"]
+    }
+  ]
+}

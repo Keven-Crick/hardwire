@@ -1,0 +1,385 @@
+{
+  "about": "The server loads this file: it checks every request against the schemas below and offers exactly these verbs. Schemas are JSON Schema. Times are Unix milliseconds. ACP shapes are those of the Agent Client Protocol v1 and pass through unchanged. Every other file here called <name>-api.json has the same shape (rest, verbs, ws.from_server, $defs) and is merged into this one at start; its code is hardwire/<name>.py. A name can be defined only once.",
+
+  "access": {
+    "address": "http://127.0.0.1:<port>/ only. There is no option to listen anywhere else.",
+    "start": "The terminal prints http://127.0.0.1:<port>/?token=<token>. The link works once: it sets the cookie hardwire_<port> (HttpOnly, SameSite=Strict) and redirects to /. The terminal then prints a fresh link for another browser.",
+    "every_request": "Host must be 127.0.0.1:<port> or localhost:<port>. The cookie is required for everything except the link itself. An Origin header, when present, must match Host; for POST, PUT, PATCH, DELETE and /ws it must be present.",
+    "csp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:<port> ws://localhost:<port>; base-uri 'none'; form-action 'none'; frame-ancestors 'none'. No inline script or style attributes; element.style from script is fine.",
+    "static": "/ is hardwire/static/index.html. /static/<path> is hardwire/static/<path>.",
+    "agents": "Agent programs use POST /mcp with a bearer token of their own chat. It opens the tools below and nothing else. There a request with an Origin header is refused, because it comes from a web page."
+  },
+
+  "errors": {
+    "rest": "Any status of 400 or more has the body {error}, and error is $defs/error. 400 invalid, 401 no cookie, 403 other origin, 404 not found, 409 busy or not possible now, 413 too large, 421 wrong host, 500 a bug, with its message.",
+    "ws": "{t:'error', op, session?, error}",
+    "mcp": "The tool result has isError true and {error} as its text."
+  },
+
+  "ws": {
+    "path": "/ws",
+    "about": "One WebSocket, JSON text messages. The server speaks first with hello. If epoch differs from the one the page knew, the log is a new one: forget everything and open with after_seq 0. First load, refresh and reconnect are the same: open with the last seq seen.",
+
+    "from_server": {
+      "hello": {"type": "object", "required": ["t", "epoch", "version"], "properties": {"t": {"const": "hello"}, "epoch": {"type": "string"}, "version": {"type": "string"}}},
+      "event": {
+        "type": "object", "required": ["t", "session", "seq", "at", "kind", "data"],
+        "description": "One entry of the saved log of a chat, in order, only for sessions this page has opened. The chat is a pure function of these. See event_kinds.",
+        "properties": {"t": {"const": "event"}, "session": {"type": "string"}, "seq": {"type": "integer", "minimum": 1}, "at": {"type": "integer"}, "kind": {"enum": ["prompt", "acp", "permission", "permission_result", "stop", "error", "agent", "target"]}, "data": {"type": "object"}}
+      },
+      "session": {"type": "object", "required": ["t", "session"], "description": "A sidebar row is new or changed.", "properties": {"t": {"const": "session"}, "session": {"$ref": "#/$defs/session"}}},
+      "session_removed": {"type": "object", "required": ["t", "id"], "properties": {"t": {"const": "session_removed"}, "id": {"type": "string"}}},
+      "update": {"type": "object", "required": ["t", "update"], "description": "GitHub has told what the latest version is.", "properties": {"t": {"const": "update"}, "update": {"$ref": "#/$defs/update"}}},
+      "devices": {"type": "object", "required": ["t", "devices"], "description": "The full list, whenever something was plugged in, unplugged, identified, or became busy or free.", "properties": {"t": {"const": "devices"}, "devices": {"type": "array", "items": {"$ref": "#/$defs/device"}}}},
+      "agent": {"type": "object", "required": ["t", "agent"], "description": "An agent row changed, for example after a sign-in.", "properties": {"t": {"const": "agent"}, "agent": {"$ref": "#/$defs/agent"}}},
+      "login": {"type": "object", "required": ["t", "agent", "state"], "description": "waiting: the agent program has opened its own sign-in page in the browser.", "properties": {"t": {"const": "login"}, "agent": {"type": "string"}, "state": {"enum": ["waiting", "done", "failed"]}, "error": {"type": "string"}}},
+      "serial": {"type": "object", "required": ["t", "device", "session", "data"], "description": "Bytes from an open serial port, or from a virtual board that runs on the server. Not saved.", "properties": {"t": {"const": "serial"}, "device": {"type": "string"}, "session": {"type": ["string", "null"], "description": "a virtual board belongs to one chat; null for a real board"}, "data": {"type": "string", "description": "base64"}}},
+      "job": {"type": "object", "required": ["t", "job"], "description": "A verb started, moved on or ended. Not saved.", "properties": {"t": {"const": "job"}, "job": {"$ref": "#/$defs/job"}}},
+      "rea": {"type": "object", "required": ["t", "rea"], "description": "What is known about REA has changed. It takes seconds to ask REA, so this comes some time after probe or after rea_enabled was changed.", "properties": {"t": {"const": "rea"}, "rea": {"$ref": "#/$defs/rea"}}},
+      "wiring": {"type": "object", "required": ["t", "session", "path", "wiring", "problems"], "description": "The wiring plan of an open chat: the file wiring.json in its folder. Sent after open, and whenever the file changes, no matter who changed it. wiring is null if there is no such file or it can't be read; then problems says why.", "properties": {"t": {"const": "wiring"}, "session": {"type": "string"}, "path": {"type": "string"}, "wiring": {"type": ["object", "null"]}, "problems": {"type": "array", "items": {"$ref": "#/$defs/problem"}}}},
+      "sim_state": {"type": "object", "required": ["t", "device", "session", "running", "artifact", "error"], "description": "A virtual board that runs on the server (QEMU, Renode) was switched on or off, or stopped by itself.", "properties": {"t": {"const": "sim_state"}, "device": {"type": "string"}, "session": {"type": "string"}, "running": {"type": "boolean"}, "artifact": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}},
+      "sim": {
+        "type": "object", "required": ["t", "id", "session", "device", "op", "args"],
+        "description": "Work for the virtual board that runs in the page. Sent to the page that opened the session last. Answer with sim_reply within 10 seconds. See sim_ops.",
+        "properties": {"t": {"const": "sim"}, "id": {"type": "string"}, "session": {"type": "string"}, "device": {"type": "string"}, "op": {"enum": ["load", "reset", "serial_read", "serial_write", "press", "set", "pins", "screenshot", "debug"]}, "args": {"type": "object"}}
+      },
+      "error": {"type": "object", "required": ["t", "op", "error"], "description": "A message from this page was refused.", "properties": {"t": {"const": "error"}, "op": {"type": ["string", "null"]}, "session": {"type": ["string", "null"]}, "error": {"$ref": "#/$defs/error"}}}
+    },
+
+    "event_kinds": {
+      "prompt": "{prompt: ContentBlock[], context: string|null, from: 'user'|'agent'|'helpers'}. A message as sent to the agent. from is agent for the task of a helper, and helpers for what its own helpers have answered. context is one line Hardwire put in front of it, such as the board in use. Attachments appear as resource_link blocks.",
+      "acp": "The update object of an ACP session/update, unchanged: agent_message_chunk, agent_thought_chunk, tool_call, tool_call_update, plan, usage_update {used, size, cost?}, config_option_update, available_commands_update, current_mode_update, session_info_update, compaction_update, notice, subagent_update. The last one announces an agent inside the CLI: it gets a session of its own, with parent set and can_prompt false, and its updates are logged there. The options an agent reports when its session starts are logged as a config_option_update too.",
+      "permission": "{id, toolCall, options, from: 'agent'|'hardwire'}. The first three are ACP session/request_permission. from is hardwire for something that cannot be undone: erasing a board or burning its fuses.",
+      "permission_result": "{id, outcome}, outcome as in ACP: {outcome: 'selected', optionId} or {outcome: 'cancelled'}",
+      "stop": "{stopReason}: end_turn, max_tokens, max_turn_requests, refusal or cancelled. The turn is over. Its time is this entry's at minus the prompt's at.",
+      "error": "{message, code?, sign_in?: agent id}. The turn or the agent failed. sign_in means that the agent needs a sign-in.",
+      "agent": "{agent, name}. From here on another agent answers. It got a short summary of the chat so far.",
+      "target": "{target, name}. From here on the chat works on another board."
+    },
+
+    "sim_ops": {
+      "load": "{url, name, format: 'hex'|'uf2'} -> {}. Fetch the image, load it, run it from reset.",
+      "reset": "{} -> {}",
+      "serial_read": "{since: integer} -> {data: base64, next: integer, stopped?: string}. Output from byte number since on; next is where to go on. stopped says why the program doesn't run any more, and what the user can do about it.",
+      "serial_write": "{data: base64} -> {}",
+      "press": "{part, ms, at?: [x, y], to?: [x, y]} -> {}. Hold a button for ms, then let go. With at: touch a display there, in pixels of its picture, and slide to to.",
+      "set": "{part, value} -> {}. Set an input: a pin, a knob, a sensor.",
+      "pins": "{} -> {pins: [{name, mode, value?}], parts: [{name, kind, value, pins, about}], unused?: [name], not_emulated?: [name], warnings?: [string]}. Only pins that the program or a part uses. value: 0 or 1, or how a pin keeps changing, such as '1 Hz, 50% high'; a pin on a bus and an analog input have none. unused: displays that the program doesn't use. warnings: what is wrong with the circuit. While nothing runs yet: {idle: string}.",
+      "screenshot": "{} -> {png: base64, w, h, screens: {name: what it shows, in words}}",
+      "debug": "{action, address?, count?, value?} -> {registers}, {words} or {halted}. As the verb debug, for the chips whose engine can do it."
+    },
+
+    "from_page": {
+      "open": {"type": "object", "required": ["op", "session", "after_seq"], "additionalProperties": false, "description": "Send what I missed, then keep me up to date. Its wiring comes too, and if a virtual board of this chat runs on the server, its sim_state.", "properties": {"op": {"const": "open"}, "session": {"type": "string"}, "after_seq": {"type": "integer", "minimum": 0}}},
+      "close": {"type": "object", "required": ["op", "session"], "additionalProperties": false, "description": "No more events of this session.", "properties": {"op": {"const": "close"}, "session": {"type": "string"}}},
+      "prompt": {"type": "object", "required": ["op", "session", "prompt"], "additionalProperties": false, "description": "During a turn it waits in session.queued and is sent when the turn ends. If the agent program isn't running, because it failed or Hardwire was restarted, this starts it.", "properties": {"op": {"const": "prompt"}, "session": {"type": "string"}, "prompt": {"$ref": "#/$defs/prompt"}}},
+      "cancel": {"type": "object", "required": ["op", "session"], "additionalProperties": false, "description": "Stop the turn, and the builds, monitors and helpers it started. The turn ends with a stop entry, and the next message in session.queued is sent. A flash that is writing finishes first.", "properties": {"op": {"const": "cancel"}, "session": {"type": "string"}}},
+      "permission": {"type": "object", "required": ["op", "session", "id", "optionId"], "additionalProperties": false, "description": "optionId null: closed without an answer, which ACP calls cancelled.", "properties": {"op": {"const": "permission"}, "session": {"type": "string"}, "id": {"type": "string"}, "optionId": {"type": ["string", "null"]}}},
+      "config": {"type": "object", "required": ["op", "session", "configId", "value"], "additionalProperties": false, "description": "Model, effort, mode. During a turn it is applied when the turn ends.", "properties": {"op": {"const": "config"}, "session": {"type": "string"}, "configId": {"type": "string"}, "value": {"type": "string"}}},
+      "serial_open": {"type": "object", "required": ["op", "device"], "additionalProperties": false, "properties": {"op": {"const": "serial_open"}, "device": {"type": "string"}, "baud": {"type": "integer", "minimum": 300, "maximum": 6000000}}},
+      "serial_close": {"type": "object", "required": ["op", "device"], "additionalProperties": false, "properties": {"op": {"const": "serial_close"}, "device": {"type": "string"}}},
+      "serial": {"type": "object", "required": ["op", "device", "data"], "additionalProperties": false, "description": "Send bytes to the board. session only for a virtual board that runs on the server.", "properties": {"op": {"const": "serial"}, "device": {"type": "string"}, "session": {"type": ["string", "null"]}, "data": {"type": "string", "maxLength": 90000, "description": "base64"}}},
+      "sim_reply": {"type": "object", "required": ["op", "id"], "additionalProperties": false, "properties": {"op": {"const": "sim_reply"}, "id": {"type": "string"}, "result": {"type": "object"}, "error": {"type": "string"}}}
+    },
+    "max_message": 4194304
+  },
+
+  "rest": {
+    "GET /api/state": {"does": "Everything for the first paint.", "returns": {"$ref": "#/$defs/state"}},
+    "POST /api/sessions": {
+      "does": "Start a chat. The agent program starts at once in cwd; what it reports arrives as events. config holds values for ids from the agent's config_options. Without title, Hardwire names the chat after its first message, and then as the agent suggests.",
+      "body": {"type": "object", "required": ["cwd", "agent"], "additionalProperties": false, "properties": {"cwd": {"type": "string", "description": "absolute path of an existing folder"}, "agent": {"type": "string"}, "parent": {"type": ["string", "null"], "description": "the chat that this one helps"}, "target": {"type": ["string", "null"]}, "title": {"type": "string", "pattern": "\\S", "maxLength": 200}, "config": {"type": "object", "additionalProperties": {"type": "string"}}, "prompt": {"$ref": "#/$defs/prompt"}}},
+      "returns": {"$ref": "#/$defs/session"}
+    },
+    "PATCH /api/sessions/{id}": {
+      "does": "Rename, archive or take out of the archive, choose another board, or continue with another agent. A message brings an archived chat back too. Another folder needs a new chat.",
+      "body": {"type": "object", "additionalProperties": false, "properties": {"title": {"type": "string", "pattern": "\\S", "maxLength": 200}, "archived": {"type": "boolean"}, "target": {"type": ["string", "null"]}, "agent": {"type": "string"}}},
+      "returns": {"$ref": "#/$defs/session"}
+    },
+    "DELETE /api/sessions/{id}": {"does": "Stop its agent and delete the chat and its helpers. Files in the folder stay.", "returns": {"type": "object"}},
+    "GET /api/fs": {"does": "Folders in ?path=, for the folder picker. Without path: the home folder.", "returns": {"$ref": "#/$defs/folder"}},
+    "POST /api/fs": {
+      "does": "Make a new folder called name in path, and list it.",
+      "body": {"type": "object", "required": ["path", "name"], "additionalProperties": false, "properties": {"path": {"type": "string"}, "name": {"type": "string", "pattern": "^[^/\\\\\\x00-\\x1f.][^/\\\\\\x00-\\x1f]{0,99}$"}}},
+      "returns": {"$ref": "#/$defs/folder"}
+    },
+    "GET /api/files": {"does": "Up to 50 files of ?session= whose path contains ?q=, for @ mentions.", "returns": {"type": "object", "required": ["files"], "properties": {"files": {"type": "array", "items": {"type": "object", "required": ["uri", "name"], "properties": {"uri": {"type": "string", "description": "file:///<absolute path>, for a resource_link"}, "name": {"type": "string", "description": "relative to the folder of the chat, with / on every system"}}}}}}},
+    "GET /api/file": {"does": "A file in the folder of ?session= that an answer names. ?path= is relative to that folder, or whole, or a file:// address; nothing outside of it is found. What is a PNG, JPEG, GIF or WebP by its first bytes comes as a picture, anything else as a download.", "returns": null},
+    "POST /api/attachments": {"does": "Upload one file: raw bytes as the body, its name in ?name=. Up to 64 MiB. Put the returned block into the prompt as it is. Images reach the agent as images if it can see; everything else as a file it can read.", "raw_body": true, "returns": {"type": "object", "required": ["type", "uri", "name", "mimeType", "size"], "properties": {"type": {"const": "resource_link"}, "uri": {"type": "string", "description": "/api/attachments/<id>"}, "name": {"type": "string"}, "mimeType": {"type": "string"}, "size": {"type": "integer"}}}},
+    "GET /api/attachments/{id}": {"does": "The bytes of an attached file or a picture of a part. The id is the SHA-256 of the content, so it can be cached for good. PNG, JPEG, GIF and WebP can be shown with <img>; anything else is a download.", "returns": null},
+    "PUT /api/agents/{id}": {
+      "does": "Settings of one agent. null forgets a value. A key can be written, never read back.",
+      "body": {"type": "object", "additionalProperties": false, "properties": {"path": {"type": ["string", "null"], "description": "cli: where the program is, if not on PATH"}, "base_url": {"type": ["string", "null"], "pattern": "^https?://[^\\s@]+$", "description": "local: address of the OpenAI-compatible server, up to and including /v1"}, "api_key": {"type": ["string", "null"], "minLength": 1, "maxLength": 4000}}},
+      "returns": {"$ref": "#/$defs/agent"}
+    },
+    "POST /api/agents/{id}/check": {"does": "Ask the program again what it is, whether it is signed in and what it offers.", "returns": {"$ref": "#/$defs/agent"}},
+    "POST /api/agents/{id}/login": {"does": "Start one of its auth_methods. Progress arrives as login messages.", "body": {"type": "object", "required": ["method_id"], "additionalProperties": false, "properties": {"method_id": {"type": "string"}}}, "returns": {"type": "object"}},
+    "POST /api/agents/{id}/logout": {"does": "Only if can_logout.", "returns": {"$ref": "#/$defs/agent"}},
+    "POST /api/run": {
+      "does": "Run a verb or rea:<tool>, exactly as an agent does. Answers when it ends, or after 50 seconds with state running; job messages tell the rest.",
+      "body": {"type": "object", "required": ["name", "arguments"], "additionalProperties": false, "properties": {"session": {"type": ["string", "null"]}, "name": {"type": "string"}, "arguments": {"type": "object"}}},
+      "returns": {"type": "object", "required": ["job", "state"], "properties": {"job": {"type": "string"}, "state": {"enum": ["running", "done", "failed", "cancelled"]}, "result": {"type": "object"}, "error": {"$ref": "#/$defs/error"}}}
+    },
+    "POST /api/enclosure/open-slicer": {"does": "Keep the case of the 3D view in the folder of chat ?session= as ?name=, and open it in a slicer of this computer: ?slicer= is an id from slicers in the state, never a path. The body is the .3mf file that the page has made, as raw bytes, up to 24 MB. Anything else is refused. A project that the user has saved from the slicer under that name stays, and the new file gets a number.", "raw_body": true, "returns": {"type": "object", "required": ["slicer", "path"], "properties": {"slicer": {"type": "string", "description": "its name"}, "path": {"type": "string", "description": "of the file"}}}},
+    "PATCH /api/devices/{id}": {
+      "does": "Say which board this is. A serial adapter such as a CH340 can't tell. Hardwire remembers it; null forgets it.",
+      "body": {"type": "object", "required": ["board"], "additionalProperties": false, "properties": {"board": {"type": ["string", "null"]}}},
+      "returns": {"$ref": "#/$defs/device"}
+    },
+    "POST /api/jobs/{id}/cancel": {"does": "Stop a running job, if it is stoppable.", "returns": {"$ref": "#/$defs/job"}},
+    "GET /api/boards/{id}": {"does": "The whole board file, with the values of the board on top of those of its chip. Has pins and screen.", "returns": {"type": "object"}},
+    "POST /api/artifacts": {"does": "Import an image that the user picked or dropped: raw bytes as the body, up to 64 MiB, its file name in ?name=. ?board= says which board it is for. A .uf2 says so itself; for a .hex, .bin or .elf it is needed. An .elf becomes the image that the board takes.", "raw_body": true, "returns": {"$ref": "#/$defs/artifact"}},
+    "GET /api/artifacts/{id}": {"does": "The bytes of a built or imported image. The address stays valid after a restart.", "returns": null},
+    "PUT /api/settings": {"does": "Change some settings.", "body": {"type": "object", "additionalProperties": false, "properties": {"baud": {"type": "integer", "minimum": 300, "maximum": 6000000}, "voice_in": {"type": "boolean"}, "voice_out": {"type": "boolean"}, "look_up": {"type": "boolean", "description": "look up pictures and datasheets of the user's parts on the web, by their name"}, "rea_enabled": {"type": "boolean", "description": "let agents use REA, if it is installed"}, "helpers": {"type": "integer", "minimum": 1, "maximum": 64, "description": "how many helpers work at the same time. The next ones wait in line"}, "helper_depth": {"type": "integer", "minimum": 1, "maximum": 10, "description": "how many levels of helpers there can be below a chat"}, "check_updates": {"type": "boolean", "description": "ask GitHub once a day for the number of the latest version"}, "port": {"type": ["integer", "null"], "minimum": 1024, "maximum": 65535, "description": "used from the next start on. null: 8765, or another one if that is taken"}, "bench": {"$ref": "#/$defs/bench"}}}, "returns": {"$ref": "#/$defs/settings"}},
+    "GET /api/update": {"does": "Ask GitHub now for the number of the latest version.", "returns": {"$ref": "#/$defs/update"}},
+    "POST /api/update": {"does": "Install the latest version. It is built and started once beside the one that runs, which takes some seconds. If that fails, nothing changes and the error says why. Else Hardwire ends, the new version takes its place and starts. Pages stay: when the socket is back, hello has the new version.", "body": {"type": "object", "additionalProperties": false}, "returns": {"$ref": "#/$defs/next"}},
+    "POST /api/restart": {"does": "End Hardwire and start it again in the same terminal. Turns of agents end. Refused while a verb such as flash is at work on a real board.", "body": {"type": "object", "additionalProperties": false}, "returns": {"$ref": "#/$defs/next"}},
+    "POST /api/stop": {"does": "End Hardwire, as Ctrl+C in its terminal does. Refused while a verb such as flash is at work on a real board.", "body": {"type": "object", "additionalProperties": false}, "returns": {"type": "object"}},
+    "GET /api/bootrom/rp2040": {"does": "The 16 KiB boot ROM of the RP2040, which most programs for it call. The first time, Hardwire gets it from Raspberry Pi's own release (b1.elf) and keeps it in the user's data folder. It is not part of Hardwire, because its licence allows the floating-point code only on a real RP2040 or under the GPLv2. An error if it can't be fetched.", "returns": null},
+    "GET /api/registers/{chip}": {"does": "The registers of a chip: addresses, fields, values after a reset, numbers of the interrupts. The virtual boards in the page are built from it, so it is always the file that comes with Hardwire. The format is described in hardwire/skills/bare-metal/svd2regs.py.", "returns": null}
+  },
+
+  "mcp": {
+    "path": "/mcp",
+    "about": "MCP over HTTP: one JSON-RPC message per POST, one JSON answer. At start, {verbs} becomes the list of all verbs with their first fields and their hint. rea:<tool> stands for the tools of REA, if the user has installed it. There are hundreds, so the model never gets that list: find searches it and explains one. The annotations tell CLI programs that they need not ask the user before every call, because Hardwire asks by itself before anything that can't be undone. A call of run that is clear just runs, also with the fields beside name, or with a name that is slightly off; the answer then says in ran what was run. After that the list never changes, so the prompt cache of the model stays valid.",
+    "tools": [
+      {
+        "name": "find",
+        "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        "description": "Look something up before you use it: a board (board:esp32-s3), a verb (verb:flash), a skill (skill:bare-metal), a chip register (reg:esp32-s3 GPIO.OUT) or a tool that takes binaries apart (rea:inspect_artifact). Plain words search. A board card is one screen: build and flash methods, pins, traps and what works on it. Open the card of the board you work on first.",
+        "inputSchema": {"type": "object", "required": ["query"], "additionalProperties": false, "properties": {"query": {"type": "string"}}}
+      },
+      {
+        "name": "run",
+        "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+        "description": "Do something. The fields of a verb go inside arguments: {\"name\": \"build\", \"arguments\": {\"path\": \"blink\"}}. find(\"verb:<name>\") explains them; ? marks those you can leave out. Verbs: {verbs}; rea:<tool>: take firmware or a program apart, see find(\"rea\"). Verbs for a board also take device; without it they use the board of this chat. An error says which field is wrong and what is accepted.",
+        "inputSchema": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "arguments": {"type": "object"}}}
+      }
+    ]
+  },
+
+  "verbs": {
+    "probe": {
+      "hint": "what is plugged in",
+      "does": "List what is plugged in, and which build and flash tools this computer has. With a device: ask the chip itself what it is. That can reset the board. With a device and a board: say which board it is, when its USB id can't tell; this is remembered.",
+      "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string", "description": "a device id from the list"}, "board": {"type": "string", "description": "board id"}}},
+      "returns": "{devices, tools, slicers} or {device, details}"
+    },
+    "build": {
+      "hint": "compile a project",
+      "does": "Compile a project folder for a board. The framework is recognised by its files: platformio.ini, an ESP-IDF or Pico SDK CMakeLists.txt, or an .ino sketch in a folder of the same name. What changes often in a sketch, such as the design of a screen, belongs in a .cpp file of its own: the build after a change then takes half as long.",
+      "arguments": {"type": "object", "required": ["path"], "additionalProperties": false, "properties": {"path": {"type": "string", "description": "project folder, relative to the folder of the chat"}, "device": {"type": "string", "description": "build for this device or sim:<board>; default: the board of this chat"}, "board": {"type": "string", "description": "build for a board that is not here: its id"}, "libraries": {"type": "array", "maxItems": 20, "items": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9 _.,()@+'-]{0,99}$"}, "description": "Arduino libraries to install first, by their name in the Library Manager, such as Adafruit SSD1306. For PlatformIO write them into platformio.ini as lib_deps"}, "framework": {"enum": ["arduino", "platformio", "esp-idf", "pico-sdk"]}}},
+      "returns": "{artifact, memory, seconds}. memory: how much flash and RAM the program needs. On failure the first compiler error, the last lines and the path of the full log.",
+      "stoppable": true
+    },
+    "flash": {
+      "hint": "put firmware on the board",
+      "does": "Put a program on a real or virtual board and start it. Give the path of a project folder, which is built first as with build, or of an existing .bin, .hex, .uf2 or .elf, or the artifact of an earlier build. The image must fit the chip. Memory that the image leaves empty keeps what is in it, such as settings.",
+      "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string", "description": "device id, or sim:<board>; default: the board of this chat"}, "artifact": {"type": "string", "description": "artifact id from build"}, "path": {"type": "string", "description": "project folder or image file, relative to the folder of the chat, or the path of an attached image"}, "offset": {"type": "string", "pattern": "^0x[0-9a-fA-F]{1,8}$", "description": "only for a .bin; default: where the board starts"}}},
+      "returns": "{device, artifact, with}, and memory if it was built"
+    },
+    "monitor": {
+      "hint": "read serial output, send a line",
+      "does": "Read the serial output for some seconds, or until a text appears. Can send a line first. If the program crashed, the result has crash with the reason and, when the ELF file is known, functions and line numbers.",
+      "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string"}, "seconds": {"type": "number", "minimum": 0.1, "maximum": 45, "description": "default 5"}, "until": {"type": "string", "maxLength": 200, "description": "stop when a line contains this text"}, "send": {"type": "string", "maxLength": 4000, "description": "a line to send first"}, "baud": {"type": "integer", "minimum": 300, "maximum": 6000000}, "save": {"type": "string", "description": "for data that is not text: write the raw bytes to this new file, relative to the folder of the chat"}}},
+      "returns": "{lines, found, crash?}, or with save {saved: {path, bytes}, found}",
+      "stoppable": true
+    },
+    "reset": {
+      "does": "Restart the board, or restart it into its boot loader.",
+      "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string"}, "into": {"enum": ["app", "bootloader"], "description": "default app"}}},
+      "returns": "{device, into}"
+    },
+    "erase": {
+      "does": "Erase the whole flash memory of the board, including stored settings. The user is asked first. Flashing doesn't need it.",
+      "arguments": {"type": "object", "required": ["device"], "additionalProperties": false, "properties": {"device": {"type": "string"}}},
+      "returns": "{device, with}"
+    },
+    "dump": {
+      "hint": "copy the flash of a board into a file",
+      "does": "Copy the flash memory of a real board into a new file, for example as a backup before you flash it for the first time. To put it back exactly as it was, erase the board first, then flash the file.",
+      "arguments": {"type": "object", "required": ["path"], "additionalProperties": false, "properties": {"device": {"type": "string"}, "path": {"type": "string", "pattern": "\\.(bin|hex|uf2)$", "description": "a new file, relative to the folder of the chat, with the ending of the images of this board: .bin, .hex or .uf2"}, "offset": {"type": "string", "pattern": "^0x[0-9a-fA-F]{1,8}$", "description": "address to start at; default: the start of the flash"}, "size": {"type": "integer", "minimum": 1, "description": "bytes; default: up to the end of the flash"}}},
+      "returns": "{path, size, sha256, with}",
+      "stoppable": true
+    },
+    "pins": {
+      "does": "Which pin does what on a board. On a virtual board also the level of every pin right now, and its buttons, lamps and screens.",
+      "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string"}, "board": {"type": "string"}}},
+      "returns": "{board, map}, and of a virtual board that runs in the page {pins: [{name, mode, value?}], parts: [{name, kind, value, pins, about}], unused?, not_emulated?, warnings?}. Only pins that the program or a part uses. value: 0 or 1, or how the pin keeps changing, such as '1 Hz, 50% high'. unused: displays that the program doesn't use. not_emulated: parts of the wiring plan that the virtual board can't imitate. warnings: what is wrong with the circuit, such as a short circuit or an LED that gets too much current. While nothing runs on it yet, only {board, map, idle}: idle says so."
+    },
+    "screenshot": {
+      "does": "A picture of the screen of a virtual board.",
+      "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string"}}},
+      "returns": "{png, w, h, screens}, with png in base64. An agent gets it as an image. screens says in words what each one shows: its text, or how many pixels are drawn and where. A single dot is easy to miss in the picture."
+    },
+    "simulate": {
+      "hint": "buttons and inputs of a virtual board",
+      "does": "Use a virtual board: press a button, touch a display, set a pin, knob or sensor to a value, or switch it off. pins lists the parts. To start it, flash an image to it.",
+      "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string"}, "power": {"enum": ["off"]}, "press": {"type": "string", "description": "name of a button, or of a display with touch, which needs at"}, "ms": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "how long, default 100"}, "at": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2, "description": "where to touch the display: [x, y] in pixels of its picture"}, "to": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2, "description": "slide the finger to here"}, "set": {"type": "string", "description": "name of an input, such as knob or air.temperature"}, "value": {"type": ["number", "string", "boolean"]}}},
+      "returns": "{device}"
+    },
+    "debug": {
+      "hint": "registers and memory",
+      "does": "Look inside a running chip through SWD, JTAG or the simulator: stop it, read registers, read or write memory, go on.",
+      "arguments": {"type": "object", "required": ["action"], "additionalProperties": false, "properties": {"device": {"type": "string"}, "action": {"enum": ["halt", "resume", "step", "registers", "read", "write"]}, "address": {"type": "string", "pattern": "^0x[0-9a-fA-F]{1,8}$"}, "count": {"type": "integer", "minimum": 1, "maximum": 256, "description": "32-bit words to read, default 1"}, "value": {"type": "string", "pattern": "^0x[0-9a-fA-F]{1,8}$"}}},
+      "returns": "{registers} or {words} or {halted}"
+    },
+    "fuses": {
+      "does": "Read the one-time fuses of the chip. With burn: burn them. That can never be undone, so the user is asked first.",
+      "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string"}, "burn": {"type": "object", "minProperties": 1, "propertyNames": {"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"}, "additionalProperties": {"type": "string", "pattern": "^[0-9A-Za-z_]{1,80}$"}, "description": "fuse name to value"}}},
+      "returns": "{fuses} or {burned}"
+    },
+    "helper": {
+      "hint": "another agent for a part of the work",
+      "does": "Start another agent on a part of the work, in the same folder. It knows only what you write in task. You can end your turn; the answers come to you. Start several to work in parallel. Each has a virtual board of its own with nothing on it, so it has to flash its program itself. The user sees them under this chat. find(\"skill:team-scale\") says when it pays and how to split the work.",
+      "arguments": {"type": "object", "required": ["title", "task"], "additionalProperties": false, "properties": {"title": {"type": "string", "minLength": 1, "maxLength": 60, "description": "what it does, in 2 to 5 words, for the user"}, "task": {"type": "string", "minLength": 1, "maxLength": 40000, "description": "everything it needs to know, which files are its own, and what to answer with"}, "agent": {"type": "string", "description": "another kind of agent; default: the one of this chat"}, "model": {"type": "string", "description": "another model, of any agent; default: the one of this chat"}, "effort": {"type": "string", "description": "how much it thinks"}, "device": {"type": "string", "description": "the board it works with, such as sim:pico. A real one (usb-...) is for one helper at a time. Default: a virtual one like the board of this chat"}}},
+      "returns": "{session, job}. wait with that job returns the answer too, if you need it in this turn",
+      "stoppable": true
+    },
+    "script": {
+      "hint": "a tool of a skill",
+      "does": "Run a Python script that comes with a skill. The skill says which ones there are and what they take. It runs in the folder of the chat.",
+      "arguments": {"type": "object", "required": ["name"], "additionalProperties": false, "properties": {"name": {"type": "string", "pattern": "^[a-z0-9-]+/[a-z0-9_]+\\.py$", "description": "such as bare-metal/elf.py"}, "args": {"type": "array", "maxItems": 40, "items": {"type": "string", "maxLength": 1000}, "description": "paths are relative to the folder of the chat"}}},
+      "returns": "{lines}",
+      "stoppable": true
+    },
+    "wait": {
+      "hint": "for running jobs",
+      "does": "Wait up to 50 seconds for a job that is still running. With several it returns as soon as one of them ends; the same list again waits for the next one. Still running afterwards? Call it again.",
+      "arguments": {"type": "object", "required": ["job"], "additionalProperties": false, "properties": {"job": {"type": ["string", "array"], "minItems": 1, "items": {"type": "string"}, "description": "its id, or a list of ids"}}},
+      "returns": "the result of the job that has ended, with its id in job"
+    }
+  },
+
+  "$defs": {
+    "prompt": {"type": "array", "minItems": 1, "maxItems": 40, "description": "ACP content blocks: {type:'text', text} and {type:'resource_link', uri, name}. A uri is /api/attachments/<id>, or file:///<absolute path> for an @ mention.", "items": {"type": "object", "required": ["type"], "properties": {"type": {"enum": ["text", "resource_link"]}, "text": {"type": "string", "maxLength": 400000}, "uri": {"type": "string", "pattern": "^(/api/attachments/[0-9a-f]{64}|file:///.+)$"}, "name": {"type": "string"}, "mimeType": {"type": ["string", "null"]}, "size": {"type": ["integer", "null"]}, "small": {"type": "string", "pattern": "^/api/attachments/[0-9a-f]{64}$", "description": "a smaller copy of a large photo. The agent sees that one, and gets the path of the other"}}}},
+    "problem": {"type": "object", "required": ["field", "message"], "properties": {"field": {"type": "string", "description": "path of the value, such as wires.3.to"}, "message": {"type": "string"}, "accepted": {}, "level": {"enum": ["error", "warning"], "description": "default error"}}},
+    "error": {
+      "type": "object", "required": ["code", "message"],
+      "properties": {
+        "code": {"type": "string", "description": "for programs, such as invalid_arguments, not_found, busy, tool_missing, build_failed"},
+        "message": {"type": "string", "description": "for people"},
+        "problems": {"type": "array", "description": "every wrong field at once", "items": {"$ref": "#/$defs/problem"}},
+        "fix": {"type": "object", "description": "a corrected call, when there is one"},
+        "get": {"type": "string", "description": "tool_missing: how to install it"},
+        "last_lines": {"type": "array", "items": {"type": "string"}},
+        "log": {"type": "string", "description": "path of the full output"}
+      }
+    },
+    "state": {
+      "type": "object", "required": ["version", "home", "sessions", "agents", "devices", "boards", "tools", "slicers", "rea", "jobs", "recent_folders", "settings", "update"],
+      "properties": {
+        "version": {"type": "string"}, "home": {"type": "string"},
+        "sessions": {"type": "array", "items": {"$ref": "#/$defs/session"}, "description": "latest first"},
+        "agents": {"type": "array", "items": {"$ref": "#/$defs/agent"}},
+        "devices": {"type": "array", "items": {"$ref": "#/$defs/device"}},
+        "boards": {"type": "array", "items": {"$ref": "#/$defs/board"}},
+        "tools": {"type": "array", "items": {"$ref": "#/$defs/tool"}},
+        "slicers": {"type": "array", "items": {"$ref": "#/$defs/slicer"}},
+        "rea": {"$ref": "#/$defs/rea"},
+        "jobs": {"type": "array", "items": {"$ref": "#/$defs/job"}, "description": "running now"},
+        "recent_folders": {"type": "array", "items": {"type": "string"}},
+        "settings": {"$ref": "#/$defs/settings"},
+        "update": {"$ref": "#/$defs/update"}
+      }
+    },
+    "session": {
+      "type": "object", "required": ["id", "parent", "can_prompt", "title", "archived", "agent", "cwd", "target", "status", "activity", "model", "effort", "queued", "updated_at", "turn_started_at"],
+      "properties": {
+        "id": {"type": "string"}, "parent": {"type": ["string", "null"], "description": "the chat that started this one"}, "can_prompt": {"type": "boolean", "description": "false for an agent that a CLI runs inside itself: it can be watched, not written to"}, "title": {"type": "string", "description": "always readable, never an id"}, "archived": {"type": "boolean", "description": "put away by the user"}, "agent": {"type": "string"}, "cwd": {"type": "string"},
+        "target": {"type": ["string", "null"], "description": "a device id, or sim:<board>"},
+        "status": {"enum": ["ready", "working", "waiting", "needs_you", "failed"], "description": "waiting: it goes on by itself, once its helpers have answered, or once there is room for one more helper"},
+        "activity": {"type": "string", "description": "one line: the running tool, else the start of the last answer"},
+        "model": {"type": ["string", "null"]}, "effort": {"type": ["string", "null"]},
+        "queued": {"type": "array", "items": {"type": "string"}, "description": "messages that wait for the end of the turn"},
+        "updated_at": {"type": "integer"}, "turn_started_at": {"type": ["integer", "null"]}
+      }
+    },
+    "agent": {
+      "type": "object", "required": ["id", "name", "kind", "installed", "version", "path", "install", "login_hint", "auth_methods", "auth", "can_logout", "api_key", "base_url", "config_options", "error"],
+      "properties": {
+        "id": {"enum": ["codex", "antigravity", "grok", "claude", "openai", "google", "xai", "openrouter", "anthropic", "ollama", "lmstudio", "local"]}, "name": {"type": "string"},
+        "kind": {"enum": ["cli", "api", "local"], "description": "cli: the user's own program with its own sign-in. api: a provider with an API key. local: an OpenAI-compatible server such as Ollama or LM Studio."},
+        "installed": {"type": "boolean", "description": "cli: the program was found. api: always true. local: the server answers."},
+        "version": {"type": ["string", "null"]}, "path": {"type": ["string", "null"]},
+        "install": {"type": "object", "required": ["url", "command", "adapter"], "properties": {"url": {"type": "string"}, "command": {"type": ["string", "null"]}, "adapter": {"type": ["string", "null"], "description": "cli: the program between Hardwire and this agent, if it needs one. It is what has to be installed, even if the agent itself is there."}}},
+        "login_hint": {"type": ["string", "null"], "description": "a command to copy into a terminal, such as grok login"},
+        "auth_methods": {"type": "array", "description": "sign-ins that Hardwire may start itself, as ACP reports them. Empty: use login_hint.", "items": {"type": "object", "required": ["id", "name"]}},
+        "auth": {"type": ["object", "null"], "required": ["state"], "description": "null: the program does not say until a chat starts", "properties": {"state": {"enum": ["authenticated", "unauthenticated", "not_required", "unknown"]}, "accounts": {"type": "array", "description": "for display only", "items": {"type": "object"}}}},
+        "can_logout": {"type": "boolean"},
+        "api_key": {"type": "object", "required": ["supported", "set"], "properties": {"supported": {"type": "boolean"}, "set": {"type": "boolean"}}},
+        "base_url": {"type": ["string", "null"]},
+        "config_options": {"type": ["array", "null"], "description": "ACP SessionConfigOption[]: models, efforts, modes for the launch menu. null: known once a chat starts.", "items": {"type": "object"}},
+        "error": {"type": ["string", "null"]}
+      }
+    },
+    "device": {
+      "type": "object", "required": ["id", "port", "mount", "vid", "pid", "product", "mode", "chip", "board", "confidence", "candidates", "busy", "serial"],
+      "description": "Something on USB that Hardwire knows or that has a serial port. Its USB serial number is never shown.",
+      "properties": {
+        "id": {"type": "string", "pattern": "^usb-[0-9a-f]{8}$", "description": "the same each time the same board is plugged in"},
+        "port": {"type": ["string", "null"]}, "mount": {"type": ["string", "null"], "description": "its drive, if it shows one"},
+        "vid": {"type": "string", "pattern": "^[0-9a-f]{4}$"}, "pid": {"type": "string", "pattern": "^[0-9a-f]{4}$"}, "product": {"type": "string"},
+        "mode": {"enum": ["app", "bootloader", "probe"], "description": "probe: a debug probe such as an ST-Link"},
+        "chip": {"type": ["string", "null"]}, "board": {"type": ["string", "null"]},
+        "confidence": {"enum": ["exact", "likely", "guess", "none"]},
+        "candidates": {"type": "array", "items": {"type": "string"}, "description": "board ids, best first"},
+        "busy": {"type": ["string", "null"], "description": "the verb that is using it"},
+        "serial": {"type": "object", "required": ["open", "baud"], "properties": {"open": {"type": "boolean"}, "baud": {"type": "integer"}}}
+      }
+    },
+    "board": {
+      "type": "object", "required": ["id", "name", "chip", "vendor", "arch", "cpu", "flash_kb", "ram_kb", "sim"],
+      "properties": {
+        "id": {"type": "string"}, "name": {"type": "string"}, "chip": {"type": "string"}, "vendor": {"type": "string"}, "arch": {"type": "string"}, "cpu": {"type": "string"},
+        "flash_kb": {"type": "integer"}, "ram_kb": {"type": "number"},
+        "sim": {"type": ["object", "null"], "required": ["runner", "available", "get"], "description": "null: no virtual version", "properties": {"runner": {"enum": ["browser", "qemu", "renode"]}, "available": {"type": "boolean"}, "get": {"type": ["string", "null"], "description": "how to install what is missing"}}}
+      }
+    },
+    "tool": {"type": "object", "required": ["name", "version", "path", "get"], "description": "A build or flash program. path null: not installed.", "properties": {"name": {"type": "string"}, "version": {"type": ["string", "null"]}, "path": {"type": ["string", "null"]}, "get": {"type": "string"}}},
+    "rea": {
+      "type": "object", "required": ["version", "path", "engines", "get", "error"], "description": "REA, a program of its own that takes firmware, libraries and programs apart. Hardwire works without it. version and engines are known once REA was asked: after probe by the page, or after an agent used it.",
+      "properties": {"version": {"type": ["string", "null"]}, "path": {"type": ["string", "null"], "description": "null: not installed"}, "engines": {"type": "array", "items": {"type": "string"}, "description": "names of the decompilers that REA can use here"}, "get": {"type": "string", "description": "command that installs it"}, "error": {"type": ["string", "null"], "description": "why it does not start, in its own words"}}
+    },
+    "job": {
+      "type": "object", "required": ["id", "verb", "device", "session", "by", "state", "stoppable", "progress", "line", "started_at", "ended_at"],
+      "properties": {
+        "id": {"type": "string"}, "verb": {"type": "string", "description": "or rea:<tool>"}, "device": {"type": ["string", "null"]}, "session": {"type": ["string", "null"]}, "by": {"enum": ["user", "agent"]},
+        "state": {"enum": ["running", "done", "failed", "cancelled"]}, "stoppable": {"type": "boolean"},
+        "progress": {"type": ["number", "null"], "description": "0 to 100"}, "line": {"type": "string", "description": "latest line of output"},
+        "started_at": {"type": "integer"}, "ended_at": {"type": ["integer", "null"]},
+        "result": {"type": "object"}, "error": {"$ref": "#/$defs/error"}
+      }
+    },
+    "artifact": {
+      "type": "object", "required": ["id", "name", "chip", "format", "offset", "size", "sha256", "url"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[0-9a-f]{12}$"}, "name": {"type": "string"}, "chip": {"type": "string"}, "format": {"enum": ["bin", "hex", "uf2"]},
+        "offset": {"type": ["string", "null"], "description": "only for bin"}, "size": {"type": "integer"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "url": {"type": "string"}
+      }
+    },
+    "folder": {"type": "object", "required": ["path", "parent", "dirs"], "properties": {"path": {"type": "string"}, "parent": {"type": ["string", "null"]}, "dirs": {"type": "array", "items": {"type": "object", "required": ["name", "path"], "properties": {"name": {"type": "string"}, "path": {"type": "string"}}}}}},
+    "slicer": {"type": "object", "required": ["id", "name", "path"], "description": "A program that makes a case ready for a 3D printer. Only those that are on this computer.", "properties": {"id": {"enum": ["orca", "bambu", "prusa", "cura", "super"]}, "name": {"type": "string"}, "path": {"type": "string", "description": "or its id as a Flatpak"}}},
+    "bench": {
+      "type": "object", "additionalProperties": false, "description": "What the user has on the desk. Everything is optional. Agents hear it at the start of a chat, and the printed case is made for it. The choices are in static/bench.json.",
+      "properties": {
+        "printer": {"type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[^\\x00-\\x1f]+$", "description": "name of the 3D printer"},
+        "bed_mm": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number", "minimum": 40, "maximum": 2000}, "description": "width, depth and height of what it can print"},
+        "nozzle_mm": {"enum": [0.2, 0.4, 0.6, 0.8]},
+        "filament": {"enum": ["PLA", "PETG", "ABS", "ASA", "TPU"]},
+        "tools": {"type": "array", "maxItems": 6, "items": {"enum": ["printer", "iron", "inserts", "multimeter", "scope", "psu"]}},
+        "region": {"enum": ["US", "EU", "UK", "AU"]}
+      }
+    },
+    "settings": {"type": "object", "required": ["baud", "voice_in", "voice_out", "look_up", "rea_enabled", "helpers", "helper_depth", "check_updates", "port", "bench"], "properties": {"baud": {"type": "integer"}, "voice_in": {"type": "boolean"}, "voice_out": {"type": "boolean"}, "look_up": {"type": "boolean"}, "rea_enabled": {"type": "boolean"}, "helpers": {"type": "integer"}, "helper_depth": {"type": "integer"}, "check_updates": {"type": "boolean"}, "port": {"type": ["integer", "null"]}, "bench": {"$ref": "#/$defs/bench"}}},
+    "update": {
+      "type": "object", "required": ["latest", "newer", "possible"],
+      "properties": {
+        "latest": {"type": ["string", "null"], "description": "such as 1.2.3. null: not known, because nobody has asked yet or there is no connection"},
+        "newer": {"type": "boolean", "description": "than the one that runs"},
+        "possible": {"type": "boolean", "description": "Hardwire was installed with uv, so it can replace itself"}
+      }
+    },
+    "next": {"type": "object", "required": ["port"], "properties": {"port": {"type": "integer", "description": "the port that Hardwire will use then"}}}
+  }
+}

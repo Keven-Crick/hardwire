@@ -1,0 +1,1787 @@
+// The wiring in 3D: the parts on a desk, every wire between them, what each one carries, and what is wrong with it. While a
+// virtual board runs, displays, lamps and wires show what it does. It can also show the finished device in a case to print, and saves
+// that for a printer, as a 3MF or STL file, or opens it in the user's slicer. It draws only when something has changed.
+import {
+  AdditiveBlending, Box3, CanvasTexture, Color, BufferGeometry, CubicBezierCurve3, DirectionalLight, DoubleSide, Float32BufferAttribute, GLTFLoader, InstancedMesh, LoadingManager, Matrix4, Mesh, MeshBasicMaterial,
+  NearestFilter, NormalBlending, OrbitControls, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Raycaster, RepeatWrapping, Scene, SphereGeometry, SRGBColorSpace,
+  TextureLoader, Vector2, Vector3, WebGLRenderer,
+} from './vendor/three.js';
+import { api, download } from './js/api.js';
+import { attempt, button, h, iconButton, notify, openMenu, segmented } from './js/dom.js';
+import { icon } from './js/icons.js';
+import { remember, remembered, state, watch } from './js/store.js';
+import { Case } from './case3d.js';
+import { fit, given, partsInside, partsOutside, wishes } from './enclosure.js';
+import { arrange, askToFix, base, Circuit, describe, ending, holeName, isError, nameOf, partOf, pinOf, placeOf, plugs, turned, WIRE_COLORS } from './netlist.js';
+import { bareWire, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
+import { surfaceIn } from './solid.js';
+
+const BREAD = 8.5; // mm: height of a breadboard
+const UP = new Vector3(0, 1, 0);
+const ACES_FILMIC = 4; // our build of three.js has this tone mapping, and shadow maps that hold plain depth, but not their names
+const PLAIN_DEPTH = 0;
+const LAMP = 0.2; // how large the soft box is for its distance
+const EXPOSURES = 16; // of a still view
+const PATIENCE = 1500; // ms: a slow computer makes fewer of them
+const LENS = 0.8; // mm: its radius close up, where it blurs the background. From afar it is nearly closed, so that everything can be read
+const VIEWS = { angle: new Vector3(-0.16, 1.12, 0.72).normalize(), top: new Vector3(0, 1, 0.0001).normalize() };
+const CASE_VIEWS = { translucent: new Vector3(-0.42, 0.8, 0.86).normalize(), solid: new Vector3(-0.42, 0.8, 0.86).normalize(), exploded: new Vector3(-0.7, 0.34, 0.92).normalize() };
+const CABLE = 26; // mm of cable between a case and what lies beside it
+const FALL = 34; // mm that a new part comes down from
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+// Controls that take a number: lowest, highest, unit
+const RANGES = { potentiometer: [0, 100, ' %'], 'light-sensor': [0, 100, ' %'], tmp36: [-40, 125, ' \u00b0C'], 'soil-moisture': [0, 100, ' %'] };
+
+export function mountWiring3D(element, host) {
+  try {
+    return new Desk(element, host);
+  } catch (error) {
+    if (!/webgl/i.test(error.message)) throw error;
+    element.replaceChildren(
+      h('div.empty', icon('cube', 28), h('strong', 'This browser can\u2019t show 3D'), h('p', 'WebGL is switched off or not supported. The build guide has the same wiring as a list.'), button('Open the build guide', () => host.open('guide'))),
+    );
+    return { set() {}, show() {}, highlight() {}, dispose: () => element.replaceChildren() };
+  }
+}
+
+class Desk {
+  plan = null;
+  models = new Map(); // what a part looks like -> its Model, kept while the plan changes around it
+  placed = new Map(); // part id -> Model
+  wires = [];
+  tips = {}; // what is at the ends of the wires: plugs and bare metal
+  marks = []; // { at, element }: warning signs in the picture
+  felt = []; // problems that only show while the circuit runs
+  hovered = null;
+  selected = null;
+  visible = false;
+  touched = false; // has the user moved the camera
+  exposed = -1; // how often the picture on the screen was exposed. The first time doesn't count: as long as something moves, nobody needs to keep it
+  motions = []; // what is moving: { step, long, wait, from }
+  casing = 'off'; // off, or how the case looks: translucent, solid or exploded
+  case = null;
+  files = null; // of a case that an agent made: { plan, names, found }
+
+  constructor(element, host) {
+    this.element = element;
+    this.host = host;
+    this.canvas = h('canvas', { tabIndex: 0, role: 'img', 'aria-label': 'The wiring in 3D. The build guide has the same as a list.' });
+    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true });
+    this.title = h('strong.clip');
+    this.facts = h('span.clip');
+    this.views = segmented('View', [['angle', '3D'], ['top', 'Top']], (view) => this.fly(view));
+    this.head = h('header', h('div', this.title, this.facts), h('div.wiring3d-tools', this.views, iconButton('maximize', 'Show everything', () => this.fly(this.view))));
+    this.tip = h('div.tip', { hidden: true });
+    this.tags = [h('span.wiring3d-tag', { hidden: true }), h('span.wiring3d-tag', { hidden: true })];
+    this.signs = h('div.wiring3d-signs');
+    this.trouble = h('details.wiring3d-trouble', { hidden: true });
+    this.casings = segmented('Enclosure', [['off', 'Off'], ['translucent', 'Translucent'], ['solid', 'Solid'], ['exploded', 'Exploded']], (casing) => this.encase(casing));
+    this.eye = iconButton('key', 'An eye for a key ring', () => this.shapeCase({ ring: !wishes(this.plan).ring }));
+    this.more = iconButton('down', 'What to print, and what else you need', () => this.offer(), { ariaHasPopup: 'menu' });
+    this.size = h('b');
+    this.room = h('span.pill');
+    this.print = h('small');
+    this.slice = button('', () => this.toSlicer(this.slicer), { name: 'open' });
+    const files = [['3mf', 'For a slicer: base and lid as two objects, as they lie on the printer'], ['stl', 'Base and lid in one piece, for programs that don\u2019t know .3mf']];
+    this.save = h(
+      'div.wiring3d-save',
+      { hidden: true },
+      h('div.wiring3d-size', this.size, this.room, this.print),
+      this.eye,
+      this.slice,
+      h('div.wiring3d-export', files.map(([format, title]) => button(`Export .${format}`, () => this.export(this.case.fit.lid ? 'both' : 'base', format), { name: format === '3mf' && 'download', title })), this.more),
+    );
+    this.bar = h('div.wiring3d-case', { hidden: true }, this.save, h('div.wiring3d-casings', h('span.wiring3d-label', 'Enclosure'), this.casings));
+    this.casings.select('off');
+    this.empty = h(
+      'div.empty',
+      { hidden: true },
+      icon('cable', 28),
+      h('strong', 'Nothing is wired yet'),
+      h('p', 'Tell the agent what you want to build. Its parts and wires appear here as it plans them.'),
+      button('Plan the wiring', () => host.ask('Plan the wiring for this project: which parts it needs and what is wired to what. Save it with the wiring verb.')),
+    );
+    element.classList.add('wiring3d');
+    element.replaceChildren(this.canvas, this.signs, ...this.tags, this.head, this.trouble, this.bar, this.tip, this.empty);
+    this.setUpScene();
+    this.setUpPointer();
+    this.observer = new ResizeObserver(() => this.resize());
+    this.observer.observe(element);
+    this.unwatch = watch('settings slicers', () => this.useBench());
+  }
+
+  // ---- What the shell calls ----------------------------------------------------------------
+
+  set({ session, wiring, problems = [], example = false }) {
+    const other = session?.id !== this.session;
+    this.session = session?.id;
+    this.example = example;
+    if (wiring || other || !problems.length) {
+      const text = JSON.stringify(wiring);
+      if (text !== this.text) {
+        this.felt = [];
+        this.build(wiring, other);
+      }
+      this.text = text;
+    } // else the file has a mistake: the last good picture stays
+    this.title.textContent = wiring?.title ?? this.plan?.title ?? 'Wiring';
+    const failed = [...this.placed.values()].flatMap((model) => model.failed ?? []);
+    this.facts.replaceChildren(...(example ? [h('span.pill', 'Demo'), ' '] : []), this.plan ? `${count(this.plan.parts.length, 'part')}, ${count(this.plan.wires.length, 'wire')}` : '', ...failed);
+    this.showTrouble(problems, !!wiring);
+    this.empty.hidden = !!this.plan || problems.length > 0;
+    this.head.hidden = !this.plan;
+    this.bar.hidden = !this.plan || !partsInside(this.plan).length;
+    this.draw();
+  }
+
+  show(visible) {
+    this.visible = visible;
+    clearInterval(this.watch);
+    if (!visible) {
+      this.letGo();
+      return;
+    }
+    this.watch = setInterval(() => this.host.live() && this.wake(), 250); // notices when a virtual board starts
+    this.resize();
+  }
+
+  highlight(id) {
+    this.selected = this.plan && id ? id : null;
+    if (this.case && id && !this.placed.has(id) && !this.wires.some((wire) => wire.id === id)) return this.encase('off'); // it is only there on the desk
+    this.light();
+  }
+
+  dispose() {
+    this.show(false);
+    cancelAnimationFrame(this.queued);
+    this.observer.disconnect();
+    this.unwatch();
+    this.controls.dispose();
+    this.files = null; // what still loads comes too late
+    this.build(null);
+    for (const thing of [this.film.geometry, this.film.material.map, this.film.material, this.ground.geometry, this.ground.material.map, this.ground.material.alphaMap, this.ground.material, this.studio, this.key.shadow]) thing.dispose();
+    for (const material of Object.values(this.coats)) material.dispose();
+    disposeShared();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.element.classList.remove('wiring3d');
+    this.element.replaceChildren();
+  }
+
+  // ---- Scene -------------------------------------------------------------------------------
+
+  setUpScene() {
+    const { renderer } = this;
+    renderer.setClearColor('#000000');
+    renderer.toneMapping = ACES_FILMIC;
+    renderer.toneMappingExposure = 1;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = PLAIN_DEPTH;
+    renderer.shadowMap.autoUpdate = false; // only when something moved
+    renderer.shadowMap.needsUpdate = true;
+    this.scene = new Scene();
+    this.reflect();
+    this.key = new DirectionalLight('#fff4e6', 2.6);
+    this.key.castShadow = true;
+    this.key.shadow.mapSize.set(2048, 2048);
+    this.key.shadow.bias = -0.0003;
+    this.key.shadow.normalBias = 0.06;
+    this.scene.add(this.key, this.key.target);
+    this.ground = makeGround();
+    this.film = makeFilm();
+    this.scene.add(this.ground, this.film);
+    this.camera = new PerspectiveCamera(30, 1, 10, 6000);
+    this.camera.position.copy(VIEWS.angle).multiplyScalar(400);
+    this.controls = new OrbitControls(this.camera, this.canvas);
+    Object.assign(this.controls, { enableDamping: !still.matches, dampingFactor: 0.14, maxPolarAngle: 1.5, minDistance: 50, maxDistance: 3000, screenSpacePanning: false, zoomToCursor: true });
+    this.controls.addEventListener('change', () => this.draw());
+    this.controls.addEventListener('start', () => {
+      this.touched = true;
+      this.flight = null;
+      this.views.select(null);
+    });
+    this.coats = { glow: new MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false }) }; // materials of the wires
+    // Two looks come and go with the pointer. One of each stays in the scene, out of sight, or their shaders would have to be compiled again every time.
+    for (const look of [this.coats.glow, this.coat('black', 'dim')]) {
+      const spare = new Mesh(this.film.geometry, look);
+      spare.visible = false;
+      this.scene.add(spare);
+    }
+    this.canvas.addEventListener('webglcontextlost', () => this.unload());
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.reflect();
+      renderer.shadowMap.needsUpdate = true;
+      this.draw();
+    });
+    this.view = 'angle';
+    this.views.select('angle');
+  }
+
+  // Lets three.js forget what the graphics card had, because that has lost its memory. Whatever is still in the scene goes there again with the next picture.
+  unload() {
+    const things = new Set([this.studio, this.key.shadow.map, this.key.shadow.map?.depthTexture]);
+    this.scene.traverse((o) => {
+      if (o.isInstancedMesh) things.add(o);
+      for (const thing of [o.geometry, o.material].flat()) if (thing) for (const one of [thing, ...Object.values(thing), thing.extra?.relief.value]) if (one?.isTexture || one === thing) things.add(one);
+    });
+    for (const thing of things) thing?.dispose();
+    this.key.shadow.map = null;
+  }
+
+  // Takes the picture of the studio that surfaces reflect
+  reflect() {
+    const maker = new PMREMGenerator(this.renderer);
+    const room = makeStudio();
+    this.studio = maker.fromScene(room, 0, 0.1, 100);
+    this.scene.environment = this.studio.texture;
+    room.traverse((o) => (o.geometry?.dispose(), o.material?.map?.dispose(), o.material?.dispose()));
+    maker.dispose();
+  }
+
+  coat(color, state = '') {
+    return (this.coats[color + state] ??= {
+      '': () => new Surface({ vertexColors: false, color: WIRE_COLORS[color], roughness: 0.38 }),
+      dim: () => new Surface({ vertexColors: false, color: WIRE_COLORS[color], roughness: 0.38, transparent: true, opacity: 0.16, depthWrite: false }),
+      lit: () => new Surface({ vertexColors: false, color: WIRE_COLORS[color], roughness: 0.38, emissive: color === 'black' ? '#6a6e78' : WIRE_COLORS[color], emissiveIntensity: 0.75 }),
+      live: () => new Surface({ vertexColors: false, color: WIRE_COLORS[color], roughness: 0.38, emissive: WIRE_COLORS[color], emissiveIntensity: 0.42 }),
+    }[state]());
+  }
+
+  build(plan, other = false) {
+    const before = this.models;
+    const was = other ? null : { parts: new Map([...this.placed].map(([id, { group }]) => [id, { at: group.position.clone(), turn: group.quaternion.clone() }])), wires: new Map(this.wires.map(({ id, ends: [a, b] }) => [id, [a.point, b.point]])) };
+    this.motions = [];
+    this.clearWires();
+    this.models = new Map();
+    this.placed = new Map();
+    this.hovered = null; // the next move of the pointer finds out again
+    this.plan = plan;
+    this.circuit = plan && new Circuit(plan);
+    const first = !this.case;
+    this.case?.dispose();
+    this.case = null;
+    const inside = plan && this.casing !== 'off' ? partsInside(plan) : [];
+    const files = inside.length && plan.enclosure?.base ? this.filesOf(plan) : {}; // until they are here, everything stays on the desk
+    const open = +(this.casing === 'exploded');
+    if (inside.length && files) {
+      const models = inside.map((part) => this.modelFor(part, 'boxed', before));
+      const shapes = models.map((model) => model.shape);
+      this.case = new Case(models, files.base ? given(shapes, plan.enclosure, files) : fit(shapes, { ...wishes(plan), bench: state.settings.bench }));
+      this.case.clear(this.casing === 'translucent');
+      this.case.spread(open);
+      this.scene.add(this.case.group);
+      for (const model of models) this.placed.set(model.part.id, this.put(model, this.case.places.get(model.part.id)));
+      this.layBeside(partsOutside(plan).map((part) => this.modelFor(part, 'beside', before)));
+    } else if (plan) {
+      const desk = arrange(plan);
+      for (const [id, place] of desk) this.placed.set(id, this.put(this.modelFor(place.part, place.on ? 'plugged' : '', before), place));
+      this.layWires(describe(plan), plugs(plan, desk));
+      this.layNames();
+    }
+    this.showCase();
+    for (const model of before.values()) if (![...this.models.values()].includes(model)) this.remove(model);
+    if (this.case) this.solder();
+    if (!this.placed.has(this.selected) && !this.wires.some((w) => w.id === this.selected)) this.selected = null;
+    this.light();
+    if (plan) {
+      this.renderer.compile(this.scene, this.camera); // in the background: frame() waits for it
+      const { group } = this.case ?? {};
+      if (!group || !first) {
+        this.settle();
+        if (other || !this.touched) this.fly(this.view, !other && before.size > 0);
+        this.unfold(was);
+        return;
+      }
+      // the parts fly into the open case, and it closes when the last wire is in
+      const closed = this.sight();
+      this.openTo(1);
+      this.settle();
+      this.fly(this.view, !other);
+      const opened = this.sight();
+      this.move((t) => group.scale.setScalar(Math.max(0.001, t)), 460);
+      const late = this.unfold(was, 0.5);
+      if (open) return;
+      this.move((t) => {
+        if (!t) return;
+        this.openTo(1 - t);
+        if (this.touched) return;
+        this.camera.position.lerpVectors(opened.position, closed.position, t);
+        this.controls.target.lerpVectors(opened.target, closed.target, t);
+      }, 720, late);
+    } else this.touched = false;
+  }
+
+  // state: plugged into a breadboard, boxed in a case, beside it, or '' on the desk
+  modelFor(part, state, before) {
+    const key = JSON.stringify({ ...part, on: 0, state, at: 0, turn: 0, note: 0, model: part.model && [this.session, part.model] }); // the same name is another file in another chat
+    const kept = before.get(key);
+    const model = kept && !kept.failed ? kept : new Model(part, state === 'plugged', state === 'boxed');
+    if (model !== kept) {
+      model.at = new Map(model.pins.map((p) => [p.pin, p]));
+      model.narrow = 0.44 * Math.min(...model.pins.slice(1).map((p, i) => Math.hypot(p.x - model.pins[i].x, p.y - model.pins[i].y, p.up - model.pins[i].up)), 2); // half as thick as a wire can be, so that those side by side don't touch
+      if (!state) model.group.add((model.name = nameOnDesk([nameOf(part), model.type.kind !== 'board' && model.type.chip], model.w)));
+      if (part.model && state !== 'boxed') this.loadOwn(model);
+    }
+    this.models.set(key, model);
+    return model;
+  }
+
+  // Puts a model where it belongs. place: on the desk from arrange(), in the case, or beside it
+  put(model, place) {
+    const { part, type } = model;
+    model.place = place;
+    const driver = type.driver && this.circuit.net(`${part.id}:+`).find((n) => this.circuit.parts.get(partOf(n)).part.type === type.driver);
+    model.source = driver ? partOf(driver) : part.id; // the part whose state it shows: a loudspeaker does what its amplifier says
+    const up = model.boxed ? this.case.heightOf(place) - model.shape.under : place.on ? BREAD : 0;
+    model.over = !!place.over;
+    model.turn = (-place.turn * Math.PI) / 180;
+    model.group.rotation.set(0, model.turn, 0);
+    model.group.scale.setScalar(1);
+    model.group.visible = true;
+    model.group.position.set(0, 0, 0).sub(new Vector3(model.w / 2, 0, model.d / 2).applyAxisAngle(UP, model.turn));
+    model.group.position.add(new Vector3(place.x, up, place.y));
+    this.scene.add(model.group);
+    model.group.updateMatrixWorld(true);
+    model.rest = model.group.matrixWorld.clone(); // where it lies in the end, while it may still be on its way there
+    model.body = model.room();
+    model.space = model.body.clone(); // and its name, once that has a place
+    // each pin as a line in the room, for the pointer to find
+    model.sticks = (model.type.columns ? [] : model.pins).map(({ pin, x, y, up, way, bare }) => {
+      const long = model.plugged || model.boxed || model.pads || (model.type.sockets && !bare) ? 0 : 6;
+      const tip = new Vector3(x + way[0] * long, up + (way[0] || way[1] ? 0 : long), y + way[1] * long);
+      return { id: `${part.id}:${pin}`, from: model.group.localToWorld(new Vector3(x, up, y)), to: model.group.localToWorld(tip) };
+    });
+    return model;
+  }
+
+  // Puts the name of each part on the desk where it can be read: in front of it, else beside or behind it. If there is no such place, it is left out: whoever points at the part sees it.
+  layNames() {
+    const models = [...this.placed.values()].filter((model) => model.name);
+    if (!this.wide || !models.length) return; // where the camera goes depends on the size of the picture
+    const boxes = standingOn([...this.placed.values()], this.wires.flatMap((wire) => wire.ends));
+    const all = hullOf(boxes);
+    for (const { space, body } of models) space.copy(body);
+    for (let round = 0; round < 2; round++) {
+      const eye = this.sight('angle').position; // it moves a bit to have the names in the picture, so they are placed once more
+      const behind = (x, y, z) => [eye.x + ((x - eye.x) * eye.y) / (eye.y - y), eye.z + ((z - eye.z) * eye.y) / (eye.y - y)]; // where one sees the desk past a point
+      const around = ([u0, v0], [u1, v1]) => [Math.min(u0, u1) - 1, Math.min(v0, v1) - 1, Math.max(u0, u1) + 1, Math.max(v0, v1) + 1];
+      // what hides the desk: a thing from its foot up to where one sees the desk past its top, and each piece of a wire
+      const shades = boxes.map(([left, far, right, near, top]) => [around([left, far], [right, near]), around(behind(left, top, far), behind(right, top, near))]);
+      for (const { points } of this.wires) {
+        const seen = points.map(({ x, y, z }) => behind(x, y, z));
+        for (let i = 1; i < seen.length; i++) shades.push(Array(2).fill(around(seen[i - 1], seen[i])));
+      }
+      for (const { name, part, turn, rest, space, body } of models) {
+        const { width: w, height: d } = name.geometry.parameters;
+        const [left, far, right, near] = hullOf(boxes.filter((box) => box[5] === part.id));
+        const [x, z] = [(left + right) / 2, (far + near) / 2];
+        let best = { price: Infinity };
+        for (const away of [2, 8, 15, 25]) {
+          const [front, back, west, east] = [near + d / 2 + away, far - d / 2 - away, left - w / 2 - away, right + w / 2 + away];
+          const places = [[x, front, 1], [left + w / 2, front, 1], [right - w / 2, front, 1], [west, near - d / 2], [east, near - d / 2], [west, z], [east, z], [west, far + d / 2], [east, far + d / 2], [x, back, -1], [left + w / 2, back, -1], [right - w / 2, back, -1]];
+          places.forEach(([x, z, way], i) => {
+            const row = z - 10 * Math.floor(z / 10) - 5; // how far it is from a row of dots. Those would look like accents on its letters
+            const at = z + (Math.abs(row) < 2.3 ? (way ?? (Math.sign(row) || 1)) * 2.3 - row : 0);
+            const box = [x - w / 2, at - d / 2, x + w / 2, at + d / 2];
+            const beyond = box.reduce((sum, edge, k) => sum + Math.max(0, k < 2 ? all[k] - edge : edge - all[k]), 0); // everything would get smaller to have it in the picture
+            const hidden = hiddenShare(box, shades);
+            const price = 0.03 * i + 0.02 * away + 0.015 * beyond + 10 * hidden;
+            if (price < best.price) best = { price, hidden, box, x, z: at };
+          });
+        }
+        space.copy(body);
+        name.visible = best.hidden < 0.12;
+        if (!name.visible) continue;
+        shades.push([best.box, best.box]);
+        name.position.set(best.x, 0.05, best.z).applyMatrix4(rest.clone().invert());
+        name.rotation.y = -turn;
+        const [x0, z0, x1, z1] = best.box;
+        space.expandByPoint(HERE.set(x0, 0, z0)).expandByPoint(HERE.set(x1, 0, z1));
+      }
+    }
+  }
+
+  // What stays outside of the case lies side by side in front of the openings for its cables, with its pins towards them
+  layBeside(models) {
+    const exits = models.map((model) => this.case.exit(model.part.id));
+    const lying = models.map((model, i) => {
+      const pins = ['x', 'y'].map((k, n) => model.pins.reduce((sum, p) => sum + p[k], 0) / model.pins.length - [model.w, model.d][n] / 2);
+      const away = (turn) => turned(pins, turn)[0] * exits[i].out.x + turned(pins, turn)[1] * exits[i].out.z;
+      const turn = [0, 90, 180, 270].reduce((a, b) => (away(b) < away(a) - 0.1 ? b : a));
+      const [x, y] = turned([model.w, model.d], turn).map(Math.abs);
+      return { model, turn, x, y };
+    });
+    const row = lying.reduce((sum, { x, y }, i) => sum + (exits[i].out.x ? y : x) + 14, -14);
+    let next = -row / 2;
+    lying.forEach(({ model, turn, x, y }, i) => {
+      const { at, out } = exits[i];
+      const [wide, deep] = out.x ? [y, x] : [x, y]; // along the wall, and away from it
+      const middle = exits.reduce((sum, e) => sum + (out.x ? e.at.z : e.at.x), 0) / exits.length + next + wide / 2;
+      const far = CABLE + deep / 2;
+      this.placed.set(model.part.id, this.put(model, { part: model.part, x: out.x ? at.x + out.x * far : middle, y: out.x ? middle : at.z + out.z * far, turn }));
+      next += wide + 14;
+    });
+  }
+
+  remove(model) {
+    model.name?.geometry.dispose();
+    model.name?.material.map.dispose();
+    model.name?.material.dispose();
+    model.dispose();
+  }
+
+  // The room that everything takes up
+  space() {
+    const box = new Box3();
+    for (const model of this.placed.values()) box.union(model.space);
+    return this.case ? box.expandByObject(this.case.group) : box;
+  }
+
+  // Light and floor for the size of what is there now
+  settle() {
+    const box = this.space();
+    const middle = box.getCenter(new Vector3());
+    const r = box.getSize(new Vector3()).length() / 2;
+    this.key.position.copy(middle).add(new Vector3(-0.95, 1.3, -0.35).multiplyScalar(r * 1.5));
+    this.key.target.position.copy(middle);
+    Object.assign(this.key.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: r * 4.6 }); // as far as the shadow of something high can fall
+    this.key.shadow.camera.updateProjectionMatrix();
+    this.key.shadow.radius = (LAMP * (4.6 * r - 1)) / (2 * r); // how wide the edge of a shadow gets for each step in depth, both from 0 to 1
+    this.renderer.shadowMap.needsUpdate = true;
+    const size = r * 4.4;
+    this.ground.scale.setScalar(size);
+    this.ground.position.copy(middle).setY(-0.02);
+    this.ground.material.map.repeat.setScalar(size / 10);
+    this.ground.material.map.offset.set((middle.x - size / 2) / 10, -(middle.z + size / 2) / 10);
+  }
+
+  // ---- What moves --------------------------------------------------------------------------
+
+  // Calls step(t) with t from 0 to 1 while `long` ms pass, after a wait. Nobody misses it: while the view can't be seen, it waits.
+  move(step, long, wait = 0) {
+    step(still.matches ? 1 : 0);
+    if (!still.matches) this.motions.push({ step, long, wait, from: null });
+  }
+
+  moveOn(now) {
+    let left = 0;
+    for (const motion of this.motions) {
+      motion.from ??= now + motion.wait;
+      const t = Math.min(1, Math.max(0, (now - motion.from) / motion.long));
+      if (t) motion.step(1 - (1 - t) ** 3);
+      if (t < 1) this.motions[left++] = motion;
+    }
+    this.motions.length = left;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.stale = true;
+  }
+
+  // Shows how the picture came about. Parts that were there glide to their new place, new ones come down one after the other, and then the new wires grow
+  // from end to end. was: where everything has been, or null if this is another plan. Says how long that takes.
+  unfold(was, pace = 1) {
+    let [n, late] = [0, 0];
+    for (const [id, { group, w, d }] of this.placed) {
+      const [to, turn, old] = [group.position.clone(), group.quaternion.clone(), was?.parts.get(id)];
+      if (old) {
+        if (old.at.distanceTo(to) < 0.01 && old.turn.angleTo(turn) < 0.01) continue;
+        this.move((t) => (group.position.lerpVectors(old.at, to, t), group.quaternion.slerpQuaternions(old.turn, turn, t)), 460);
+        late = Math.max(late, 380);
+        continue;
+      }
+      const middle = new Vector3(w / 2, 0, d / 2).applyQuaternion(turn);
+      const wait = Math.min(110, 1100 / this.placed.size) * n++;
+      this.move((t) => {
+        const size = Math.max(0.001, Math.min(1, 2.4 * t)); // it grows as it comes
+        group.visible = t > 0;
+        group.scale.setScalar(size);
+        group.position.copy(to).addScaledVector(middle, 1 - size).setY(to.y + FALL * (1 - t));
+      }, 520, wait);
+      late = Math.max(late, wait + 440);
+    }
+    n = 0;
+    const apart = this.wires.length && Math.min(70, 1800 / this.wires.length) * pace;
+    const old = (wire) => was?.wires.get(wire.id);
+    const fresh = this.wires.filter((wire) => !old(wire) || wire.ends.some((end, i) => end.point.distanceTo(old(wire)[i]) > 0.01));
+    for (const wire of fresh) {
+      const { geometry } = wire.mesh;
+      this.move((t) => {
+        wire.mesh.visible = t > 0;
+        geometry.setDrawRange(0, 6 * SIDES * Math.ceil(geometry.userData.rings * t));
+        this.setTip(wire, 0, t > 0);
+        this.setTip(wire, 1, t > 0.97);
+      }, 380, late + apart * n++);
+    }
+    this.wake();
+    return late + apart * n + 380; // ms until everything is there
+  }
+
+  // ---- The case ----------------------------------------------------------------------------
+
+  // Changes the wishes in the plan. An agent does it the same way, so both have the same case. A demo has no file, so there it's only for now.
+  shapeCase(change) {
+    if (this.example) this.build({ ...this.plan, enclosure: { ...this.plan.enclosure, ...change } });
+    else attempt(() => this.host.run('wiring', { enclosure: change }));
+  }
+
+  // What is in the .stl files of a case that an agent made: { base, lid }, or null until they are here. Then the picture is built again. With a new plan there can be other
+  // files under the same names, so they are read again, while the picture still shows the old ones.
+  filesOf(plan) {
+    const { base, lid } = plan.enclosure;
+    const names = JSON.stringify([this.session, base, lid]);
+    if (this.files?.plan !== plan) {
+      const files = (this.files = { plan, names, found: this.files?.names === names ? this.files.found : null });
+      const read = async (path) => surfaceIn((await download(addressOf(this.session, path))).buffer);
+      Promise.all([read(base), lid && read(lid)]).then(
+        ([base, lid]) => {
+          if (this.files !== files) return; // another plan has come
+          files.found = { base, lid };
+          this.build(this.plan);
+          this.showTrouble(...this.wrong);
+        },
+        (error) => {
+          if (this.files !== files) return;
+          this.encase('off');
+          this.facts.append(` \u00b7 This case can\u2019t be shown: ${error.message}`);
+        },
+      );
+    }
+    return this.files.found;
+  }
+
+  encase(casing) {
+    if (casing === this.casing) return;
+    const before = this.case;
+    this.casing = casing;
+    this.casings.select(casing);
+    if (casing === 'off') this.files = null; // next time they can be others
+    if (!before || casing === 'off') {
+      if (!before !== (casing === 'off')) this.touched = false; // the desk and the case have nothing in common
+      this.build(this.plan);
+      this.showTrouble(...this.wrong);
+      return;
+    }
+    // the same case: it only opens, closes or gets another look
+    before.clear(casing === 'translucent');
+    const [from, to] = [before.open, +(casing === 'exploded')];
+    if (from !== to) {
+      this.openTo(to);
+      this.settle();
+      if (!this.touched) this.fly(this.view);
+      this.motions = [];
+      this.move((t) => this.openTo(from + (to - from) * t), 720);
+    }
+    this.draw();
+  }
+
+  // Opens or closes the case, with everything in it
+  openTo(open) {
+    this.case.spread(open);
+    for (const model of this.placed.values()) this.put(model, model.place);
+    for (const wire of this.wires) {
+      wire.ends = wire.ends.map(({ spot }) => this.plugAt(spot));
+      wire.curve = this.wayInCase(...wire.ends, wire.sway);
+      wire.points = wire.curve.getPoints(28);
+      tube(wire.curve, wire.thick, wire.mesh.geometry).setDrawRange(0, Infinity);
+      wire.mesh.visible = true;
+      for (const k of [0, 1]) this.setTip(wire, k);
+    }
+    this.light();
+  }
+
+  // The wires of the finished device
+  solder() {
+    const mine = this.case.wires(this.plan, this.placed);
+    const { plan } = this;
+    const told = describe({ ...plan, wires: [...plan.wires, ...mine.map(([a, b]) => ({ from: `${a.part}:${a.pin}`, to: `${b.part}:${b.pin}` }))] }).slice(plan.wires.length); // on the same nets as before
+    this.layWires(told, mine);
+  }
+
+  // The settings or the slicers have changed. The case is made again only if another nozzle or filament gives it another shape.
+  useBench() {
+    const { nozzle_mm: nozzle, filament } = state.settings.bench;
+    const made = `${nozzle} ${filament}`;
+    const isOther = made !== this.made;
+    this.made = made;
+    if (isOther && this.case) this.build(this.plan);
+    else this.showCase();
+  }
+
+  get slicer() {
+    return state.slicers.find(({ id }) => id === remembered('slicer')) ?? state.slicers[0];
+  }
+
+  // Its size, whether the user's printer has room for it, and what can be done with it
+  showCase() {
+    this.save.hidden = !this.case;
+    if (!this.case) return;
+    const { fit, size } = this.case;
+    const { nozzle_mm: nozzle, filament } = state.settings.bench;
+    this.eye.hidden = !fit.screws; // a case that an agent made is as it is
+    this.eye.ariaPressed = String(wishes(this.plan).ring);
+    this.size.textContent = `${times(size.map(Math.round))} mm`;
+    const [mood, word, advice] = this.bedRoom();
+    this.room.hidden = !word;
+    this.room.dataset.state = mood;
+    this.room.textContent = word;
+    const printer = [filament, nozzle && `a ${nozzle} mm nozzle`].filter(Boolean).join(' and ');
+    const isMade = fit.screws && printer && !advice;
+    this.print.textContent = advice ?? (isMade ? `Walls ${short(fit.wall)} mm, lid gap ${short(fit.loose)} mm` : '');
+    this.print.title = isMade ? `For ${printer}, as you have it under My Bench in the settings` : '';
+    this.print.dataset.state = advice ? mood : '';
+    this.slice.hidden = !this.slicer;
+    this.slice.disabled = !this.session;
+    this.slice.title = this.session ? 'Keeps the .3mf file in the folder of this chat, and opens it there' : 'Start a chat first. The file goes into its folder';
+    if (this.slicer) this.slice.lastChild.textContent = `Open in ${this.slicer.name}`;
+  }
+
+  // Is there room for the case on the bed of the user's printer? -> [mood, in short, what to do about it], or [] if nobody knows how large the bed is
+  bedRoom() {
+    const { bed_mm: bed } = state.settings.bench;
+    if (!bed) return [];
+    if (this.case.onBed('both', bed).fits) return ['ok', 'Fits your bed'];
+    const alone = (this.case.fit.lid ? ['base', 'lid'] : ['base']).map((which) => this.case.onBed(which, bed));
+    if (alone.every(({ fits }) => fits)) return ['warn', 'Needs two plates', `Base and lid don\u2019t fit on ${times(bed.slice(0, 2))} mm together. Print one after the other`];
+    const [w, d, h] = alone.find(({ fits }) => !fits).size.map(Math.ceil);
+    return ['bad', 'Larger than your bed', `${times([w, d, h])} mm on ${times(bed)}. Cut it in two in your slicer, or take smaller parts`];
+  }
+
+  offer() {
+    const { screws, lid, exits } = this.case.fit;
+    const outside = [...exits.keys()].map((id) => nameOf(this.circuit.parts.get(id).part));
+    const grams = Math.ceil(this.case.grams);
+    const [w, d] = this.case.onBed('both', state.settings.bench.bed_mm).size.map(Math.ceil);
+    const alone = (which, label, detail) => ['3mf', 'stl'].map((format) => ({ label: `${label} as .${format}`, detail, icon: icon('download', 14), pick: () => this.export(which, format) }));
+    openMenu(this.more, [
+      { heading: `${screws ? `Prints without supports, about ${grams} g` : `About ${grams} g of plastic`}, ${times([w, d])} mm on the bed` },
+      ...(lid ? [...alone('base', 'Only the base', 'Its floor lies on the bed'), ...alone('lid', 'Only the lid', 'Its face lies on the bed')] : []),
+      ...(this.session ? state.slicers : []).filter(({ id }) => id !== this.slicer.id).map((slicer) => ({ label: `Open in ${slicer.name}`, detail: 'Then the button does that, too', icon: icon('open', 14), pick: () => this.toSlicer(slicer) })),
+      !state.slicers.length && { heading: 'Install OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, and a button here opens the case in it' },
+      screws && { heading: `You also need 4 countersunk screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}` : ''}` },
+      outside.length && { heading: `Cable of ${outside.join(', ')}: lay it into its notch before you close the lid. A cable tie around it, inside, keeps it from being pulled out` },
+    ].filter(Boolean), { align: 'end' });
+  }
+
+  // which: both, base or lid. format: 3mf or stl -> { name, blob }
+  fileOf(which, format) {
+    const title = this.plan.title ?? 'Build';
+    const name = `${title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'build'}-${which === 'both' ? 'case' : which}.${format}`;
+    return { name, blob: new Blob([this.case.file(title, which, format, state.settings.bench.bed_mm)], { type: `model/${format}` }) };
+  }
+
+  export(which, format) {
+    const { name, blob } = this.fileOf(which, format);
+    const href = URL.createObjectURL(blob);
+    h('a', { href, download: name }).click();
+    setTimeout(() => URL.revokeObjectURL(href), 60000);
+  }
+
+  // The whole case, or one half at a time if the bed of the user's printer has no room for both
+  toSlicer(slicer) {
+    remember('slicer', slicer.id);
+    this.showCase();
+    const { bed_mm: bed } = state.settings.bench;
+    const open = (which) => attempt(() => this.openIn(slicer, which));
+    if (!bed || !this.case.fit.lid || this.case.onBed('both', bed).fits) return open('both');
+    openMenu(this.slice, [['base', 'Open the base'], ['lid', 'Open the lid']].map(([which, label]) => ({ label, detail: `In ${slicer.name}, on a plate of its own`, icon: icon('open', 14), pick: () => open(which) })));
+  }
+
+  async openIn({ id, name }, which) {
+    this.slice.disabled = true;
+    this.slice.lastChild.textContent = `Opening ${name}\u2026`;
+    try {
+      const file = this.fileOf(which, '3mf');
+      const { path } = await api.openInSlicer(this.session, id, file.name, file.blob);
+      notify(`${name} opens ${path.split(/[\\/]/).at(-1)}. It is in the folder of this chat.`);
+    } finally {
+      this.showCase();
+    }
+  }
+
+  // ---- Wires -------------------------------------------------------------------------------
+
+  // told: what each wire is, from describe(). spots: its two ends
+  layWires(told, spots) {
+    const ends = spots.map((pair) => pair.map((spot) => this.plugAt(spot)));
+    const curves = this.case ? ends.map((pair, i) => this.wayInCase(...pair, swayOf(i))) : waysOverDesk(ends, [...this.placed.values()]);
+    const [plugs, bare] = [[], []];
+    this.wires = told.map((wire, i) => {
+      const thick = Math.min(!this.case ? 0.68 : ends[i].every(({ spot }) => this.placed.get(spot.part).boxed) ? 0.45 : 0.58, ...ends[i].map(({ spot }) => this.placed.get(spot.part).narrow));
+      const mesh = new Mesh(tube(curves[i], thick), this.coat(wire.color));
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      const tips = ends[i].map((end) => (end.tip ? { kind: end.tip, index: { plug: plugs, bare }[end.tip].push(end.stand) - 1 } : null));
+      return { ...wire, pin: wire.gpio && pinOf(wire.gpio), sway: swayOf(i), ends: ends[i], curve: curves[i], thick, mesh, tips, points: curves[i].getPoints(28) };
+    });
+    const many = (stands) => ([shape, surface]) => {
+      const mesh = new InstancedMesh(shape, surface, stands.length);
+      stands.forEach((stand, i) => mesh.setMatrixAt(i, stand));
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.frustumCulled = false; // they move with their wires
+      this.scene.add(mesh);
+      return mesh;
+    };
+    this.tips = { plug: jumperPlug().map(many(plugs)), bare: bareWire().map(many(bare)) };
+  }
+
+  // Shows or hides what is at one end of a wire, at the place where that end is now
+  setTip(wire, k, shown = true) {
+    if (!wire.tips[k]) return;
+    const { kind, index } = wire.tips[k];
+    for (const mesh of this.tips[kind]) {
+      mesh.setMatrixAt(index, shown ? wire.ends[k].stand : NOWHERE);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  // Where a wire is plugged in or soldered on, where it leaves that and which way, and how the plug stands there
+  plugAt(spot) {
+    const model = this.placed.get(spot.part);
+    const { x, y, up, way } = model.at.get(spot.pin);
+    if (model.boxed) {
+      const down = model.over || model.covered; // what hangs in the lid has its wires below, and so has a board behind its own display
+      const point = model.group.localToWorld(new Vector3(x, down && model.board ? model.floor - 0.4 : up, y));
+      const out = UP.clone().multiplyScalar(down ? -1 : 1);
+      return { spot, point, way: out, leaves: point.clone().addScaledVector(out, 1), tip: 'bare', stand: standing(point, out, FRONT) };
+    }
+    const flat = way[0] || way[1];
+    const world = (u, v) => new Vector3(u, 0, v).applyAxisAngle(UP, model.turn);
+    const out = flat ? world(...way) : UP.clone();
+    const point = model.group.localToWorld(new Vector3(x, up, y));
+    if (model.pads || spot.screw || spot.cable) return { spot, point, way: out, leaves: point.clone().addScaledVector(out, flat ? -0.9 : 1), tip: flat ? null : 'bare', stand: standing(point, out, FRONT) }; // no plug fits there
+    // the window of a plug looks away from its neighbours and from the middle of the part
+    const next = !flat && !model.type.columns && model.pins.find((p) => p.pin !== spot.pin && Math.hypot(p.x - x, p.y - y) < 2.7);
+    const [u, v] = next ? [y - next.y, next.x - x] : [0, 0];
+    const inwards = u * (x - model.w / 2) + v * (y - model.d / 2) < 0;
+    const face = flat ? UP : next ? world(inwards ? -u : u, inwards ? -v : v).normalize() : FRONT;
+    return { spot, point, way: out, leaves: point.clone().addScaledVector(out, PLUG - 0.8), tip: 'plug', stand: standing(point, out, face) };
+  }
+
+  // The way of a wire if there is a case. sway: from 0 to 1, a little different for each wire, so that neighbours don't touch
+  wayInCase(a, b, sway) {
+    const [plug, ...both] = [a, b].filter(({ spot }) => !this.placed.get(spot.part).boxed);
+    if (both.length) return arch(a, b, 14 + 0.2 * a.leaves.distanceTo(b.leaves), 0);
+    return plug ? this.wayOut(a, b, plug, sway) : this.wayInside(a, b, sway);
+  }
+
+  // In a case a wire keeps clear of its floor and its lid
+  wayInside(a, b, sway) {
+    const gap = a.leaves.distanceTo(b.leaves);
+    const side = new Vector3().subVectors(b.leaves, a.leaves).setY(0).normalize().cross(UP).multiplyScalar((sway - 0.5) * Math.min(7, gap * 0.3));
+    const bend = (end) => this.rising(end, gap, sway).add(side);
+    return new CubicBezierCurve3(a.leaves, bend(a), bend(b), b.leaves);
+  }
+
+  // Where a wire that has to go this far bends after it has left its pin
+  rising({ leaves, way, spot }, gap, sway) {
+    const place = this.case.places.get(spot.part);
+    return leaves.clone().addScaledVector(way, Math.min(2 + 2 * sway + 0.42 * gap, this.case.slack(place, leaves.y - this.case.heightOf(place), way.y < 0)));
+  }
+
+  // From a pin in the case through the opening for a cable to a part beside it. plug: the end that is there
+  wayOut(a, b, plug, sway) {
+    const pin = plug === a ? b : a;
+    const { at, out } = this.case.exit(plug.spot.part);
+    const { pins, group } = this.placed.get(plug.spot.part);
+    const middle = pins.reduce((sum, { x, y, up }) => sum.add(new Vector3(x, up, y)), new Vector3()).divideScalar(pins.length);
+    at.addScaledVector(plug.point.clone().sub(group.localToWorld(middle)), 0.6); // the wires of a cable stay beside each other
+    const [from, to] = [-1, this.case.fit.wall + 1].map((far) => at.clone().addScaledVector(out, far));
+    const [inside, outside] = [pin.leaves.distanceTo(from), plug.leaves.distanceTo(to)];
+    const ways = [
+      [pin.leaves, this.rising(pin, inside, sway), from.clone().addScaledVector(out, -Math.min(12, 0.45 * inside)), from],
+      [from, from.clone().lerp(to, 1 / 3), from.clone().lerp(to, 2 / 3), to],
+      [to, to.clone().addScaledVector(out, 0.45 * outside), plug.leaves.clone().addScaledVector(plug.way, 0.45 * outside), plug.leaves],
+    ];
+    return new Chain((plug === b ? ways : ways.map((some) => some.toReversed()).toReversed()).map((some) => new CubicBezierCurve3(...some)));
+  }
+
+  clearWires() {
+    for (const { mesh } of this.wires) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+    }
+    for (const mesh of Object.values(this.tips).flat()) {
+      mesh.removeFromParent();
+      mesh.dispose(); // their shapes and surfaces are shared
+    }
+    this.wires = [];
+    this.tips = {};
+    this.clearGlow();
+  }
+
+  clearGlow() {
+    for (const mesh of this.glow ?? []) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    this.glow = [];
+  }
+
+  // Light around a wire: soft for the one in focus, a plain coloured band for one with a mistake
+  shine(wire, color, layers, blending) {
+    for (const [radius, opacity] of layers) {
+      const mesh = new Mesh(tube(wire.curve, radius), new MeshBasicMaterial({ color, transparent: true, opacity, blending, depthWrite: false, toneMapped: false }));
+      mesh.renderOrder = 3;
+      this.scene.add(mesh);
+      this.glow.push(mesh);
+    }
+  }
+
+  // Lights up what the pointer is on, else what is selected, and dims the rest.
+  light() {
+    const focus = this.hovered ?? this.selected;
+    const wire = this.wires.find((w) => w.id === focus);
+    const part = !wire && this.placed.get(focus);
+    const pin = !wire && !part && focus?.includes(':') ? focus : null;
+    const net = pin && new Set(this.circuit.net(pin));
+    this.clearGlow();
+    for (const w of this.wires) {
+      const mine = wire ? w === wire : part ? [w.from, w.to].some((end) => partOf(end) === focus) : net ? net.has(`${partOf(w.from)}:${base(pinOf(w.from))}`) : null;
+      w.state = mine === null ? '' : mine ? 'lit' : 'dim';
+      w.mesh.material = this.coat(w.color, w.state || (w.high ? 'live' : ''));
+      w.mesh.castShadow = w.state !== 'dim';
+      if (w.level) this.shine(w, w.level === 'error' ? '#ff6b7a' : '#f5c97a', [[1.9, w.state === 'dim' ? 0.16 : 0.42]], NormalBlending);
+    }
+    if (wire) this.shine(wire, wire.color === 'black' ? '#9aa0ab' : WIRE_COLORS[wire.color], [[1.6, 0.3], [3, 0.12]], AdditiveBlending);
+    this.tags.forEach((tag, i) => {
+      tag.hidden = !wire;
+      if (!wire) return;
+      const end = ending(this.partsById, i ? wire.to : wire.from, wire.ends[i].spot);
+      tag.textContent = end.pin;
+      tag.at = wire.ends[i].leaves.clone().addScaledVector(wire.ends[i].way, 2);
+    });
+    if (!this.hovered) this.explain(wire || part ? focus : null, wire ? wire.curve.getPoint(0.5) : part && this.above(part));
+    this.draw();
+  }
+
+  get partsById() {
+    return new Map(this.plan.parts.map((part) => [part.id, part]));
+  }
+
+  // ---- Drawing -----------------------------------------------------------------------------
+
+  draw() {
+    this.stale = true;
+    this.wake();
+  }
+
+  wake() {
+    if (this.visible && !this.queued) this.queued = requestAnimationFrame((now) => this.frame(now));
+  }
+
+  frame(now) {
+    this.queued = 0;
+    if (!this.visible || !this.wide) return;
+    if (!this.renderer.info.programs.every(isReady)) return this.wake(); // to draw now would hold up the whole page until the shaders are compiled
+    if (this.flight) this.glide(now);
+    if (this.motions.length) this.moveOn(now);
+    this.controls.update(); // calls draw() while the camera still moves
+    const live = this.host.live();
+    if (live || this.wasLive) {
+      this.stale = this.showLive(live) || this.stale;
+      this.watchCircuit(live?.circuit);
+    }
+    this.tellMoment(live);
+    this.wasLive = !!live;
+    if (live || this.flight || this.motions.length) this.wake();
+    if (this.stale) {
+      this.exposed = -1;
+      this.since = now;
+    }
+    this.stale = false;
+    if (this.exposed === EXPOSURES || now - this.since > PATIENCE) return;
+    this.expose();
+    this.wake();
+    if (this.exposed > 0) return; // nothing has moved
+    for (const { at, element } of this.marks) this.pin(element, at);
+    for (const tag of this.tags) if (!tag.hidden) this.pin(tag, tag.at);
+    if (this.tip.at && !this.tip.hidden) this.placeTip(...this.onScreen(this.tip.at));
+  }
+
+  // Draws the picture. While nothing changes, it is exposed again and again, each time through another place of the lens and with other samples of the shadows, and all that is
+  // laid on top of each other. So edges and shadows get as smooth as in a photo, and what is nearer or farther away than the middle a bit softer, but no moving picture waits for it.
+  expose() {
+    const { camera, renderer, film, wide, high } = this;
+    const n = Math.max(0, this.exposed++);
+    const far = camera.position.distanceTo(this.controls.target);
+    const px = high / (2 * Math.tan((camera.fov * Math.PI) / 360) * far); // how many pixels a mm has where it is sharp
+    const lens = LENS * Math.max(0.12, 1 - far / 260);
+    const r = Math.sqrt(n / EXPOSURES); // a spiral that covers a round lens evenly
+    const angle = n * 2.3999632;
+    const u = lens * r * Math.cos(angle);
+    const v = lens * r * Math.sin(angle);
+    HERE.copy(camera.position);
+    camera.position.addScaledVector(AHEAD.setFromMatrixColumn(camera.matrixWorld, 0), u).addScaledVector(AHEAD.setFromMatrixColumn(camera.matrixWorld, 1), v);
+    camera.setViewOffset(wide, high, 0.5 * r * Math.sin(5 * angle) - u * px, 0.5 * r * Math.cos(7 * angle) + v * px, wide, high);
+    Surface.dice.value = (n * 0.618034) % 1;
+    film.visible = n > 0;
+    film.material.opacity = n / (n + 1);
+    renderer.render(this.scene, camera);
+    if (this.exposed > 0) renderer.copyFramebufferToTexture(film.material.map);
+    camera.position.copy(HERE);
+    camera.clearViewOffset();
+    camera.updateMatrixWorld();
+  }
+
+  // True if anything looks different now
+  showLive(live) {
+    let changed = false;
+    for (const model of this.placed.values()) changed = model.update(live?.parts.get(model.source), live?.pins ?? null) || changed;
+    for (const wire of this.wires) {
+      const pin = wire.pin && live?.pins.get(wire.pin);
+      const high = !!pin && (pin.duty ?? pin.level) > 0.5;
+      if (high === !!wire.high) continue;
+      wire.high = high;
+      if (!wire.state) wire.mesh.material = this.coat(wire.color, high ? 'live' : '');
+      changed = true;
+    }
+    return changed;
+  }
+
+  // What is wrong with the circuit shows only while it runs, such as too much current through an LED
+  watchCircuit(circuit) {
+    const felt = (circuit?.warnings ?? [])
+      .map(({ code, part, message }) => ({ field: `parts.${this.plan.parts.findIndex(({ id }) => id === part)}`, message, level: code === 'SHORT_CIRCUIT' ? 'error' : 'warning' }))
+      .filter((problem) => placeOf(this.plan, problem));
+    if (JSON.stringify(felt) !== JSON.stringify(this.felt)) {
+      this.felt = felt;
+      this.showTrouble(...this.wrong);
+      if (this.hovered) this.explain(this.hovered);
+    }
+  }
+
+  resize() {
+    const { clientWidth: w, clientHeight: height } = this.element;
+    if (!w || !height) return;
+    const first = !this.wide;
+    if (w !== this.wide || height !== this.high || devicePixelRatio !== this.ratio) {
+      [this.wide, this.high, this.ratio] = [w, height, devicePixelRatio];
+      this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+      this.renderer.setSize(w, height, false);
+      this.film.material.map.dispose();
+      this.film.material.map = filmFor(this.canvas);
+      this.camera.aspect = w / height;
+      this.camera.updateProjectionMatrix();
+      if (this.plan && (first || !this.touched)) {
+        this.layNames();
+        this.fly(this.view, false);
+      }
+    }
+    this.draw();
+  }
+
+  // [x, y] of a place in the picture, in pixels
+  onScreen(at) {
+    const { x, y } = HERE.copy(at).project(this.camera);
+    return [((x + 1) / 2) * this.wide, ((1 - y) / 2) * this.high];
+  }
+
+  pin(element, at) {
+    const [x, y] = this.onScreen(at);
+    element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  }
+
+  // Moves the camera so that everything fits, seen from this side.
+  fly(view, smooth = true) {
+    this.view = view;
+    this.views.select(view);
+    this.touched = false;
+    if (!this.plan || !this.wide) return;
+    const { position, target } = this.sight();
+    this.flight = smooth && !still.matches ? { start: null, from: [this.camera.position.clone(), this.controls.target.clone()], to: [position, target] } : null; // one that waits, because nobody saw this tab, is out of date
+    if (!this.flight) {
+      this.camera.position.copy(position);
+      this.controls.target.copy(target);
+    }
+    this.draw();
+  }
+
+  glide(now) {
+    const { from, to } = this.flight;
+    this.flight.start ??= now; // what was built just before this can have taken a while
+    const t = Math.min(1, (now - this.flight.start) / 480);
+    const eased = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+    this.camera.position.lerpVectors(from[0], to[0], eased);
+    this.controls.target.lerpVectors(from[1], to[1], eased);
+    if (t === 1) this.flight = null;
+  }
+
+  // Where the camera has to be to see everything, from the side that was chosen
+  sight(view = this.view) {
+    const direction = (this.case && view === 'angle' ? CASE_VIEWS[this.casing] : VIEWS[view]).clone();
+    if (this.high > this.wide * 1.2) direction.setY(direction.y * 1.9).normalize(); // a tall pane shows more from above
+    return this.fitting(direction);
+  }
+
+  fitting(direction) {
+    const points = [];
+    for (const { min, max } of [...this.placed.values()].map((model) => model.space).concat(this.case ? new Box3().setFromObject(this.case.group) : [])) {
+      for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) points.push(new Vector3(x, y, z));
+    }
+    for (const wire of this.wires) points.push(wire.points[7], wire.points[14], wire.points[21]);
+    // the part of the picture that nothing lies on, from -1 to 1
+    const free = { left: -1 + 36 / this.wide, right: 1 - 36 / this.wide, bottom: -1 + (this.bar.offsetHeight ? 2 * this.bar.offsetHeight + 48 : 84) / this.high, top: 1 - 124 / this.high };
+    const camera = this.camera.clone();
+    const target = new Box3().setFromPoints(points).getCenter(new Vector3());
+    let far = 500;
+    for (let i = 0; i < 6; i++) {
+      camera.position.copy(target).addScaledVector(direction, far);
+      camera.lookAt(target);
+      camera.updateMatrixWorld();
+      const seen = points.map((p) => p.clone().project(camera));
+      const [xs, ys] = [seen.map((p) => p.x), seen.map((p) => p.y)];
+      const [left, right, bottom, top] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const grow = Math.max((right - left) / (free.right - free.left), (top - bottom) / (free.top - free.bottom));
+      const tan = Math.tan((camera.fov * Math.PI) / 360);
+      const side = (left + right) / 2 - ((free.left + free.right) / 2) * grow;
+      const high = (bottom + top) / 2 - ((free.bottom + free.top) / 2) * grow;
+      target.addScaledVector(new Vector3().setFromMatrixColumn(camera.matrix, 0), side * far * tan * camera.aspect);
+      target.addScaledVector(new Vector3().setFromMatrixColumn(camera.matrix, 1), high * far * tan);
+      far = Math.min(2900, Math.max(60, far * grow));
+    }
+    return { position: target.clone().addScaledVector(direction, far), target };
+  }
+
+  // ---- Pointer -----------------------------------------------------------------------------
+
+  setUpPointer() {
+    const { canvas } = this;
+    this.ray = new Raycaster();
+    let down = null;
+    const at = (event) => this.placeIn(event);
+    // First the controls of a running virtual board, then the camera, which gets every press that isn't on one of them.
+    canvas.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button || !this.take(...at(event))) return;
+      event.stopImmediatePropagation();
+      canvas.setPointerCapture(event.pointerId);
+    }, { capture: true });
+    canvas.addEventListener('pointermove', (event) => {
+      if (this.held) return this.drag(...at(event));
+      if (!event.buttons && event.pointerType !== 'touch') this.point(...at(event));
+    });
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(end, () => this.letGo());
+    canvas.addEventListener('pointerleave', () => this.point(null));
+    canvas.addEventListener('pointerdown', (event) => {
+      down = event.isPrimary ? at(event) : null;
+      this.point(null);
+    });
+    canvas.addEventListener('pointerup', (event) => {
+      const [x, y] = at(event);
+      const from = down;
+      down = null;
+      if (!from || Math.hypot(x - from[0], y - from[1]) > 6) return;
+      const found = this.pick(x, y, event.pointerType === 'touch' ? 18 : 8);
+      const id = found && !found.id.includes(':') ? found.id : found?.wire ? found.id : null;
+      this.choose(id === this.selected ? null : id);
+    });
+    canvas.addEventListener('keydown', (event) => event.key === 'Escape' && this.choose(null));
+  }
+
+  // The place just above the middle of a part
+  above(model) {
+    return model.group.localToWorld(new Vector3(model.w / 2, 0, model.d / 2)).setY(model.space.max.y + 2);
+  }
+
+  // Where in the picture this event is
+  placeIn(event) {
+    const box = this.canvas.getBoundingClientRect();
+    return [event.clientX - box.left, event.clientY - box.top];
+  }
+
+  // What the virtual board says about a part that can be used with the pointer, else undefined
+  control(id) {
+    const type = this.placed.get(id)?.part.type;
+    return this.host.set && (type === 'button' || type === 'switch' || type in RANGES) ? this.host.live()?.parts.get(id) : undefined;
+  }
+
+  take(x, y) {
+    const id = this.plan && this.pick(x, y, 8)?.id;
+    const now = id && this.control(id);
+    if (!now) return false;
+    const { type } = this.placed.get(id).part;
+    this.held = { id, type, x, y, value: now.value };
+    if (type === 'button') this.host.set(id, true);
+    else if (type === 'switch') this.host.set(id, !now.pressed);
+    return true;
+  }
+
+  // Right or up is more
+  drag(x, y) {
+    const { id, type, value } = this.held;
+    if (!(type in RANGES)) return;
+    const [low, high] = RANGES[type];
+    const next = value + ((x - this.held.x + this.held.y - y) * (high - low)) / 220;
+    this.host.set(id, Math.round(Math.max(low, Math.min(high, next)) * 10) / 10);
+    this.explain(id);
+    this.placeTip(x, y);
+  }
+
+  letGo() {
+    const { id, type } = this.held ?? {};
+    this.held = null;
+    if (type === 'button') this.host.set(id, false);
+  }
+
+  choose(id) {
+    this.selected = id;
+    this.light();
+    this.host.select(id);
+  }
+
+  point(x, y) {
+    const found = x === null || !this.plan ? null : this.pick(x, y, 8);
+    this.canvas.style.cursor = found ? 'pointer' : '';
+    this.hover(found?.id ?? null, x, y);
+  }
+
+  hover(id, x, y) {
+    if (id !== this.hovered) {
+      this.hovered = id;
+      this.light();
+      if (id) this.explain(id);
+    }
+    if (id) this.placeTip(x, y);
+  }
+
+  // What is at this place of the picture: { id, wire? }. Wires and pins are thin, so they count within some pixels.
+  pick(x, y, reach) {
+    let near = null;
+    const consider = (id, wire, a, b, d, t) => {
+      if (d < (near?.d ?? reach)) near = { d, id, wire, far: a.clone().lerp(b, t).distanceTo(this.camera.position) };
+    };
+    for (const w of this.wires) {
+      const line = w.points.map((p) => this.onScreen(p));
+      for (let i = 1; i < line.length; i++) consider(w.id, true, w.points[i - 1], w.points[i], ...toSegment([x, y], line[i - 1], line[i]));
+    }
+    for (const model of this.placed.values()) for (const { id, from, to } of model.sticks) consider(id, false, from, to, ...toSegment([x, y], this.onScreen(from), this.onScreen(to)));
+    this.ray.setFromCamera(new Vector2((x / this.wide) * 2 - 1, 1 - (y / this.high) * 2), this.camera);
+    const shell = this.case && this.casing !== 'translucent' ? this.case.bodies : []; // what is behind it can't be seen
+    const hit = this.ray.intersectObjects([...[...this.placed.values()].map((m) => m.group), ...shell], true).find((found) => found.object.isMesh);
+    const use = hit && near?.d > 2.5 && this.control(hit.object.userData.part); // a knob under the pointer counts more than a wire beside it
+    if (near && !use && !(hit && hit.distance < near.far - (hit.object.userData.part ? 4 : 0.5))) return near; // nothing stands in front of it
+    if (!hit) return null;
+    const id = hit.object.userData.part;
+    const model = this.placed.get(id);
+    if (!model?.type.columns) return id ? { id } : null;
+    const p = model.group.worldToLocal(hit.point.clone());
+    const hole = model.pins.find((s) => Math.abs(s.x - p.x) < 1.27 && Math.abs(s.y - p.z) < 1.27);
+    return { id: hole ? `${id}:${hole.pin}` : id };
+  }
+
+  // ---- Words -------------------------------------------------------------------------------
+
+  // Fills the tip for a wire, a pin or a part. at: a place in the picture that it belongs to; without it, it follows the pointer.
+  explain(id, at = null) {
+    this.tip.at = at;
+    this.tip.about = id;
+    this.tip.hidden = !id;
+    this.moment = null;
+    if (!id) return;
+    const wire = this.wires.find((w) => w.id === id);
+    const lines = wire ? this.aboutWire(wire) : this.placed.has(id) ? this.aboutPart(id) : this.aboutPin(id);
+    const wrong = this.problems.filter((p) => placeOf(this.plan, p) === id);
+    if (!wire) lines.push((this.moment = { element: h('p.wiring3d-now', { hidden: true }) }).element);
+    this.tip.replaceChildren(...lines, ...wrong.map((p) => h('p.wiring3d-wrong', { dataset: { level: isError(p) ? 'error' : 'warning' } }, icon('warn', 13), h('span', p.message))));
+    this.tellMoment(this.host.live());
+  }
+
+  aboutWire(wire) {
+    const sides = [wire.from, wire.to].map((end, i) => ending(this.partsById, end, wire.ends[i].spot));
+    const [from, to] = wire.flip ? sides.toReversed() : sides;
+    const side = (end) => h('span', h('span', h('b.mono', end.pin), end.print && ` printed ${end.print}`), h('span', end.part), end.hole && end.hole !== end.pin && h('small', `hole ${end.hole}`));
+    this.moment = { wire, element: h('span.pill', { hidden: true }) };
+    return [
+      h('div.wiring3d-ends', side(from), icon('arrow', 16), side(to)),
+      h('div.wiring3d-signal', h('i', { style: { background: WIRE_COLORS[wire.color] } }), h('b', capital(wire.carries)), wire.volts !== undefined && wire.carries !== 'ground' && h('span.pill', `${wire.carries === 'analog voltage' ? '0 to ' : ''}${volts(wire.volts)}`), this.moment.element),
+      wire.also.length > 0 && h('div.wiring3d-also', h('small', 'Also on this signal'), wire.also.map((end) => h('span', h('b.mono', pinOf(end)), ` of ${partOf(end)}`))),
+      wire.pullups.length > 0 && h('p', `Pulled up by ${wire.pullups.map(partOf).join(' and ')}, so it needs no resistor`),
+      wire.note && h('p', wire.note),
+    ].filter(Boolean);
+  }
+
+  // What a multimeter would show there: the volts at a wire or a pin, the milliamps through a part. Nothing where nobody calculates it, as on a bus.
+  measure(id, { branches, nodes }) {
+    if (this.placed.has(id)) {
+      const { i_ma: ma, v } = branches[id] ?? {};
+      return ma === undefined ? '' : `${rounded(Math.abs(ma), Math.abs(ma) < 1 ? 2 : 1)} mA now${v === undefined ? '' : `, ${rounded(Math.abs(v), 2)} V across it`}`;
+    }
+    const wire = this.wires.find((w) => w.id === id);
+    const net = this.circuit.net(wire?.from ?? id).find((end) => end in nodes); // a net has the name of one of the pins on it
+    return net ? `${rounded(nodes[net].v, 2)} V${wire ? '' : ' now'}` : '';
+  }
+
+  // What is there right now, on a wire in the colours that the pins of the virtual board have. It goes on changing while the pointer rests there.
+  tellMoment(live) {
+    if (!this.moment) return;
+    const { wire, element } = this.moment;
+    const { role, level, duty, glow } = (wire?.pin && live?.pins.get(wire.pin)) || {};
+    const isBus = ['i2c', 'spi', 'uart', 'i2s'].includes(role); // the levels on it are not emulated
+    const still = isBus ? 'quiet' : level ? 'high' : 'low';
+    const busy = role === 'pwm' || wire?.carries === 'LED' ? `${Math.round(duty * 100)} % on` : 'active';
+    const words = !role || role === 'adc' ? '' : glow ? busy : still;
+    const all = [words, live?.circuit && this.measure(this.tip.about, live.circuit)].filter(Boolean).join(' \u00b7 ');
+    if (element.textContent === all) return;
+    element.textContent = all;
+    element.hidden = !all;
+    element.dataset.state = glow ? 'busy' : words;
+  }
+
+  aboutPart(id) {
+    const { part, type } = this.placed.get(id);
+    const facts = [type.chip, part.size, part.count && count(part.count, 'pixel'), part.value, part.volts && volts(part.volts), part.address && `I2C ${part.address}`].filter(Boolean);
+    const mine = this.wires.filter((w) => [w.from, w.to].some((end) => partOf(end) === id));
+    return [
+      h('strong', nameOf(part)),
+      h('p', h('span.mono', id), facts.length > 0 && ` \u00b7 ${facts.join(' \u00b7 ')}`),
+      type.kind !== 'board' && type.kind !== 'breadboard' && mine.length > 0 && h('p', count(mine.length, 'wire')),
+      this.control(id) && h('p.wiring3d-use', part.type in RANGES ? `Now ${this.control(id).value}${RANGES[part.type][2]}. Drag to change it.` : part.type === 'switch' ? 'Click to flip it' : 'Hold to press it'),
+      part.note && h('p', part.note),
+    ].filter(Boolean);
+  }
+
+  aboutPin(end) {
+    const [id, pin] = [partOf(end), pinOf(end)];
+    const { part, type } = this.placed.get(id);
+    const role = this.circuit.role(`${id}:${base(pin)}`);
+    const others = this.circuit.net(end).filter((n) => n !== `${id}:${base(pin)}` && this.circuit.kind(n) !== 'breadboard');
+    const level = this.circuit.level(end);
+    const names = Object.entries(type.also ?? {}).filter(([, own]) => own === base(pin)).map(([other]) => other);
+    const strip = type.columns && (/^\d/.test(pin) ? `Its strip: column ${parseInt(pin, 10)}, ${pin.includes('t') ? 'a to e' : 'f to j'}` : 'The whole rail is one strip');
+    return [
+      h('strong.mono', type.columns ? holeName(pin) : base(pin)),
+      h('p', nameOf(part), names.length > 0 && `, also called ${names.join(', ')}`),
+      strip && h('p', strip),
+      (level || ['power', 'supply'].includes(role)) && h('p', level?.volts === 0 ? 'Ground' : role === 'supply' ? `Gives ${volts(level.volts)}` : level ? `Gets ${volts(level.volts)}` : 'Power'),
+      type.careful?.[base(pin)] && h('p', capital(type.careful[base(pin)])),
+      (type.notes?.[base(pin)] ?? type.other?.[base(pin)]) && h('p', capital(type.notes?.[base(pin)] ?? type.other[base(pin)])),
+      h('p', others.length ? `Wired to ${others.slice(0, 6).map(said).join(', ')}${others.length > 6 ? ` and ${others.length - 6} more` : ''}` : 'Nothing is wired to it'),
+    ].filter(Boolean);
+  }
+
+  placeTip(x, y) {
+    const { offsetWidth: w, offsetHeight: height } = this.tip;
+    if (this.wide < 520) {
+      this.tip.style.transform = `translate(14px, ${this.head.offsetHeight + 24}px)`; // small pane: below the title, so it hides nothing
+      return;
+    }
+    const left = x + 16 + w > this.wide - 8 ? x - w - 16 : x + 16;
+    const top = y + 14 + height > this.high - 8 ? y - height - 14 : y + 14;
+    this.tip.style.transform = `translate(${Math.max(8, Math.min(left, this.wide - w - 8))}px, ${Math.max(8, top)}px)`;
+  }
+
+  // ---- Problems ----------------------------------------------------------------------------
+
+  showTrouble(ofPlan, drawn) {
+    this.wrong = [ofPlan, drawn];
+    const said = new Set(ofPlan.map((p) => drawn && placeOf(this.plan, p)));
+    const problems = [...ofPlan, ...this.felt.filter((p) => !said.has(placeOf(this.plan, p)))]; // what the plan has said already is enough
+    this.problems = drawn ? problems : [];
+    for (const wire of this.wires) wire.level = undefined;
+    const places = new Map(); // where a sign goes -> the problems there
+    for (const p of this.problems) {
+      const id = placeOf(this.plan, p);
+      const wire = this.wires.find((w) => w.id === id);
+      if (!wire && !this.placed.has(id)) continue; // about the file, or about something that isn't in the case
+      const level = isError(p) ? 'error' : 'warning';
+      if (wire && wire.level !== 'error') wire.level = level;
+      const at = wire ? wire.curve.getPoint(0.5) : this.above(this.placed.get(id));
+      if (!places.has(id)) places.set(id, { id, at, level, say: [] });
+      places.get(id).say.push(p.message);
+      if (level === 'error') places.get(id).level = level;
+    }
+    this.marks = [...places.values()].map(({ id, at, level, say }) => ({
+      at,
+      element: h(
+        'button.wiring3d-sign',
+        { type: 'button', dataset: { level }, 'aria-label': say.join(' '), onclick: () => this.choose(id), onpointerenter: (event) => this.hover(id, ...this.placeIn(event)), onpointerleave: () => this.hover(null) },
+        '!',
+      ),
+    }));
+    this.signs.replaceChildren(...this.marks.map((mark) => mark.element));
+    const errors = problems.filter(isError).length;
+    this.trouble.hidden = !problems.length;
+    if (!this.plan) this.trouble.open = true; // there is nothing else to see
+    this.trouble.dataset.level = errors ? 'error' : 'warning';
+    this.trouble.replaceChildren(
+      h('summary', icon('warn', 14), !drawn ? 'wiring.json has a mistake' : [errors && `${count(errors, 'mistake')} to fix`, problems.length > errors && `${count(problems.length - errors, 'thing')} to know`].filter(Boolean).join(', '), icon('chevron', 14)),
+      h('ul', problems.map((p) => {
+        const id = drawn && placeOf(this.plan, p);
+        return h('li', { dataset: { level: isError(p) ? 'error' : 'warning' } }, id ? h('button', { type: 'button', onclick: () => this.choose(id) }, p.message) : h('p', h('code', p.field), ` ${p.message}`));
+      })),
+      button('Ask the agent to fix it', () => this.host.ask(askToFix(problems)), { name: 'message' }),
+    );
+    if (this.plan) this.light();
+  }
+
+  // ---- Models of the user's own ------------------------------------------------------------
+
+  // Shows the .glb or .gltf that the plan names in place of our own drawing. Wires still end where the pins of this type are.
+  async loadOwn(model) {
+    const { part, group } = model;
+    const placed = () => this.placed.get(part.id) === model; // the plan or the chat can change while it loads
+    try {
+      const { scene } = await loaderFor(this.session).loadAsync(part.model);
+      if (!placed()) return; // never drawn, so nothing of it is on the graphics card
+      scene.scale.setScalar(1000); // glTF is in metres
+      const box = new Box3().setFromObject(scene);
+      const middle = box.getCenter(new Vector3());
+      scene.position.set(model.w / 2 - middle.x, -box.min.y, model.d / 2 - middle.z);
+      const { min, max } = box.translate(scene.position);
+      scene.traverse((o) => {
+        o.userData.part = part.id;
+        if (o.isMesh) o.castShadow = o.receiveShadow = true;
+        for (const thing of [o.geometry, o.material].flat().filter(Boolean)) {
+          model.own(thing);
+          for (const map of Object.values(thing)) if (map?.isTexture) model.own(map);
+        }
+      });
+      for (const child of group.children) child.visible = child === model.name;
+      group.add(scene);
+      Object.assign(model, { bulk: [[min.x, min.z, min.y, max.x, max.z, max.y]], proud: [] });
+      model.body = box.applyMatrix4(model.rest);
+      model.space.copy(model.body);
+      this.layNames();
+      this.settle();
+      if (!this.touched) this.fly(this.view);
+      this.draw();
+    } catch (error) {
+      model.failed = ` \u00b7 ${part.model} can\u2019t be shown: ${error.message}`;
+      if (placed()) this.facts.append(model.failed);
+    }
+  }
+}
+
+// Where the server has a file of the project folder
+const addressOf = (session, path) => `/api/wiring/file?session=${encodeURIComponent(session)}&path=${encodeURIComponent(path)}`;
+
+function loaderFor(session) {
+  const manager = new LoadingManager();
+  manager.setURLModifier((file) => (/^(blob|data):/.test(file) ? file : addressOf(session, file))); // the files beside a .gltf are named relative to it
+  const loader = new GLTFLoader(manager);
+  // The page may not fetch() blob: and data: addresses, so pictures go through <img> and embedded data is unpacked here.
+  loader.register((parser) => {
+    parser.textureLoader = new TextureLoader(manager);
+    return {
+      name: 'HARDWIRE_embedded',
+      loadBufferView(index) {
+        const { buffer, byteOffset = 0, byteLength } = parser.json.bufferViews[index];
+        const { uri = '' } = parser.json.buffers[buffer];
+        return uri.startsWith('data:') ? Promise.resolve(Uint8Array.fromBase64(uri.slice(uri.indexOf(',') + 1)).buffer.slice(byteOffset, byteOffset + byteLength)) : null;
+      },
+    };
+  });
+  return loader;
+}
+
+// ---- Ways for wires ------------------------------------------------------------------------
+
+const FRONT = new Vector3(0, 0, 1);
+const NOWHERE = new Matrix4().makeScale(0, 0, 0);
+const [HERE, AHEAD, BESIDE, ACROSS] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()]; // for sums in between, so that nothing is left for the garbage collector
+const swayOf = (i) => (i * 0.618) % 1;
+
+// How a thing stands that has its foot at a place, points that way and faces there
+const standing = (point, way, face) => new Matrix4().makeBasis(new Vector3().crossVectors(way, face), way, face).setPosition(point);
+
+// A bow through the air. Five points hold it: it leaves the first one towards the second, and comes to the last one from the one before.
+class Bow extends Object.getPrototypeOf(CubicBezierCurve3) {
+  constructor(points) {
+    super();
+    this.points = points;
+  }
+
+  getPoint(t, to = new Vector3()) {
+    const p = this.points;
+    const s = 1 - t;
+    const a = s * s * s * s; // no lists in here: a plan can ask for a million points
+    const b = 4 * t * s * s * s;
+    const c = 6 * t * t * s * s;
+    const d = 4 * t * t * t * s;
+    const e = t * t * t * t;
+    return to.set(a * p[0].x + b * p[1].x + c * p[2].x + d * p[3].x + e * p[4].x, a * p[0].y + b * p[1].y + c * p[2].y + d * p[3].y + e * p[4].y, a * p[0].z + b * p[1].z + c * p[2].z + d * p[3].z + e * p[4].z);
+  }
+}
+
+// From one end to the other. rise: how far it goes straight out before it turns, aside: how far it swings to the side, ahead: what an end that lies flat goes straight on, as a
+// share of the usual, lean: how much of its rise is at the first end rather than at the last one
+function arch(a, b, rise, aside, ahead = 1, lean = 0) {
+  const [from, to] = [a, b].map(({ leaves, way }, k) => leaves.clone().addScaledVector(way, (k ? 1 - lean : 1 + lean) * (way.y ? 0.86 * rise : ahead * Math.min(22, 7 + 0.4 * rise))));
+  const middle = from.clone().lerp(to, 0.5).addScaledVector(new Vector3().subVectors(b.leaves, a.leaves).setY(0).normalize().cross(UP), 2 * aside);
+  middle.y += 0.7 * rise * [a, b].filter(({ way }) => !way.y).length; // what leaves sideways has to climb first
+  return new Bow([a.leaves, from, middle, to, b.leaves]);
+}
+
+// Everything on the desk as seen from above, a plug together with the part that it is plugged into: [[left, far, right, near, top, id of the part], ...]
+function standingOn(models, ends) {
+  const boxes = models.flatMap(({ bulk, proud, rest, part }) =>
+    [...bulk, ...proud].map(([x0, y0, , x1, y1, top]) => {
+      const [a, b] = [new Vector3(x0, top, y0), new Vector3(x1, top, y1)].map((p) => p.applyMatrix4(rest));
+      return [Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), a.y, part.id];
+    }),
+  );
+  const plugs = ends.filter(({ tip }) => tip === 'plug').map(({ point: a, leaves: b, spot }) => [Math.min(a.x, b.x) - 1.2, Math.min(a.z, b.z) - 1.2, Math.max(a.x, b.x) + 1.2, Math.max(a.z, b.z) + 1.2, b.y + 0.9, spot.part]);
+  return [...boxes, ...plugs];
+}
+
+const hullOf = (boxes) => [0, 1, 2, 3].map((k) => boxes.reduce((most, box) => Math[k < 2 ? 'min' : 'max'](most, box[k]), k < 2 ? Infinity : -Infinity));
+
+// How much of a name is hidden, from 0 to 1. shades: from [left, far, right, near] to the same further up, and what lies between them is hidden
+function hiddenShare([x0, z0, x1, z1], shades) {
+  const some = shades.filter(([a, b]) => Math.min(a[0], b[0]) < x1 && Math.max(a[2], b[2]) > x0 && Math.min(a[1], b[1]) < z1 && Math.max(a[3], b[3]) > z0);
+  let [hidden, all] = [0, 0];
+  for (let x = x0 + 1.5; x < x1 - 1; x++) for (const z of [0.3, 0.5, 0.7].map((share) => z0 + share * (z1 - z0))) {
+    all++;
+    hidden += some.some(([a, b]) => isBetween(a, b, x, z));
+  }
+  return hidden / all;
+}
+
+// Is a point in one of the rectangles on the way from a to b?
+function isBetween(a, b, x, z) {
+  let [from, to] = [0, 1];
+  for (const [inside, more] of [[x - a[0], a[0] - b[0]], [a[2] - x, b[2] - a[2]], [z - a[1], a[1] - b[1]], [a[3] - z, b[3] - a[3]]]) {
+    if (!more && inside < 0) return false;
+    if (more > 0) from = Math.max(from, -inside / more);
+    if (more < 0) to = Math.min(to, -inside / more);
+  }
+  return from <= to;
+}
+
+const NEAR = 1.75; // mm between the middles of two wires. Each is nearly 1.4 thick
+const CELL = 3; // mm
+const SHELVES = 1 << 15;
+const cellOf = (x) => Math.floor(x / CELL);
+const shelfOf = (u, v, w) => (Math.imul(u, 73856093) ^ Math.imul(v, 19349663) ^ Math.imul(w, 83492791)) & (SHELVES - 1); // some cubes of air share one
+
+// The air over the desk: how high things stand at each place, and which wires go through it
+class Air {
+  #tops; // for each square mm of the desk
+  #shelves = Array(SHELVES).fill(null); // for each cube of air the points of wires that are near to it: [x, y, z, number of the wire, x, y, ...]
+  #taken = new Map(); // number of a wire -> the shelves that it is on
+
+  // boxes: from standingOn()
+  constructor(boxes) {
+    const all = hullOf(boxes);
+    [this.x0, this.z0] = [Math.floor(all[0]), Math.floor(all[1])];
+    [this.wide, this.deep] = [Math.ceil(all[2]) - this.x0, Math.ceil(all[3]) - this.z0];
+    this.#tops = new Float32Array(this.wide * this.deep);
+    for (const [x0, z0, x1, z1, top] of boxes) {
+      for (let z = Math.floor(z0) - this.z0; z < Math.ceil(z1) - this.z0; z++) for (let i = z * this.wide + Math.floor(x0) - this.x0; i < z * this.wide + Math.ceil(x1) - this.x0; i++) this.#tops[i] = Math.max(this.#tops[i], top);
+    }
+  }
+
+  topAt(x, z) {
+    const u = Math.floor(x) - this.x0;
+    const v = Math.floor(z) - this.z0;
+    return u < 0 || v < 0 || u >= this.wide || v >= this.deep ? 0 : this.#tops[v * this.wide + u];
+  }
+
+  // Lets a wire through. Each of its points goes on every shelf that it is near to, so nextWire() has to look at one shelf only.
+  fill(curve, wire) {
+    const taken = new Set();
+    const steps = stepsOf(curve);
+    for (let i = 0; i <= steps; i++) {
+      const { x, y, z } = curve.getPoint(i / steps, HERE);
+      for (let u = cellOf(x - NEAR); u <= cellOf(x + NEAR); u++) for (let v = cellOf(y - NEAR); v <= cellOf(y + NEAR); v++) for (let w = cellOf(z - NEAR); w <= cellOf(z + NEAR); w++) {
+        const shelf = shelfOf(u, v, w);
+        (this.#shelves[shelf] ??= []).push(x, y, z, wire);
+        taken.add(shelf);
+      }
+    }
+    this.#taken.set(wire, taken);
+  }
+
+  empty(wire) {
+    for (const shelf of this.#taken.get(wire) ?? []) this.#shelves[shelf] = this.#shelves[shelf].filter((_, i, all) => all[i - (i % 4) + 3] !== wire);
+  }
+
+  // How far the next wire is, up to NEAR. That one is then in `who`.
+  nextWire(x, y, z) {
+    const all = this.#shelves[shelfOf(cellOf(x), cellOf(y), cellOf(z))];
+    if (!all) return NEAR;
+    let near = NEAR * NEAR;
+    for (let i = 0; i < all.length; i += 4) {
+      const far = (all[i] - x) ** 2 + (all[i + 1] - y) ** 2 + (all[i + 2] - z) ** 2;
+      if (far >= near) continue;
+      near = far;
+      this.who = all[i + 3];
+    }
+    return Math.sqrt(near);
+  }
+}
+
+const RISES = [1, 1.15, 1.35, 1.6, 1.9, 2.3, 2.8, 3.4, 4.2]; // times what a wire of that length does by itself
+const ASIDES = [0, 0.05, -0.05, 0.1, -0.1, 0.17, -0.17, 0.26, -0.26, 0.38, -0.38]; // of the way between both ends
+const AHEADS = [1, 0.6, 0.35, 0.2, 0.08]; // the last ones are for a plug right in front of something: there the wire is bent up at once
+const LEANS = [0, 0.3, -0.3];
+const STIFF = 0.17; // 1/mm: a bow with a radius of 6 mm. A wire doesn't like to bend more than that
+
+// Points on a bow are at most 1 mm apart if it has that many
+const stepsOf = ({ points }) => Math.min(400, Math.ceil(points.reduce((long, p, i) => long + (i && p.distanceTo(points[i - 1])), 0)));
+
+const isAtEnd = (at, { points }) => Math.min(at.distanceToSquared(points[0]), at.distanceToSquared(points[4])) < 10;
+
+// Finds a way for every wire that goes through nothing. Short ones choose first and stay low, longer ones go over them. What still touches something looks again, and so does the other wire.
+function waysOverDesk(ends, models) {
+  if (!ends.length) return [];
+  const air = new Air(standingOn(models, ends.flat()));
+
+  // All ways that a wire could take, the plainest first
+  const waysFor = (i, leans) => {
+    const [a, b] = ends[i];
+    const gap = a.leaves.distanceTo(b.leaves);
+    const aheads = a.way.y && b.way.y ? [1] : AHEADS;
+    return RISES.flatMap((more) => ASIDES.flatMap((aside) => aheads.flatMap((ahead) => leans.map((lean) => {
+      const [rise, swing] = [more * (11 + 0.13 * gap) * (0.93 + 0.14 * swayOf(i)), aside * Math.min(gap, 90)];
+      return { rise, swing, ahead, lean, plain: 0.05 * rise + 0.05 * Math.abs(swing) + 0.4 * (1 - ahead) + Math.abs(lean) };
+    })))).sort((one, other) => one.plain - other.plain);
+  };
+
+  // What a way costs, in no unit: a lot for touching something, less for a tight bend, a little for being long, high or in front of a part. This is what it costs by itself, and how
+  // much it goes through parts or the desk. Both stay the same when other wires move. It stops counting at `enough`.
+  const judge = (way, i, enough) => {
+    const curve = arch(...ends[i], way.rise, way.swing + 3 * (swayOf(i) - 0.5), way.ahead, way.lean);
+    const steps = stepsOf(curve);
+    let own = way.plain;
+    let through = 0;
+    for (let k = 0; k <= steps && own + through < enough; k++) {
+      const { x, y, z } = curve.getPoint(k / steps, HERE);
+      if (k > 1) {
+        // how much it bends, from this point and the two before it
+        const long = HERE.distanceTo(AHEAD);
+        const bend = Math.sqrt((x - 2 * AHEAD.x + BESIDE.x) ** 2 + (y - 2 * AHEAD.y + BESIDE.y) ** 2 + (z - 2 * AHEAD.z + BESIDE.z) ** 2) / (long * long);
+        if (bend > STIFF) own += 5 * long * (bend - STIFF);
+      }
+      BESIDE.copy(AHEAD);
+      AHEAD.copy(HERE);
+      const top = air.topAt(x, z);
+      own += top > 2.5 ? 0.02 : 0.012;
+      const low = Math.max(isAtEnd(HERE, curve) ? 0 : top + 1.2 - y, 0.8 - y); // how much too deep it is, over a part or over the desk
+      if (low > 0) through += 1.5 + 0.3 * low;
+    }
+    Object.assign(way, { curve, steps, own, through });
+  };
+
+  // What it costs with the other wires around it. Most ways are given up, so it looks here and there first, and stops once this one is no better than the best.
+  const touched = new Set();
+  const priceOf = ({ curve, steps, own, through }, dear, best) => {
+    let price = own + dear * through;
+    touched.clear();
+    if (through) touched.add(THING);
+    for (const from of [0, 2, 1, 3]) for (let k = from; k <= steps && price < best; k += 4) {
+      const { x, y, z } = curve.getPoint(k / steps, HERE);
+      const next = air.nextWire(x, y, z);
+      if (next === NEAR) continue;
+      price += dear * (isAtEnd(HERE, curve) ? 0.5 : 2) * (1.2 - next / NEAR);
+      touched.add(air.who);
+    }
+    return price;
+  };
+
+  // Gives a wire the best way there is now
+  const ways = ends.map(() => null); // { curve, touches: the other wires that it touches, or THING }
+  const judged = []; // number of a wire that had to look again -> all its ways
+  const choose = (i, round) => {
+    air.empty(i);
+    const dear = 3 ** round; // touching something costs more each time, so in the end a wire rather takes a detour or a tight bend
+    let best = { price: Infinity };
+    for (const way of round ? (judged[i] ??= waysFor(i, LEANS)) : waysFor(i, [0])) { // it only leans if it didn't find a free way at first
+      if (way.plain >= best.price) break; // and so are all that follow
+      if (!way.curve) judge(way, i, round ? Infinity : best.price);
+      if (way.own + dear * way.through >= best.price) continue;
+      const price = priceOf(way, dear, best.price);
+      if (price < best.price) best = { curve: way.curve, price, touches: [...touched] };
+    }
+    ways[i] = best;
+    air.fill(best.curve, i);
+  };
+
+  const order = [...ends.keys()].sort((i, j) => ends[i][0].leaves.distanceTo(ends[i][1].leaves) - ends[j][0].leaves.distanceTo(ends[j][1].leaves));
+  let looking = order;
+  for (let round = 0; round < ROUNDS && looking.length; round++) {
+    for (const i of looking) choose(i, round);
+    const again = new Set(looking.flatMap((i) => (ways[i].touches.length ? [i, ...ways[i].touches] : [])));
+    looking = order.filter((i) => again.has(i));
+  }
+  return ways.map(({ curve }) => curve);
+}
+const THING = -1; // among the numbers of wires: a part, or the desk
+const ROUNDS = 4; // how often a wire may look for a better way
+
+// ---- Tubes ---------------------------------------------------------------------------------
+
+const SIDES = 16;
+
+// The skin of a wire. With an old one it only moves the corners of that, so a wire that moves leaves no garbage behind.
+function tube(curve, r, old) {
+  const rings = old?.userData.rings ?? Math.min(110, Math.max(24, Math.round(curve.getLength() / 1.5)));
+  const skin = old ?? new BufferGeometry().setAttribute('position', new Float32BufferAttribute(3 * SIDES * (rings + 1), 3)).setAttribute('normal', new Float32BufferAttribute(3 * SIDES * (rings + 1), 3));
+  const { position, normal } = skin.attributes;
+  BESIDE.set(0, 0, 0);
+  curve.getPoint(0, HERE);
+  for (let i = 0, at = 0; i <= rings; i++) {
+    curve.getPoint(Math.min(1, (i + 0.5) / rings), AHEAD);
+    ACROSS.subVectors(AHEAD, i ? curve.getPoint((i - 0.5) / rings, HERE) : HERE).normalize(); // the way it goes here
+    if (!i) BESIDE.set(Math.abs(ACROSS.x) < 0.7 ? 1 : 0, 0, Math.abs(ACROSS.x) < 0.7 ? 0 : 1);
+    BESIDE.addScaledVector(ACROSS, -BESIDE.dot(ACROSS)).normalize(); // turns no more than the wire bends
+    ACROSS.cross(BESIDE);
+    curve.getPoint(i / rings, HERE);
+    for (let k = 0; k < SIDES; k++, at++) {
+      const [c, s] = [Math.cos((2 * Math.PI * k) / SIDES), Math.sin((2 * Math.PI * k) / SIDES)];
+      const [x, y, z] = [c * BESIDE.x + s * ACROSS.x, c * BESIDE.y + s * ACROSS.y, c * BESIDE.z + s * ACROSS.z];
+      normal.setXYZ(at, x, y, z);
+      position.setXYZ(at, HERE.x + r * x, HERE.y + r * y, HERE.z + r * z);
+    }
+  }
+  position.needsUpdate = normal.needsUpdate = true;
+  if (!old) {
+    skin.setIndex(Array.from({ length: rings * SIDES }, (_, i) => ((next) => [i, next, i + SIDES, next, next + SIDES, i + SIDES])(i % SIDES === SIDES - 1 ? i + 1 - SIDES : i + 1)).flat());
+    skin.userData.rings = rings;
+  }
+  skin.computeBoundingSphere();
+  return skin;
+}
+
+// ---- Small things --------------------------------------------------------------------------
+
+// Several curves one after the other, as one
+class Chain extends Object.getPrototypeOf(CubicBezierCurve3) {
+  constructor(curves) {
+    super();
+    this.curves = curves;
+  }
+
+  getPoint(t, to = new Vector3()) {
+    const i = Math.min(this.curves.length - 1, Math.floor(t * this.curves.length));
+    return this.curves[i].getPoint(t * this.curves.length - i, to);
+  }
+}
+
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const times = (mm) => mm.join(' \u00d7 ');
+const short = (mm) => String(+mm.toFixed(2));
+const isReady = (program) => program.isReady();
+const rounded = (value, digits) => (+value.toFixed(digits) || 0).toFixed(digits); // without it, a hair below zero would be -0.00
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+const volts = (v) => `${v} V`;
+const said = (end) => `${pinOf(end)} of ${partOf(end)}`;
+
+// Distance from a point to a line between two points, and how far along that is, from 0 to 1
+function toSegment([x, y], [ax, ay], [bx, by]) {
+  const [dx, dy] = [bx - ax, by - ay];
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return [Math.hypot(x - ax - t * dx, y - ay - t * dy), t];
+}
+
+// The name of a part, as if printed on the desk. If it is much wider than the part, the name of the chip.
+function nameOnDesk([name, chip], w) {
+  const px = 14;
+  const size = 3.4;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const font = `500 ${size * px}px Inter, system-ui, sans-serif`;
+  ctx.font = font;
+  const wide = (words) => Math.ceil(ctx.measureText(words).width / px) + 2;
+  const text = chip && wide(name) > w + 12 && wide(chip) < wide(name) ? chip : name;
+  const width = wide(text);
+  canvas.width = width * px;
+  canvas.height = size * 1.5 * px;
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#8a9099';
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+  const map = new CanvasTexture(canvas);
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 8;
+  const mesh = new Mesh(new PlaneGeometry(width, size * 1.5).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }));
+  mesh.raycast = () => {};
+  mesh.userData.light = true; // it takes up no room
+  return mesh;
+}
+
+// The room around the desk, as it shows in metal and glass. A lamp has [x, y, z, width, height, how many times as bright as white paper, its colour, turned by, does its light fall off
+// to one side]. The camera looks down from the front, so what lies flat shows the lamps behind the desk: those are dim, or black glass would look like fog.
+const STUDIO = [
+  [-5, 13, 3.5, 11, 8, 9, '#fff6ea', 0], // the key light
+  [-15, 5.5, -3, 2.6, 9, 9, '#fff1e0', 0],
+  [15, 5, -4, 2.2, 9, 8, '#e4edff', 0],
+  [2, 4.2, -17, 16, 1.5, 7, '#f2f5ff', 0],
+  [4, 6, 16, 5, 5, 1.2, '#ffffff', 0],
+  [-4.5, 13, -9.5, 9, 26, 2, '#eef3ff', 0.5, true],
+  [5.6, 12.4, -10.5, 2.2, 26, 1.1, '#eef3ff', 0.5, true],
+];
+export function makeStudio() {
+  const room = new Scene();
+  const sheet = (w, h, paint) => {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [w, h];
+    paint(canvas.getContext('2d'));
+    return Object.assign(new CanvasTexture(canvas), { colorSpace: SRGBColorSpace });
+  };
+  const fade = (light, stops) => (stops.forEach(([at, color]) => light.addColorStop(at, color)), light);
+  const walls = sheet(4, 128, (ctx) => {
+    ctx.fillStyle = fade(ctx.createLinearGradient(0, 0, 0, 128), [[0, '#4a4d52'], [0.3, '#3a3c40'], [0.46, '#303135'], [0.52, '#6a6968'], [0.62, '#aaa8a4'], [0.78, '#a09e9a'], [0.92, '#5a5958'], [1, '#454547']]);
+    ctx.fillRect(0, 0, 4, 128);
+  });
+  room.add(new Mesh(new SphereGeometry(40, 32, 24), new MeshBasicMaterial({ map: walls, side: DoubleSide })));
+  for (const [x, y, z, w, h, power, tint, turn, falls] of STUDIO) {
+    const cloth = sheet(64, 64, (ctx) => {
+      ctx.fillStyle = falls ? fade(ctx.createLinearGradient(0, 0, 64, 0), [[0, '#ffffff'], [1, '#6a6a6a']]) : fade(ctx.createRadialGradient(32, 32, 4, 32, 32, 46), [[0, '#ffffff'], [0.6, '#d6d6d6'], [1, '#8a8a8a']]);
+      ctx.fillRect(0, 0, 64, 64);
+    });
+    const lamp = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ map: cloth, color: new Color(tint).multiplyScalar(power), side: DoubleSide }));
+    lamp.position.set(x, y, z);
+    lamp.lookAt(0, 0, 0);
+    lamp.rotateZ(turn);
+    room.add(lamp);
+  }
+  return room;
+}
+
+// The picture so far, on a sheet right before the lens
+function makeFilm() {
+  const film = new Mesh(new PlaneGeometry(2, 2), new MeshBasicMaterial({ map: filmFor({ width: 1, height: 1 }), transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+  film.material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', 'vec4 mvPosition = vec4(0.0);\n  gl_Position = vec4(position.xy, 0.0, 1.0);');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', ''); // it comes from the screen, so its colours are made for that already
+  };
+  film.frustumCulled = false;
+  film.renderOrder = 1000;
+  film.raycast = () => {};
+  return film;
+}
+
+const filmFor = ({ width, height }) => Object.assign(new CanvasTexture({ width, height }), { isFramebufferTexture: true, generateMipmaps: false, magFilter: NearestFilter, minFilter: NearestFilter });
+
+// A dark desk with a dot every 10 mm, which fades into the black of the page
+function makeGround() {
+  const sheet = (size, paint) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    paint(canvas.getContext('2d'));
+    return new CanvasTexture(canvas);
+  };
+  const map = sheet(128, (ctx) => {
+    ctx.fillStyle = '#0b0b0c';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#4a4c51';
+    ctx.arc(64, 64, 5, 0, 7);
+    ctx.fill();
+  });
+  map.colorSpace = SRGBColorSpace;
+  map.wrapS = map.wrapT = RepeatWrapping;
+  map.anisotropy = 16;
+  const alphaMap = sheet(256, (ctx) => {
+    const fade = ctx.createRadialGradient(128, 128, 20, 128, 128, 128);
+    fade.addColorStop(0, '#fff');
+    fade.addColorStop(0.45, '#777');
+    fade.addColorStop(1, '#000');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, 256, 256);
+  });
+  const mesh = new Mesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new Surface({ map, alphaMap, transparent: true, roughness: 0.92, depthWrite: false, vertexColors: false }));
+  mesh.receiveShadow = true;
+  mesh.renderOrder = -1;
+  return mesh;
+}

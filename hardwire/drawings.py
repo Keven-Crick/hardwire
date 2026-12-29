@@ -1,0 +1,27 @@
+"""Which of Hardwire's own pictures shows a part that somebody owns. scripts/pictures.mjs makes them from the 3D models.
+
+Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
+from __future__ import annotations
+
+import functools
+import re
+import unicodedata
+
+from . import boards, facts
+from .wiring import TYPES
+
+
+@functools.cache
+def drawing(name):
+    """-> the address of the picture, or None. A wrong picture is worse than none, so the category and the microcontroller have to be the same."""
+    said, category, chip = re.sub(r"(?<=\d)\s*×\s*(?=\d)", "x", unicodedata.normalize("NFKC", facts.head(name)).lower()), facts.category(name), facts.chip(name)
+    if category == "board" and not re.search(r"\b(?:shield|hat|expansion|carrier|adapter)\b", said):
+        known = [(len(n), id) for id, b in boards.all().items() if b["chip"] == chip for n in (id, b["name"], *b["aliases"])
+                 if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % r"[\W_]*".join(re.findall(r"[a-z]+|\d+", n.lower())), said)]
+        kind = max(known, default=(0, None))[1]
+    else:
+        kind = next((kind for kind, t in TYPES.items() if "called" in t and re.search(t["called"], said) and facts.category(t["name"]) in (category, "other")), None)
+    if kind not in TYPES:                               # nothing fits, or a board that has no 3D model
+        return None
+    options = [[str(o) for o in TYPES[kind]["settings"][setting]] for setting in TYPES[kind].get("looks", ())]
+    return "/static/parts/%s.webp" % "-".join([kind, *(next((o for o in some if re.search(r"(?<!\w)%s(?!\w)" % o, said)), some[0]) for some in options)])

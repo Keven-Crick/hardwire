@@ -1,0 +1,15 @@
+From: Tindle & Moss <orders@shop.example>
+To: maker@home.example
+Subject: Your order was delivered
+Date: Tue, 02 Dec 2026 09:12:00 +0000
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><body style=3D"font-family:Arial"><h2>Your order was delivered</h2><p=
+>Hi there, these are in your parcel:</p><table cellpadding=3D6><tr><td>0.96=
+&quot; OLED display, SSD1306, 128x64, I2C, white</td><td>Quantity: 2</td></=
+tr><tr><td>Round TFT 1.28&quot; 240x240, GC9A01, SPI</td><td>Quantity: 1</t=
+d></tr><tr><td>INMP441 I2S microphone</td><td>Quantity: 1</td></tr></table>=
+<p>Enjoy building!<br>Tindle &amp; Moss Electronics (a made-up shop)</p></b=
+ody></html>

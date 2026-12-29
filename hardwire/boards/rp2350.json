@@ -1,0 +1,88 @@
+{
+  "schema": "hardwire-board/1", "id": "rp2350", "name": "RP2350", "aliases": ["raspberry pi rp2350"],
+  "vendor": "Raspberry Pi", "arch": "arm", "cpu": "2 Cortex-M33 cores at 150 MHz; two RISC-V cores can take their place", "flash_kb": 4096, "ram_kb": 520,
+  "usb": [{"id": "2e8a:000f", "is": "bootloader"}, {"id": "2e8a:000f", "is": "app"}, {"id": "2e8a:0009", "is": "app"}],
+  "image": {"format": "uf2", "uf2_family": ["0xe48bff59", "0xe48bff5a", "0xe48bff5b"]},
+  "serial": {"bootloader": "touch1200"},
+  "build": {
+    "arduino": {"fqbn": "rp2040:rp2040:rpipico2", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"},
+    "pico-sdk": {"board": "pico2"}
+  },
+  "flash": [{"with": "uf2"}, {"with": "picotool"}],
+  "debug": {"openocd": ["interface/cmsis-dap.cfg", "target/rp2350.cfg"]},
+  "pins": {"I2C SDA": "GP4", "I2C SCL": "GP5", "SPI MOSI": "GP19", "SPI MISO": "GP16", "SPI SCK": "GP18", "SPI CS": "GP17", "serial TX": "GP0", "serial RX": "GP1", "ADC": "GP26, GP27, GP28"},
+  "facts": ["12 state machines (PIO) that drive pins on their own.", "Computes float in hardware.", "3.3 V logic."],
+  "traps": [
+    "On chips of the first version (A2) the pull-down inside the chip can hold a pin at about 2 V instead of 0 (erratum RP2350-E9). Use a resistor of 8.2 kOhm or less to ground.",
+    "A program without USB serial makes the board vanish from USB. To flash it again, hold BOOTSEL while plugging it in."
+  ],
+  "sources": ["https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf", "https://github.com/raspberrypi/usb-pid", "https://github.com/earlephilhower/arduino-pico"],
+  "boards": [
+    {
+      "id": "pico2", "name": "Raspberry Pi Pico 2", "aliases": ["pico 2", "rpi pico 2"], "usb": [],
+      "pins": {"LED": "GP25"},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA GP4, SCL GP5",
+          "tft": "ST7789 240x240, SPI1: SCK GP10, MOSI GP11, CS GP9, DC GP8, RST GP12",
+          "ring": "16 WS2812 LEDs: data GP2",
+          "A": "button from GP14 to ground, needs a pull-up",
+          "B": "button from GP15 to ground, needs a pull-up",
+          "led": "LED on GP3, lit when high",
+          "knob": "GP26, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "temp": "TMP36 on GP27, 0.5 V plus 10 mV per degree C; set takes -40 to 125"
+        }
+      }
+    },
+    {
+      "id": "pico2-w", "name": "Raspberry Pi Pico 2 W", "aliases": ["pico 2 w", "pico2w"], "usb": [{"id": "2e8a:f00f", "is": "app"}, {"id": "2e8a:f10f", "is": "app"}],
+      "build": {"arduino": {"fqbn": "rp2040:rp2040:rpipico2w", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"}, "pico-sdk": {"board": "pico2_w"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA GP4, SCL GP5",
+          "tft": "ST7789 240x240, SPI1: SCK GP10, MOSI GP11, CS GP9, DC GP8, RST GP12",
+          "ring": "16 WS2812 LEDs: data GP2",
+          "A": "button from GP14 to ground, needs a pull-up",
+          "B": "button from GP15 to ground, needs a pull-up",
+          "led": "LED on GP3, lit when high",
+          "knob": "GP26, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "temp": "TMP36 on GP27, 0.5 V plus 10 mV per degree C; set takes -40 to 125"
+        }
+      },
+      "facts": ["Wi-Fi 2.4 GHz and Bluetooth through a CYW43439 chip."],
+      "traps": ["The LED hangs on the Wi-Fi chip, not on a pin of the RP2350. LED_BUILTIN works in Arduino; with the Pico SDK use cyw43_arch_gpio_put."]
+    },
+    {
+      "id": "xiao-rp2350", "name": "Seeed XIAO RP2350", "aliases": [], "flash_kb": 2048, "usb": [{"id": "2886:0058", "is": "app"}],
+      "build": {"arduino": {"fqbn": "rp2040:rp2040:seeed_xiao_rp2350", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"}, "platformio": {"platform": "https://github.com/maxgerhardt/platform-raspberrypi.git", "board": "seeed_xiao_rp2350"}, "pico-sdk": {"board": "seeed_xiao_rp2350"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "tft": "ST7789 240x240, SPI: SCK D8, MOSI D10, CS D3, DC D6, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA D4, SCL D5",
+          "lcd": "LCD 16x2 with an I2C backpack at 0x27: SDA D4, SCL D5",
+          "ring": "16 WS2812 LEDs: data D7",
+          "A": "button from D2 to ground, needs a pull-up",
+          "B": "button from D0 to ground, needs a pull-up",
+          "knob": "D1, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "lamp": "the yellow LED on the board at GP25, on when low",
+          "light": "the WS2812 on the board at GP22, with power only while GP23 is high"
+        }
+      },
+      "pins": {
+        "LED": "GP25", "RGB LED": "GP22", "power for the RGB LED": "GP23", "I2C SDA": "GP6 (Wire1)", "I2C SCL": "GP7 (Wire1)", "SPI MOSI": "GP3", "SPI MISO": "GP4", "SPI SCK": "GP2", "SPI CS": "GP5", "ADC": "GP26, GP27, GP28", "battery voltage": "GP29",
+        "measure the battery": "GP19"
+      },
+      "facts": ["D0 to D10 on the board are GP26, 27, 28, 5, 6, 7, 0, 1, 2, 4 and 3. D11 to D18 are pads on the back."],
+      "traps": [
+        "In Arduino code the pins marked SDA and SCL are Wire1. Wire is GP16 and 17, two pads on the back.",
+        "The names printed on the board are not GP numbers. In Arduino code write D4, not 4.",
+        "The LED is on when GP25 is low. The RGB LED (WS2812) has power only while GP23 is high.",
+        "GP29 shows the battery's voltage only while GP19 is high."
+      ],
+      "sources": ["https://wiki.seeedstudio.com/getting-started-xiao-rp2350/", "https://wiki.seeedstudio.com/xiao_rp2350_arduino/"]
+    }
+  ]
+}

@@ -1,0 +1,520 @@
+// Virtual parts. Each one sees only what the real part would: levels on wires and bytes on buses.
+//
+// Types, pins and settings are those of a wiring plan, see parts.json. attach(board, pins) connects a part; pins says where
+// each of its pins goes. look(ns) returns what there is to see now, or undefined if nothing changed since the last time.
+// set(value) moves an input: a button, a knob, the temperature of the room.
+import { twoWire } from './buses.js';
+import { glyph } from './font.js';
+import { Paper, PAPERS } from './epaper.js';
+import { numbers } from './glass.js';
+import { I2cSwitches } from './i2c-switches.js';
+import { Oled, OLEDS } from './oled.js';
+import { Panel, PANELS } from './panels.js';
+import { Ads1115, Bme280, Mpu6050 } from './sensors.js';
+import { Amplifier, I2sMicrophone, PdmMicrophone } from './sound.js';
+
+// ---- HD44780: character display, 16x2 or 20x4 ----------------------------------------------
+
+// Wired directly (RS, E, D4-D7, perhaps D0-D3 and RW), or through the usual PCF8574 backpack on I2C.
+class CharLcd {
+  used = false;
+  dirty = true;
+  text = new Uint8Array(128).fill(0x20);
+  custom = new Uint8Array(64); // eight characters the firmware can draw itself
+  at = 0;
+  inCustom = false;
+  step = 1;
+  shifts = false;
+  on = false;
+  cursor = false;
+  blink = false;
+  shift = 0;
+  isFourBit = false;
+  isSetUp = false;
+  high = null; // the first half of a byte in 4-bit mode
+  port = 0;
+  light = false;
+  phase = 0;
+
+  constructor({ size, address }) {
+    [this.cols, this.rows] = numbers(size);
+    this.address = Number(address);
+  }
+
+  attach(board, pins) {
+    if (pins.SDA) {
+      board.pull(pins.SDA, true);
+      board.pull(pins.SCL, true);
+      board.i2c(pins.SDA, pins.SCL, this);
+      return;
+    }
+    this.backlight = board.current(pins.A, pins.K);
+    // It reads its pins at the moment E falls.
+    const data = ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7'];
+    board.watch(pins.E, (level) => {
+      if (level || board.level(pins.RW)) return;
+      this.used = true;
+      this.latch(board.level(pins.RS), data.reduce((byte, name, bit) => byte | (board.level(pins[name]) << bit), 0));
+    });
+  }
+
+  // The backpack puts each I2C byte on eight wires: D7-D4, backlight, E, RW, RS.
+  start() {
+    this.used = true;
+  }
+  write(byte) {
+    if (this.port & 4 && !(byte & 4) && !(this.port & 2)) this.latch(this.port & 1, this.port & 0xf0);
+    if (!!(byte & 8) !== this.light) this.dirty = true;
+    this.light = !!(byte & 8);
+    this.port = byte;
+  }
+
+  latch(isText, byte) {
+    if (this.isFourBit) {
+      if (this.high === null) {
+        this.high = byte & 0xf0;
+        return;
+      }
+      byte = this.high | (byte >> 4);
+      this.high = null;
+    }
+    this.dirty = true;
+    if (isText) this.store(byte);
+    else this.command(byte);
+  }
+
+  store(byte) {
+    if (this.inCustom) {
+      this.custom[this.at & 63] = byte & 31;
+      this.at = (this.at + this.step) & 63;
+      return;
+    }
+    this.text[this.at] = byte;
+    this.move(this.step);
+    if (this.shifts) this.shift += this.step;
+  }
+
+  // Memory holds two lines of 40. The end of one leads to the start of the other.
+  move(step) {
+    this.at = (this.at + step) & 127;
+    if (step > 0) this.at = this.at === 0x28 ? 0x40 : this.at === 0x68 ? 0 : this.at;
+    else this.at = this.at === 0x3f ? 0x27 : this.at === 0x7f ? 0x67 : this.at;
+  }
+
+  command(byte) {
+    if (byte & 0x80) [this.at, this.inCustom] = [byte & 127, false];
+    else if (byte & 0x40) [this.at, this.inCustom] = [byte & 63, true];
+    else if (byte & 0x20) {
+      this.isFourBit = !(byte & 0x10);
+      this.high = null;
+      this.isSetUp ||= this.isFourBit || !!(byte & 0x08);
+    } else if (byte & 0x10) {
+      const step = byte & 4 ? 1 : -1;
+      if (byte & 8) this.shift -= step;
+      else this.move(step);
+    } else if (byte & 0x08) [this.on, this.cursor, this.blink] = [!!(byte & 4), !!(byte & 2), !!(byte & 1)];
+    else if (byte & 0x04) [this.step, this.shifts] = [byte & 2 ? 1 : -1, !!(byte & 1)];
+    else if (byte & 0x03) {
+      [this.at, this.shift, this.inCustom] = [0, 0, false];
+      if (byte & 0x02) return; // home; the other one also clears
+      this.text.fill(0x20);
+      this.step = 1;
+    }
+  }
+
+  // One byte per row of dots and character, the leftmost dot in bit 4.
+  look(ns) {
+    const phase = this.on && this.blink ? Math.floor(ns / 409.6e6) & 1 : 0;
+    const light = this.backlight ? this.backlight.take(ns) > 0.02 : this.light;
+    if (!this.dirty && phase === this.phase && light === this.light) return undefined;
+    this.light = light;
+    this.dirty = false;
+    this.phase = phase;
+    const { cols, rows } = this;
+    const dots = new Uint8Array(cols * rows * 8);
+    const text = Array(rows).fill('');
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const cell = (row * cols + col) * 8;
+        // Power without set-up shows a row of blocks, as on the real one.
+        if (!this.isSetUp && row % 2 === 0) dots.fill(31, cell, cell + 8);
+        if (!this.on) continue;
+        // Rows 1 and 3 show the first line of memory, rows 2 and 4 the second.
+        const along = (row >> 1) * cols + col + this.shift;
+        const at = (row & 1 ? 0x40 : 0) + (((along % 40) + 40) % 40);
+        const code = this.text[at];
+        text[row] += code >= 0x20 && code < 0x7e ? String.fromCharCode(code) : code === 0xdf ? '°' : '\u25a1'; // a box for a drawn one
+        dots.set(code < 16 ? this.custom.subarray((code & 7) * 8, (code & 7) * 8 + 8) : glyph(code), cell);
+        if (this.inCustom || at !== this.at) continue;
+        if (this.cursor) dots[cell + 7] = 31;
+        if (phase) dots.fill(31, cell, cell + 8);
+      }
+    }
+    return { dots, cols, rows, light: this.light, text };
+  }
+}
+
+// ---- 7-segment digits ----------------------------------------------------------------------
+
+const SEGMENTS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'DP'];
+
+// Segments A to G in bits 0 to 6, and what people read.
+const READS = {
+  0x3f: '0', 0x06: '1', 0x5b: '2', 0x4f: '3', 0x66: '4', 0x6d: '5', 0x7d: '6', 0x07: '7', 0x7f: '8', 0x6f: '9', 0x67: '9', 0x27: '7', 0x7c: 'b',
+  0x77: 'A', 0x39: 'C', 0x58: 'c', 0x5e: 'd', 0x79: 'E', 0x71: 'F', 0x76: 'H', 0x38: 'L', 0x54: 'n', 0x5c: 'o', 0x73: 'P', 0x50: 'r', 0x78: 't', 0x3e: 'U', 0x40: '-', 0x08: '_', 0x63: '°', 0x00: ' ',
+};
+
+// While a digit changes, some of the old one is still there. More than half of the brightest is only ever one of the two.
+function readDigits(segments, colonAfter = -1) {
+  let text = '';
+  for (let digit = 0; digit < segments.length / 8; digit++) {
+    const levels = segments.slice(digit * 8, digit * 8 + 8);
+    const half = Math.max(0.04, Math.max(...levels) / 2);
+    const bits = levels.reduce((sum, level, i) => sum | ((level > half) << i), 0);
+    text += READS[bits & 127] ?? '?';
+    if (bits & 128) text += digit === colonAfter ? ':' : colonAfter < 0 ? '.' : '';
+  }
+  return text;
+}
+
+// Wired segment by segment. Several digits share those wires and take turns, faster than an eye can follow.
+class Digits {
+  constructor({ type, common }) {
+    this.commons = type === '7seg-1' ? ['COM'] : ['D1', 'D2', 'D3', 'D4'];
+    this.lit = common === 'cathode'; // the level that lights a segment
+    this.sums = new Float64Array(this.commons.length * 8);
+    this.shown = new Float32Array(this.commons.length * 8);
+    this.from = this.since = 0;
+  }
+
+  attach(board, pins) {
+    const commons = this.commons.map((name) => pins[name]);
+    this.read = () => {
+      this.segments = SEGMENTS.map((name) => board.strong(pins[name]) === this.lit);
+      this.active = commons.map((end) => board.strong(end) === !this.lit);
+    };
+    this.read();
+    for (const end of new Set([...SEGMENTS.map((name) => pins[name]), ...commons])) {
+      board.watchDrive(end, (at) => {
+        this.tally(at);
+        this.read();
+      });
+    }
+  }
+
+  tally(at) {
+    this.active.forEach((active, digit) => active && this.segments.forEach((on, i) => on && (this.sums[digit * 8 + i] += at - this.since)));
+    this.since = at;
+  }
+
+  // Brightness of each segment, averaged over about 30 ms as an eye does.
+  look(at) {
+    this.tally(at);
+    const span = at - this.from;
+    if (span <= 0) return undefined;
+    const keep = Math.exp(-span / 30e6);
+    this.shown.forEach((shown, i) => (this.shown[i] = shown * keep + Math.min(1, (this.sums[i] / span) * this.commons.length) * (1 - keep)));
+    this.sums.fill(0);
+    this.from = at;
+    return { segments: this.shown.slice(), text: readDigits(this.shown) };
+  }
+}
+
+// TM1637: four digits and a colon behind two wires.
+class Tm1637 {
+  used = false;
+  dirty = true;
+  ram = new Uint8Array(6);
+  on = false;
+  bright = 0;
+  at = 0;
+  steps = true;
+  first = true;
+
+  attach(board, { CLK, DIO }) {
+    board.pull(CLK, true);
+    board.pull(DIO, true);
+    twoWire(board, CLK, DIO, { lowFirst: true, start: () => (this.first = true), byte: (value) => this.take(value) });
+  }
+
+  take(byte) {
+    this.used = this.dirty = true;
+    if (!this.first) {
+      if (this.at < 6) this.ram[this.at] = byte;
+      if (this.steps) this.at++;
+    } else if (byte >> 6 === 1) this.steps = !(byte & 4);
+    else if (byte >> 6 === 3) this.at = byte & 7;
+    else if (byte >> 6 === 2) [this.on, this.bright] = [!!(byte & 8), byte & 7];
+    this.first = false; // after an address, data follows
+    return true;
+  }
+
+  look() {
+    if (!this.dirty) return undefined;
+    this.dirty = false;
+    const level = this.on ? [1, 2, 4, 10, 11, 12, 13, 14][this.bright] / 14 : 0;
+    const segments = Float32Array.from({ length: 32 }, (_, i) => ((this.ram[i >> 3] >> (i & 7)) & 1) * level);
+    return { segments, text: readDigits(segments, 1) };
+  }
+}
+
+// ---- Lamps, relay, buzzer ------------------------------------------------------------------
+
+// WS2812 (NeoPixel) chain. A bit is the width of a high pulse: about 0.4 us for 0, 0.8 us for 1.
+// The wire held low for 50 us shows the data. `skip` pixels are in front of these and take their share first.
+class Ws2812 {
+  dirty = true;
+  rose = null;
+  fell = 0;
+  bits = 0;
+
+  constructor({ count, size, skip = 0, order = 'grb' }) {
+    this.order = order; // of the colours on the wire. Some take red first
+    this.count = count ?? numbers(size).reduce((w, h) => w * h);
+    this.skip = skip;
+    this.shift = new Uint8Array(this.count * 3);
+    this.grb = new Uint8Array(this.count * 3);
+  }
+
+  // PWR: a pin that gives it power while it is high, on some boards.
+  attach(board, { DIN, PWR }) {
+    const isOn = () => !PWR || board.strong(PWR) === true;
+    board.watch(DIN, (level, at) => isOn() && this.edge(level, at));
+    if (PWR) board.watchDrive(PWR, () => isOn() || this.dark());
+  }
+
+  dark() {
+    this.grb.fill(0);
+    this.bits = 0;
+    this.dirty = true;
+  }
+
+  edge(high, at) {
+    if (high) {
+      if (at - this.fell > 50_000) this.latch();
+      this.rose = at;
+      return;
+    }
+    if (this.rose === null) return;
+    this.fell = at;
+    const byte = (this.bits >> 3) - this.skip * 3;
+    if (byte >= 0 && byte < this.shift.length) this.shift[byte] = (this.shift[byte] << 1) | (at - this.rose > 550 ? 1 : 0);
+    this.bits++;
+  }
+
+  latch() {
+    const whole = Math.min(Math.floor(this.bits / 24) - this.skip, this.count) * 3;
+    this.bits = 0;
+    if (whole <= 0) return;
+    this.grb.set(this.shift.subarray(0, whole));
+    this.dirty = true;
+  }
+
+  look(at) {
+    if (this.bits && at - this.fell > 50_000) this.latch();
+    if (!this.dirty) return undefined;
+    this.dirty = false;
+    const { grb } = this;
+    if (this.order === 'rgb') return { colors: grb.slice() };
+    return { colors: grb.map((_, i) => grb[i % 3 === 0 ? i + 1 : i % 3 === 1 ? i - 1 : i]) };
+  }
+}
+
+// One LED, or three in one case: R, G and B with a common pin.
+class Led {
+  constructor({ common }) {
+    this.common = common;
+  }
+
+  attach(board, { A, C, R, G, B, COM }) {
+    const lamps = this.common ? [R, G, B].map((end) => (this.common === 'cathode' ? [end, COM] : [COM, end])) : [[A, C]];
+    this.meters = lamps.map(([plus, minus]) => board.current(plus, minus));
+  }
+
+  look(at) {
+    const levels = this.meters.map((meter) => meter.take(at));
+    return levels.length === 1 ? { level: levels[0] } : { rgb: levels };
+  }
+}
+
+class Relay {
+  dirty = true;
+
+  constructor({ active }) {
+    this.active = active === 'high';
+  }
+
+  attach(board, { IN }) {
+    this.closed = board.strong(IN) === this.active;
+    board.watchDrive(IN, () => {
+      this.closed = board.strong(IN) === this.active;
+      this.dirty = true;
+    });
+  }
+
+  look() {
+    if (!this.dirty) return undefined;
+    this.dirty = false;
+    return { level: +this.closed };
+  }
+}
+
+// Plays what it is fed. Held high it only clicks, unless it is the kind that makes its own tone; `level` tells the two apart.
+// Of several notes since somebody last looked it tells the longest, and never a mixture of two, or of one and a rest.
+class Buzzer {
+  first = null; // the beat with which this note began, or the last one before somebody looked
+  last = 0;
+  count = 0; // beats since the first
+  period = NaN; // of this note. Not known yet: any beat fits
+  longest = 0;
+  best = Infinity; // the period of the longest one
+  from = 0; // when somebody last looked
+  hz = 0;
+  level = 0;
+
+  attach(board, { '+': plus }) {
+    this.held = board.current(plus, 'GND');
+    board.watchDrive(plus, (at) => {
+      if (!board.strong(plus)) return;
+      const beat = at - this.last;
+      if (this.first === null || beat > 2 * this.period) [this.first, this.count] = [at, 0]; // after a rest
+      else if (Math.abs(beat - this.period) > 0.03 * this.period) [this.first, this.count] = [this.last, 1]; // another note
+      else this.count++;
+      this.last = at;
+      const long = at - this.first;
+      this.period = long / this.count;
+      if (long > this.longest) [this.longest, this.best] = [long, this.period];
+    });
+  }
+
+  look(at) {
+    if (at - this.from < 40e6) return undefined; // time for a beat, down to 25 Hz
+    const level = +(this.held.take(at) > 0.98);
+    const hz = level ? 0 : Math.round(1e9 / this.best);
+    this.first = this.last > this.from ? this.last : null;
+    [this.count, this.longest, this.best] = [0, 0, Infinity];
+    this.from = at;
+    if (hz === this.hz && level === this.level) return undefined;
+    Object.assign(this, { hz, level });
+    return { hz, level };
+  }
+}
+
+// ---- Inputs --------------------------------------------------------------------------------
+
+// Contacts. A button joins 1 and 2 while it is pressed. A switch joins COM to 1, or to 2 once it is on.
+// A pin that is joined to a supply or to ground follows it. An open one is free, unless a resistor holds it.
+class Contacts {
+  attach(board, { 1: one, 2: two, COM }) {
+    const isRail = (end) => end === 'VCC' || end === 'GND';
+    const join = (a, b, closed) => {
+      if (isRail(a)) [a, b] = [b, a];
+      if (isRail(b)) board.drive(a, closed ? b === 'VCC' : null);
+    };
+    this.set = (on) => {
+      if (!COM) return join(one, two, on);
+      join(COM, on ? one : two, false);
+      join(COM, on ? two : one, true);
+    };
+  }
+}
+
+// From a pin of the chip to the supply or to ground. It only counts while nobody drives that pin.
+class Resistor {
+  attach(board, { 1: pin, 2: rail }) {
+    board.pull(pin, rail === 'VCC');
+  }
+}
+
+// Anything that turns a value into a voltage. Without power that is 0 V.
+class Analog {
+  constructor({ type }) {
+    this.toVolts = {
+      potentiometer: (percent, supply) => (percent / 100) * supply,
+      'light-sensor': (percent, supply) => (percent / 100) * supply, // more light, more volts
+      tmp36: (celsius) => 0.5 + celsius / 100, // 0.5 V at 0 degrees, 10 mV per degree
+      'soil-moisture': (percent) => 2.5 - percent / 80, // the wetter, the fewer volts, on any supply
+    }[type];
+  }
+
+  attach(board, { OUT }) {
+    let [value, isOn] = [null, true];
+    const tell = () => value !== null && board.setVolts(OUT, isOn ? this.toVolts(value, board.bench.volts) : 0);
+    this.set = (now) => {
+      value = now;
+      tell();
+    };
+    this.power = (now) => {
+      isOn = now;
+      tell();
+    };
+  }
+}
+
+// A part that only the user knows. Its outputs give what somebody sets, in volts, or 1 and 0 where it is only high or low.
+class ByHand {
+  constructor({ gives }) {
+    this.gives = Object.entries(gives);
+  }
+
+  attach(board, pins) {
+    this.set = (values) => {
+      for (const [pin, most] of this.gives) {
+        if (Array.isArray(most)) board.setVolts(pins[pin], values[pin]);
+        else board.drive(pins[pin], !!values[pin]);
+      }
+    };
+  }
+}
+
+const TYPES = {
+  ...Object.fromEntries(Object.keys(OLEDS).map((type) => [type, Oled])),
+  ...Object.fromEntries(Object.keys(PANELS).map((type) => [type, Panel])),
+  ...Object.fromEntries(Object.keys(PAPERS).map((type) => [type, Paper])),
+  lcd1602: CharLcd,
+  'lcd1602-i2c': CharLcd,
+  lcd2004: CharLcd,
+  'lcd2004-i2c': CharLcd,
+  '7seg-1': Digits,
+  '7seg-4': Digits,
+  tm1637: Tm1637,
+  'neopixel-ring': Ws2812,
+  'neopixel-strip': Ws2812,
+  'neopixel-matrix': Ws2812,
+  led: Led,
+  'rgb-led': Led,
+  relay: Relay,
+  buzzer: Buzzer,
+  button: Contacts,
+  switch: Contacts,
+  resistor: Resistor,
+  potentiometer: Analog,
+  'light-sensor': Analog,
+  tmp36: Analog,
+  'soil-moisture': Analog,
+  bme280: Bme280,
+  'bme280-6pin': Bme280,
+  mpu6050: Mpu6050,
+  ads1115: Ads1115,
+  max98357a: Amplifier,
+  inmp441: I2sMicrophone,
+  'pdm-mic': PdmMicrophone,
+  'i2c-switches': I2cSwitches,
+  module: ByHand,
+  chip: ByHand,
+};
+
+// Makes a part and connects it. One without power stays dark, whatever the firmware sends. One with a feed has power while the chip holds that pin high.
+export function connect(board, spec) {
+  const part = new TYPES[spec.type](spec);
+  if (board.circuit?.has(spec.id)) return Object.assign(part, board.circuit.controls(spec.id)); // there, its power is a voltage like any other
+  part.dead = !!spec.dead;
+  if (part.dead) return part;
+  part.attach(board, spec.pins);
+  if (spec.feed) {
+    const tell = () => part.power(board.strong(spec.feed) === true);
+    board.watchDrive(spec.feed, tell);
+    tell();
+  }
+  return part;
+}

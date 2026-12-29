@@ -1,0 +1,58 @@
+{
+  "schema": "hardwire-board/1", "id": "esp32-c3", "name": "ESP32-C3", "aliases": ["esp32c3", "esp32-c3 supermini"],
+  "vendor": "Espressif", "arch": "riscv32", "cpu": "1 RISC-V core at 160 MHz", "flash_kb": 4096, "ram_kb": 400,
+  "usb": [{"id": "303a:1001", "is": "app"}],
+  "image": {"format": "bin", "offset": "0x0", "esp_chip_id": 5},
+  "serial": {"reset": "rts", "bootloader": "rts-dtr"},
+  "build": {
+    "arduino": {"fqbn": "esp32:esp32:esp32c3", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"},
+    "platformio": {"platform": "espressif32", "board": "esp32-c3-devkitm-1"},
+    "esp-idf": {"target": "esp32c3"}
+  },
+  "flash": [{"with": "esptool", "chip": "esp32c3", "address": "0x0"}],
+  "debug": {"openocd": ["board/esp32c3-builtin.cfg"]},
+  "sim": {
+    "runner": "browser",
+    "parts": {
+      "tft": "ST7789 240x240, SPI: SCK GPIO4, MOSI GPIO6, CS GPIO7, DC GPIO2, RST tied high",
+      "oled": "SSD1306 128x64, I2C 0x3C: SDA GPIO8, SCL GPIO9",
+      "ring": "16 WS2812 LEDs: data GPIO10",
+      "A": "button from GPIO1 to ground, needs a pull-up",
+      "B": "button from GPIO3 to ground, needs a pull-up",
+      "knob": "GPIO0, 0 V to 3.3 V; set takes 0 to 100 percent"
+    }
+  },
+  "pins": {"I2C SDA": "8", "I2C SCL": "9", "SPI MOSI": "6", "SPI MISO": "5", "SPI SCK": "4", "SPI CS": "7", "serial TX": "21", "serial RX": "20", "USB": "18, 19", "boot button": "9"},
+  "facts": ["Wi-Fi 2.4 GHz, Bluetooth LE 5, USB of its own with a serial port and JTAG.", "3.3 V logic. No pin takes 5 V."],
+  "traps": [
+    "In Arduino code, Wire takes at most 128 bytes per transmission and drops the rest without an error. Send a screen in smaller pieces.",
+    "GPIO12 to 17 belong to the flash.",
+    "GPIO2, 8 and 9 are read when the chip starts. GPIO9 low at that moment means boot loader.",
+    "In an Arduino sketch for the general ESP32-C3, Serial prints to GPIO21 and 20. To print over the chip's own USB port, use HWCDCSerial instead of Serial."
+  ],
+  "sources": ["https://documentation.espressif.com/esp32-c3_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32"],
+  "boards": [
+    {
+      "id": "esp32-c3-devkitm-1", "name": "ESP32-C3-DevKitM-1", "usb": [{"id": "10c4:ea60", "is": "bridge"}], "pins": {"RGB LED": "8"},
+      "traps": ["The RGB LED is on GPIO8, which is also the usual SDA pin. For I2C choose other pins, such as Wire.begin(6, 7)."]
+    },
+    {
+      "id": "xiao-esp32-c3", "name": "Seeed XIAO ESP32-C3", "aliases": ["xiao c3"], "usb": [{"id": "2886:0046", "is": "app"}, {"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:XIAO_ESP32C3", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "seeed_xiao_esp32c3"}},
+      "pins": {"I2C SDA": "6", "I2C SCL": "7", "SPI MOSI": "10", "SPI MISO": "9", "SPI SCK": "8", "SPI CS": "20"},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "tft": "ST7789 240x240, SPI: SCK D8, MOSI D10, CS D3, DC D6, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA D4, SCL D5",
+          "ring": "16 WS2812 LEDs: data D7",
+          "A": "button from D2 to ground, needs a pull-up",
+          "B": "button from D0 to ground, needs a pull-up",
+          "knob": "D1, 0 V to 3.3 V; set takes 0 to 100 percent"
+        }
+      },
+      "facts": ["In an Arduino sketch for this board, Serial is the USB port."],
+      "traps": ["The board has no LED that a program can switch.", "Wi-Fi hardly works without the small antenna that comes with the board."]
+    }
+  ]
+}

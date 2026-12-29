@@ -1,0 +1,32 @@
+{
+  "schema": "hardwire-board/1", "id": "esp32-c61", "name": "ESP32-C61", "aliases": ["esp32c61", "esp32-c61-wroom-1"],
+  "vendor": "Espressif", "arch": "riscv32", "cpu": "1 RISC-V core at 160 MHz", "flash_kb": 4096, "ram_kb": 320,
+  "usb": [{"id": "303a:1001", "is": "app"}],
+  "image": {"format": "bin", "offset": "0x0", "esp_chip_id": 20},
+  "serial": {"reset": "rts", "bootloader": "rts-dtr"},
+  "build": {"esp-idf": {"target": "esp32c61"}},
+  "flash": [{"with": "esptool", "chip": "esp32c61", "address": "0x0"}],
+  "debug": {"openocd": ["board/esp32c61-builtin.cfg"]},
+  "sim": {"runner": "qemu", "machine": "esp32c61"},
+  "pins": {"I2C SDA": "23", "I2C SCL": "22", "SPI MOSI": "26", "SPI MISO": "27", "SPI SCK": "28", "SPI CS": "25", "serial TX": "11", "serial RX": "10", "analog in": "1, 3, 4, 5", "USB": "12, 13", "boot button": "9"},
+  "facts": [
+    "Wi-Fi 6 at 2.4 GHz, Bluetooth LE 5, USB of its own with a serial port and JTAG. No Thread, no Zigbee.",
+    "3.3 V logic. No pin takes 5 V.",
+    "I2C and SPI can use any free pin. The ones named here are those of Arduino's core."
+  ],
+  "traps": [
+    "Build with ESP-IDF. Arduino's core knows the chip but has no libraries for it, so a sketch doesn't build with arduino-cli.",
+    "GPIO15 to 21 belong to the flash. On modules with PSRAM GPIO14 is taken too.",
+    "GPIO3, 4, 7, 8 and 9 are read when the chip starts. GPIO9 low at that moment means boot loader, and that only works with GPIO8 high."
+  ],
+  "sources": ["https://documentation.espressif.com/esp32-c61_datasheet_en.pdf", "https://github.com/espressif/esp-idf", "https://docs.espressif.com/projects/arduino-esp32/en/latest/getting_started.html"],
+  "boards": [
+    {
+      "id": "esp32-c61-devkitc-1", "name": "ESP32-C61-DevKitC-1", "aliases": ["esp32-c61 devkit"], "flash_kb": 8192, "psram_kb": 2048,
+      "usb": [{"id": "303a:1001", "is": "app"}, {"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:55d4", "is": "bridge"}], "pins": {"RGB LED": "8"},
+      "facts": ["Two USB connectors: UART goes through a CP2102N or CH9102X, USB goes straight to the chip. Both can flash."],
+      "traps": ["The pin NC/14 has no connection, because the PSRAM uses GPIO14."],
+      "sources": ["https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c61/esp32-c61-devkitc-1/user_guide.html", "https://dl.espressif.com/dl/schematics/esp32-c61-devkitc-1-schematics_v2.0.pdf"]
+    }
+  ]
+}

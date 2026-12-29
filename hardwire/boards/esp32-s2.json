@@ -1,0 +1,23 @@
+{
+  "schema": "hardwire-board/1", "id": "esp32-s2", "name": "ESP32-S2", "aliases": ["esp32s2"],
+  "vendor": "Espressif", "arch": "xtensa", "cpu": "1 Xtensa LX7 core at 240 MHz", "flash_kb": 4096, "ram_kb": 320,
+  "usb": [{"id": "303a:0002", "is": "bootloader"}],
+  "image": {"format": "bin", "offset": "0x0", "esp_chip_id": 2},
+  "serial": {"reset": "rts", "bootloader": "rts-dtr"},
+  "build": {
+    "arduino": {"fqbn": "esp32:esp32:esp32s2", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"},
+    "platformio": {"platform": "espressif32", "board": "esp32-s2-saola-1"},
+    "esp-idf": {"target": "esp32s2"}
+  },
+  "flash": [{"with": "esptool", "chip": "esp32s2", "address": "0x1000"}],
+  "pins": {"RGB LED": "18", "I2C SDA": "8", "I2C SCL": "9", "SPI MOSI": "35", "SPI MISO": "37", "SPI SCK": "36", "SPI CS": "34", "serial TX": "43", "serial RX": "44", "DAC": "17, 18", "USB": "19, 20", "boot button": "0"},
+  "facts": ["Wi-Fi 2.4 GHz, USB device and host. No Bluetooth.", "3.3 V logic. No pin takes 5 V."],
+  "traps": [
+    "In Arduino code, Wire takes at most 128 bytes per transmission and drops the rest without an error. Send a screen in smaller pieces.",
+    "GPIO26 to 32 belong to the flash and the PSRAM.",
+    "GPIO46 is an input only. GPIO0, 45 and 46 are read when the chip starts.",
+    "If only the USB port of the chip itself is connected and nothing answers: hold BOOT, press RESET, let go of BOOT."
+  ],
+  "sources": ["https://documentation.espressif.com/esp32-s2_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32"],
+  "boards": [{"id": "esp32-s2-saola-1", "name": "ESP32-S2-Saola-1", "aliases": ["saola"], "usb": [{"id": "10c4:ea60", "is": "bridge"}]}]
+}

@@ -1,0 +1,160 @@
+{
+  "schema": "hardwire-board/1", "id": "rp2040", "name": "RP2040", "aliases": ["raspberry pi rp2040"],
+  "vendor": "Raspberry Pi", "arch": "arm", "cpu": "2 Cortex-M0+ cores at 133 MHz", "flash_kb": 2048, "ram_kb": 264,
+  "usb": [{"id": "2e8a:0003", "is": "bootloader"}, {"id": "2e8a:000a", "is": "app"}, {"id": "2e8a:0005", "is": "app"}],
+  "image": {"format": "uf2", "uf2_family": ["0xe48bff56"]},
+  "serial": {"bootloader": "touch1200"},
+  "build": {
+    "arduino": {"fqbn": "rp2040:rp2040:rpipico", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"},
+    "platformio": {"platform": "raspberrypi", "board": "pico"},
+    "pico-sdk": {"board": "pico"}
+  },
+  "flash": [{"with": "uf2"}, {"with": "picotool"}],
+  "debug": {"openocd": ["interface/cmsis-dap.cfg", "target/rp2040.cfg"]},
+  "pins": {"I2C SDA": "GP4", "I2C SCL": "GP5", "SPI MOSI": "GP19", "SPI MISO": "GP16", "SPI SCK": "GP18", "SPI CS": "GP17", "serial TX": "GP0", "serial RX": "GP1", "ADC": "GP26, GP27, GP28"},
+  "facts": ["8 state machines (PIO) that drive pins on their own, for example for LED strips and odd protocols.", "3.3 V logic. No pin takes 5 V."],
+  "traps": [
+    "A program without USB serial makes the board vanish from USB. To flash it again, hold BOOTSEL while plugging it in.",
+    "The chip has no unit for floating point numbers. float is slow; use integers in fast loops."
+  ],
+  "sources": ["https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf", "https://github.com/raspberrypi/usb-pid", "https://github.com/earlephilhower/arduino-pico"],
+  "boards": [
+    {
+      "id": "pico", "name": "Raspberry Pi Pico", "aliases": ["pi pico", "rpi pico", "rp2040 pico"], "usb": [],
+      "pins": {"LED": "GP25"},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA GP4, SCL GP5",
+          "tft": "ST7789 240x240, SPI1: SCK GP10, MOSI GP11, CS GP9, DC GP8, RST GP12",
+          "ring": "16 WS2812 LEDs: data GP2",
+          "A": "button from GP14 to ground, needs a pull-up",
+          "B": "button from GP15 to ground, needs a pull-up",
+          "led": "LED on GP3, lit when high",
+          "knob": "GP26, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "temp": "TMP36 on GP27, 0.5 V plus 10 mV per degree C; set takes -40 to 125"
+        }
+      },
+      "facts": ["GP23, 24, 25 and 29 are used on the board itself: power supply mode, USB voltage, LED, supply voltage."]
+    },
+    {
+      "id": "pico-w", "name": "Raspberry Pi Pico W", "aliases": ["picow", "pico wifi"], "usb": [{"id": "2e8a:f00a", "is": "app"}, {"id": "2e8a:f10a", "is": "app"}],
+      "build": {"arduino": {"fqbn": "rp2040:rp2040:rpipicow", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"}, "pico-sdk": {"board": "pico_w"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA GP4, SCL GP5",
+          "tft": "ST7789 240x240, SPI1: SCK GP10, MOSI GP11, CS GP9, DC GP8, RST GP12",
+          "ring": "16 WS2812 LEDs: data GP2",
+          "A": "button from GP14 to ground, needs a pull-up",
+          "B": "button from GP15 to ground, needs a pull-up",
+          "led": "LED on GP3, lit when high",
+          "knob": "GP26, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "temp": "TMP36 on GP27, 0.5 V plus 10 mV per degree C; set takes -40 to 125"
+        }
+      },
+      "facts": ["Wi-Fi 2.4 GHz and Bluetooth through a CYW43439 chip."],
+      "traps": ["The LED hangs on the Wi-Fi chip, not on a pin of the RP2040. LED_BUILTIN works in Arduino; with the Pico SDK use cyw43_arch_gpio_put."]
+    },
+    {
+      "id": "xiao-rp2040", "name": "Seeed XIAO RP2040", "aliases": ["seeeduino xiao rp2040"], "usb": [],
+      "build": {"arduino": {"fqbn": "rp2040:rp2040:seeed_xiao_rp2040", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"}, "platformio": {"platform": "https://github.com/maxgerhardt/platform-raspberrypi.git", "board": "seeed_xiao_rp2040"}, "pico-sdk": {"board": "seeed_xiao_rp2040"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "tft": "ST7789 240x240, SPI: SCK D8, MOSI D10, CS D3, DC D6, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA D4, SCL D5",
+          "lcd": "LCD 16x2 with an I2C backpack at 0x27: SDA D4, SCL D5",
+          "ring": "16 WS2812 LEDs: data D7",
+          "A": "button from D2 to ground, needs a pull-up",
+          "B": "button from D0 to ground, needs a pull-up",
+          "knob": "D1, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "lamp": "the RGB LED on the board, on when low: GP17 red, GP16 green, GP25 blue",
+          "light": "the WS2812 on the board at GP12, with power only while GP11 is high"
+        }
+      },
+      "pins": {
+        "red LED": "GP17", "green LED": "GP16", "blue LED": "GP25", "RGB LED": "GP12", "power for the RGB LED": "GP11", "I2C SDA": "GP6", "I2C SCL": "GP7", "SPI MOSI": "GP3", "SPI MISO": "GP4", "SPI SCK": "GP2", "SPI CS": "any free pin",
+        "ADC": "GP26, GP27, GP28, GP29"
+      },
+      "facts": ["D0 to D10 on the board are GP26, 27, 28, 29, 6, 7, 0, 1, 2, 4 and 3."],
+      "traps": [
+        "The names printed on the board (D0 to D10) are not GP numbers. In Arduino code write D4, not 4.",
+        "The red, green and blue LED are on when their pin is low. The RGB LED (WS2812) has power only while GP11 is high.",
+        "With the Pico SDK, SDA and SCL are i2c1, although Seeed's table says I2C0.",
+        "Never plug in USB while a battery is connected. The board doesn't separate the two."
+      ],
+      "sources": ["https://wiki.seeedstudio.com/XIAO-RP2040/"]
+    },
+    {
+      "id": "waveshare-rp2040-zero", "name": "Waveshare RP2040-Zero", "aliases": ["rp2040-zero", "rp2040 zero", "pico zero"], "usb": [{"id": "2e8a:0003", "is": "app"}],
+      "build": {"arduino": {"fqbn": "rp2040:rp2040:waveshare_rp2040_zero", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"}, "platformio": {"platform": "https://github.com/maxgerhardt/platform-raspberrypi.git", "board": "waveshare_rp2040_zero"}, "pico-sdk": {"board": "waveshare_rp2040_zero"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "tft": "ST7789 240x240, SPI1: SCK GP14, MOSI GP15, CS GP13, DC GP11, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA GP4, SCL GP5",
+          "lcd": "LCD 16x2 with an I2C backpack at 0x27: SDA GP4, SCL GP5",
+          "ring": "16 WS2812 LEDs: data GP2",
+          "A": "button from GP6 to ground, needs a pull-up",
+          "B": "button from GP7 to ground, needs a pull-up",
+          "knob": "GP26, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "light": "the WS2812 on the board at GP16"
+        }
+      },
+      "pins": {"RGB LED": "GP16", "I2C SDA": "GP4", "I2C SCL": "GP5", "SPI MOSI": "GP15 (SPI1)", "SPI MISO": "GP12 (SPI1)", "SPI SCK": "GP14 (SPI1)", "SPI CS": "GP13 (SPI1)", "ADC": "GP26, GP27, GP28, GP29"},
+      "facts": ["20 pins are on the edge. GP17 to GP25 are only pads on the back."],
+      "traps": [
+        "In Arduino code SPI and Wire both take GP4 and 5. If you need both, use SPI1 (the pins above) or Wire1 (SDA GP26, SCL GP27).",
+        "There is no simple LED and no LED_BUILTIN, only a WS2812 on GP16. Use Adafruit_NeoPixel.",
+        "The pin 5V is connected straight to USB. A battery there needs a diode."
+      ],
+      "sources": ["https://www.waveshare.com/wiki/RP2040-Zero"]
+    },
+    {
+      "id": "nano-rp2040-connect", "name": "Arduino Nano RP2040 Connect", "aliases": ["nano rp2040", "abx00053", "abx00052"], "flash_kb": 16384,
+      "usb": [{"id": "2341:005e", "is": "app"}, {"id": "2341:805e", "is": "app"}, {"id": "2341:015e", "is": "app"}, {"id": "2341:025e", "is": "app"}],
+      "build": {"arduino": {"fqbn": "rp2040:rp2040:arduino_nano_connect", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"}, "platformio": {"platform": "raspberrypi", "board": "nanorp2040connect"}, "pico-sdk": {"board": "arduino_nano_rp2040_connect"}},
+      "pins": {
+        "LED": "D13", "RGB LED": "LEDR, LEDG, LEDB (on the radio module)", "I2C SDA": "D18 (printed A4)", "I2C SCL": "D19 (printed A5)", "SPI MOSI": "D11", "SPI MISO": "D12", "SPI SCK": "D13", "SPI CS": "D10", "serial TX": "D1", "serial RX": "D0", "ADC": "A0 to A3",
+        "microphone": "D23 (clock), D22 (data)"
+      },
+      "facts": [
+        "D0 to D13 are GP1, 0, 25, 15, 16, 17, 18, 19, 20, 21, 5, 7, 4 and 6 of the chip, and A0 to A3 are GP26 to 29.",
+        "Wi-Fi 2.4 GHz and Bluetooth through a NINA-W102 module, motion sensor (LSM6DSOX), microphone."
+      ],
+      "traps": [
+        "With this Arduino core a plain number is the chip's: 13 is GP13, not the pin printed D13. Write D13. In PlatformIO, whose platform uses Arduino's own core, plain numbers are the printed ones.",
+        "A6, A7 and the RGB LED hang on the Wi-Fi module and are slow. A4 and A5 are for I2C only.",
+        "The pin 5V gives nothing until you close the solder pads VUSB. The other pins take only 3.3 V, although the board has the shape of a 5 V Nano.",
+        "It has no BOOTSEL button. Connect REC to GND and press reset instead, and it shows up as a drive."
+      ],
+      "sources": ["https://docs.arduino.cc/hardware/nano-rp2040-connect/", "https://docs.arduino.cc/tutorials/nano-rp2040-connect/rp2040-01-technical-reference/"]
+    },
+    {
+      "id": "feather-rp2040", "name": "Adafruit Feather RP2040", "aliases": ["adafruit 4884"], "flash_kb": 8192, "usb": [{"id": "239a:80f1", "is": "app"}, {"id": "239a:80f2", "is": "app"}],
+      "build": {"arduino": {"fqbn": "rp2040:rp2040:adafruit_feather", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"}, "platformio": {"platform": "https://github.com/maxgerhardt/platform-raspberrypi.git", "board": "adafruit_feather"}, "pico-sdk": {"board": "adafruit_feather_rp2040"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "tft": "ST7789 240x240, on the pins SCK and MOSI of the board, CS D10, DC D9, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C: on the pins SDA and SCL of the board",
+          "lcd": "LCD 16x2 with an I2C backpack at 0x27: on the pins SDA and SCL of the board",
+          "ring": "16 WS2812 LEDs: data D6",
+          "A": "button from D11 to ground, needs a pull-up",
+          "B": "button from D12 to ground, needs a pull-up",
+          "knob": "A0, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "lamp": "the red LED on the board at D13",
+          "light": "the WS2812 on the board at GP16"
+        }
+      },
+      "pins": {"LED": "GP13", "RGB LED": "GP16", "I2C SDA": "GP2", "I2C SCL": "GP3", "SPI MOSI": "GP19", "SPI MISO": "GP20", "SPI SCK": "GP18", "SPI CS": "any free pin", "ADC": "GP26, GP27, GP28, GP29"},
+      "facts": ["Battery charger, RGB LED, and a connector for I2C parts (STEMMA QT)."],
+      "traps": [
+        "D4, D5 and D6 on the board are GP6, 7 and 8. D9 to D13 are GP9 to 13. In Arduino code write D5, not 5.",
+        "With the Pico SDK, SDA and SCL are i2c1."
+      ],
+      "sources": ["https://learn.adafruit.com/adafruit-feather-rp2040-pico"]
+    }
+  ]
+}

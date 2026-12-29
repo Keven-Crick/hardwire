@@ -1,0 +1,65 @@
+{
+  "schema": "hardwire-board/1", "id": "ch32x035", "name": "CH32X035", "aliases": ["ch32x035g8u6", "ch32x035c8t6", "wch x035"],
+  "vendor": "WCH", "arch": "riscv32", "cpu": "1 RISC-V core (QingKe V4C, RV32IMAC) at 48 MHz", "flash_kb": 62, "ram_kb": 20,
+  "usb": [{"id": "1a86:55e0", "is": "bootloader"}, {"id": "1a86:8010", "is": "probe"}],
+  "image": {"format": "bin", "offset": "0x08000000"},
+  "build": {
+    "arduino": {"fqbn": "WCH:ch32v:CH32X035_EVT:pnum=CH32X035G8U", "index": "https://github.com/openwch/board_manager_files/raw/main/package_ch32v_index.json"},
+    "platformio": {"platform": "https://github.com/Community-PIO-CH32V/platform-ch32v.git", "board": "genericCH32X035G8U6"}
+  },
+  "flash": [{"with": "wlink"}, {"with": "minichlink"}],
+  "pins": {"debugger clock": "PC19", "debugger data": "PC18", "USB": "PC16, PC17", "ADC": "PA0 to PA7, PB0, PB1, PC0 to PC3"},
+  "facts": [
+    "Runs from 2 V to 5.5 V. The ADC needs at least 2.5 V, and USB at least 3 V.",
+    "USB and USB PD of its own. The loader in its ROM shows up as 1a86:55e0, and wchisp writes to it. With a WCH-LinkE it takes two wires, PC18 and PC19.",
+    "An address of the flash is the same at 0x08000000 and at 0, where the chip starts."
+  ],
+  "traps": [
+    "PC18 and PC19 belong to the debugger until the program sets SW_CFG in AFIO_PCFR1 to 4. Nothing else works on them before that.",
+    "After a reset the chip runs at 8 MHz. Before you go to 48 MHz, set LATENCY in FLASH_ACTLR to 2.",
+    "Pins 16 to 23 of a port have registers of their own: CFGXR to set them up, BSXR to switch them.",
+    "No pin takes more than its supply. At 3.3 V, 5 V on a pin breaks it.",
+    "WCH's compiler uses eight short instructions that only WCH's processors have (xw). Other disassemblers show them as unknown.",
+    "The WCH-LinkE has to be in RISC-V mode. In ARM mode it shows up as 1a86:8012."
+  ],
+  "sources": ["https://ch32-riscv-ug.github.io/CH32X035/datasheet_en/CH32X035RM.PDF", "https://ch32-riscv-ug.github.io/CH32X035/datasheet_en/CH32X035DS0.PDF", "https://github.com/openwch/arduino_core_ch32", "https://github.com/Community-PIO-CH32V/platform-ch32v"],
+  "boards": [
+    {
+      "id": "xiao-ch32x035", "name": "Seeed XIAO CH32X035", "aliases": ["xiao x035", "xiao ch32"],
+      "usb": [{"id": "2886:8035", "is": "app"}, {"id": "2886:0035", "is": "bootloader"}, {"id": "1a86:55e0", "is": "bootloader"}],
+      "image": {"format": "uf2", "uf2_family": ["0x699b62ec"]},
+      "build": {"arduino": {"fqbn": "WCH:ch32v:XIAO_CH32X035", "index": "https://raw.githubusercontent.com/openwch/arduino_core_ch32/dev-index/package_ch32v_dev_index.json"}},
+      "flash": [{"with": "uf2"}],
+      "sim": {
+        "runner": "browser",
+        "build": {"arduino": {"fqbn": "WCH:ch32v:XIAO_CH32X035:usb=uart", "index": "https://raw.githubusercontent.com/openwch/arduino_core_ch32/dev-index/package_ch32v_dev_index.json"}},
+        "parts": {
+          "tft": "ST7789 240x240, SPI: SCK D8, MOSI D10, CS D3, DC D2, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA D4, SCL D5",
+          "ring": "16 WS2812 LEDs: data D0",
+          "A": "button from D11 to ground, needs a pull-up",
+          "B": "button from D12 to ground, needs a pull-up",
+          "knob": "D1, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "light": "the WS2812 on the board at PB8",
+          "lamp": "the green LED on the board at PA4, on when it is low",
+          "R": "button R on the board, from PB12 to ground. It is an ordinary pin, so a program has to look at it"
+        }
+      },
+      "pins": {"LED": "PA4", "RGB LED": "PB8", "I2C SDA": "D4", "I2C SCL": "D5", "SPI MOSI": "D10", "SPI MISO": "D9", "SPI SCK": "D8", "serial TX": "D6", "serial RX": "D7", "ADC": "D0 to D3", "button R": "PB12", "battery voltage": "PC0", "battery measuring on": "PB9"},
+      "facts": [
+        "It comes with a UF2 boot loader in the first 16 KB of its flash. Programs begin at 0x4000 and have 46 KB.",
+        "To get to the boot loader, hold button R while you plug in USB. The drive XIAO035BOOT appears.",
+        "If the boot loader is gone, hold button B while you plug in USB. The loader in the chip's ROM then waits as 1a86:55e0, and Seeed's recovery package puts the other one back with wchisp."
+      ],
+      "traps": [
+        "The Arduino core does not know this board by itself. Install its version 1.0.8-dev.4, and then Seeed's support package for the XIAO CH32X035 over it.",
+        "PlatformIO only knows the plain chip. What it builds begins at 0, where this board has its boot loader. Build with the Arduino core instead.",
+        "D4 and D5 are also the pins of the debugger. A program without the Arduino core has to set SW_CFG in AFIO_PCFR1 to 4 before I2C works there.",
+        "The user LED is on when PA4 is low.",
+        "Button R restarts the board only because Seeed's Arduino core looks at it. For any other program it is an ordinary button.",
+        "To measure the battery, set PB9 high first. PC0 then has half of its voltage."
+      ],
+      "sources": ["https://wiki.seeedstudio.com/xiao-ch32x035-getting-started/", "https://files.seeedstudio.com/wiki/XIAO-CH32X035/downloads/getting-started/XIAO_CH32X035_V1.00_SCH_261202.pdf"]
+    }
+  ]
+}

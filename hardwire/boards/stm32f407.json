@@ -1,0 +1,29 @@
+{
+  "schema": "hardwire-board/1", "id": "stm32f407", "name": "STM32F407", "aliases": ["stm32f407vg", "stm32f4"],
+  "vendor": "STMicroelectronics", "arch": "arm", "cpu": "1 Cortex-M4 core at 168 MHz", "flash_kb": 1024, "ram_kb": 192,
+  "usb": [{"id": "0483:df11", "is": "bootloader"}],
+  "image": {"format": "bin", "offset": "0x08000000"},
+  "build": {
+    "arduino": {"fqbn": "STMicroelectronics:stm32:Disco:pnum=DISCO_F407VG", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"},
+    "platformio": {"platform": "ststm32", "board": "disco_f407vg"}
+  },
+  "flash": [{"with": "dfu-util", "address": "0x08000000"}, {"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32F407VG"}],
+  "debug": {"openocd": ["interface/stlink.cfg", "target/stm32f4x.cfg"]},
+  "pins": {"I2C SDA": "PB7", "I2C SCL": "PB8", "SPI MOSI": "PA7", "SPI MISO": "PA6", "SPI SCK": "PA5", "serial TX": "PA2", "serial RX": "PA3", "SWDIO": "PA13", "SWCLK": "PA14"},
+  "facts": ["3.3 V logic. PA4 and PA5 never take 5 V. The other pins do, as long as they are not used as analog inputs.", "64 KB of the RAM (from 0x10000000) belong to the processor alone. DMA can't reach them."],
+  "traps": ["To flash over USB, start the chip with BOOT0 high. It then shows up as a DFU device."],
+  "sources": ["https://www.st.com/resource/en/datasheet/stm32f407vg.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
+  "boards": [
+    {
+      "id": "stm32f4-discovery", "name": "STM32F4 Discovery", "aliases": ["stm32f407g-disc1", "f4 discovery"], "usb": [{"id": "0483:3748", "is": "probe"}, {"id": "0483:374b", "is": "probe"}],
+      "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32F407VG"}],
+      "debug": {"openocd": ["board/stm32f4discovery.cfg"]},
+      "sim": {"runner": "renode", "machine": "boards/stm32f4_discovery", "uart": "usart2"},
+      "pins": {"green LED": "PD12", "orange LED": "PD13", "red LED": "PD14", "blue LED": "PD15", "button": "PA0"},
+      "facts": ["Has an ST-Link on the board, a motion sensor on SPI1 and an audio chip on I2C1."],
+      "traps": [
+        "Serial prints to PA2 and PA3. On older versions these are not connected to the USB port; use a serial adapter."
+      ]
+    }
+  ]
+}

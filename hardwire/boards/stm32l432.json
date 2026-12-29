@@ -1,0 +1,34 @@
+{
+  "schema": "hardwire-board/1", "id": "stm32l432", "name": "STM32L432", "aliases": ["stm32l432kc"],
+  "vendor": "STMicroelectronics", "arch": "arm", "cpu": "1 Cortex-M4 core at 80 MHz", "flash_kb": 256, "ram_kb": 64,
+  "usb": [{"id": "0483:df11", "is": "bootloader"}],
+  "image": {"format": "bin", "offset": "0x08000000"},
+  "build": {
+    "arduino": {"fqbn": "STMicroelectronics:stm32:GenL4:pnum=GENERIC_L432KCUX", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"},
+    "platformio": {"platform": "ststm32", "board": "nucleo_l432kc"}
+  },
+  "flash": [{"with": "dfu-util", "address": "0x08000000"}, {"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32L432KC"}],
+  "debug": {"openocd": ["interface/stlink.cfg", "target/stm32l4x.cfg"]},
+  "pins": {"I2C SDA": "PA10", "I2C SCL": "PA9", "SPI MOSI": "PA7", "SPI MISO": "PA6", "SPI SCK": "PA1", "SPI CS": "PA4", "serial TX": "PA2", "serial RX": "PA3", "USB": "PA11, PA12", "SWDIO": "PA13", "SWCLK": "PA14"},
+  "facts": [
+    "Small and made for batteries. One ADC, 2 DAC channels, CAN, USB without a crystal. Computes float in hardware.",
+    "3.3 V logic. PA3, PA4 and PA5 never take 5 V. The other pins do, as long as they are not used as analog inputs."
+  ],
+  "traps": ["To flash over USB, start the chip with BOOT0 high. It then shows up as a DFU device."],
+  "sources": ["https://www.st.com/resource/en/datasheet/stm32l432kc.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
+  "boards": [
+    {
+      "id": "nucleo-l432kc", "name": "Nucleo-L432KC", "aliases": ["nucleo l432", "nucleo-32 l4"], "usb": [{"id": "0483:374b", "is": "probe"}, {"id": "0483:3752", "is": "probe"}],
+      "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_32:pnum=NUCLEO_L432KC", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_l432kc"}},
+      "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32L432KC"}],
+      "debug": {"openocd": ["board/st_nucleo_l4.cfg"]},
+      "pins": {"LED": "PB3 (D13)", "I2C SDA": "PB7 (D4, A4)", "I2C SCL": "PB6 (D5, A5)", "SPI MOSI": "PB5 (D11)", "SPI MISO": "PB4 (D12)", "SPI SCK": "PB3 (D13)", "SPI CS": "PA11 (D10)", "serial TX": "PA2", "serial RX": "PA15"},
+      "facts": ["Has the shape of an Arduino Nano, but takes 3.3 V on its pins. The ST-Link on the board also carries Serial to the computer. No button of its own but reset."],
+      "traps": [
+        "Solder bridges (SB16, SB18) join D4 with A4 and D5 with A5, so that I2C is where a Nano has it. While you use I2C, leave PA5 and PA6 alone. D4 takes no 5 V, because A4 doesn't.",
+        "The LED shares PB3 with the SPI clock."
+      ],
+      "sources": ["https://www.st.com/resource/en/user_manual/um1956-stm32-nucleo32-boards-mb1180-stmicroelectronics.pdf"]
+    }
+  ]
+}

@@ -1,0 +1,201 @@
+// Runs one virtual board off the main thread, in step with real time.
+//
+// In:  load {life, bench, parts, netlist, image, files, world, driven}   run   pause   reset {life}   set {part, value}   drive {pin, value}   serial {bytes}
+//      hear {part, sound, rate}   debug {id, action, address, count, value}
+// Out: tick {life, circuit, ...}   picture {life, part, look}   fault {life, message}   debug {life, id, result or error}
+import { LiveCircuit } from './analog-mna.js';
+import { BENCHES } from './bench.js';
+import { connect } from './parts.js';
+
+const SLICE_MS = 12; // longest stretch of emulation before input and output get a turn
+const REST_MS = 4; // between two stretches. The shorter, the more evenly the pictures come
+const PAUSE = 4e6; // ns of chip time between two pictures of a display that are sent at once
+
+// The engine for each kind of board. Each program gets a worker of its own, so that only loads the one it needs.
+const pico = async () => (await import('./pico.js')).Pico;
+const ENGINES = { avr: async () => (await import('./avr.js')).Avr, rp2040: pico, rp2350: pico, esp32: async () => (await import('./esp32.js')).Esp32, ch32: async () => (await import('./ch32.js')).Ch32 };
+
+let life = 0; // which start of the board this is. The page counts them, to know which one a message is from
+let Chip = null; // the engine of this board
+let source = null; // what was loaded, so reset can start it again
+let board = null;
+let parts = new Map(); // id -> part
+let sent = new Map(); // id -> when its last picture was sent
+let running = false;
+let scheduled = false;
+
+// Where buttons, knobs and wires from outside stand. Like real ones, they stay put when the chip restarts.
+let world = new Map();
+let driven = new Map(); // pin -> level, or volts
+const hold = (chip, pin, value) => (typeof value === 'number' ? chip.setVolts(pin, value) : chip.drive(pin, value));
+
+// Real time and chip time at the last moment they were in step.
+let origin = { real: 0, chip: 0 };
+let pace = { real: 0, chip: 0, value: 1 }; // since when it is being measured, and the last result
+
+const seconds = () => board.nanos / 1e9;
+
+// image: what is in the flash
+function start(image) {
+  board = null;
+  const bench = BENCHES[source.bench];
+  const chip = new Chip(bench, image, source.files);
+  if (source.netlist?.parts.length) chip.circuit = new LiveCircuit(source.netlist, chip);
+  const before = parts;
+  parts = new Map(source.parts.map((spec) => [spec.id, connect(chip, spec)]));
+  for (const [id, part] of parts) part.keep?.(before.get(id));
+  sent = new Map();
+  for (const [id, part] of parts) if (part.onpicture) part.onpicture = () => picture(id, part, chip.nanos);
+  for (const [id, value] of world) parts.get(id)?.set?.(value);
+  for (const [pin, level] of driven) hold(chip, pin, level);
+  board = chip;
+  resync();
+  pace = { ...origin, value: pace.value };
+  if (running) schedule(0);
+}
+
+function resync() {
+  origin = { real: performance.now() / 1000, chip: seconds() };
+}
+
+const yieldTo = new MessageChannel();
+yieldTo.port1.onmessage = slice;
+function schedule(ms) {
+  if (scheduled) return;
+  scheduled = true;
+  if (ms) setTimeout(slice, ms);
+  else yieldTo.port2.postMessage(0);
+}
+
+function slice() {
+  scheduled = false;
+  if (!running || !board) return;
+  const now = performance.now();
+  let target = origin.chip + now / 1000 - origin.real;
+  // A host that can't keep up runs the chip slower. It never tries to catch up later.
+  if (target - seconds() > 0.1) {
+    resync();
+    target = seconds() + SLICE_MS / 1000;
+  }
+  try {
+    board.run(target, now + SLICE_MS);
+  } catch (error) {
+    board.fault = `The emulator stopped: ${error.message}`;
+  }
+  publish();
+  if (board.fault) {
+    running = false;
+    postMessage({ t: 'fault', life, message: board.fault });
+  } else {
+    schedule(seconds() < target - 0.001 ? 0 : REST_MS);
+  }
+}
+
+// A display has got a whole picture. It goes to the page at once, in the middle of a stretch, so that none is lost and none is late. If a program draws far more
+// than anybody can see, the end of the stretch shows the latest one.
+function picture(id, part, at) {
+  if (at - sent.get(id) < PAUSE) return;
+  sent.set(id, at);
+  const look = part.look(at);
+  if (look) postMessage({ t: 'picture', life, part: id, look }, [look.image.buffer]);
+}
+
+function publish() {
+  const { pins, traffic, nanos } = board;
+  const real = performance.now() / 1000;
+  if (real - pace.real >= 0.5) pace = { real, chip: seconds(), value: (seconds() - pace.chip) / (real - pace.real) };
+
+  const tick = {
+    t: 'tick',
+    life,
+    seconds: seconds(),
+    hz: board.hz,
+    pace: Math.min(1, pace.value),
+    baud: board.baud,
+    traffic: { ...traffic },
+    duty: Float32Array.from(pins, (pin) => pin.meter.take(nanos)),
+    level: Uint8Array.from(pins, (pin) => pin.line),
+    changes: Uint32Array.from(pins, (pin) => pin.meter.count), // so far. What happened between two ticks, the level alone can't tell
+    role: Uint8Array.from(pins, (pin) => board.role(pin)),
+    rhythm: {}, // only of pins that keep changing
+    parts: {}, // only those with something new to show
+    circuit: board.circuit?.look(nanos), // { nodes, branches, warnings }: volts, mA and what is wrong
+  };
+  for (const { name, meter } of pins) {
+    const rhythm = meter.rhythm(nanos);
+    if (rhythm) tick.rhythm[name] = rhythm;
+  }
+  const transfer = [];
+  for (const [id, part] of parts) {
+    if (part.dead || part.used === false) continue;
+    const look = part.look?.(nanos);
+    if (!look) continue;
+    tick.parts[id] = look;
+    if (look.image) transfer.push(look.image.buffer);
+  }
+  if (board.serialOut.length) {
+    tick.serial = Uint8Array.from(board.serialOut);
+    board.serialOut.length = 0;
+  }
+  for (const bus of Object.keys(traffic)) traffic[bus] = 0;
+  postMessage(tick, transfer);
+}
+
+const ops = {
+  async load(data) {
+    life = data.life;
+    world = new Map(Object.entries(data.world));
+    driven = data.driven;
+    const { files } = data;
+    if (files.wasm) files.wasm = new WebAssembly.Module(files.wasm); // once, not at every reset
+    if (files.registers) files.registers = JSON.parse(new TextDecoder().decode(files.registers));
+    Chip = await ENGINES[BENCHES[data.bench].kind]();
+    source = data;
+    start(data.image);
+  },
+  run() {
+    running = true;
+    if (!board) return;
+    resync();
+    pace = { ...origin, value: pace.value }; // the time it stood still doesn't count
+    schedule(0);
+  },
+  pause() {
+    running = false;
+  },
+  reset(data) {
+    life = data.life;
+    if (source) start(board?.flash?.slice() ?? source.image); // the flash keeps what the program has stored there
+  },
+  set({ part, value }) {
+    world.set(part, value);
+    parts.get(part)?.set?.(value);
+  },
+  drive({ pin, value }) {
+    driven.set(pin, value);
+    if (board) hold(board, pin, value);
+  },
+  serial({ bytes }) {
+    board?.serialIn(bytes);
+  },
+  hear({ part, sound, rate }) {
+    parts.get(part)?.hear?.(sound, rate);
+  },
+  debug({ id, ...asked }) {
+    try {
+      if (!board?.debug) throw new Error('debug doesn’t work on this virtual board. Use pins, screenshot and monitor.');
+      postMessage({ t: 'debug', life, id, result: board.debug(asked) });
+    } catch (error) {
+      postMessage({ t: 'debug', life, id, error: error.message });
+    }
+  },
+};
+
+// One after the other: load has to wait for its engine, and what comes after it is meant for the program that it brings.
+let before = Promise.resolve();
+onmessage = ({ data }) => {
+  before = before.then(() => ops[data.op](data)).catch((error) => {
+    running = false;
+    postMessage({ t: 'fault', life, message: error.message });
+  });
+};

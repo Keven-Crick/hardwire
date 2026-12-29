@@ -1,0 +1,51 @@
+{
+  "schema": "hardwire-board/1", "id": "stm32g431", "name": "STM32G431", "aliases": ["stm32g431kb", "stm32g431rb", "stm32g431cb"],
+  "vendor": "STMicroelectronics", "arch": "arm", "cpu": "1 Cortex-M4 core at 170 MHz", "flash_kb": 128, "ram_kb": 32,
+  "usb": [{"id": "0483:df11", "is": "bootloader"}],
+  "image": {"format": "bin", "offset": "0x08000000"},
+  "build": {
+    "arduino": {"fqbn": "STMicroelectronics:stm32:GenG4:pnum=GENERIC_G431KBTX", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"},
+    "platformio": {"platform": "ststm32", "board": "nucleo_g431kb"}
+  },
+  "flash": [{"with": "dfu-util", "address": "0x08000000"}, {"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32G431KB"}],
+  "debug": {"openocd": ["interface/stlink.cfg", "target/stm32g4x.cfg"]},
+  "pins": {"I2C SDA": "PA8", "I2C SCL": "PA9", "SPI MOSI": "PA7", "SPI MISO": "PA6", "SPI SCK": "PA5", "SPI CS": "PA4", "serial TX": "PA2", "serial RX": "PA3", "USB": "PA11, PA12", "SWDIO": "PA13", "SWCLK": "PA14"},
+  "facts": [
+    "Made for motors: 2 ADCs, 4 DAC channels, 4 comparators, 3 amplifiers, CAN FD. Computes float in hardware.",
+    "3.3 V logic. These pins never take 5 V: PA0 to PA7, PB0 to PB2, PB10, PB13, PB14, PC1 and PC5. The others do, as long as they are not used as analog inputs."
+  ],
+  "traps": [
+    "PB8 is also the boot pin. If it is high at a reset, for example through the pull-up of an I2C part, the chip starts its boot loader instead of your program. Take other pins for I2C, or set the option bit nSWBOOT0 to 0 with STM32CubeProgrammer.",
+    "To flash over USB, start the chip with PB8 (BOOT0) high. It then shows up as a DFU device."
+  ],
+  "sources": ["https://www.st.com/resource/en/datasheet/stm32g431kb.pdf", "https://www.st.com/resource/en/reference_manual/rm0440-stm32g4-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
+  "boards": [
+    {
+      "id": "nucleo-g431kb", "name": "Nucleo-G431KB", "aliases": ["nucleo g431", "nucleo-32 g4"], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
+      "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_32:pnum=NUCLEO_G431KB", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_g431kb"}},
+      "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32G431KB"}],
+      "debug": {"openocd": ["board/st_nucleo_g4.cfg"]},
+      "pins": {"LED": "PB8 (D13)", "I2C SDA": "PB7 (D4, A4)", "I2C SCL": "PA15 (D5, A5)", "SPI MOSI": "PA7 (A6)", "SPI MISO": "PA6 (A5)", "SPI SCK": "PA5 (A4)", "SPI CS": "PA4 (A3)"},
+      "facts": ["Has the shape of an Arduino Nano, but takes 3.3 V on its pins. The ST-Link on the board also carries Serial to the computer. No button of its own but reset."],
+      "traps": [
+        "SPI is on A4, A5 and A6, not on D11 to D13 as on a Nano.",
+        "Solder bridges (SB2, SB3) join D4 with A4 and D5 with A5, where Arduino has I2C and SPI. To use both, move I2C to D9 and D1: Wire.begin(PA8, PA9). D4 and D5 take no 5 V, because A4 and A5 don't."
+      ],
+      "sources": ["https://www.st.com/resource/en/user_manual/um2397-stm32g4-nucleo32-board-mb1430-stmicroelectronics.pdf"]
+    },
+    {
+      "id": "nucleo-g431rb", "name": "Nucleo-G431RB", "aliases": [], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
+      "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_64:pnum=NUCLEO_G431RB", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_g431rb"}},
+      "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32G431RB"}],
+      "debug": {"openocd": ["board/st_nucleo_g4.cfg"]},
+      "pins": {"LED": "PA5", "button": "PC13", "I2C SDA": "PB9 (D14)", "I2C SCL": "PB8 (D15)", "SPI MOSI": "PA7 (D11)", "SPI MISO": "PA6 (D12)", "SPI SCK": "PA5 (D13)", "SPI CS": "PB6 (D10)"},
+      "facts": ["Has an ST-Link on the board, which also carries Serial to the computer. Sockets for Arduino shields."],
+      "traps": [
+        "For I2C, D7 and D8 are safer than D14 and D15, because D15 is the boot pin PB8: Wire.begin(PA8, PA9).",
+        "D0 and D1 are PC5 and PC4, not the pins of Serial. For a serial part there: HardwareSerial Serial1(PC5, PC4).",
+        "The LED shares PA5 with the SPI clock. The button reads high while it is pressed."
+      ],
+      "sources": ["https://www.st.com/resource/en/user_manual/um2505-stm32g4-nucleo64-boards-mb1367-stmicroelectronics.pdf"]
+    }
+  ]
+}

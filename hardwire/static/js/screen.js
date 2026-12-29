@@ -1,0 +1,223 @@
+// The Virtual Screen tab: the board this chat works on, with its serial output below. The board is one of three:
+// a chip emulated in this page, one emulated on the server (QEMU, Renode), or a real one on USB.
+import { api } from './api.js';
+import { BenchView } from './bench-view.js';
+import { buildAndRun, canBuild, needs, openBoardMenu, pickImage, RUNNERS, usbBoards, useImage, virtualBoards } from './boards.js';
+import { attempt, bytes, dot, h, iconButton, keep, openMenu, segmented, takeDrops, write } from './dom.js';
+import { gutter } from './gutter.js';
+import { icon } from './icons.js';
+import { JobView } from './job-view.js';
+import { boardFor, chooseTarget, logFor, runsHere, send } from './live.js';
+import { SerialView } from './serial-view.js';
+import { boardById, chipName, deviceById, isVirtual, remembered, state, targetName, watch } from './store.js';
+import { reopen, serialOf, UsbView } from './usb-view.js';
+
+export class ScreenPane {
+  board = null; // the VirtualBoard on show, if its chip runs in this page
+  visible = false; // is this tab open
+  needed = false; // must the chip run
+
+  // ask(text) puts a text into the message box. onplan() hears that the board has other parts now.
+  constructor(ask, onplan) {
+    this.onplan = onplan;
+    this.kind = segmented('Kind of board', [['virtual', 'Virtual'], ['usb', 'USB']], (kind) => this.chooseKind(kind));
+    this.name = h('button.board-name', { type: 'button', 'aria-haspopup': 'menu', onclick: () => openBoardMenu(this.name) });
+    this.pause = iconButton('pause', 'Pause', () => this.board.setPaused(!this.board.paused));
+    this.reset = iconButton('reset', 'Restart the program', () => this.restart());
+    this.make = iconButton('wrench', 'Build this project and run it', () => attempt(() => buildAndRun(state.target)));
+    this.job = new JobView(ask);
+    this.firmware = h('button.firmware', { type: 'button', 'aria-haspopup': 'menu', onclick: () => this.firmwareMenu() });
+    this.speed = h('span.speed-note');
+    this.faultText = h('p');
+    this.fault = h('div.fault', { role: 'alert', hidden: true }, icon('warn', 16), this.faultText);
+    this.wrong = h('div'); // the same for what is wrong with the circuit. The program goes on
+    this.bench = new BenchView();
+    this.usb = new UsbView(ask);
+    this.remote = h('div.remote');
+    this.stage = h('div.stage', { style: { '--stage': `${remembered('stage', 68)}%` } });
+    this.serial = new SerialView(ask, () => this.wake());
+    this.strip = h('div.screen-strip', this.firmware, this.speed);
+    this.element = h('div.screen', h('header.screen-head', this.kind, this.name, h('span.space'), this.make, this.pause, this.reset), this.strip, this.job.element, this.fault, this.wrong, this.stage, gutter({ across: true, name: 'stage', label: 'Height of the board', start: 68, apply: (share) => this.stage.style.setProperty('--stage', `${share}%`) }), this.serial.element);
+    takeDrops(this.element, h('div.drop', icon('zap', 20), 'Drop firmware to run it'), ([file]) => attempt(() => useImage(state.target, file)));
+    watch('online target session boards devices jobs sims', () => this.update());
+    watch('devices', () => usbBoards().forEach(reopen));
+  }
+
+  // ---- What is on show ---------------------------------------------------------------------
+
+  chooseKind(kind) {
+    if (kind === 'usb') return chooseTarget(usbBoards()[0]?.id ?? null);
+    const last = remembered('virtual', 'pico');
+    chooseTarget(`sim:${virtualBoards().some((board) => board.id === last && board.sim.available) ? last : 'pico'}`);
+  }
+
+  update() {
+    if (state.online === null) return; // which chat and board to show isn't known yet
+    const { target, session } = state;
+    const here = runsHere(target);
+    this.kind.select(isVirtual(target) ? 'virtual' : 'usb');
+    const name = target ? targetName(target) : 'No board yet';
+    keep(this.name, name, () => [h('span.clip', name), icon('down', 14)]);
+    this.strip.hidden = !isVirtual(target);
+    this.make.hidden = !isVirtual(target) || !canBuild(); // a real board has buttons of its own
+    // What the user builds for a virtual board. What an agent does shows in its chat.
+    const job = isVirtual(target) && state.jobs.findLast((j) => ['build', 'flash'].includes(j.verb) && j.session === session);
+    const shown = job && job.by === 'user' && ['running', 'failed'].includes(job.state) ? job : null;
+    this.job.show(shown);
+    this.failure = shown?.error?.message;
+    this.make.disabled = !!job && job.state === 'running';
+
+    const board = here ? boardFor(session, target) : null;
+    if (board !== this.board) this.swap(board);
+    if (board) {
+      this.put(this.bench.element);
+      return this.updateHere();
+    }
+    this.pause.hidden = true;
+    this.fault.hidden = this.wrong.hidden = true;
+    this.reset.hidden = !isVirtual(target);
+    if (isVirtual(target)) this.updateRemote(target);
+    else this.usb.update(target);
+    this.put(isVirtual(target) ? this.remote : this.usb.element);
+
+    const device = deviceById(target);
+    const key = isVirtual(target) ? `${session} ${target}` : JSON.stringify([target, device?.serial, device?.port, device?.busy, !!device]);
+    if (this.serialKey === key) return;
+    this.serialKey = key;
+    if (isVirtual(target)) this.serial.open({ log: logFor(target, session), write: (data) => send({ op: 'serial', device: target, session, data: data.toBase64() }) });
+    else if (device) this.serial.open(serialOf(device));
+    this.serial.element.hidden = !isVirtual(target) && !device?.port;
+  }
+
+  // Putting an element where it already is would let go of a button that someone holds down.
+  put(element) {
+    if (this.stage.firstChild !== element) this.stage.replaceChildren(element);
+  }
+
+  swap(board) {
+    if (this.board) {
+      this.board.onchange = this.board.onpaint = () => {};
+      this.board.keep({ visible: false });
+    }
+    this.board = board;
+    this.serialKey = null;
+    this.bench.open(board);
+    this.onplan();
+    if (!board) return;
+    let { plan } = board;
+    board.onpaint = () => this.wake();
+    board.onchange = () => {
+      this.bench.update();
+      this.updateHere();
+      this.wake();
+      if (plan === board.plan) return;
+      ({ plan } = board);
+      this.onplan();
+    };
+    this.serial.element.hidden = false;
+    this.serial.open({ log: board.log, write: (data) => board.write(data) });
+    board.keep({ visible: this.needed });
+    if (!board.firmware) attempt(() => board.start());
+  }
+
+  updateHere() {
+    const { board } = this;
+    this.pause.hidden = this.reset.hidden = false;
+    this.pause.title = this.pause.ariaLabel = board.paused ? 'Go on' : 'Pause';
+    keep(this.pause, board.paused, () => icon(board.paused ? 'play' : 'pause'));
+    this.pause.disabled = !board.firmware || !!board.fault;
+    this.reset.disabled = !board.firmware;
+    this.showFirmware(board.firmware?.name ?? (board.coming ? 'Loading…' : 'Load firmware'), board.firmware && bytes(board.firmware.size));
+    this.paintSpeed();
+
+    this.fault.hidden = !board.fault || board.fault === this.failure; // else the same sentence would stand there twice
+    write(this.faultText, board.fault ?? '');
+    this.wrong.hidden = false;
+    keep(this.wrong, board.wrong, () => board.wrong.map((text) => h('div.fault', { role: 'alert' }, icon('warn', 16), h('p', text))));
+  }
+
+  showFirmware(name, size) {
+    keep(this.firmware, [name, size], () => [icon('code', 14), h('span.clip', name), size && h('small', size), icon('down', 13)]);
+  }
+
+  // mark: the state of the dot
+  showState(mark, text, why = '') {
+    keep(this.speed, [mark, text], () => [dot(mark), text]);
+    if (this.speed.title !== why) this.speed.title = why;
+  }
+
+  paintSpeed() {
+    const { fault, paused, firmware, coming, tick } = this.board;
+    if (fault) return this.showState('failed', 'Stopped');
+    if (paused) return this.showState('attention', 'Paused');
+    if (!tick?.hz) return this.showState('off', firmware || coming ? 'Starting' : 'No firmware yet');
+    const isSlow = tick.pace < 0.93;
+    this.showState('ready', `${+(tick.hz / 1e6).toFixed(1)} MHz${isSlow ? `, ${Math.round(tick.pace * 100)}% speed` : ''}`, isSlow ? 'This computer can’t keep up, so the chip runs slower than a real one. What it does is the same.' : '');
+  }
+
+  restart() {
+    if (this.board) this.board.reset();
+    else attempt(() => api.run('reset', { device: state.target }));
+  }
+
+  // A board that the server runs in QEMU or Renode. They have no pins and no display, so there are only its state and what it prints.
+  updateRemote(target) {
+    const id = target.slice(4);
+    const { name = id, chip, sim } = boardById(id) ?? {};
+    const { running, artifact, error } = state.sims[`${state.session} ${target}`] ?? {};
+    const runner = RUNNERS[sim?.runner];
+    this.reset.disabled = !artifact; // one that has ended can start again
+    this.showFirmware('Load firmware');
+    this.showState(error ? 'failed' : running ? 'ready' : 'off', error ? 'Stopped' : running ? `Runs in ${runner}` : 'Off');
+    keep(this.remote, [id, sim, running, error], () =>
+      h(
+        'div.empty',
+        icon('screen', 28),
+        h('strong', error ? 'It has stopped' : `Virtual ${name}`),
+        !sim
+          ? h('p', 'Hardwire doesn’t know this board any more. Choose another one above.')
+          : !sim.available
+            ? needs({ name: runner, get: sim.get, chips: chipName(chip) })
+            : h('p', error ?? `${running ? `Your program runs in ${runner}` : `Load firmware and it runs here, in ${runner}`}. What it prints is in the monitor below. This virtual board has no pins and no screen.`),
+      ),
+    );
+  }
+
+  firmwareMenu() {
+    const { target } = state;
+    const demos = this.board?.bench.demos ?? [];
+    openMenu(this.firmware, [
+      { label: 'Open a file…', detail: this.board?.bench.files.join(', '), icon: icon('upload', 14), pick: () => pickImage(target) },
+      demos.length && { heading: 'Demos' },
+      ...demos.map((demo) => ({ label: demo.title, detail: demo.name, icon: icon('play', 14), selected: this.board.demo === demo, pick: () => attempt(() => this.board.load(demo)) })),
+    ].filter(Boolean));
+  }
+
+  // ---- Drawing -----------------------------------------------------------------------------
+
+  // The 3D view shows the same virtual board, so the chip also runs while only that one is open.
+  show(visible, needed) {
+    this.visible = visible;
+    this.needed = needed;
+    this.bench.seen = visible;
+    this.board?.keep({ visible: needed });
+    this.wake();
+  }
+
+  live() {
+    return this.board?.live() ?? null;
+  }
+
+  // There is something new to draw. A board that is at rest costs nothing.
+  wake() {
+    if (!this.visible) return;
+    this.frame ??= requestAnimationFrame(() => {
+      this.frame = null;
+      if (this.board) {
+        this.bench.paint();
+        this.paintSpeed();
+      }
+      if (this.serial.paint()) this.wake();
+    });
+  }
+}
