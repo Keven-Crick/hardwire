@@ -397,6 +397,22 @@ class InventoryTest(unittest.TestCase):
                     self.assertIn("Wheel", pathlib.Path(run("list_export", list=1, format=format, images=images)["file"]).read_text(encoding="utf-8"))
                     r = types.SimpleNamespace(app=self.app, query={"format": format, "images": str(int(images))})
                     self.assertEqual(inventory.download_export(r).name.rpartition(".")[2], "zip" if images and format != "html" else format)
+        # a list description stays one plain paragraph in Markdown, however it starts
+        export = inventory.inventory_export
+        rows = [{"id": 1, "name": "Wheel", "qty_needed": 2, "have": 0, "ordered": 0, "missing": 2, "checked": False}]
+        def markdown(about):
+            return export.to_markdown("Robot", "Shopping list", about, rows, {}, True)
+        self.assertIn("\n\nParts for the bench. # Not a real heading \\[click](https://example.com)\n\n|", markdown("Parts for the bench.\n# Not a real heading\n[click](https://example.com)"))
+        for about, kept in (("# Heading", "\\# Heading"), ("> quote", "\\> quote"), ("- item", "\\- item"), ("+ item", "\\+ item"),
+                            ("1. item", "1\\. item"), ("2) item", "2\\) item"), ("Parts for the bench.", "Parts for the bench.")):
+            with self.subTest(about=about):
+                self.assertIn("\n\n" + kept + "\n\n|", markdown(about))
+        self.assertEqual(markdown(" \n\t "), markdown(""))
+        self.assertIn("&lt;script>alert(1)&lt;/script>", markdown("<script>alert(1)</script>"))
+        self.assertIn("\\| a \\| b \\|", markdown("| a | b |"))
+        self.assertIn("!\\[alt](https://example.com/x.png)", markdown("![alt](https://example.com/x.png)"))
+        self.assertIn("<p># Heading</p>", export.to_html("Robot", "Shopping list", "# Heading", rows, {}, True))
+        self.assertNotIn("# Heading", export.to_csv("Robot", "Shopping list", "# Heading", rows, {}, True))
         # a CSV can go into another Hardwire and nothing is lost
         with tempfile.TemporaryDirectory() as folder:
             other = App(folder)
