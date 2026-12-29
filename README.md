@@ -184,8 +184,8 @@ Waveshare's S3 with the 1.8 inch AMOLED.
 
 - **Only your own computer can reach it.** Hardwire listens on 127.0.0.1, so no other computer and no other web page can use it. Your API keys are in a file that only
   you can read, and your sign-ins stay in the programs they belong to.
-- **What can't be undone asks first.** Erasing a board and burning its fuses ask you every time. Building, flashing and resetting don't, so unplug the boards you
-  care about.
+- **What can't be undone asks first.** Hardwire's own commands for erasing a board and burning its fuses ask you every time. An agent with a terminal can still
+  run a flash tool directly under its own permission mode, and ordinary building, flashing and resetting don't ask, so unplug the boards you care about.
 - **Your agent keeps its own permissions.** It starts in the folder you choose, but that folder isn't a fence: what it may do without asking is up to its own
   permission mode, which the page shows. Grok Build, for example, asks before each step until you press *always allow*. A build runs the scripts of the project with your
   rights.
