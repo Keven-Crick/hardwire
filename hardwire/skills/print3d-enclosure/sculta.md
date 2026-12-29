@@ -10,8 +10,8 @@ Use mm. The origin is the middle of the base on the bed. X goes right, Y toward 
 units("mm")
 base = box(70,46,20,z0=0) | bevel(vertical,4,segs=8) | shell(2.4,open_top=true)
   | cut(box(14,8,9,at=(-16,22,10)))
-  | add([cyl(3,5,at=(x,y,4)) for x in [-29,-3] for y in [-7,16]])
-  | cut([cyl(1,5,at=(x,y,5)) for x in [-29,-3] for y in [-7,16]])
+  | add(cyl(3,5),at=[(-29,-7,4),(-29,16,4),(-3,-7,4),(-3,16,4)])
+  | cut(cyl(1,5),at=[(-29,-7,5),(-29,16,5),(-3,-7,5),(-3,16,5)])
 ```
 
 **lid.sculta**: print outside down. Hardwire turns the lid over about Y, so put the OLED window at negative X here for a display at positive X in the case. The round hole is for a button and the slots let air through. The lip has 0.3 mm to spare on each side. It locates the lid but won't hold it shut upside down.
@@ -22,7 +22,7 @@ _lip = box(64.6,40.6,4,z0=1.8) | bevel(vertical,1.6,segs=8) | cut(box(61.4,37.4,
 lid = box(70,46,2.4,z0=0) | bevel(vertical,4,segs=8) | add(_lip)
   | cut(box(24,14,10,at=(-15,0,2)))
   | cut(cyl(4,10,at=(15,10,2)))
-  | cut([box(17,2,10,at=(15,y,2)) for y in [-12,-8,-4,0]])
+  | cut(box(17,2,10),at=[(15,-12,2),(15,-8,2),(15,-4,2),(15,0,2)])
 ```
 
 Without a terminal, find("sculta") and use run("sculta:eval", ...) once per block. Put the block in code and the three matching filenames in out. With a terminal, run these lines in the project folder:
