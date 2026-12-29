@@ -4,6 +4,7 @@ printed. It is a program of its own that the user installs. Nothing of it is par
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 from __future__ import annotations
 
+import pathlib
 import re
 
 from . import outside, programs
@@ -17,8 +18,12 @@ class Sculta(outside.Outside):
     meant = re.compile(r"\b(sculta|enclosures?|housings?|stl|3mf|cad)\b|\b3d[- ]?(part|print)", re.I)
 
     def command(self, path, chat):
-        # It reads and writes only below --root. Relative paths start there too.
+        # It reads and writes only below --root. Resolve relative paths against the chat folder so older and newer Sculta releases agree.
         return [path, *(["--root", chat.row["cwd"]] if chat else [])], programs.environment()
+
+    def whole(self, name, args, folder):
+        full = lambda v: str(pathlib.Path(folder, v)) if isinstance(v, str) and v else v
+        return {k: ([full(p) for p in v] if isinstance(v, list) else full(v)) if k in ("out", "path", "paths") else v for k, v in args.items()}
 
     def introduction(self, folder):
         return [

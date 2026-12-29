@@ -1029,6 +1029,8 @@ os.execv(sys.argv[2], sys.argv[2:])"""
         self.assertIn('run("sculta:eval"', found("sculta"))
         self.assertIn("sculta:batch_decompile  Decompile some functions.", found("sculta"))
         self.assertEqual([c["type"] for c in self.tool(id, "run", {"name": "sculta:batch_decompile"})[1]], ["image", "text"])
+        self.assertEqual(self.app.outside["sculta"].whole("eval", {"code": "x", "out": ["a.stl", "/abs/b.stl", ""], "path": "c.3mf", "other": ["k"]}, "/chat"),
+                         {"code": "x", "out": ["/chat/a.stl", "/abs/b.stl", ""], "path": "/chat/c.3mf", "other": ["k"]})
         started = [line.split(" ", 2)[2:] for line in (bin / "log").read_text().splitlines() if line.startswith("start ")]
         self.assertEqual(started, [[], ["--root " + str(self.project)]])        # the first only said what it can do
 
