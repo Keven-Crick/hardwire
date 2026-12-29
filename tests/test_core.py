@@ -1222,6 +1222,13 @@ __main__.update(sys.argv[1])"""
         page.read.close()
         page.sock.close()
 
+    def test_waveshare_amoled(self):
+        for name in ("esp32-s3-touch-amoled-2.41", "s3 amoled 2.41", "Waveshare AMOLED 2.41"):
+            self.assertEqual(boards.find(name)["id"], "waveshare-s3-amoled-2-41")
+        for name in ("esp32-s3-touch-amoled-1.43", "s3 amoled 1.43", "Waveshare AMOLED 1.43-B"):
+            self.assertEqual(boards.find(name)["id"], "waveshare-s3-amoled-1-43")
+        self.assertEqual(boards.find("s3 amoled 1.8")["id"], "waveshare-s3-amoled-1-8")
+
     def test_boards(self):
         self.assertGreater(len(boards.all()), 40)
         for vid, pid, port, mode, chip, board in (

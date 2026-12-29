@@ -62,6 +62,7 @@ class Xpt2046 {
 // FocalTech and Hynitron use the same registers: a gesture, the number of fingers, and for each one what it does and where it is.
 // ids: what it says about itself, register by register. mode: the register in which 0 makes INT stay low as long as the finger is there.
 const CAPACITIVE = {
+  ft3168: { address: 0x38, mode: 0xa4, ids: { 0xa4: 1 } },
   ft6336: { address: 0x38, mode: 0xa4, ids: { 0x80: 22, 0x88: 14, 0xa1: 0x30, 0xa3: 0x64, 0xa4: 1, 0xa6: 2, 0xa8: 0x11 } },
   cst816s: { address: 0x15, gestures: true, ids: { 0xa7: 0xb4, 0xa9: 1, 0xed: 10, 0xee: 1, 0xfa: 0x60 } },
   cst820: { address: 0x15, gestures: true, ids: { 0xa7: 0xb7, 0xa9: 1, 0xed: 10, 0xee: 1, 0xfa: 0x60 } },

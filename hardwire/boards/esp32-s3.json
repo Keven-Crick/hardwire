@@ -106,6 +106,74 @@
       "sources": ["https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/", "https://wiki.seeedstudio.com/xiao_esp32s3_sense_mic/", "https://wiki.seeedstudio.com/xiao_esp32s3_sense_filesystem/"]
     },
     {
+      "id": "waveshare-s3-amoled-1-43", "name": "Waveshare ESP32-S3-Touch-AMOLED-1.43", "aliases": ["esp32-s3-touch-amoled-1.43", "s3 amoled 1.43", "waveshare amoled 1.43", "esp32-s3-touch-amoled-1.43-b", "waveshare amoled 1.43-b"], "flash_kb": 16384, "psram_kb": 8192,
+      "usb": [{"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 466x466, with its touch panel", "boot": "the BOOT button, from GPIO0 to ground"}},
+      "screen": {"driver": "CO5300", "w": 466, "h": 466, "bus": "qspi", "touch": "FT3168"},
+      "pins": {
+        "screen CS": "9", "screen SCK": "10", "screen D0 to D3": "11, 12, 13, 14", "screen RST": "21", "screen EN": "42 (R9 marked NC, LCD_TE on V1.2)",
+        "I2C SDA": "47", "I2C SCL": "48", "IMU interrupt": "8", "RTC interrupt": "15", "battery ADC": "4 (3:1 divider)",
+        "SPI CS": "38 (SD card)", "SPI MOSI": "39 (SD card)", "SPI MISO": "40 (SD card)", "SPI SCK": "41 (SD card)", "UART TX/RX": "43, 44"
+      },
+      "facts": [
+        "Round screen, with or without a metal case. The touch chip (FT3168 at 0x38), motion sensor (QMI8658 at 0x6B) and clock (PCF85063 at 0x51) share one bus. Write Wire.begin(47, 48).",
+        "The BOOT button takes GPIO0 to ground. RESET goes to EN. The four wires of the SD slot also go to the headers."
+      ],
+      "traps": [
+        "Check before driving GPIO42. The original drawing marks the OLED_EN link R9 as NC. On V1.2 GPIO42 carries LCD_TE and LCD_EN is tied to 3V3. GPIO7 can carry the touch interrupt on V1.2.",
+        "The picture starts at column 6 on the CO5300 (ID 0xFF) and at 0 on the SH8601 (ID 0x86). Start at an even column and row and send whole blocks of 2x2 pixels. Set brightness with command 0x51, not a backlight pin.",
+        "Check the cable before plugging it in. From pin 1, J8 (I2C) has SCL, SDA, 3V3, GND and J10 (UART) has RX, TX, 3V3, GND. J1 pin 4 is USB VBUS, not powered by the battery.",
+        "The virtual one has the CO5300 with its enable on GPIO42, the touch panel and the BOOT button. The motion sensor, clock, battery and SD slot are not simulated."
+      ],
+      "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.43", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.43"]
+    },
+    {
+      "id": "waveshare-s3-amoled-2-41",
+      "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41",
+      "aliases": ["esp32-s3-touch-amoled-2.41", "s3 amoled 2.41", "waveshare amoled 2.41"],
+      "flash_kb": 16384,
+      "psram_kb": 8192,
+      "usb": [{"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:waveshare_esp32_s3_touch_amoled_241:CDCOnBoot=cdc,PSRAM=enabled,PartitionScheme=app3M_fat9M_16MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 450x600 (600x450 landscape), with its touch panel", "boot": "the BOOT button, from GPIO0 to ground"}},
+      "screen": {"driver": "RM690B0", "w": 450, "h": 600, "bus": "qspi", "touch": "FT6336"},
+      "pins": {
+        "screen CS": "9",
+        "screen SCK": "10",
+        "screen D0 to D3": "11, 12, 13, 14",
+        "screen RST": "21",
+        "screen EN": "EXIO1 (TCA9554 0x20)",
+        "screen TE": "18 (EXIO0 option)",
+        "touch RST": "3",
+        "touch INT": "EXIO2 (TCA9554 0x20)",
+        "I2C SDA": "47",
+        "I2C SCL": "48",
+        "SPI CS": "2 (SD card, also on header)",
+        "SPI SCK": "4 (SD card, also on header)",
+        "SPI MOSI": "5 (SD card, also on header)",
+        "SPI MISO": "6 (SD card, also on header)",
+        "power button": "15 (Key_BAT, active low on V1)",
+        "battery power latch": "16 (BAT_Control, active high on V1)",
+        "battery ADC": "17 (3:1 divider)",
+        "UART TX/RX": "43, 44",
+        "IMU INT2": "EXIO3",
+        "IMU INT1 / RTC INT": "EXIO4",
+        "header outputs on expander": "EXIO5, EXIO6, EXIO7"
+      },
+      "facts": [
+        "Write Wire.begin(47, 48). The FT6336 touch panel (0x38), TCA9554PWR expander (0x20), QMI8658C motion sensor (0x6B) and PCF85063ATL clock (0x51) share this bus.",
+        "Male jumpers plug straight into the 2x17 socket on the back. The pins are 2.54 mm apart. You can use GPIO43 and GPIO44 for a second I2C bus if you are not using the UART."
+      ],
+      "traps": [
+        "Send 2x2 blocks to the RM690B0. Start on even columns and rows and end on odd ones. Add 16 to the column in portrait (0x0010 to 0x01D1) or to the row in landscape (MADCTL 0x30). Set brightness with command 0x51, not a backlight pin.",
+        "Check before using GPIO18. The pin table lists TE on EXIO0, but the drawing fits a link to GPIO18 instead. The EXIO1 enable link (R6) may be missing too. Leave GPIO45 and GPIO46 alone at startup as they set boot options.",
+        "On V1, drive GPIO16 (BAT_Control) HIGH early in setup() or the board can go off when you let go of the power button. GPIO15 reads LOW while you hold it.",
+        "The 5V pin on J8 is USB VBUS, not powered by the battery. The virtual board has the screen, touch by polling, BOOT and screen power on EXIO1. It skips interrupts, external expander pins, the clock, motion sensor, battery and SD card."
+      ],
+      "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.41", "https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.41/ESP32-S3-Touch-AMOLED-2.41-Schematic.pdf", "https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.41/ESP32-S3-Touch-AMOLED-2.41-Demo.zip"]
+    },
+    {
       "id": "waveshare-s3-amoled-1-8", "name": "Waveshare ESP32-S3-Touch-AMOLED-1.8", "aliases": ["esp32-s3-touch-amoled-1.8", "s3 amoled 1.8", "waveshare amoled 1.8"], "flash_kb": 16384, "psram_kb": 8192,
       "usb": [{"id": "303a:1001", "is": "app"}, {"id": "303a:8255", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},

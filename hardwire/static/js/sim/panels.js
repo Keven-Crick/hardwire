@@ -29,7 +29,14 @@ export const PANELS = {
   gc9a01: ROUND,
   'gc9a01-touch': { ...ROUND, touch: 'cst816s' },
   gc9107: { ram: [128, 160], at: [0, 32], bgr: true, id: 0x009107 }, // as M5's library for the AtomS3 has it
-  co5300: { ram: [384, 448], at: [16, 0], corner: 60, glows: true, blocks: true, flips: true }, // the glass of 368x448
+  rm690b0: { glows: true, blocks: true, flips: true, sizes: { '450x600': { ram: [466, 600], at: [16, 0] } } },
+  co5300: {
+    glows: true, blocks: true, flips: true,
+    sizes: {
+      '368x448': { ram: [384, 448], at: [16, 0], corner: 60 },
+      '466x466': { ram: [472, 466], at: [6, 0], corner: 233 },
+    },
+  },
 };
 
 // All that the table says about one display. glass: what is different on this board, in the same words.

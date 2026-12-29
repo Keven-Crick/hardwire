@@ -2312,6 +2312,39 @@ function waveshareLarge(m) {
 }
 
 // Sold in a case, like a watch without its strap. No pin comes out of it.
+function largeAmoled(m) {
+  const [x, y] = [m.w / 2, m.d / 2];
+  m.covered = true;
+  m.floor = 6;
+  m.plate(x, y, 43, 57, 1.6, 2, plastic('#18406a'), { up: m.floor }).usb('c', m.w, y, 'right', true);
+  m.plate(x, y, m.w, m.d, 3.9, 1, GLASS(), { up: 7.6 });
+  m.top = 11.5;
+  m.screen(x, y, 37.22, 49.65, m.top, { sharp: false });
+  for (const at of [18.08, 42.78]) m.box(41, at, 5, 7, 4, plastic('#ecebe6'), { up: 2 });
+  m.box(37, 50, 5, 5, 4, plastic('#ecebe6'), { up: 2 });
+  for (const at of [22, 30.5, 39]) m.box(at, 2, 4, 3, 2, plastic('#ecebe6'), { up: 4 });
+  m.box(5.97, y, 5.08, 43.18, 6, plastic(), { up: 0 });
+  for (const s of m.spots) {
+    m.box(s.x, s.y, 1.2, 1.2, 0.05, paint('#08090a', 0.9), { up: -0.01, round: 0 });
+    m.pins.push({ ...s, up: 0, way: [-1, 0] });
+  }
+}
+
+function roundAmoled(m) {
+  const r = m.round = m.w / 2;
+  m.covered = true;
+  m.floor = 4;
+  m.rod(r, r, 21.75, 1.6, plastic('#18406a'), { up: m.floor, sides: 96 }).usb('c', r, m.d, 'near', true);
+  m.rod(r, r, r, 4.6, GLASS(), { up: 5.6, sides: 96 });
+  m.top = 10.2;
+  m.screen(r, r, 36.75, 36.75, m.top, { sharp: false, round: true });
+  for (const x of [6.745, 39.255]) m.box(x, r, 2.54, 8.89, 1.5, plastic(), { up: 2.5 });
+  for (const s of m.spots) {
+    m.box(s.x, s.y, 0.4, 0.4, 2.5, gold(), { up: 0, round: 0 });
+    m.pins.push({ ...s, up: 0, way: [s.x < r ? -1 : 1, 0] });
+  }
+}
+
 function amoled(m) {
   const [x, y] = [m.w / 2, m.d / 2];
   m.plate(x, y, m.w, m.d, 14.2, 7.4, paint('#212327', 0.6), { up: 0.2, bevel: 1.4 }).plate(x, y, 33.8, 42.2, 1.2, 6.2, paint('#060708', 0.12), { up: 13.8, bevel: 0.5 });
@@ -3102,7 +3135,8 @@ const ART = {
       .chip(20.6, 36, 1.4, 2.8, { legs: 2 }).chip(20.6, 42.4, 1.4, 2.8, { legs: 2 }).lamp(7.6, 30.4, '#ff5a5a', always).grains([7.4, 33.4], [7.4, 35.4], [19.4, 29, 1], [19.4, 32, 1], [11.6, 36.4, 1], [18.2, 39, 1], [13, 43.6], [16, 43.6]),
   'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic,
   'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, cyd, 'lilygo-t-display-s3': tdisplay,
-  'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,
+  'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
+  'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,
   ssd1306: oled, sh1106, st7735, 'st7735-large': st7735Large, st7789, ili9341: (m) => touchscreen(m, { glass: [50, 69.2, 41], picture: [43.2, 57.6, 38.1] }), gc9a01, 'gc9a01-touch': roundTouch, ssd1680: epaper, ssd1681: epaper, inmp441: microphone, 'pdm-mic': pdmMicrophone, max98357a: amplifier, speaker, lcd1602: lcd, lcd2004: lcd, 'lcd1602-i2c': lcd, 'lcd2004-i2c': lcd, '7seg-1': sevenSegments, '7seg-4': sevenSegments, tm1637: clockDisplay,
   bme280, 'bme280-6pin': bme280,
   mpu6050: (m) => breakout(m, '#143f8a', 'MPU6050', 4, () => m.lamp(3.4, 8, '#5fe08a', always).grains([7, 7.4, 1], [14.4, 7.4, 1], [6.6, 11.6], [14.6, 12])),

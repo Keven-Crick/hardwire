@@ -808,6 +808,46 @@ console.log('ok   ESP32-C3 and S3: a program that prints more than fits into the
   console.log('ok   ESP32-S3: a servo and a fade on LEDC, and a tune on a buzzer');
 }
 
+// On the larger board the touch panel shares its bus with the screen power switch.
+{
+  const id = 'waveshare-s3-amoled-2-41';
+  const { board, parts: { screen, expander } } = new Bench(id, BENCHES['esp32-s3'].demos[0], { parts: OWN[id] });
+  const send = (op, ...bytes) => (screen.command(op), screen.block(Uint8Array.from(bytes)));
+  send(0x11), send(0x29), send(0x51, 255), send(0x2a, 0, 17, 0, 20), send(0x2b, 0, 2, 0, 3);
+  send(0x2c, ...Array(16).fill(255));
+  const { image, w, h } = screen.look(board.nanos);
+  assert.deepEqual([w, h], [450, 600]);
+  for (const y of [2, 3]) assert.deepEqual([1, 2, 3, 4].map((x) => image[4 * (w * y + x)] > 200), [false, true, true, false]);
+  screen.set([0.5, 0.5]);
+  assert.equal(screen.fingers.address, 0x38);
+  assert.deepEqual([...screen.fingers.values.slice(2, 7)], [1, 0, 225, 1, 44]);
+  assert.equal(expander.address, 0x20);
+  expander.put(3, 0xfd);
+  expander.put(1, 0xfd);
+  assert.equal(board.end('@power').line, false);
+  expander.put(1, 0xff);
+  assert.equal(board.end('@power').line, true);
+  console.log('ok   RM690B0: 2x2 blocks at column 16, FT6336 touch and TCA9554 screen power');
+}
+
+// The round glass starts six columns into memory. Touch coordinates start at the glass.
+{
+  const id = 'waveshare-s3-amoled-1-43';
+  const { board, parts: { screen } } = new Bench(id, BENCHES['esp32-s3'].demos[0], { parts: OWN[id] });
+  const send = (op, ...bytes) => (screen.command(op), screen.block(Uint8Array.from(bytes)));
+  send(0x11), send(0x29), send(0x2a, 0, 237, 0, 240), send(0x2b, 0, 232, 0, 233);
+  send(0x2c, ...Array(16).fill(255));
+  const { image, w, h } = screen.look(board.nanos);
+  assert.deepEqual([w, h], [466, 466]);
+  for (const y of [232, 233]) assert.deepEqual([231, 232, 233, 234].map((x) => image[4 * (w * y + x)] > 200), [false, true, true, false]);
+  screen.set([0.75, 0.5]);
+  assert.equal(screen.fingers.address, 0x38);
+  assert.deepEqual([...screen.fingers.values.slice(2, 7)], [1, 1, 93, 0, 233]);
+  screen.set(null);
+  assert.equal(screen.fingers.values[2], 0);
+  console.log('ok   Round AMOLED: 466x466, even blocks at column 6 and FT3168 touch');
+}
+
 // An AMOLED display only keeps whole blocks of 2x2 pixels. What a program draws thinner than that never appears, as on a real one.
 {
   const { board } = new Bench('esp32-s3', BENCHES['esp32-s3'].demos[0], { parts: [] });

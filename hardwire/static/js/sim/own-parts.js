@@ -78,6 +78,27 @@ export const OWN = {
   ],
 
   // As it is sold since May 2026. The one before has other chips for display and touch.
+  'waveshare-s3-amoled-1-43': [
+    {
+      id: 'screen', type: 'co5300', chip: 'CO5300', size: '466x466', glass: { touch: 'ft3168' },
+      pins: { SCK: 'GPIO10', CS: 'GPIO9', D0: 'GPIO11', D1: 'GPIO12', D2: 'GPIO13', D3: 'GPIO14', RST: 'GPIO21', PWR: 'GPIO42', T_SDA: 'GPIO47', T_SCL: 'GPIO48' },
+    },
+    boot('GPIO0'),
+  ],
+  'waveshare-s3-amoled-2-41': [
+    {
+      id: 'expander', type: 'i2c-switches', chip: 'TCA9554', address: '0x20', starts: { 0: 0xff, 1: 0xff, 3: 0xff }, pins: { SDA: 'GPIO47', SCL: 'GPIO48' },
+      wires: { '@power': { register: 1, bit: 1, input: 3 } },
+    },
+    {
+      id: 'screen', type: 'rm690b0', chip: 'RM690B0', size: '450x600', glass: { touch: 'ft6336' },
+      pins: {
+        SCK: 'GPIO10', CS: 'GPIO9', D0: 'GPIO11', D1: 'GPIO12', D2: 'GPIO13', D3: 'GPIO14', RST: 'GPIO21', PWR: '@power',
+        T_SDA: 'GPIO47', T_SCL: 'GPIO48', T_RST: 'GPIO3',
+      },
+    },
+    boot('GPIO0'),
+  ],
   'waveshare-s3-amoled-1-8': [
     {
       id: 'expander', type: 'i2c-switches', chip: 'TCA9554', address: '0x20', starts: { 0: 0xff, 1: 0xff, 3: 0xff }, pins: { SDA: 'GPIO15', SCL: 'GPIO14' },

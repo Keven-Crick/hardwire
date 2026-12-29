@@ -584,6 +584,32 @@
       "cable": "Grove cable with loose ends",
       "about": ["Display, keys, sound, motion sensor and infrared are wired inside and need no wires here.", "The double row of sockets at its far end takes jumper wires. Go by the names on the sticker on its back: which of the two rows is the upper one in the drawing isn't checked.", "Port A at the near end takes a Grove cable."]
     },
+    "waveshare-s3-amoled-1-43": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 23, 46, "near"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-1.43", "chip": "ESP32-S3", "mm": [46, 46], "solder": "headers",
+      "rows": [
+        [6.11, 19.19, "down", "GPIO45 GPIO46 GPIO41 GPIO40 GPIO39 GPIO38 GPIO18", 1.27], [7.38, 19.19, "down", "3V3 GPIO43 GPIO44 GND GPIO47 GPIO48 3V3", 1.27],
+        [38.62, 19.19, "down", "GPIO0 GPIO7 GPIO17 GPIO16 GND 5V VBAT", 1.27], [39.89, 19.19, "down", "GPIO1 GPIO2 GPIO3 GPIO5 GPIO6 GPIO19 GPIO20", 1.27]
+      ],
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": 3.3, "5V": 5}, "takes": {"VBAT": [3, 4.2]},
+      "also": {"SDA": "GPIO47", "SCL": "GPIO48", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO5", "GPIO6", "GPIO7", "GPIO16", "GPIO17", "GPIO18"],
+      "notes": {"5V": "USB VBUS, not powered by the battery", "GPIO19": "USB D-", "GPIO20": "USB D+", "GPIO7": "May be wired to the touch interrupt", "GPIO0": "BOOT button"},
+      "about": ["The two double rows on the back have pins 1.27 mm apart. Leave GPIO19 and GPIO20 for USB and GPIO38 to GPIO41 for the SD card.", "From pin 1, J8 (I2C) has SCL, SDA, 3V3, GND and J10 (UART) has RX, TX, 3V3, GND. J1 pin 4 only supplies 5V with USB connected."]
+    },
+    "waveshare-s3-amoled-2-41": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 44.72, 30.78, "right"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41", "chip": "ESP32-S3", "mm": [44.72, 61.56], "solder": "headers",
+      "rows": [
+        [4.7, 10.46, "down", "GND 3V3 3V3 GPIO46 GPIO45 GPIO42 GPIO48 GPIO47 GND 3V3 GPIO44 GPIO43 EXIO7 EXIO6 EXIO5 GND VBAT", 2.54],
+        [7.24, 10.46, "down", "GND 5V GPIO19 GPIO20 GPIO41 GPIO40 GPIO39 GPIO38 GPIO18 GPIO8 GPIO7 GPIO6 GPIO5 GPIO4 GPIO2 GPIO1 GND", 2.54]
+      ],
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": 3.3, "5V": 5}, "takes": {"VBAT": [3, 4.2]},
+      "also": {"SDA": "GPIO47", "SCL": "GPIO48", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "BAT": "VBAT", "VBUS": "5V"},
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO1", "GPIO2", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO18"],
+      "notes": {"5V": "USB VBUS, not powered by the battery", "GPIO19": "USB D-", "GPIO20": "USB D+", "GPIO18": "May carry display timing", "GPIO2": "SD card select"},
+      "about": ["The 2x17 socket on the back takes male jumpers at 2.54 mm pitch. Leave GPIO2, 4, 5 and 6 for the SD card.", "From pin 1 the I2C socket has SCL, SDA, 3V3, GND and the UART socket has RX, TX, 3V3, GND. The two battery pins are BAT and GND. J8 pin 31 only supplies 5V with USB connected."]
+    },
     "waveshare-s3-amoled-1-8": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "Waveshare ESP32-S3-Touch-AMOLED-1.8", "chip": "ESP32-S3", "mm": [37.6, 45.2], "solder": "wires", "sideways": true,
       "rows": [[9.7, 3.4, "right", "5V GND 3V3 GND GPIO43 GPIO44 GPIO14 GPIO15 GPIO17 GPIO18 GPIO38 GPIO39 GPIO40 GPIO41 GPIO42", 1.27]],
