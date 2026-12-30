@@ -18,7 +18,7 @@
   "traps": [
     "Use 3.3 V logic. Check the data sheet for the pin and its mode before connecting 5 V. The Q parts have a switching regulator (SMPS). Match the supply settings to the board wiring.",
     "0x08000000 is the nonsecure flash address. With the TZEN option byte set, secure code uses the alias at 0x0C000000. Check the project's memory map before writing either image.",
-    "For USB DFU, use the chip's USB port, not the ST-Link port. If the boot options select system memory with BOOT0 high, hold PH3 high through reset. Hardwire needs dfu-util 0.7 or newer for :leave."
+    "USB DFU (dfu-util 0.7+ for :leave) is on the generic stm32u575 card only, via the chip's USB port (hold PH3/BOOT0 high through reset when boot options select it). On named Nucleo/Discovery cards, flash via onboard ST-Link/SWD instead."
   ],
   "sources": ["https://www.st.com/resource/en/datasheet/stm32u575zi.pdf", "https://www.st.com/resource/en/datasheet/stm32u585ai.pdf", "https://www.st.com/resource/en/application_note/an2606-stm32-microcontroller-system-memory-boot-mode-stmicroelectronics.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
   "boards": [
@@ -28,7 +28,7 @@
       "flash": [{"with": "STM32_Programmer_CLI"}, {"with": "probe-rs", "chip": "STM32U575ZITxQ"}, {"with": "st-flash"}],
       "pins": {"LED": "PC7 (green), PB7 (blue), PG2 (red)", "button": "PC13", "I2C SDA": "PB9 (D14)", "I2C SCL": "PB8 (D15)", "SPI MOSI": "PA7 (D11)", "SPI MISO": "PA6 (D12)", "SPI SCK": "PA5 (D13)", "SPI CS": "PD14 (D10)", "serial TX": "PA9", "serial RX": "PA10"},
       "facts": ["STM32U575ZIT6Q. Arduino has 768 KB of RAM. The STLINK-V3E carries Serial over USART1. D1 and D0 go to PG7 and PG8 by default."],
-      "traps": ["Use a pull-down input for the button. Driving PC13 low would short it when you press the button."],
+      "traps": ["Flash via the onboard ST-Link/SWD probe in Hardwire (dfu-util is on the generic stm32u575 card only; UM2861 also notes a DFU limitation on early Nucleo revisions with TZEN enabled).", "Use a pull-down input for the button. Driving PC13 low would short it when you press the button."],
       "sources": ["https://www.st.com/resource/en/user_manual/um2861-stm32u5-nucleo144-board-mb1549-stmicroelectronics.pdf"]
     },
     {
@@ -37,7 +37,7 @@
       "flash": [{"with": "STM32_Programmer_CLI"}, {"with": "probe-rs", "chip": "STM32U585AIIxQ"}, {"with": "st-flash"}],
       "pins": {"LED": "PE13 (blue), PH7 (green), PH6 (red)", "button": "PC13", "I2C SDA": "PB9 (D14)", "I2C SCL": "PB8 (D15)", "SPI MOSI": "PE15 (D11)", "SPI MISO": "PE14 (D12)", "SPI SCK": "PE13 (D13)", "SPI CS": "PE12 (D10)", "serial TX": "PA9", "serial RX": "PA10"},
       "facts": ["STM32U585AII6Q. The board adds MXCHIP EMW3080 Wi-Fi and STM32WB5MMG Bluetooth LE modules, temperature, humidity and motion sensors, Arduino sockets and two STMod+ connectors. The STLINK-V3E carries Serial."],
-      "traps": ["Arduino budgets 256 KB of RAM here. The blue LED shares the SPI clock."],
+      "traps": ["Flash via the onboard ST-Link/SWD probe in Hardwire (dfu-util is on the generic stm32u575 card only).", "Arduino budgets 256 KB of RAM here. The blue LED shares the SPI clock."],
       "sources": ["https://www.st.com/resource/en/user_manual/um2839-discovery-kit-for-iot-node-with-stm32u5-series-stmicroelectronics.pdf"]
     }
   ]
