@@ -1174,6 +1174,13 @@
                 "Every one differs a little: let the program take its own values for dry and wet.",
                 "It stays outside of the printed case. Its cable goes through a notch between base and lid, so lay it in before you close the case."]
     },
+    "sg90": {
+      "kind": "actuator", "name": "SG90 micro servo", "called": "\\bsg-?90\\b|^(?:micro )?servo(?: motor)?s?$", "mm": [32, 12], "own_wires": true, "outside": true,
+      "rows": [[31, 3.46, "down", "SIG VCC GND"]], "pins": {"SIG": "in", "VCC": "power", "GND": "ground"}, "also": {"PWM": "SIG", "5V": "VCC"},
+      "takes": [4.8, 6], "ma": 800, "needs": ["SIG", "VCC", "GND"],
+      "notes": {"SIG": "Orange, a 1 to 2 ms pulse every 20 ms", "VCC": "Red, separate 5 V supply", "GND": "Brown, shared with the board"},
+      "about": ["9 g positional servo. Budget about 800 mA at stall; check your servo before choosing the supply. Start at 1.5 ms and check the travel before fitting the horn."]
+    },
     "potentiometer": {
       "kind": "input", "name": "Knob", "called": "^(?!.*(?:trim|slid|fader|digital|multi|encoder|motor)).*(?:\\b(?:potentiometers?|pots?|knobs?)\\b)", "mm": [16, 20],
       "rows": [[2.92, 19, "right", "GND OUT VCC", 5.08]],

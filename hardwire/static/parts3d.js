@@ -2644,6 +2644,32 @@ function soilProbe(m) {
   for (const s of m.spots) m.pins.push({ ...s, up: m.top + 2.3, way: [0, -1] });
 }
 
+function servo(m) {
+  m.pads = true; // the three leads come straight out of the housing
+  const blue = paint('#1058c8', 0.32), rim = paint('#093788', 0.38), white = paint('#f6f5e9', 0.4);
+  m.box(16, 6, 23, 12, 21.5, blue, { up: 0, round: 0.6 }).box(16, 6, 23.1, 12.1, 0.45, rim, { up: 3 });
+  const tabs = roundRect(new Shape(), 0, -12, 32, 12, 1);
+  for (const x of [2.25, 29.75]) tabs.holes.push(new Path().absarc(x, -6, 1.1, 0, Math.PI * 2));
+  m.solid(new ExtrudeGeometry(tabs, { depth: 1.5, bevelEnabled: false }).rotateX(-Math.PI / 2), blue, 0, 0, 16);
+  m.rod(10.5, 6, 6, 4, blue, { up: 21.5 }).rod(16, 6, 3, 3.8, blue, { up: 21.5 });
+  m.rod(10.5, 6, 3.6, 0.8, rim, { up: 25.5 }).rod(10.5, 6, 3, 3, white, { up: 26.3 }).rod(10.5, 6, 1.4, 0.6, steel(), { up: 29.3 });
+  for (const s of m.spots) {
+    m.box(29.3, s.y, 3.6, 1.8, 1.8, paint({ SIG: '#ec811e', VCC: '#bf2322', GND: '#653b26' }[s.pin]), { up: 1, round: 0.7 });
+    m.pins.push({ ...s, up: 1.9, way: [1, 0] });
+  }
+  const arm = roundRect(new Shape(), -1.9, 1, 3.8, 14, 1.8);
+  for (let y = 5; y <= 13; y += 2) arm.holes.push(new Path().absarc(0, y, 0.6, 0, Math.PI * 2));
+  const horn = m.mesh(new ExtrudeGeometry(arm, { depth: 1.3, bevelSize: 0.12, bevelThickness: 0.12 }).rotateX(-Math.PI / 2), white);
+  horn.position.set(10.5, 27.8, 6);
+  m.proud.push([-4.7, -9.2, 27.6, 25.7, 8, 29.4]); // clearance for the whole sweep
+  m.live((mine) => {
+    const turn = ((90 - (mine?.angle ?? 90)) * Math.PI) / 180;
+    if (horn.rotation.y === turn) return false;
+    horn.rotation.y = turn;
+    return true;
+  });
+}
+
 function knob(m) {
   m.top = 0.8;
   const can = [[7.9, 0], [7.9, 0.5], [7.7, 0.7], [7.7, 4.4], [7.3, 4.9], [3.9, 5], [3.9, 5.3], [0, 5.3]];
@@ -3145,7 +3171,7 @@ const ART = {
   bme280, 'bme280-6pin': bme280,
   mpu6050: (m) => breakout(m, '#143f8a', 'MPU6050', 4, () => m.lamp(3.4, 8, '#5fe08a', always).grains([7, 7.4, 1], [14.4, 7.4, 1], [6.6, 11.6], [14.6, 12])),
   ads1115: (m) => breakout(m, '#143f8a', 'ADS1115', 3, () => m.grains([9.4, 9, 1], [18.6, 9, 1], [9.4, 12.4], [18.6, 12.4])),
-  tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
+  tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
   'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'level-shifter': shifter, supply, breadboard, 'breadboard-mini': breadboard,
   module: plain, chip: dip, board: plain,
 };

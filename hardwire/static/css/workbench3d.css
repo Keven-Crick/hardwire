@@ -44,6 +44,11 @@
   color: var(--text);
   font-size: var(--fs-4);
 }
+.wiring3d-tools .segmented button {
+  padding: 0 7px;
+  font-size: var(--fs-2);
+  letter-spacing: 0.04em;
+}
 .wiring3d-tools {
   display: flex;
   flex: none;
@@ -376,6 +381,14 @@
 @container (max-width: 960px) {
   .wiring3d-trouble:has(~ .wiring3d-case:not([hidden])) {
     bottom: calc(var(--hit) + 28px);
+  }
+}
+@container (max-width: 360px) {
+  .wiring3d > header > div:first-child {
+    display: none;
+  }
+  .wiring3d-tools {
+    margin-left: auto;
   }
 }
 @container (max-width: 560px) {

@@ -337,6 +337,32 @@ class Led {
   }
 }
 
+// Measure one complete driven cycle in chip time, never the interval between pictures.
+class Servo {
+  attach(board, { SIG }) {
+    let rise, high;
+    board.watchDrive(SIG, (at) => {
+      const drive = board.strong(SIG);
+      if (drive === null) rise = high = undefined;
+      else if (!drive) high = (at - rise) / 1000;
+      else {
+        const period = (at - rise) / 1000; // microseconds
+        rise = at;
+        if (!(high > 0 && high < period)) return;
+        // Fast PWM (analogWrite) previews duty. A servo frame uses pulse width instead.
+        if (period < 5000) this.angle = Math.round((180 * high) / period);
+        else if (period <= 30000 && high >= 500 && high <= 2500) this.angle = Math.round(Math.max(0, Math.min(180, (high - 1000) * 0.18)));
+      }
+    });
+  }
+
+  look() {
+    if (this.angle === this.shown) return undefined;
+    this.shown = this.angle;
+    return { angle: this.angle };
+  }
+}
+
 class Relay {
   dirty = true;
 
@@ -484,6 +510,7 @@ const TYPES = {
   led: Led,
   'rgb-led': Led,
   relay: Relay,
+  sg90: Servo,
   buzzer: Buzzer,
   button: Contacts,
   switch: Contacts,

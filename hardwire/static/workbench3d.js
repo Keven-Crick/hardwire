@@ -25,7 +25,12 @@ const EXPOSURES = 16; // of a still view
 const SLOW = 150; // ms for a picture. After two in a row that took longer, a still view is exposed only once, and one that moves gets fewer pixels
 const ROUGH = 0.5; // of the pixels along each side
 const LENS = 0.8; // mm: its radius close up, where it blurs the background. From afar it is nearly closed, so that everything can be read
-const VIEWS = { angle: new Vector3(-0.16, 1.12, 0.72).normalize(), top: new Vector3(0, 1, 0.0001).normalize() };
+const VIEWS = {
+  angle: new Vector3(-0.16, 1.12, 0.72).normalize(),
+  top: new Vector3(0, 1, 0.0001).normalize(),
+  side: new Vector3(-0.3, 0.22, 1).normalize(),
+  macro: new Vector3(0.12, 1, 0.42).normalize(),
+};
 const CASE_VIEWS = { translucent: new Vector3(-0.42, 0.8, 0.86).normalize(), solid: new Vector3(-0.42, 0.8, 0.86).normalize(), exploded: new Vector3(-0.7, 0.34, 0.92).normalize() };
 const CABLE = 26; // mm of cable between a case and what lies beside it
 const FALL = 34; // mm that a new part comes down from
@@ -74,8 +79,10 @@ export class Desk {
     this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true });
     this.title = h('strong.clip');
     this.facts = h('span.clip');
-    this.views = segmented('View', [['angle', '3D'], ['top', 'Top']], (view) => this.fly(view));
-    this.head = h('header', h('div', this.title, this.facts), h('div.wiring3d-tools', this.views, iconButton('maximize', 'Show everything', () => this.fly(this.view))));
+    this.views = segmented('Camera', [['angle', 'ISO'], ['top', 'TOP'], ['side', 'SIDE'], ['macro', 'MACRO']], (view) => this.fly(view));
+    const views = { angle: 'Angled overview', top: 'Overhead', side: 'Side elevation', macro: 'Inspect the selected part or board' };
+    for (const b of this.views.children) b.ariaLabel = b.title = `${b.textContent}: ${views[b.value]}`;
+    this.head = h('header', h('div', this.title, this.facts), h('div.wiring3d-tools', this.views, iconButton('maximize', 'Show everything', () => this.fly(this.view === 'macro' ? 'angle' : this.view))));
     this.tip = h('div.tip', { hidden: true });
     this.tags = [h('span.wiring3d-tag', { hidden: true }), h('span.wiring3d-tag', { hidden: true })];
     this.signs = h('div.wiring3d-signs');
@@ -1053,15 +1060,18 @@ export class Desk {
   sight(view = this.view) {
     const direction = (this.case && view === 'angle' ? CASE_VIEWS[this.casing] : VIEWS[view]).clone();
     if (this.high > this.wide * 1.2) direction.setY(direction.y * 1.9).normalize(); // a tall pane shows more from above
-    return this.fitting(direction);
+    const focus = view === 'macro' && (this.placed.get(this.selected) ?? [...this.placed.values()].find((m) => m.type.kind === 'board') ?? this.placed.values().next().value);
+    return this.fitting(direction, focus?.body);
   }
 
-  fitting(direction) {
+  fitting(direction, focus) {
     const points = [];
-    for (const { min, max } of [...this.placed.values()].map((model) => model.space).concat(this.case ? new Box3().setFromObject(this.case.group) : [])) {
+    const boxes = focus ? [focus] : [...this.placed.values()].map((model) => model.space);
+    if (!focus && this.case) boxes.push(new Box3().setFromObject(this.case.group));
+    for (const { min, max } of boxes) {
       for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) points.push(new Vector3(x, y, z));
     }
-    for (const wire of this.wires) points.push(wire.points[7], wire.points[14], wire.points[21]);
+    if (!focus) for (const wire of this.wires) points.push(wire.points[7], wire.points[14], wire.points[21]);
     // the part of the picture that nothing lies on, from -1 to 1
     const free = { left: -1 + 36 / this.wide, right: 1 - 36 / this.wide, bottom: -1 + (this.bar.offsetHeight ? 2 * this.bar.offsetHeight + 48 : 84) / this.high, top: 1 - 124 / this.high };
     const camera = this.camera.clone();

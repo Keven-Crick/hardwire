@@ -284,6 +284,11 @@ function pixels(part) {
   return { ...lamp(part, h('div.pixels', canvas), ({ colors }) => paintPixelPart(canvas, part.spec, colors)), isWide: w > 100 };
 }
 
+function sg90(part) {
+  const text = h('b', part.report());
+  return lamp(part, h('div.state-lamp', text), () => (text.textContent = part.report()));
+}
+
 function relay(part) {
   const text = h('b', 'Open');
   return lamp(part, h('div.state-lamp', icon('power', 20), text), ({ level }) => {
@@ -354,7 +359,7 @@ function ear(part, bench) {
 const VIEWS = {
   ...Object.fromEntries(Object.entries(PART_TYPES).filter(([, { kind }]) => kind === 'screen').map(([type]) => [type, screen])),
   'neopixel-ring': pixels, 'neopixel-strip': pixels, 'neopixel-matrix': pixels,
-  led, 'rgb-led': led, relay, buzzer, button, switch: button,
+  led, 'rgb-led': led, relay, sg90, buzzer, button, switch: button,
   potentiometer: slider, 'light-sensor': slider, tmp36: slider, 'soil-moisture': slider,
   bme280: sensor, 'bme280-6pin': sensor, mpu6050: sensor, ads1115: sensor,
   module: sensor, chip: sensor,

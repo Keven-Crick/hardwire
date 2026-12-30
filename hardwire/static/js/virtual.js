@@ -57,6 +57,7 @@ class Part {
     const { look } = this;
     if (this.type.kind === 'button' || this.type.kind === 'input') return this.value;
     if (this.type.kind === 'screen') return look ? inWords(look) : 'unused';
+    if (this.spec.type === 'sg90') return look ? `${look.angle}\u00b0` : 'idle';
     if (look?.colors) {
       const colors = Array.from({ length: look.colors.length / 3 }, (_, i) => `#${look.colors.slice(i * 3, i * 3 + 3).toHex()}`);
       return new Set(colors).size > 1 ? colors : `all ${colors[0]}`;
@@ -404,7 +405,7 @@ export class VirtualBoard {
     return {
       circuit: this.tick.circuit && { ...this.tick.circuit, ...meter }, // see worker.js. this.netlist says which net a pin is on
       pins: new Map(this.bench.pins.map((name, i) => [name, { level: level[i], duty: pins[i].duty, glow: pins[i].glow, role: ROLES[role[i]] }])),
-      parts: new Map(parts.map(([id, { canvas, frame, look, type, value }]) => [id, { canvas: look && canvas, frame, level: look?.level ?? 0, colors: look?.colors ?? (look?.rgb && Uint8Array.from(look.rgb, (v) => v * 255)), hz: look?.hz ?? 0, pressed: type.kind === 'button' && value, value: type.kind === 'input' ? value : null }])),
+      parts: new Map(parts.map(([id, { canvas, frame, look, type, value }]) => [id, { canvas: look && canvas, frame, angle: look?.angle, level: look?.level ?? 0, colors: look?.colors ?? (look?.rgb && Uint8Array.from(look.rgb, (v) => v * 255)), hz: look?.hz ?? 0, pressed: type.kind === 'button' && value, value: type.kind === 'input' ? value : null }])),
     };
   }
 
