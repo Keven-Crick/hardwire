@@ -336,6 +336,13 @@ export class Ads1115 extends Sensor {
 const VL53_MIN_MM = 30;
 const VL53_MAX_MM = 1200;
 const VL53_OUT_OF_RANGE_MM = 8190;
+// Ruler measurements from a GY-VL53L0XV2 on a white flat target, 50 to 800 mm.
+// Noise is fitted to this board. Offset varies between units: two boards from the same pack
+// read +7.16 mm and -6.20 mm at 200 mm (average +0.48 mm), so the default stays at 0 mm.
+// Set the offset control to match a particular board.
+const VL53_DEFAULT_OFFSET_MM = 0;
+const VL53_NOISE_BASE_MM = 1.58;
+const VL53_NOISE_QUAD = 5.6e-6;
 const VL53_OSC_CAL = 984; // typical OSC_CALIBRATE_VAL (~1 ms per 984 ticks)
 
 // Box-Muller standard normal N(0, 1) using a small deterministic-friendly PRNG fallback or Math.random.
@@ -359,7 +366,7 @@ const VL53_NVM = {
 };
 
 export class Vl53l0x extends Sensor {
-  now = { distance: 250, offset: 0, noise: 2 };
+  now = { distance: 250, offset: VL53_DEFAULT_OFFSET_MM, noise: 1 };
   page = 0;
   pages = {};
   inReset = false;
@@ -426,8 +433,9 @@ export class Vl53l0x extends Sensor {
 
   measure() {
     const distance = Number(this.now.distance ?? 250);
-    const offset = Number(this.now.offset ?? 0);
-    const noise = Math.max(0, Number(this.now.noise ?? 0));
+    const offset = Number(this.now.offset ?? VL53_DEFAULT_OFFSET_MM);
+    // Noise control is a multiplier: 0 disables noise, 1 is the measured curve, 2 doubles it.
+    const noise = Math.max(0, Number(this.now.noise ?? 1)) * (VL53_NOISE_BASE_MM + VL53_NOISE_QUAD * distance * distance);
     const inRange = distance >= VL53_MIN_MM && distance <= VL53_MAX_MM;
 
     if (inRange) {

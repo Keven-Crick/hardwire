@@ -85,7 +85,7 @@ export const PART_TYPES = {
     inputs: {
       distance: { name: 'Distance', min: 30, max: 1400, step: 1, start: 250, unit: 'mm' },
       offset: { name: 'Offset', min: -50, max: 50, step: 1, start: 0, unit: 'mm' },
-      noise: { name: 'Noise (σ)', min: 0, max: 20, step: 0.5, start: 2, unit: 'mm' },
+      noise: { name: 'Noise scale', min: 0, max: 10, step: 0.1, start: 1, unit: '×' },
     },
   },
   max98357a: { kind: 'lamp', name: 'Loudspeaker' },

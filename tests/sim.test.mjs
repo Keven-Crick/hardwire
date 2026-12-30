@@ -1818,6 +1818,68 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   console.log('ok   VL53L0X: IDs, paged NVM strobe, single-shot/continuous/timed ranging, out-of-range, noise, offset, and 0x8A address change');
 }
 
+// VL53L0X defaults calibrated against ruler measurements, and the offset and noise controls.
+{
+  const { PART_TYPES } = await import('../hardwire/static/js/sim/bench.js');
+  const board = { nanos: 0, drive() {}, pull() {}, i2c() {} };
+  const tof = new Vl53l0x({ id: 'tof', type: 'vl53l0x', address: '0x29' });
+  tof.attach(board, {});
+  const sample = () => {
+    tof.start(false); tof.write(0x00); tof.write(0x01);
+    tof.start(false); tof.write(0x1e);
+    tof.start(true);
+    return (tof.read() << 8) | tof.read();
+  };
+  const originalRandom = Math.random;
+  let seed = 1492;
+  Math.random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const stats = (n = 4000) => {
+    let sum = 0, sq = 0;
+    for (let i = 0; i < n; i++) { const v = sample(); sum += v; sq += v * v; }
+    const mean = sum / n;
+    return { mean, sd: Math.sqrt(sq / n - mean * mean) };
+  };
+  try {
+    const controls = PART_TYPES.vl53l0x.inputs;
+    assert.equal(controls.offset.start, 0);
+    assert.equal(controls.noise.start, 1);
+    assert.deepEqual(tof.now, { distance: 250, offset: 0, noise: 1 });
+
+    // Distance, measured mean, measured standard deviation.
+    for (const [d, realMean, realSd] of [[50, 55.06, 1.73], [100, 103.58, 1.86], [200, 207.16, 1.31], [400, 412.06, 2.64], [800, 803.68, 5.16]]) {
+      tof.set({ distance: d, offset: controls.offset.start, noise: controls.noise.start });
+      const s = stats();
+      const expectedSd = 1.58 + 5.6e-6 * d * d;
+      assert.ok(Math.abs(s.mean - d) < 0.35);
+      assert.ok(Math.abs(s.sd - expectedSd) < 0.12 * expectedSd);
+      assert.ok(Math.abs(s.sd - realSd) < 0.8);
+
+      // Per-unit offset can reproduce the board that was measured.
+      tof.set({ distance: d, offset: 6, noise: 1 });
+      assert.ok(Math.abs(stats(1000).mean - (d + 6)) < 0.7);
+
+      tof.set({ distance: d, offset: -3, noise: 2 });
+      const doubled = stats();
+      assert.ok(Math.abs(doubled.mean - (d - 3)) < 0.6);
+      assert.ok(Math.abs(doubled.sd - 2 * expectedSd) < 0.12 * 2 * expectedSd);
+
+      tof.set({ distance: d, offset: 0, noise: 0 });
+      assert.equal(sample(), d, 'zero offset and zero noise give the exact distance');
+    }
+    tof.set({ distance: 1300, offset: 6, noise: 1 });
+    assert.equal(sample(), 8190);
+    tof.set({ distance: 1200, offset: 6, noise: 0 });
+    assert.equal(sample(), 1200, 'positive offset is clamped to the maximum range');
+  } finally {
+    Math.random = originalRandom;
+  }
+  console.log('ok   VL53L0X: calibrated default offset and distance-dependent noise, offset and noise-scale controls');
+}
+
+
 // Rover parts: ESP32-C3 SuperMini (active-low GPIO8 blue LED + GPIO9 BOOT), TP4056 LiPo charger, DRV8833 dual H-bridge, and two N20 DC motors.
 // Tests TI DRV8833 truth table, fast-decay & slow-decay 20 kHz LEDC PWM, unwired 4-wire nSLEEP default, 5-wire nSLEEP=0 sleep/coast,
 // order-independent @-net attachment (motors listed BEFORE driver), direct 2-pin motor drive, and unpowered driver negative control.
