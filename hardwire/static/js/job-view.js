@@ -43,8 +43,10 @@ export class JobView {
     return [h('div.job-line', h('b', DOING[job.verb] ?? job.verb), share, line, h('span.space'), job.stoppable && button('Stop', () => attempt(() => api.cancelJob(job.id)), { kind: 'ghost' })), meter];
   }
 
-  failed({ verb, error: { message, last_lines: lines = [], get } }) {
-    const report = () => this.ask(`The ${verb} failed: ${message}\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n\nFind the cause and fix it.`);
+  failed({ verb, error: { code, message, diagnostics = [], last_lines = [], get } }) {
+    const lines = diagnostics.length ? [...diagnostics, '…', ...last_lines] : last_lines;
+    const request = code === 'build_failed' ? 'Fix the build and compile again for the same target. Stop before flashing.' : 'Find the cause and fix it.';
+    const report = () => this.ask(`The ${verb} failed: ${message}\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n\n${request}`);
     return [
       h('div.job-line', icon('warn', 15), h('b', message), h('span.space'), !get && button('Send to the agent', report)),
       get && h('p', howToGet(get)),

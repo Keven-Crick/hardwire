@@ -1459,6 +1459,57 @@ with pathlib.Path(%r).open("a") as f:
         sim_id = self.chat("sim:uno")
         self.assertEqual(self.page.run("reset", {"with": "probe-rs"}, sim_id).get("code"), "not_possible")
 
+    def test_build_diagnostics(self):
+        first = "a.cpp:1: error: bad argument"
+        note = "a.h:2: note: expected a pointer"
+        tail = ["b.cpp:3: error: another error"] + ["building"] * 11
+        self.assertIsNone(adapters.build_diagnostics(tail, tail[0]))
+        self.assertEqual(adapters.build_diagnostics([first, note, note, tail[0], "noise", *tail], first), [note])
+        many = ["error: %d %s" % (i, "x" * 400) for i in range(20)]
+        self.assertEqual(adapters.build_diagnostics(many + tail, first), [line[:300] for line in many[:6]])
+
+    @unittest.skipIf(os.name == "nt", "needs a program that is a script")
+    def test_platformio_rebuild(self):
+        """The agent sees a note buried in the build log and can rebuild without flashing."""
+        session = self.chat("sim:uno")
+        for section in ("protocol", "test"):
+            failed, content = self.tool(session, "find", {"query": "skill:sensor-driver/" + section})
+            self.assertFalse(failed, content)
+            self.assertIn("manufacturer", content[0]["text"])
+        (self.project / "platformio.ini").write_text("[env:other]\nboard = esp32dev\n[env:bench]\nboard = uno\n")
+        pio = self.tmp / "pio"
+        pio.write_text("""#!%s
+import pathlib, shutil, sys
+assert sys.argv[1:3] == ["run", "--project-dir"] and sys.argv[4:] == ["--environment", "bench"]
+folder = pathlib.Path(sys.argv[3])
+if (folder / "main.cpp").read_text() == "broken":
+    print("main.cpp:1: error: wrong type")
+    print("sensor.h:4: note: expected int")
+    for i in range(15):
+        print("building", i)
+    sys.exit(1)
+out = folder / ".pio/build/bench"
+out.mkdir(parents=True)
+shutil.copy(%r, out / "firmware.hex")
+(out / "firmware.elf").touch()
+""" % (sys.executable, str(FIRMWARE / "uno-bench.hex")))
+        pio.chmod(0o755)
+        args = {"name": "build", "arguments": {"path": ".", "board": "uno"}}
+        source = self.project / "main.cpp"
+        with mock.patch.object(self.app.devices, "tool", return_value=str(pio)):
+            source.write_text("broken")
+            failed, reply = self.tool(session, "run", args)
+            self.assertTrue(failed, reply)
+            error = reply["error"]
+            self.assertEqual(error["message"], "main.cpp:1: error: wrong type")
+            self.assertEqual(error["diagnostics"], ["sensor.h:4: note: expected int"])
+            self.assertEqual(error["last_lines"], ["building %d" % i for i in range(3, 15)])
+            source.write_text("fixed")
+            failed, reply = self.tool(session, "run", args)
+            self.assertFalse(failed, reply)
+            self.assertIn("artifact", json.loads(reply[-1]["text"]))
+            self.assertIsNone(self.page.loaded)
+
     @unittest.skipIf(os.name == "nt", "needs a program that is a script")
     def test_from_source_to_board(self):
         """A project folder can be flashed at once, and what the compiler says comes back. Stopped while it still compiles, nothing gets on the board."""

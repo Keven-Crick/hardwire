@@ -29,6 +29,19 @@ MAC = re.compile(r"\b(?:[0-9a-f]{2}:){5,7}[0-9a-f]{2}\b", re.I)      # esptool p
 ERRORS = [re.compile(p, re.I) for p in (r"\berror:|^CMake Error at", r"undefined reference|fatal|not found|No such file|FAILED|\berror\b")]      # the most telling first
 
 
+def build_diagnostics(lines, first):
+    """Keep distinct compiler errors and notes lost before the tail of a long build log."""
+    seen = {first, *lines[-12:]}
+    found = []
+    for line in lines[:-12]:
+        if line not in seen and re.search(r"\b(?:error:|note:|undefined reference to\b)", line, re.I):
+            seen.add(line)
+            found.append(line[:300])
+            if len(found) == 6:
+                break
+    return found or None
+
+
 def run(call, argv, what, cwd=None, env=None):
     """Run a program to its end. The page sees its output, and all of it goes to a log file -> its lines"""
     folder = call.app.folder / "logs"
@@ -61,7 +74,8 @@ def run(call, argv, what, cwd=None, env=None):
         first = lines[at]
         if first.startswith("CMake Error at"):      # the reason is in the indented lines below
             first += " " + " ".join(x.strip() for x in itertools.takewhile(lambda x: x.startswith("  "), lines[at + 1:]))
-        raise Refused(what, first.strip()[:600], 409, last_lines=[x[:300] for x in lines[-12:]], log=str(log))
+        raise Refused(what, first.strip()[:600], 409, last_lines=[x[:300] for x in lines[-12:]], log=str(log),
+                      diagnostics=build_diagnostics(lines, lines[at]) if what == "build_failed" else None)
     return lines
 
 
