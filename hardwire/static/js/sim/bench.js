@@ -77,6 +77,15 @@ export const PART_TYPES = {
     },
   },
   ads1115: { kind: 'input', name: 'Voltages', inputs: { A0: volts('A0'), A1: volts('A1'), A2: volts('A2'), A3: volts('A3') } },
+  vl53l0x: {
+    kind: 'input',
+    name: 'Distance',
+    inputs: {
+      distance: { name: 'Distance', min: 30, max: 1400, step: 1, start: 250, unit: 'mm' },
+      offset: { name: 'Offset', min: -50, max: 50, step: 1, start: 0, unit: 'mm' },
+      noise: { name: 'Noise (σ)', min: 0, max: 20, step: 0.5, start: 2, unit: 'mm' },
+    },
+  },
   max98357a: { kind: 'lamp', name: 'Loudspeaker' },
   inmp441: microphone,
   'pdm-mic': microphone,
@@ -176,7 +185,10 @@ const c3 = {
   ...esp32('esp32-c3', 'rv32'),
   same: printed([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 18, 19, 20, 21]),
   pins: [...range('GPIO', 0, 10), ...range('GPIO', 18, 21)],
-  parts: small({ tft: { SCK: 'GPIO4', MOSI: 'GPIO6', CS: 'GPIO7', DC: 'GPIO2', RST: 'VCC' }, sda: 'GPIO8', scl: 'GPIO9', ring: 'GPIO10', a: 'GPIO1', b: 'GPIO3', knob: 'GPIO0' }),
+  parts: [
+    ...small({ tft: { SCK: 'GPIO4', MOSI: 'GPIO6', CS: 'GPIO7', DC: 'GPIO2', RST: 'VCC' }, sda: 'GPIO8', scl: 'GPIO9', ring: 'GPIO10', a: 'GPIO1', b: 'GPIO3', knob: 'GPIO0' }),
+    { id: 'tof', type: 'vl53l0x', address: '0x29', pins: { SDA: 'GPIO8', SCL: 'GPIO9' } },
+  ],
 };
 
 const c3Devkit = {

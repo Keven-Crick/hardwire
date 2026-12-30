@@ -1139,6 +1139,15 @@
       "settings": {"address": ["0x48", "0x49", "0x4A", "0x4B"]},
       "notes": {"ADDR": "Sets the address: open or GND is 0x48, VDD 0x49, SDA 0x4A, SCL 0x4B", "ALRT": "Low when a limit is passed", "A0": "Measures up to the voltage at VDD", "A1": "Measures up to the voltage at VDD", "A2": "Measures up to the voltage at VDD", "A3": "Measures up to the voltage at VDD"}
     },
+    "vl53l0x": {
+      "kind": "sensor", "name": "VL53L0X laser distance sensor", "chip": "VL53L0X", "called": "vl53l0x|gy-?530|gy-?vl53l0x", "mm": [24.9, 12.8], "holes": [[7, 6.4, 3.3], [17.9, 6.4, 3.3]], "solder": "headers",
+      "rows": [[6.1, 1.5, "right", "VIN GND SCL SDA GPIO1 XSHUT"]],
+      "pins": {"VIN": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda", "GPIO1": "out", "XSHUT": "in"}, "also": {"VCC": "VIN"},
+      "takes": [2.8, 5.5], "ma": 20, "logic": 3.3, "max": 3.6, "pullups": ["SCL", "SDA"],
+      "settings": {"address": ["0x29"]},
+      "about": ["Measures distance from 30 mm to 1200 mm with an infrared time-of-flight laser.", "Default I2C address is 0x29; firmware can change it at runtime via register 0x8A while XSHUT holds other units in reset."],
+      "notes": {"GPIO1": "Interrupt output when a new range sample is ready", "XSHUT": "Active-low shutdown/reset. Drive LOW to hold in reset, release to INPUT for normal operation"}
+    },
     "inmp441": {
       "kind": "sensor", "name": "I2S microphone", "chip": "INMP441", "called": "inmp441", "mm": [14, 14], "solder": "headers",
       "rows": [[4.46, 3.19, "right", "SCK WS LR"], [4.46, 10.81, "right", "SD VDD GND"]], "labels": {"LR": "L/R"},

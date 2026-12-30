@@ -298,3 +298,236 @@ export class Ads1115 extends Sensor {
     return this.second ? word >> 8 : word & 0xff;
   }
 }
+
+// ---- VL53L0X: time-of-flight laser distance sensor ---------------------------------------------
+//
+// I2C peripheral at default 7-bit address 0x29 (changeable at runtime via reg 0x8A).
+// Answers the register traffic of both Pololu VL53L0X and Adafruit_VL53L0X (ST STSW-IMG005 API).
+//
+// Register map notes (real vs approximated):
+//   0xC0..0xC2  Model ID (0xEE, 0xAA) and Revision ID (0x10 = cut 1.1). Exact per ST datasheet.
+//   0xFF        Register bank / page selector (0x00 normal, 0x01 extended, 0x06/0x07 NVM).
+//               Separating pages ensures page-1 0x00 writes during stop_variable setup do not
+//               trigger SYSRANGE_START on page 0.
+//   0xBF        Soft reset (0x00 holds 0xC0 at 0x00; 0x01 releases and resets). Approximated.
+//   0x8A        I2C_SLAVE_DEVICE_ADDRESS (bits 6:0). Changes active I2C address until reset/power-off.
+//   0x00        SYSRANGE_START: bit 0 single-shot (clears immediately, latches a fresh sample and
+//               raises 0x13 = 0x04); bit 1 (0x02) continuous back-to-back; bit 2 (0x04) continuous timed.
+//   0x04..0x07  SYSTEM_INTERMEASUREMENT_PERIOD (32-bit BE, in oscillator ticks). Used for timed mode.
+//   0x0B        SYSTEM_INTERRUPT_CLEAR: writing bit 0 clears 0x13 to 0x00 (required by ST API's
+//               ClearInterruptMask loop); in continuous mode schedules the next sample after period_ms.
+//   0x13        RESULT_INTERRUPT_STATUS: 0x04 when a sample is ready, 0x00 after clear.
+//   0x14..0x1F  12-byte ranging result block (approximated signal/ambient/SPAD counts):
+//                 0x14      DeviceRangeStatus: 0x59 (internal status 11 = valid -> PAL 0) in range,
+//                           0x30 (internal status 6 = phase fail -> PAL 4) out of range.
+//                 0x16..17  EffectiveSpadRtnCount (8.8 fixed point): 0x0600 (6.0 SPADs).
+//                 0x1A..1B  SignalRate (9.7 fixed point MCPS): 0x0400 (8.0 MCPS) in range, 0 out.
+//                 0x1C..1D  AmbientRate (9.7 fixed point MCPS): 0x0010 (0.125 MCPS).
+//                 0x1E..1F  RangeMilliMeter (uint16 BE): 30..1200 mm in range, 8190 out of range.
+//   0xB0..0xB5  GLOBAL_CONFIG_SPAD_ENABLES_REF_0..5: initialized to all 0xFF (48 good SPADs).
+//   0x46,0x50..52,0x70..72,0xF8..F9  Default timing/VCSEL/oscillator calibration values so
+//               getMeasurementTimingBudget() and timed mode compute valid durations.
+//   Page 0x01:  0x91 = stop_variable (0x3C); 0xB6..0xB7 = peak signal rate ref (0x0A00 = 20 MCPS)
+//               so ST API ref-SPAD management converges immediately without looping.
+//   Page 0x07:  0x94 (NVM addr), 0x83 (strobe: writing 0x00 loads 0x90..0x93 and sets 0x83 = 0x01).
+//               Approximated factory NVM values: 0x6B (6 non-aperture ref SPADs), 0x24/0x25 (all-good
+//               SPAD map), 0x02 (ModuleId 1), 0x7B (Revision 34 / TS1), 0x73..0x76 (zero factory offset).
+
+const VL53_MIN_MM = 30;
+const VL53_MAX_MM = 1200;
+const VL53_OUT_OF_RANGE_MM = 8190;
+const VL53_OSC_CAL = 984; // typical OSC_CALIBRATE_VAL (~1 ms per 984 ticks)
+
+// Box-Muller standard normal N(0, 1) using a small deterministic-friendly PRNG fallback or Math.random.
+function gaussian() {
+  const u1 = Math.max(1e-12, Math.random());
+  const u2 = Math.random();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+const VL53_NVM = {
+  0x6b: [0x00, 0x00, 0x06, 0x00], // 6 non-aperture reference SPADs (byte 0x92 = 0x06)
+  0x24: [0xff, 0xff, 0xff, 0xff], // RefGoodSpadMap[0..3]
+  0x25: [0xff, 0xff, 0x00, 0x00], // RefGoodSpadMap[4..5]
+  0x02: [0x01, 0x00, 0x00, 0x00], // ModuleId = 1
+  0x7b: [0x22, 0x00, 0x00, 0x00], // Revision = 34 (TS1), PartUIDUpper
+  0x7c: [0x00, 0x00, 0x00, 0x01], // PartUIDLower
+  0x73: [0x00, 0x00, 0x00, 0x00], // SignalRateMeasFixed1104_400_mm (hi)
+  0x74: [0x00, 0x00, 0x00, 0x00], // SignalRateMeasFixed1104_400_mm (lo)
+  0x75: [0x00, 0x00, 0x00, 0x00], // DistMeasFixed1104_400_mm (hi) -> 0 = no NVM offset shift
+  0x76: [0x00, 0x00, 0x00, 0x00], // DistMeasFixed1104_400_mm (lo)
+};
+
+export class Vl53l0x extends Sensor {
+  now = { distance: 250, offset: 0, noise: 2 };
+  page = 0;
+  pages = {};
+  inReset = false;
+  continuous = false;
+  timed = false;
+  nextReadyAt = 0;
+
+  constructor(spec) {
+    super(spec);
+    this.reset();
+  }
+
+  bank() {
+    return this.page === 0 ? this.values : (this.pages[this.page] ??= new Uint8Array(256));
+  }
+
+  reset() {
+    this.address = this.itsAddress;
+    this.page = 0;
+    this.pages = { 1: new Uint8Array(256), 6: new Uint8Array(256), 7: new Uint8Array(256) };
+    this.inReset = false;
+    this.continuous = false;
+    this.timed = false;
+    this.nextReadyAt = 0;
+
+    this.values.fill(0);
+    // Identification registers
+    this.values[0xc0] = 0xee;
+    this.values[0xc1] = 0xaa;
+    this.values[0xc2] = 0x10; // cut 1.1 -> ProductRevisionMajor=1, Minor=1
+    // Default config / timing / SPAD registers
+    this.values[0x01] = 0xff; // SYSTEM_SEQUENCE_CONFIG
+    this.values[0x0a] = 0x04; // SYSTEM_INTERRUPT_CONFIG_GPIO (new sample ready)
+    this.values[0x46] = 0x25; // MSRC_CONFIG_TIMEOUT_MACROP
+    this.values[0x50] = 0x06; // PRE_RANGE_CONFIG_VCSEL_PERIOD (14 PCLKs)
+    this.values.set([0x00, 0x96], 0x51); // PRE_RANGE_CONFIG_TIMEOUT_MACROP
+    this.values[0x70] = 0x04; // FINAL_RANGE_CONFIG_VCSEL_PERIOD (10 PCLKs)
+    this.values.set([0x01, 0xfe], 0x71); // FINAL_RANGE_CONFIG_TIMEOUT_MACROP
+    this.values[0x8a] = this.itsAddress & 0x7f;
+    this.values.fill(0xff, 0xb0, 0xb6); // GLOBAL_CONFIG_SPAD_ENABLES_REF_0..5
+    this.values[0xbf] = 0x01; // out of reset
+    this.fill(0xf8, [VL53_OSC_CAL]); // OSC_CALIBRATE_VAL
+
+    // Page 1 defaults: stop_variable and reference peak signal rate (20.0 MCPS in 9.7 fixed point)
+    this.pages[1][0x91] = 0x3c;
+    this.pages[1][0xb6] = 0x0a;
+    this.pages[1][0xb7] = 0x00;
+
+    // Seed initial ranging result block
+    this.measure();
+    this.values[0x13] = 0x00;
+  }
+
+  periodNs() {
+    if (!this.timed) return 1e6; // 1 ms virtual inter-measurement gap in back-to-back continuous mode
+    const raw =
+      ((this.values[0x04] << 24) >>> 0) +
+      (this.values[0x05] << 16) +
+      (this.values[0x06] << 8) +
+      this.values[0x07];
+    const ms = Math.max(1, Math.round(raw / VL53_OSC_CAL));
+    return ms * 1e6;
+  }
+
+  measure() {
+    const distance = Number(this.now.distance ?? 250);
+    const offset = Number(this.now.offset ?? 0);
+    const noise = Math.max(0, Number(this.now.noise ?? 0));
+    const inRange = distance >= VL53_MIN_MM && distance <= VL53_MAX_MM;
+
+    if (inRange) {
+      const jitter = noise > 0 ? gaussian() * noise : 0;
+      const mm = Math.max(VL53_MIN_MM, Math.min(VL53_MAX_MM, Math.round(distance + offset + jitter)));
+      this.values[0x14] = 0x59; // internal status 11 (valid range) -> PAL RangeStatus 0
+      this.fill(0x16, [0x0600]); // EffectiveSpadRtnCount = 6.0 (8.8)
+      this.fill(0x1a, [0x0400]); // SignalRate = 8.0 MCPS (9.7)
+      this.fill(0x1c, [0x0010]); // AmbientRate = 0.125 MCPS (9.7)
+      this.fill(0x1e, [mm]);
+    } else {
+      this.values[0x14] = 0x30; // internal status 6 (phase fail) -> PAL RangeStatus 4 (out of range)
+      this.fill(0x16, [0x0600]);
+      this.fill(0x1a, [0x0040]); // SignalRate = 0.5 MCPS (above 0.25 limit so ST API reports RangeStatus=4 Phase Fail)
+      this.fill(0x1c, [0x0010]);
+      this.fill(0x1e, [VL53_OUT_OF_RANGE_MM]);
+    }
+  }
+
+  put(register, byte) {
+    if (register === 0xff) {
+      this.page = byte;
+      return;
+    }
+    const b = this.bank();
+    b[register] = byte;
+
+    if (this.page === 7) {
+      // NVM read strobe: writing 0x00 to 0x83 loads 4 bytes for NVM addr in 0x94 into 0x90..0x93
+      if (register === 0x83 && byte === 0x00) {
+        const words = VL53_NVM[b[0x94]] ?? [0x00, 0x00, 0x00, 0x00];
+        b.set(words, 0x90);
+        b[0x83] = 0x01; // strobe complete
+      }
+      return;
+    }
+
+    if (this.page !== 0) return;
+
+    if (register === 0xbf) {
+      if (byte === 0x00) {
+        this.inReset = true;
+      } else if (this.inReset) {
+        this.reset();
+      }
+      return;
+    }
+
+    if (register === 0x8a) {
+      this.address = byte & 0x7f;
+      return;
+    }
+
+    if (register === 0x00) {
+      // SYSRANGE_START
+      if (byte & 0x04) {
+        this.continuous = true;
+        this.timed = true;
+        this.measure();
+        this.values[0x13] = 0x04;
+      } else if (byte & 0x02) {
+        this.continuous = true;
+        this.timed = false;
+        this.measure();
+        this.values[0x13] = 0x04;
+      } else if (byte & 0x01) {
+        if (this.continuous) {
+          // Pololu stopContinuous() writes 0x01 to stop continuous mode
+          this.continuous = false;
+          this.timed = false;
+        }
+        this.values[0x00] = byte & ~0x01; // start bit clears immediately
+        this.measure();
+        this.values[0x13] = 0x04; // new sample ready (also satisfies ref-calibration polls)
+      }
+      return;
+    }
+
+    if (register === 0x0b && byte & 0x01) {
+      // SYSTEM_INTERRUPT_CLEAR
+      this.values[0x13] = 0x00;
+      if (this.continuous) {
+        const now = this.board?.nanos ?? 0;
+        this.nextReadyAt = now + this.periodNs();
+      }
+    }
+  }
+
+  get(register) {
+    if (register === 0xff) return this.page;
+    if (this.page === 0) {
+      if (this.inReset && register === 0xc0) return 0x00;
+      if (register === 0x13 && this.continuous && this.values[0x13] === 0) {
+        const now = this.board?.nanos ?? 0;
+        if (now >= this.nextReadyAt) {
+          this.measure();
+          this.values[0x13] = 0x04;
+        }
+      }
+    }
+    return this.bank()[register];
+  }
+}
