@@ -330,6 +330,9 @@ export function ending(parts, end, spot) {
 
 // ---- The desk ------------------------------------------------------------------------------
 
+// A model may overhang the pins. Leave room for it without moving those pins.
+export const footprint = (part) => sizeOf(part).map((n, i) => Math.max(n, part.model_mm?.size[i] ?? 0));
+
 const GAP = 13; // mm between parts, so that wires and names have room. Twice as much where plugs stick out at the side
 const gapOf = ({ type }) => (TYPES[type].sideways ? 2 * GAP : GAP);
 
@@ -339,7 +342,7 @@ export function arrange(plan) {
   const desk = new Map();
   const byId = new Map(plan.parts.map((p) => [p.id, p]));
   const put = (part, x, y, turn = part.turn ?? 0) => {
-    const [w, d] = turned(sizeOf(part), turn).map(Math.abs);
+    const [w, d] = turned(footprint(part), turn).map(Math.abs);
     desk.set(part.id, { part, x, y, w, d, turn, on: part.on ? partOf(part.on) : null });
   };
   const plugIn = (id) => {
@@ -405,7 +408,7 @@ const cables = (o) =>
 function spotFor(part, links, desk) {
   if (!desk.size) return [0, 0];
   const there = [...desk.values()].map((o) => ({ ...o, gap: Math.max(gapOf(part), gapOf(o.part)) }));
-  const [w, d] = turned(sizeOf(part), part.turn).map(Math.abs);
+  const [w, d] = turned(footprint(part), part.turn).map(Math.abs);
   const pins = Map.groupBy(places(part), (p) => base(p.pin));
   const pulls = links
     .filter(([, other]) => desk.has(partOf(other)))

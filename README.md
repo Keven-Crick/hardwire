@@ -162,6 +162,9 @@ a Mac with Apple silicon, the compiler for the Uno, Nano and Mega also needs App
   with `npm i -g rea-agents`. Its tools can read any file that you can read, and you can turn it off in Settings.
 - **For a stand, a wall mount or a custom case**, try [Sculta](https://github.com/wrong-nebula/sculta). It's a small download and `sculta-mcp` works even without a terminal.
   With a terminal your agent can also use [build123d](https://github.com/gumyr/build123d) through uv or [OpenSCAD](https://openscad.org). For a fitted box, just open Enclosure in the 3D view. No install needed.
+- **Have a model of your part?** Drop a binary or ASCII STL in the project folder and add `"model": "part.stl"` to the part in `wiring.json`. Use millimetres with Z up.
+  The 3D view shows it at actual size and Enclosure leaves room for it. Try open CAD from Adafruit (MIT), M5Stack (MIT), Waveshare (Apache-2.0) or community STEP/STL
+  libraries. Check the licence of the file you choose and verify critical dimensions with calipers before printing.
 
 `hardwire --check` shows what is there and how to get what is missing.
 

@@ -203,7 +203,7 @@ export function fit(parts, wants = {}) {
   const main = sockets.find((s) => s.out[1] === 1);
   const clear = (s) => Math.max(s.h + 0.7, SLEEVES[s.kind]?.[1] ?? 0) / 2; // of the opening for a socket
   if (board) board.z = Math.max(board.z, ...sockets.map((s) => FLOOR + 0.3 + clear(s) - s.z));
-  const face = (p) => p.part.front[0].z - (p.part.front[0].sink ?? 0); // the height of a part up to the inside of the lid
+  const face = (p) => Math.max(p.part.modelHeight ?? 0, p.part.front[0].z - (p.part.front[0].sink ?? 0)); // the height of a part up to the inside of the lid
   let inside = Math.max(FLOOR + 8, ...inBase.flatMap((p) => p.boxes().map((b) => b[5] + 1)), ...shown.map((p) => FLOOR + face(p) - p.part.low + 1), ...sockets.map((s) => board.z + s.z + clear(s) + 0.8));
   for (const p of shown) {
     for (const [x0, y0, x1, y1, from] of p.boxes()) {
@@ -273,7 +273,7 @@ export function fit(parts, wants = {}) {
 
   // What holds a part: posts below it, or pegs through its own holes, and fences around its corners
   const fences = (body, p, from, to) => {
-    const [x0, y0, x1, y1] = grown(p.area([0, 0, p.part.w, p.part.d]), air);
+    const [x0, y0, x1, y1] = grown(p.part.modelHeight ? p.room() : p.area([0, 0, p.part.w, p.part.d]), air);
     const [a, b] = [Math.min(5, (x1 - x0) / 3), Math.min(5, (y1 - y0) / 3)];
     for (const [x, sx] of [[x0, 1], [x1, -1]]) {
       for (const [y, sy] of [[y0, 1], [y1, -1]]) {
@@ -326,7 +326,7 @@ export function fit(parts, wants = {}) {
   for (const p of shown) {
     const { thick, round, w, d } = p.part;
     if (pegs(lid, p, p.z + thick, joined, p.z - 1.2, joined).length > 1) continue;
-    if (round) {
+    if (round && !p.part.modelHeight) {
       const from = Math.max(p.z + 0.3, inside - 5);
       lid.add([circle(...p.at(w / 2, round), round + air + fence), circle(...p.at(w / 2, round), round + air)], from, joined);
       if (d > 2 * round) lid.cut([rect(...p.area([w / 2 - round / 2, 1.5 * round, w / 2 + round / 2, d + air]))], from - 1, inside); // for the part of it that isn't round
@@ -375,7 +375,7 @@ export function fit(parts, wants = {}) {
       if (f.sink) lid.cut([rect(...grown(p.area(f.body), 0.25), 0.4)], seam, inside + f.sink);
       if (f.kind === 'window') {
         // A frame that gets wider towards the outside, at 45 degrees, so that the picture can be seen from the side. It begins at the glass, even if that lies deeper.
-        const glass = p.z + f.z + 0.1;
+        const glass = p.z + Math.max(f.z, p.part.modelHeight ?? 0) + 0.1;
         const pane = (by) => (f.r ? circle(x, y, f.r + 0.2 + by, 96) : rect(x - w / 2 - 0.2 - by, y - d / 2 - 0.2 - by, x + w / 2 + 0.2 + by, y + d / 2 + 0.2 + by, 0.4 + by, 32));
         const beside = f.r ? (u, v) => Math.hypot(u - x, v - y) - f.r - 0.2 : (u, v) => Math.hypot(Math.max(0, Math.abs(u - x) - w / 2 + 0.2), Math.max(0, Math.abs(v - y) - d / 2 + 0.2)) - 0.4;
         const [across, down] = f.r ? [f.r, f.r] : [w / 2, d / 2];

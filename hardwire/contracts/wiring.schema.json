@@ -72,7 +72,7 @@
         "on": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}(:[0-9]{1,2}[tb]\\.[a-j])?$", "description": "plugged into a breadboard. Its id alone, such as bb: Hardwire finds a free place and writes it down. Or the hole of the first pin, such as bb:3t.a"},
         "at": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": -2000, "maximum": 2000}, "description": "middle of the part on the desk in mm: right, towards you. Default: Hardwire finds a place"},
         "turn": {"enum": [0, 90, 180, 270], "description": "degrees clockwise"},
-        "model": {"type": "string", "maxLength": 200, "pattern": "\\.(glb|gltf)$", "description": "your own 3D model, a file in the project folder, in metres as glTF wants"},
+        "model": {"type": "string", "maxLength": 200, "pattern": "\\.(glb|gltf|stl)$", "description": "your own 3D model, a file in the project folder, .glb or .gltf in metres, or .stl in millimetres with Z up. Enclosure leaves room for the whole STL"},
 
         "pins": {"type": "array", "minItems": 1, "maxItems": 120, "items": {"$ref": "#/$defs/own_pin"}, "description": "module, chip and board only: name and role of each pin, in the order on the part, such as [\"VCC power\", \"TRIG in\", \"ECHO out\", \"GND ground\"]. A name can occur more than once. A board has the first half on its left and the rest on its right, both from the top. A chip is counted around as in its datasheet: down its left side, then up its right side"},
         "takes": {"$ref": "#/$defs/range", "description": "module, chip and board only: lowest and highest voltage of its power pin"},

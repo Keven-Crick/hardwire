@@ -11,11 +11,12 @@ import collections
 import io
 import math
 import pathlib
-import re
-import struct
 import sys
 import xml.etree.ElementTree as ElementTree
 import zipfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
+from hardwire import stl_mesh
 
 MM = {"micron": 0.001, "millimeter": 1, "centimeter": 10, "inch": 25.4, "foot": 304.8, "meter": 1000}
 LARGEST = 64 << 20                                  # bytes that a .3mf file may unpack to, because a small one can hold terabytes. Each can take 40 in memory
@@ -39,15 +40,7 @@ def parts(path):
 
 def triangles(data):
     """The faces in an .stl file -> [(a, b, c)], each corner as (x, y, z)"""
-    count = struct.unpack_from("<I", data, 80)[0] if len(data) >= 84 else -1
-    if len(data) == 84 + 50 * count:
-        numbers = [struct.unpack_from("<9f", data, 84 + 50 * i + 12) for i in range(count)]
-    else:
-        words = [float(x) for row in re.findall(rb"vertex\s+(\S+)\s+(\S+)\s+(\S+)", data) for x in row]
-        numbers = [tuple(words[i:i + 9]) for i in range(0, len(words), 9)]
-    if any(len(n) != 9 for n in numbers):
-        raise ValueError("it is not a whole .stl file")
-    return exact([(n[:3], n[3:6], n[6:]) for n in numbers])
+    return exact([(n[:3], n[3:6], n[6:]) for n in stl_mesh.triangles(data, MOST)])
 
 
 def exact(faces, scale=1):

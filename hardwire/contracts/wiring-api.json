@@ -18,7 +18,7 @@
           "plan": {"type": "object", "description": "a whole new plan instead of the old one: {schema: \"hardwire-wiring/1\", title, parts, wires}"}
         }
       },
-      "returns": "{path, wiring, problems}; after a change {path, parts, wires, problems}, where parts says what each part is wired to; with about {types}"
+      "returns": "{path, wiring, problems}; after a change {path, parts, wires, problems}, where parts says what each part is wired to. Both include model_mm for STL parts: {part id: {min, max, size}}, each in X, Y, Z order; with about {types}"
     }
   },
   "rest": {

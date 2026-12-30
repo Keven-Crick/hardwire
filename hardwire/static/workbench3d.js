@@ -12,9 +12,9 @@ import { icon } from './js/icons.js';
 import { remember, remembered, state, watch } from './js/store.js';
 import { Case } from './case3d.js';
 import { fit, given, partsInside, partsOutside, wishes } from './enclosure.js';
-import { arrange, askToFix, base, Circuit, describe, ending, holeName, isError, nameOf, partOf, pinOf, placeOf, plugs, turned, WIRE_COLORS } from './netlist.js';
+import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, isError, nameOf, partOf, pinOf, placeOf, plugs, turned, WIRE_COLORS } from './netlist.js';
 import { bareWire, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
-import { surfaceIn } from './solid.js';
+import { boxOf, surfaceIn } from './solid.js';
 
 const BREAD = 8.5; // mm: height of a breadboard
 const UP = new Vector3(0, 1, 0);
@@ -330,7 +330,7 @@ export class Desk {
       model.at = new Map(model.pins.map((p) => [p.pin, p]));
       model.narrow = 0.44 * Math.min(...model.pins.slice(1).map((p, i) => Math.hypot(p.x - model.pins[i].x, p.y - model.pins[i].y, p.up - model.pins[i].up)), 2); // half as thick as a wire can be, so that those side by side don't touch
       if (!state) model.group.add((model.name = nameOnDesk([nameOf(part), model.type.kind !== 'board' && model.type.chip], model.w)));
-      if (part.model && state !== 'boxed') this.loadOwn(model);
+      if (part.model && (part.model_mm || state !== 'boxed')) this.loadOwn(model);
     }
     this.models.set(key, model);
     return model;
@@ -418,7 +418,7 @@ export class Desk {
       const pins = ['x', 'y'].map((k, n) => model.pins.reduce((sum, p) => sum + p[k], 0) / model.pins.length - [model.w, model.d][n] / 2);
       const away = (turn) => turned(pins, turn)[0] * exits[i].out.x + turned(pins, turn)[1] * exits[i].out.z;
       const turn = [0, 90, 180, 270].reduce((a, b) => (away(b) < away(a) - 0.1 ? b : a));
-      const [x, y] = turned([model.w, model.d], turn).map(Math.abs);
+      const [x, y] = turned(footprint(model.part), turn).map(Math.abs);
       return { model, turn, x, y };
     });
     const row = lying.reduce((sum, { x, y }, i) => sum + (exits[i].out.x ? y : x) + 14, -14);
@@ -1358,17 +1358,24 @@ export class Desk {
 
   // ---- Models of the user's own ------------------------------------------------------------
 
-  // Shows the .glb or .gltf that the plan names in place of our own drawing. Wires still end where the pins of this type are.
+  // Shows the model that the plan names in place of our own drawing. Wires still end where the pins of this type are.
   async loadOwn(model) {
     const { part, group } = model;
     const placed = () => this.placed.get(part.id) === model; // the plan or the chat can change while it loads
     try {
-      const { scene } = await loaderFor(this.session).loadAsync(part.model);
-      if (!placed()) return; // never drawn, so nothing of it is on the graphics card
-      scene.scale.setScalar(1000); // glTF is in metres
+      let scene;
+      if (part.model.endsWith('.stl')) {
+        const { buffer } = await download(addressOf(this.session, part.model));
+        if (!placed()) return;
+        scene = stlPart(buffer, part.model_mm);
+      } else {
+        ({ scene } = await loaderFor(this.session).loadAsync(part.model));
+        if (!placed()) return;
+        scene.scale.setScalar(1000); // glTF is in metres
+      }
       const box = new Box3().setFromObject(scene);
       const middle = box.getCenter(new Vector3());
-      scene.position.set(model.w / 2 - middle.x, -box.min.y, model.d / 2 - middle.z);
+      scene.position.set(model.w / 2 - middle.x, (model.shape?.under ?? 0) - box.min.y, model.d / 2 - middle.z);
       const { min, max } = box.translate(scene.position);
       scene.traverse((o) => {
         o.userData.part = part.id;
@@ -1396,6 +1403,23 @@ export class Desk {
 
 // Where the server has a file of the project folder
 const addressOf = (session, path) => `/api/wiring/file?session=${encodeURIComponent(session)}&path=${encodeURIComponent(path)}`;
+
+// Check the file again: it may have changed since the case was sized. Move it near zero before rounding to the graphics card's precision.
+function stlPart(buffer, measured) {
+  if (buffer.byteLength > (24 << 20)) throw new Error('It is larger than 24 MiB.');
+  const mesh = surfaceIn(buffer, 500000);
+  const box = boxOf(mesh);
+  if (!measured || measured.size.some((n, i) => n !== box[i + 3] - box[i] || !(n > 0 && n <= 1000))) throw new Error('The size has changed. Open the plan again.');
+  for (let i = 0; i < mesh.length; i += 3) {
+    const y = mesh[i + 1] - box[1];
+    mesh[i] -= box[0];
+    mesh[i + 1] = mesh[i + 2] - box[2]; // in the scene y is up
+    mesh[i + 2] = y;
+  }
+  const geometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(mesh, 3));
+  geometry.computeVertexNormals();
+  return new Mesh(geometry, new Surface({ color: '#f69542', roughness: 0.48, side: DoubleSide }));
+}
 
 function loaderFor(session) {
   const manager = new LoadingManager();

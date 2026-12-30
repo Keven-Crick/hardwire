@@ -122,6 +122,11 @@ WARNINGS = {
 }
 
 
+# A face well away from the origin. Even the binary file starts with 'solid'.
+BINARY = struct.pack("<80sI12fH", b"solid", 1, 0, 0, 0, -4, 3, -7, 38.25, 5, 14, 0, 35, 1, 0)
+ASCII = b"solid x\nfacet normal 0 0 0\nouter loop\nvertex -4 3 -7\nvertex 38.25 5 14\nvertex 0 3.5e1 1\nendloop\nendfacet\nendsolid x"
+
+
 def plan(parts, wires):
     return {"schema": "hardwire-wiring/1", "parts": parts, "wires": [dict(zip(("from", "to"), w.split())) for w in wires]}
 
@@ -426,6 +431,10 @@ class Checks(unittest.TestCase):
             console.log(JSON.stringify(out));"""
         with tempfile.TemporaryDirectory() as folder:
             static = ROOT / "hardwire" / "static"
+            for name, data, part in (("binary", BINARY, SENSOR), ("text", ASCII, OLED)):
+                (pathlib.Path(folder) / "part.stl").write_bytes(data)
+                plans[name], problems = wiring.complete(plan([{**part, "model": "part.stl"}], []), folder)
+                self.assertEqual(problems, [])
             done = subprocess.run(["node", "--input-type=module", "-e", script, (static / "parts3d.js").as_uri(), (static / "enclosure.js").as_uri(), folder], input=json.dumps(plans), capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
             for name, made in json.loads(done.stdout).items():
@@ -433,6 +442,8 @@ class Checks(unittest.TestCase):
                     size, state, *more = stl.report(stl.triangles((pathlib.Path(folder) / (name + ".stl")).read_bytes()))
                     self.assertEqual((state[:7], more, made["clash"], made["outside"]), ("Closed.", [], [], []))
                     self.assertLess(made["off"], 0.05)
+                    if name in ("binary", "text"):
+                        self.assertTrue(all(room > side for room, side in zip(made["size"], [42.25, 32, 21])), made)
                     self.assertEqual(made["exits"], [part["id"] for part in plans[name]["parts"] if wiring.TYPES[part["type"]].get("outside")])   # a hole for every cable
                     wide, _, high = map(float, re.search(r", ([\d.]+) x ([\d.]+) x ([\d.]+) mm, from \(0\.00, -[\d.]+, 0\.00\)$", size).groups())
                     self.assertTrue(wide > 2 * made["size"][0] + 7.9 and high < made["size"][2], size)      # base and lid side by side, both on the bed
@@ -811,6 +822,39 @@ class Verb(unittest.TestCase):
         self.assertEqual([p.name for p in self.folder.iterdir()], ["wiring.json"])
         self.file.write_text("{ not json")
         self.assertEqual((wiring.read(self.file)[0], wiring.read(self.file)[1][0]["level"]), (None, "error"))
+
+    def test_local_stl(self):
+        path = self.folder / "part.stl"
+        part = {**SENSOR, "model": path.name}
+        box = {"min": [-4, 3, -7], "max": [38.25, 35, 14], "size": [42.25, 32, 21]}
+        for data, row in ((BINARY, part), (ASCII, {**part, "mm": [20, 12]})):
+            path.write_bytes(data)
+            self.assertEqual(self.run_verb(plan=plan([row], []))["model_mm"], {"far": box})
+            self.assertEqual(self.run_verb()["model_mm"], {"far": box})
+            self.assertEqual(json.loads(self.file.read_text())["parts"], [row])  # never save a measurement as a setting
+        before = self.file.read_bytes()
+        bad = {"missing": None, "short": BINARY[:80], "cut": BINARY[:-1], "none": bytes(84), "empty": b"solid x\nendsolid x",
+               "broken": ASCII.replace(b"endfacet", b""), "nan": BINARY[:96] + struct.pack("<f", float("nan")) + BINARY[100:],
+               "infinite": ASCII.replace(b"38.25", b"1e999"), "flat": ASCII.replace(b" 5 14", b" 5 -7").replace(b"e1 1", b"e1 -7"),
+               "wide": ASCII.replace(b"38.25", b"1000"), "many": bytes(80) + struct.pack("<I", 500001), "large": b""}
+        for name, data in bad.items():
+            if data is not None:
+                file = self.folder / (name + ".stl")
+                with file.open("wb") as f:
+                    f.write(data)
+                    if name in ("many", "large"):
+                        f.truncate(84 + 50 * 500001 if name == "many" else (24 << 20) + 1)
+        (self.folder.parent / "escape.stl").write_bytes(BINARY)
+        with contextlib.suppress(OSError):
+            (self.folder / "link.stl").symlink_to("../escape.stl")
+        for name in [*bad, "../escape", "link"]:
+            with self.subTest(name):
+                with self.assertRaises(Refused) as caught:
+                    self.run_verb(add={"parts": [{**part, "model": name + ".stl"}]})
+                self.assertEqual(caught.exception.error["problems"][0]["field"], "add.parts.0.model")
+        self.assertEqual(self.file.read_bytes(), before)
+        path.write_bytes(b"")
+        self.assertIsNone(wiring.read(self.file)[0])
 
     def test_serves_models_from_the_project_folder_only(self):
         (self.folder / "case.glb").write_bytes(b"glTF")

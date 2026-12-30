@@ -14,6 +14,7 @@ import pathlib
 import re
 import threading
 
+from . import stl_mesh
 from .contract import File, Refused
 from .media import write_private
 from .schema import problems as misfits
@@ -50,6 +51,18 @@ def elsewhere(path):
 def outside(path):
     """Does this path lead out of the project folder?"""
     return elsewhere(path) or ".." in re.split(r"[/\\]", path)
+
+
+def local_model(folder, wanted):
+    """The same boundary when measuring a part and when sending it to the page, including links."""
+    try:
+        folder = pathlib.Path(folder).resolve()
+        path = folder if elsewhere(wanted) or (wanted.lower().endswith(".stl") and outside(wanted)) else (folder / wanted).resolve()
+        if path.is_relative_to(folder) and path.suffix.lower() in MODELS and path.is_file():
+            return path
+    except (OSError, RuntimeError, ValueError):     # too long for a name, a link to itself, a NUL in it
+        pass
+    return None
 
 
 # ---- Parts and pins ------------------------------------------------------------------------
@@ -138,6 +151,9 @@ class Part:
         self.size, self.places, self.clash = size_of(t, row.get("size")), places(t, row.get("size")), []
         self.screws = screws(t, row.get("size"))
         self.covers, self.cables = boxes(t, *self.size) if self.size else ([], [])
+        if self.size and "model_mm" in row:
+            w, d, _ = row["model_mm"]["size"]
+            self.covers.append((self.size[0] / 2, self.size[1] / 2, w / 2, d / 2))
         if "logic" in t:
             t.setdefault("max", t["logic"] + 0.3)
         if "pins" in t:
@@ -242,12 +258,13 @@ class Part:
                 "%s has no free place for %s. Without on it lies beside the breadboard" % (bread.id, self.id)), out
 
 
-def complete(data):
+def complete(data, folder=None):
     """-> (the plan with nothing left open, or None; what is wrong with it)"""
     found = misfits(data, SCHEMA)
     if found:
         return None, [{**p, "level": "error"} for p in found]
     parts, rows, wires, broken, seen = {}, [], [], set(), set()
+    measured = {}
 
     for i, row in enumerate(data["parts"]):
         field, t = "parts.%d." % i, TYPES.get(row["type"])
@@ -273,8 +290,19 @@ def complete(data):
                         found.append(problem(field + "pins.%d" % k, "%s can't be %s and %s. Pins with the same name are one pin inside the part" % (pin, roles[split(pin)[0]], role)))
                 found += [problem(field + "gives", "must say how many volts %s gives, because it is a supply" % pin) for pin, role in roles.items() if role == "supply" and pin not in gives]
                 row = {**row, "gives": gives} if gives else row
-            if outside(row.get("model", "")):
+            name = row.get("model", "")
+            if outside(name):
                 found.append(problem(field + "model", "must be a file in the project folder"))
+            elif folder is not None and name.endswith(".stl"):
+                path = local_model(folder, name)
+                try:
+                    if not path or path.suffix.lower() != ".stl":
+                        raise ValueError("choose an STL file in the project folder")
+                    if path not in measured:
+                        measured[path] = stl_mesh.part_box(path)
+                    row = {**row, "model_mm": measured[path]}
+                except (OSError, ValueError) as e:
+                    found.append(problem(field + "model", "%s can't be used: %s" % (name, e.strerror if isinstance(e, OSError) else e)))
             row = {**row, **{k: v[0] if isinstance(v, list) else v["default"] for k, v in settings.items() if k not in row and (isinstance(v, list) or "default" in v)}}
             if row["type"] == "resistor" and not ohms(row["value"]):
                 found.append(problem(field + "value", "must be a resistance, such as 220 or 4.7k. One of 0 ohms is a wire: leave it out and join its two ends"))
@@ -862,7 +890,7 @@ def load(path):
 def look(path):
     """-> (what is in the file, the complete plan or None, problems). A mistake in the circuit leaves the plan usable, one in the file doesn't."""
     data, found = load(path)
-    plan, found = (None, found) if data is None else complete(data)
+    plan, found = (None, found) if data is None else complete(data, pathlib.Path(path).parent)
     return data, plan, check(plan) if plan else found
 
 
@@ -963,7 +991,7 @@ def text(plan):
     rows = []
     for row in plan["parts"]:
         settings = TYPES[row["type"]].get("settings", {})
-        rows.append({k: v for k, v in row.items() if k not in settings or v != (settings[k][0] if isinstance(settings[k], list) else settings[k].get("default"))})
+        rows.append({k: v for k, v in row.items() if k != "model_mm" and (k not in settings or v != (settings[k][0] if isinstance(settings[k], list) else settings[k].get("default")))})
     head = ["  %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False)) for k, v in plan.items() if k not in ("parts", "wires")]
     lists = ["  %s: [%s]" % (json.dumps(k), ",".join("\n    " + json.dumps(x, ensure_ascii=False) for x in v) + "\n  " * bool(v)) for k, v in (("parts", rows), ("wires", plan["wires"]))]
     return "{\n%s\n}\n" % ",\n".join(head + lists)
@@ -1005,7 +1033,7 @@ def save(path, args):
     if "enclosure" in args:
         case = {k: v for k, v in {**data.get("enclosure", {}), **args["enclosure"]}.items() if v is not None}
         data = {**{k: v for k, v in data.items() if k != "enclosure"}, **({"enclosure": case} if case else {})}
-    plan, found = complete(data)
+    plan, found = complete(data, pathlib.Path(path).parent)
     if plan is None:
         for p in found:                             # name the fields as the caller sent them
             p["field"] = re.sub(r"^\w+\.\d+", lambda m: sent.get(m[0], m[0]), p["field"])
@@ -1027,22 +1055,23 @@ def wiring(call):
     path = pathlib.Path(call.folder) / FILE
     if not call.args.keys() & {"plan", "add", "remove", "title", "enclosure"}:
         data, plan, found = look(path)
-        return {"path": str(path), "wiring": json.loads(text(plan)) if plan else data, "problems": found}
-    with LOCK:
-        plan = save(path, call.args)
-    return {"path": str(path), "parts": parts(plan), "wires": len(plan["wires"]), "problems": check(plan)}
+        result = {"wiring": json.loads(text(plan)) if plan else data, "problems": found}
+    else:
+        with LOCK:
+            plan = save(path, call.args)
+        result = {"parts": parts(plan), "wires": len(plan["wires"]), "problems": check(plan)}
+    boxes = {p["id"]: p["model_mm"] for p in plan["parts"] if "model_mm" in p} if plan else {}
+    return {"path": str(path), **result, **({"model_mm": boxes} if boxes else {})}
 
 
 def model(request):
     """A 3D model that a plan names for one of its parts, or a file beside it that the model needs"""
-    folder, wanted = pathlib.Path(request.app.chat(request.query.get("session", "")).row["cwd"]).resolve(), request.query.get("path", "")
-    size = None
+    wanted = request.query.get("path", "")
+    path = local_model(request.app.chat(request.query.get("session", "")).row["cwd"], wanted)
     try:
-        path = folder if elsewhere(wanted) else (folder / wanted).resolve()
-        if path.suffix.lower() in MODELS and path.is_relative_to(folder) and path.is_file():
-            size = path.stat().st_size
-    except (OSError, RuntimeError, ValueError):     # too long for a name, a link to itself, a NUL in it
-        pass
+        size = path.stat().st_size if path else None
+    except OSError:
+        size = None
     if size is None:
         raise Refused("not_found", "There is no 3D model %s in the folder of this chat." % wanted[:200], 404)
     if size > LARGEST_MODEL:

@@ -444,15 +444,40 @@ export function stl(bodies, title) {
 }
 
 // The surface in an STL file, binary or text, in the same form as from mesh()
-export function surfaceIn(file) {
+export function surfaceIn(file, most = Infinity) {
   const view = new DataView(file);
-  const count = file.byteLength > 84 ? view.getUint32(80, true) : 0;
-  const numbers =
-    count && file.byteLength === 84 + 50 * count
-      ? Array.from({ length: 9 * count }, (_, i) => view.getFloat32(96 + 50 * Math.floor(i / 9) + 4 * (i % 9), true))
-      : Array.from(new TextDecoder().decode(file).matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g), ([, ...corner]) => corner.map(Number)).flat(); // one by one: all matches together take many times the size of the file
-  if (!numbers.length || numbers.length % 9 || !numbers.every(Number.isFinite)) throw new Error('It is not a whole STL file.');
-  return numbers.map((n, i) => (i % 3 === 1 ? -n : n)); // in the file y points away from you
+  const count = file.byteLength >= 84 ? view.getUint32(80, true) : -1;
+  const numbers = [];
+  const broken = new Error('It is not a whole STL file.');
+  const large = new Error(`It has more than ${most} triangles.`);
+  if (file.byteLength === 84 + 50 * count) {
+    if (count > most) throw large;
+    for (let at = 96; at < file.byteLength; at += 50) {
+      for (let i = 0; i < 36; i += 4) numbers.push(view.getFloat32(at + i, true));
+    }
+  } else {
+    const text = new TextDecoder().decode(file);
+    const point = String.raw`([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)\s+`.repeat(3);
+    const facet = new RegExp(String.raw`facet\s+normal\s+${point}outer\s+loop\s+${(String.raw`vertex\s+` + point).repeat(3)}endloop\s+endfacet\s+`, 'iy');
+    let at = 0;
+    const take = (pattern) => {
+      pattern.lastIndex = at;
+      const match = pattern.exec(text);
+      if (match) at = pattern.lastIndex;
+      return match;
+    };
+    while (at < text.length) {
+      if (!take(/\s*solid\b[^\r\n]*[\r\n]\s*/iy)) throw broken;
+      for (let face; (face = take(facet)); ) {
+        if (numbers.length >= 9 * most) throw large;
+        for (let i = 4; i <= 12; i++) numbers.push(Number(face[i]));
+      }
+      if (!take(/endsolid\b[^\r\n]*\s*/iy)) throw broken;
+    }
+  }
+  if (!numbers.length || !numbers.every(Number.isFinite)) throw broken;
+  for (let i = 1; i < numbers.length; i += 3) numbers[i] *= -1; // in the file y points away from you
+  return numbers;
 }
 
 // [x, y, z of the lowest corner, x, y, z of the highest one]

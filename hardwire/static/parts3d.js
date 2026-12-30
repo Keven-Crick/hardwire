@@ -569,8 +569,12 @@ export class Model {
     const { w, d, part, type, round } = this;
     const under = this.board ? this.floor : type.cased ? 0 : this.top;
     const boxes = this.bulk.map((box) => box.map((n, i) => (i % 3 === 2 ? n - under : n)));
+    if (part.model_mm) {
+      const [width, depth, height] = part.model_mm.size;
+      boxes.push([(w - width) / 2, (d - depth) / 2, 0, (w + width) / 2, (d + depth) / 2, height]);
+    }
     return {
-      id: part.id, kind: type.kind, w, d, under, round, boxes, holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
+      id: part.id, kind: type.kind, w, d, under, round, boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
       edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), spots: this.spots.map(({ x, y }) => [x, y]),
     };
   }
