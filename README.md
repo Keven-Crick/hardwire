@@ -176,6 +176,16 @@ API key is your choice under that provider's terms.
 
 ## Boards
 
+### Your first board
+
+You don't need to buy anything to start: try any of the virtual boards right in Hardwire's browser screen first. When you do want hardware on your desk (approximate prices, no affiliate links; prices vary by seller and region):
+
+- **Play around with zero wiring (~$28 plus shipping):** **Waveshare ESP32-S3-Touch-AMOLED-1.8**. Built-in 1.8 inch touch AMOLED, battery connector, speaker, microphone and motion sensor; runs both in the browser (`sim:waveshare-s3-amoled-1-8`) and physically end-to-end with Hardwire (`probe`, `dump`, `flash`, `monitor`, `restore`).
+- **On a budget (~$5 to $10):** a plain **ESP32-S3 DevKitC-1** (pick 8 MB flash + 8 MB PSRAM if you want room for screens or audio) or a classic **ESP32-WROOM-32** devkit (such as the AITRIP ESP32-WROOM-32, physically verified end-to-end with Hardwire). Both also run in Hardwire's virtual screen.
+- **Pocket board with screen and keyboard (~$30):** **M5Stack Cardputer** (standard 74HC138 version). Runs in the browser with its 240x135 display and 56-key keyboard (`sim:m5stack-cardputer`; virtual only so far, not tested on physical Cardputer hardware here).
+- **To hear satellites (~$5 to $6):** **Seeed Studio XIAO ESP32-C6**. Runs in Hardwire's virtual screen (`sim:xiao-esp32-c6`, radio not simulated) and is the recommended board in [ESP32 Space Observatory](https://github.com/Keven-Crick/esp32-space-observatory#what-you-need).
+
+
 | | Real | Virtual |
 |---|---|---|
 | Arduino Uno, Nano, Mega | yes | in the page, with screens, buttons, LEDs and sensors |
