@@ -242,7 +242,7 @@ Twelve of those boards run right in the browser page with their built-in display
 
 See [the test details](docs/ARCHITECTURE.md#status) for settings and limits. [Tell me](https://github.com/Keven-Crick/hardwire/issues) how yours does.
 
-**A finished program?** Drop its file on *Virtual Screen*, and it runs there: a `.hex`, `.uf2` or `.bin`, or the `.elf` of an Arduino or Pico project. Your flashed or dropped firmware stays loaded across browser reloads (and shows an error instead of silently falling back to a demo if an old build is gone). Use *Empty board* above the board to hide the default bench demo parts and keep breakout pins free without writing a `wiring.json`.
+**A finished program?** Drop its file on *Virtual Screen*, and it runs there: a `.hex`, `.uf2` or `.bin`, or the `.elf` of an Arduino or Pico project. Your flashed or uploaded firmware (including files dropped on Virtual Screen) stays loaded across browser reloads while its saved image remains available (and shows an error instead of silently falling back to a demo if a saved image is gone). Use *Empty board* above the board to hide the default bench demo parts and keep breakout pins free without writing a `wiring.json`.
 
 **Another chip or board?** Add a JSON file: see [Boards](docs/ARCHITECTURE.md#boards).
 

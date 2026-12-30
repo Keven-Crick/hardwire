@@ -207,7 +207,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 
 具体配置与限制请参阅[测试详情](docs/ARCHITECTURE.md#status)，也欢迎在 [Issues](https://github.com/Keven-Crick/hardwire/issues) 告诉我你的开发板跑得怎么样。
 
-**已有编译好的固件？** 直接把文件拖到 *Virtual Screen*（虚拟屏幕）即可运行：支持 `.hex`、`.uf2`、`.bin`，以及 Arduino 或 Pico 项目的 `.elf` 文件。刷新浏览器后，你烧录或拖入的固件会自动保持运行（若旧构建已失效，会明确报错，不再静默回退到演示程序）。点击开发板上方的 *Empty board* 开关，可以在不写 `wiring.json` 的情况下隐藏默认演示外设，避免占用排针引脚。
+**已有编译好的固件？** 直接把文件拖到 *Virtual Screen*（虚拟屏幕）即可运行：支持 `.hex`、`.uf2`、`.bin`，以及 Arduino 或 Pico 项目的 `.elf` 文件。刷新浏览器后，你烧录或上传的固件（包括拖到虚拟屏幕的文件）在保存的镜像仍可用时会自动保持运行（若保存的镜像已失效，会明确报错，不再静默回退到演示程序）。点击开发板上方的 *Empty board* 开关，可以在不写 `wiring.json` 的情况下隐藏默认演示外设，避免占用排针引脚。
 
 **想添加其他芯片或开发板？** 只需新增一个 JSON 文件，详见[开发板定义](docs/ARCHITECTURE.md#boards)。
 
