@@ -16,7 +16,7 @@ This project has no coin or token. Any that uses its name or links here isn't ou
   slicer.
 - **Take over any time.** You see every step, and the buttons on the page do the same things by hand.
 
-**Hardwire is an alpha.** The [status table](docs/ARCHITECTURE.md#status) says what has been tried so far. Other things may break, and feedback is welcome so we
+**Hardwire is an alpha.** The [status table](docs/ARCHITECTURE.md#status) separates tests on real boards from runs in the simulator. Other things may break, and feedback is welcome so we
 can fix all the broken shit: [open an issue](https://github.com/Keven-Crick/hardwire/issues), or @ me on X, [@keven_ink](https://x.com/keven_ink), best with a
 screenshot.
 
@@ -190,7 +190,17 @@ boards with a built-in screen such as M5Stack CoreS3, StickS3 and Cardputer, Lil
 Waveshare. Six of them have a virtual one that shows its own screen: CoreS3, AtomS3, Cardputer (without its keyboard), T-Display-S3, Heltec, and
 Waveshare's S3 with the 1.8 inch AMOLED.
 
-**Real hardware:** one board has been tried so far, Waveshare's ESP32-S3-Touch-AMOLED-1.8. [Tell me](https://github.com/Keven-Crick/hardwire/issues) how yours does.
+**Real hardware:** “yes” above means Hardwire has a way to work with the board. Here's what has actually run:
+
+| Evidence | Boards | What we tried |
+|---|---|---|
+| Physically verified with Hardwire | Waveshare ESP32-S3-Touch-AMOLED-1.8 | Read the flash, put programs on the board, read their serial output and restored the original flash. |
+| Physically verified with a separate uploader | Seeed Studio XIAO ESP32-S3 and an ESP32-C3 development board | Hardwire built the sketch. We flashed it with esptool, read a heartbeat every second over USB and put the original programs back. |
+| Physically verified separately | Hosyond ES3C35P | A display program reported transfers to the screen and replies from the touch controller. No visual check or finger tap. |
+| Virtual | For example, the Uno and Pico demos | They ran in the simulator. That doesn't test the USB cable or a real sensor. |
+| Experimental | AITRIP ESP32-WROOM-32 | The wiring check and build passed. We haven't flashed this sketch on it yet. |
+
+See [the test details](docs/ARCHITECTURE.md#status) for settings and limits. [Tell me](https://github.com/Keven-Crick/hardwire/issues) how yours does.
 
 **A finished program?** Drop its file on *Virtual Screen*, and it runs there: a `.hex`, `.uf2` or `.bin`, or the `.elf` of an Arduino or Pico project.
 

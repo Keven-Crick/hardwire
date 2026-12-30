@@ -389,7 +389,7 @@ that checks the first.
 
 ## Status
 
-What has been run, as of 29 December 2026. Everything else on this page is written but not tried. Version 1.1 as a whole was run on Linux on both x86-64 and ARM64 (Python 3.11, 3.12 and 3.14; Node 22; Chromium and Chrome).
+What has been run, as of 30 December 2026. Everything else on this page is written but not tried. Version 1.1 as a whole was run on Linux on both x86-64 and ARM64 (Python 3.11, 3.12 and 3.14; Node 22; Chromium and Chrome).
 It has not been run on macOS or Windows. A row that doesn't name 1.1 is from an earlier version, and only [the tests](#the-tests) were run again.
 
 | | Run and seen | Not tried |
@@ -426,7 +426,22 @@ It has not been run on macOS or Windows. A row that doesn't name 1.1 is from an 
 | STM32U5 | manifest schema, build and flash cards for `find("board:stm32u5")`, `nucleo-u575zi-q` and `b-u585i-iot02a`, ARM `.elf` and `.bin` checks at `0x08000000`, tool versions checked against upstream sources | a real board: building, flashing, reading, erasing and debugging it |
 | Waveshare ESP32-S3-Touch-AMOLED-2.41 | RM690B0, FT6336 and screen power through the TCA9554 checked in the simulator | a real board |
 | Waveshare ESP32-S3-Touch-AMOLED-1.43 | Round CO5300 and FT3168 checked in the simulator | a real board |
-| Real boards | Waveshare's ESP32-S3-Touch-AMOLED-1.8, on Linux: `probe`, `dump` of the whole flash, `flash`, `monitor`, `reset` also into the boot loader, `fuses` (reading), `erase`; the old flash then went back without a difference. Codex found out why the board kept restarting, repaired the program and watched 121 readings come in. Codex, Claude and Antigravity also built four plant gadgets for this board, flashed them and read that their displays had started, and in Claude's that the touch and sound chips had, too. The soil sensor wasn't connected, and nobody has reported on touch and sound | `debug`, burning fuses, every other board |
+| Earlier hardware tests | Waveshare's ESP32-S3-Touch-AMOLED-1.8, on Linux: `probe`, `dump` of the whole flash, `flash`, `monitor`, `reset` also into the boot loader, `fuses` (reading), `erase`; the old flash then went back without a difference. Codex found out why the board kept restarting, repaired the program and watched 121 readings come in. Codex, Claude and Antigravity also built four plant gadgets for this board, flashed them and read that their displays had started, and in Claude's that the touch and sound chips had, too. The soil sensor wasn't connected, and nobody has reported on touch and sound | `debug`, burning fuses |
+
+### Physical boards and their limits
+
+With 1.1.13 on Linux we looked up four board cards, checked wiring plans with just the board and built a serial heartbeat sketch with Hardwire's PlatformIO adapter and the Arduino core. We ran it on the XIAO and C3. We picked the ports ourselves, used esptool to flash the boards and read USB serial output separately. This didn't test automatic detection, Hardwire's uploader or the serial monitor in the page.
+
+| Evidence | Board and card | What we saw |
+|---|---|---|
+| Physically verified | Seeed Studio XIAO ESP32-S3 (`xiao-esp32-s3`) | The sketch reported 8 MB of flash and 8 MB of PSRAM. The original program greeted us again after restore. |
+| Physically verified | ESP32-C3 development board (`esp32-c3-devkitm-1`) | The sketch reported 4 MB of flash. We enabled USB Serial/JTAG and CDC at boot. The original program again reported `LCD init failed: -4`. The card names a compatible build target, not a confirmed board model. |
+| Physically verified earlier | Waveshare ESP32-S3-Touch-AMOLED-1.8 (`waveshare-s3-amoled-1-8`) | See the earlier hardware tests above. We built but didn't flash the new sketch. The generic S3 profile needed project settings for 16 MB of flash, octal PSRAM and USB serial at boot. |
+| Separate hardware test | Hosyond ES3C35P | The installed display program completed 30 transfers and read the touch controller's dimensions. No visual check or tap. This was not a 1.1.13 build, upload or restore test. |
+| Virtual | Browser, QEMU and Renode runs above | They test programs, not physical wiring or USB devices. |
+| Experimental | AITRIP ESP32-WROOM-32 (`esp32-devkitc`) | The sketch built, but reading the original flash stopped early. We reset the board without writing to it. |
+
+On both heartbeat boards we saw at least six complete lines a second apart after reset. We checked the entire flash against a saved copy before writing, restored it, compared every byte and reset each board into its original program. We didn't exercise the radios or external peripherals.
 
 ### The tests
 
