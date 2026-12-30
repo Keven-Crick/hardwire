@@ -1066,6 +1066,20 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                 self.assertEqual(answer[0], status)
         self.assertEqual((answer[1]["Content-Type"], answer[1]["Content-Disposition"]), ("application/octet-stream", "attachment; filename*=UTF-8''page.png"))      # a name can lie, so it is only saved
 
+        sim_dir = self.project / "sim"
+        sim_dir.mkdir()
+        (sim_dir / "sen66.js").write_text("export default () => ({ write() {}, read() { return [0]; } });\n", encoding="utf-8")
+        (self.tmp / "outside.js").write_text("export default () => ({});\n", encoding="utf-8")
+        with contextlib.suppress(OSError):
+            (sim_dir / "escape.js").symlink_to(self.tmp / "outside.js")
+        sim_ok = ask("GET", "/api/wiring/sim?" + urllib.parse.urlencode({"session": id, "path": "sim/sen66.js"}))
+        self.assertEqual((sim_ok[0], sim_ok[1]["Content-Type"]), (200, "text/javascript; charset=utf-8"))
+        self.assertEqual(ask("GET", "/api/wiring/sim?" + urllib.parse.urlencode({"session": id, "path": "sim/sen66.js"}), Cookie=None)[0], 401)
+        self.assertEqual(ask("GET", "/api/wiring/sim?" + urllib.parse.urlencode({"session": id, "path": "sim/sen66.js"}), Origin="http://evil.example")[0], 403)
+        for bad_sim in ("../outside.js", "sim/../../outside.js", str(self.tmp / "outside.js"), "sim/escape.js", "a b.png", ""):
+            with self.subTest(bad_sim=bad_sim):
+                self.assertEqual(ask("GET", "/api/wiring/sim?" + urllib.parse.urlencode({"session": id, "path": bad_sim}))[0], 404)
+
     @unittest.skipIf(os.name == "nt", "needs links, which Windows may not allow")
     def test_a_list_stays_in_the_folder(self):
         """The file with the parts and its pictures go into the folder of the chat, and not through a link to somewhere else."""

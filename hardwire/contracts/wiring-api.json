@@ -15,13 +15,15 @@
           "remove": {"type": "array", "items": {"type": "string"}, "description": "ids of parts, which lose their wires too, or wires as mcu:GPIO8-oled:SDA. Done before add"},
           "title": {"type": "string", "minLength": 1, "maxLength": 120, "description": "what is being built"},
           "enclosure": {"type": "object", "description": "what to change about the case: {wall, room, space, screws, inserts, ring}, or a case of your own from .stl files: {base, lid, high, parts}. null sets one back to its default"},
-          "plan": {"type": "object", "description": "a whole new plan instead of the old one: {schema: \"hardwire-wiring/1\", title, parts, wires}"}
+          "plan": {"type": "object", "description": "a whole new plan instead of the old one: {schema: \"hardwire-wiring/1\", title, parts, wires, battery?}"},
+          "battery": {"type": ["object", "null"], "description": "optional battery for runtime estimates: {mah, efficiency?}. null removes it"}
         }
       },
-      "returns": "{path, wiring, problems}; after a change {path, parts, wires, problems}, where parts says what each part is wired to. Both include model_mm for STL parts: {part id: {min, max, size}}, each in X, Y, Z order; with about {types}"
+      "returns": "{path, wiring, problems}; after a change {path, parts, wires, problems}, where parts says what each part is wired to. Both include model_mm for STL parts: {part id: {min, max, size}}, each in X, Y, Z order, and power ({parts, total_avg_ma, battery?, estimated_hours?, estimated_days?, missing?, note}) when avg_ma/sleep_ma/duty or battery is set; with about {types}"
     }
   },
   "rest": {
-    "GET /api/wiring/file": {"does": "A 3D model that the plan of chat ?session= names for a part or for the case, or a file that this model needs: ?path= in the folder of the chat, ending in .glb, .gltf, .stl, .bin, .png, .jpg or .webp.", "returns": null}
+    "GET /api/wiring/file": {"does": "A 3D model that the plan of chat ?session= names for a part or for the case, or a file that this model needs: ?path= in the folder of the chat, ending in .glb, .gltf, .stl, .bin, .png, .jpg or .webp.", "returns": null},
+    "GET /api/wiring/sim": {"does": "A project-local JavaScript ES module (?path=, ending in .js or .mjs) that simulates a custom I2C part in the wiring plan of chat ?session=.", "returns": null}
   }
 }

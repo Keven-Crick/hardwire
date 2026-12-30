@@ -310,7 +310,15 @@ Boards with a screen of their own bring what is soldered to them: an ILI9342C, a
 FT6336, CST816S and CST820.
 
 Any other part can be in the wiring plan and in the 3D view, as a `module` with pins of its own. What its outputs give can be set by hand, in the page or by an
-agent. The virtual board doesn't imitate more of it: a module on a bus never answers, and `pins` lists it under `not_emulated`.
+agent. Without a simulator script, a module on a bus stays silent and `pins` lists it under `not_emulated`. For an I2C sensor that is not built in (such as a
+16-bit command + CRC-8 sensor like Sensirion's SEN66 at `0x6B`, or a 9-byte framed sensor like DFRobot's SEN0466 at `0x74`), add `address` and `"sim": "sim/my-sensor.js"`
+on the `module` (or `chip`) in `wiring.json`. The server serves the ES module from `GET /api/wiring/sim` strictly inside the project folder (blocking `..` and escaping
+symlinks), and the board's worker runs its `write(bytes)` and `read()` handlers on the virtual I2C bus and renders any exported `inputs` as sliders. (Life-safety note: a DIY
+carbon monoxide monitor using a sensor such as the SEN0466 does NOT replace a certified carbon monoxide alarm.)
+
+For battery-powered builds, any part in `wiring.json` can also carry optional `avg_ma`, `sleep_ma` and `duty` (0 to 1, default 1) alongside peak `ma`, and the plan can name
+`"battery": {"mah": 2000, "efficiency": 0.85}`. `wiring.py` keeps the peak `ma` supply-pin safety check unchanged and reports average current (`duty * avg_ma + (1 - duty) * sleep_ma`),
+`total_avg_ma`, `estimated_hours` and `estimated_days` in `power` (noting that real runtime also depends on temperature, regulator quiescent draw and discharge curve).
 
 Resistors, capacitors, LEDs, buttons, switches, knobs and analog sensors of a wiring plan are calculated as the circuit that they are, in `js/sim/analog-mna.js`: a
 knob gives less when something takes a current from it, a capacitor needs its time, and an LED is as bright as its current makes it. If an LED gets too much current,

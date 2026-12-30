@@ -41,7 +41,7 @@ export function partsOf(plan, id) {
     const { kind, pins: roles } = typeOf(part);
     const at = (role) => Object.keys(roles).find((pin) => roles[pin] === role);
     const [plus, minus] = [at('power'), at('ground')];
-    const feed = ['sensor', 'input'].includes(kind) && chip.has(pins[plus]) ? pins[plus] : undefined;
+    const feed = (['sensor', 'input'].includes(kind) || !!part.sim) && chip.has(pins[plus]) ? pins[plus] : undefined;
     const hasPower = !plus || pins[plus] === 'VCC' || !!feed;
     const hasGround = !minus || pins[minus] === 'GND';
     return { feed, dead: !hasPower || !hasGround };
@@ -54,10 +54,16 @@ export function partsOf(plan, id) {
     return Object.fromEntries(rolesOf(part).flatMap(([pin, role]) => (role === 'analog' ? [[pin, [0, high]]] : role === 'out' ? [[pin, high]] : [])));
   }
 
+  function i2cOf(part, pins) {
+    const find = (role) => rolesOf(part).find(([, r]) => r === role)?.[0];
+    const [sda, scl] = [find('i2c-sda'), find('i2c-scl')];
+    return sda && scl ? { SDA: pins[sda], SCL: pins[scl] } : undefined;
+  }
+
   function specOf(part) {
     if (specs.has(part.id)) return specs.get(part.id);
     const pins = Object.fromEntries(Object.keys(wired.get(part.id)).map((pin) => [pin, goesTo(part, pin)]));
-    const spec = { ...part, pins, ...powerOf(part, pins), ...(TYPES[part.type].own && { gives: givenBy(part) }) };
+    const spec = { ...part, pins, ...powerOf(part, pins), ...(part.sim ? { i2c: i2cOf(part, pins) } : TYPES[part.type].own && { gives: givenBy(part) }) };
     specs.set(part.id, spec);
     // NeoPixel parts in a row: each takes its share of the data and passes on the rest.
     const before = 'DIN' in pins && !pins.DIN && wired.get(part.id).DIN.find((end) => pinOf(end) === 'DOUT');
@@ -81,9 +87,10 @@ export function partsOf(plan, id) {
   // A loudspeaker belongs to its amplifier. Of what only the user knows, the outputs can be set, but it doesn't hear anything and is on no bus.
   const others = plan.parts.filter((part) => part !== board && !PASSIVE.includes(TYPES[part.type].kind) && !(TYPES[part.type].driver in PART_TYPES));
   const isOutput = ([, role]) => role === 'analog' || role === 'out';
-  const isWhole = (part) => part.type in PART_TYPES && (!TYPES[part.type].own || rolesOf(part).every((pin) => isOutput(pin) || SILENT.includes(pin[1])));
+  const isI2c = ([, role]) => role === 'i2c-sda' || role === 'i2c-scl';
+  const isWhole = (part) => part.type in PART_TYPES && (!TYPES[part.type].own || rolesOf(part).every((pin) => isOutput(pin) || (part.sim && isI2c(pin)) || SILENT.includes(pin[1])));
   return {
-    parts: [...others.filter((part) => part.type in PART_TYPES && (!TYPES[part.type].own || rolesOf(part).some(isOutput))).map(specOf), ...pulls, ...tied],
+    parts: [...others.filter((part) => part.type in PART_TYPES && (!TYPES[part.type].own || part.sim || rolesOf(part).some(isOutput))).map(specOf), ...pulls, ...tied],
     missing: others.filter((part) => !isWhole(part)).map((part) => `${nameOf(part)} (${part.id})`),
   };
 }

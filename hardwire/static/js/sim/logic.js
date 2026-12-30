@@ -38,9 +38,10 @@ export class Ring {
 // Resolved wiring.json ends, not pin labels painted on the board.
 export function probes(board, parts, decode) {
   const groups = { i2c: [], spi: [], uart: [], pwm: [] };
-  for (const { pins: p, dead } of parts) {
+  for (const { pins: p, i2c: customI2c, dead } of parts) {
     if (!p || dead) continue;
-    if (p.SDA && p.SCL) groups.i2c.push(p.SDA, p.SCL);
+    const sda = p.SDA ?? customI2c?.SDA, scl = p.SCL ?? customI2c?.SCL;
+    if (sda && scl) groups.i2c.push(sda, scl);
     if (p.SCK && p.MOSI) groups.spi.push(p.SCK, p.MOSI, p.CS, p.MISO);
     groups.uart.push(p.RX, p.TX);
     groups.pwm.push(p.PWM, p.A, p.BL, p.SIG);

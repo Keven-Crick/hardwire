@@ -31,10 +31,14 @@ class Part {
   constructor(spec, value, twins) {
     this.spec = spec;
     this.id = spec.id;
-    this.type = { ...PART_TYPES[spec.type], ...(spec.gives && { inputs: outputsOf(spec) }) };
+    this.type = spec.sim
+      ? { ...PART_TYPES[spec.type], about: `Simulated by ${spec.sim}`, inputs: {} }
+      : { ...PART_TYPES[spec.type], ...(spec.gives && { inputs: outputsOf(spec) }) };
     this.name = spec.name ?? (twins || this.type.kind === 'button' ? words(spec.id) : this.type.name);
     const { inputs, start = false } = this.type;
-    this.value = inputs ? Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, value?.[name] ?? input.start])) : typeof value === typeof start ? value : start;
+    this.value = spec.sim && value && typeof value === 'object'
+      ? { ...value }
+      : inputs ? Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, value?.[name] ?? input.start])) : typeof value === typeof start ? value : start;
     if (this.type.kind === 'screen') this.canvas = document.createElement('canvas');
   }
 
@@ -112,7 +116,7 @@ export class VirtualBoard {
     this.dismiss();
     this.worker = new Worker(new URL('./sim/worker.js', import.meta.url), { type: 'module' });
     if (['esp32', 'esp32-c3', 'esp32-s3'].includes(this.bench.model) && typeof document !== 'undefined') this.panel = wifiPanel(this);
-    const hear = { tick: (data) => this.ticked(data), picture: ({ part, look }) => this.show(part, look) && this.onchange(), fault: (data) => this.stopped(data), debug: (data) => this.answered(data), logic: (data) => this.answered(data), page: (data) => this.panel?.show(data) };
+    const hear = { tick: (data) => this.ticked(data), picture: ({ part, look }) => this.show(part, look) && this.onchange(), inputs: (data) => this.applyInputs(data), fault: (data) => this.stopped(data), debug: (data) => this.answered(data), logic: (data) => this.answered(data), page: (data) => this.panel?.show(data) };
     this.worker.onmessage = ({ data }) => data.life === this.life && hear[data.t](data);
     this.worker.onerror = (event) => this.stopped({ message: `The emulator could not start: ${event.message ?? 'its script did not load'}.` });
   }
@@ -184,7 +188,13 @@ export class VirtualBoard {
       this.connect(example ?? (this.fits ? this.wired : null));
       const world = Object.fromEntries([...this.parts.values()].filter((part) => ['button', 'input'].includes(part.type.kind)).map((part) => [part.id, part.value]));
       this.renew();
-      this.tell({ op: 'load', life: ++this.life, bench: this.id, parts: [...this.parts.values()].map((part) => part.spec), netlist: this.netlist, image, files, world, driven: this.driven });
+      const nextLife = ++this.life;
+      const specs = [...this.parts.values()].map(({ spec }) =>
+        spec.sim && this.session
+          ? { ...spec, simUrl: `/api/wiring/sim?session=${encodeURIComponent(this.session)}&path=${encodeURIComponent(spec.sim)}&v=${nextLife}` }
+          : spec,
+      );
+      this.tell({ op: 'load', life: nextLife, bench: this.id, parts: specs, netlist: this.netlist, image, files, world, driven: this.driven });
       this.settle();
     } finally {
       if (mine === this.loads) this.coming = null;
@@ -239,10 +249,11 @@ export class VirtualBoard {
   reset() {
     this.panel?.clear();
     const { fault } = this;
+    const hasCustom = [...this.parts.values()].some(({ spec }) => spec.sim);
     this.restart();
-    if (fault) {
+    if ((fault || hasCustom) && this.source) {
       this.onchange();
-      this.load(this.source).catch((error) => this.stopped(error)); // perhaps the boot ROM can be fetched by now
+      this.load(this.source).catch((error) => this.stopped(error)); // perhaps the boot ROM can be fetched, or a custom sim file changed
       return;
     }
     this.tell({ op: 'reset', life: ++this.life });
@@ -328,6 +339,17 @@ export class VirtualBoard {
     this.onpaint();
   }
 
+  applyInputs({ inputs }) {
+    for (const [id, declared] of Object.entries(inputs)) {
+      const part = this.parts.get(id);
+      if (!part) continue;
+      part.type = { ...part.type, inputs: declared };
+      const prev = part.value && typeof part.value === 'object' ? part.value : {};
+      part.value = Object.fromEntries(Object.entries(declared).map(([k, cfg]) => [k, prev[k] ?? cfg.start]));
+    }
+    this.onchange();
+  }
+
   stopped({ message }) {
     this.fault = message;
     this.running = false;
@@ -365,7 +387,7 @@ export class VirtualBoard {
   // unless it is.
   get inputs() {
     const all = [...this.parts.values()].filter((part) => part.type.kind === 'input');
-    return all.flatMap(({ id, type, spec }) => (type.inputs ? Object.entries(type.inputs).filter(([name]) => !spec.pins[name] === !spec.gives).map(([name, input]) => [`${id}.${name}`, input]) : [[id, type]]));
+    return all.flatMap(({ id, type, spec }) => (type.inputs ? Object.entries(type.inputs).filter(([name]) => spec.sim || !spec.pins[name] === !spec.gives).map(([name, input]) => [`${id}.${name}`, input]) : [[id, type]]));
   }
 
   // Puts a finger on the picture of a display, or moves it, at a share of its width and height. null lifts it.

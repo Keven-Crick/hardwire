@@ -7,6 +7,7 @@ import { twoWire } from './buses.js';
 import { glyph } from './font.js';
 import { Paper, PAPERS } from './epaper.js';
 import { numbers } from './glass.js';
+import { CustomI2c } from './i2c-chip.js';
 import { I2cSwitches } from './i2c-switches.js';
 import { Oled, OLEDS } from './oled.js';
 import { Panel, PANELS } from './panels.js';
@@ -532,8 +533,8 @@ const TYPES = {
 };
 
 // Makes a part and connects it. One without power stays dark, whatever the firmware sends. One with a feed has power while the chip holds that pin high.
-export function connect(board, spec) {
-  const part = new TYPES[spec.type](spec);
+export function connect(board, spec, customModule = null) {
+  const part = spec.sim ? new CustomI2c(spec, customModule) : new TYPES[spec.type](spec);
   if (board.circuit?.has(spec.id)) return Object.assign(part, board.circuit.controls(spec.id)); // there, its power is a voltage like any other
   part.dead = !!spec.dead;
   if (part.dead) return part;

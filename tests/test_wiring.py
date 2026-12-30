@@ -877,6 +877,160 @@ class Verb(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "case.glb is larger than 50 MB"):
             get("case.glb")
 
+    def test_power_budget_and_battery_life(self):
+        """Average/sleep current, duty cycle, and battery-life math stay backward-compatible and fail closed on invalid inputs."""
+        # Existing plans without avg_ma/sleep_ma/duty or battery produce no power block and keep peak ma checks intact.
+        plain = self.run_verb(plan=plan([PICO, OLED], I2C))
+        self.assertEqual(plain["problems"], [])
+        self.assertNotIn("power", plain)
+        self.assertNotIn("power", self.run_verb())
+
+        # Peak ma safety check remains independent of avg_ma (a 500 mA peak / 10 mA avg load still warns on Uno 5V).
+        spiky = {**SENSOR, "id": "pump", "ma": 500, "avg_ma": 10, "duty": 0.05}
+        spiky_ans = self.run_verb(plan=plan([UNO, spiky], ["mcu:5V pump:VCC", "mcu:GND pump:GND", "mcu:D3 pump:TRIG"]))
+        self.assertTrue(any("500 mA are needed" in p["message"] for p in spiky_ans["problems"]), spiky_ans["problems"])
+        self.assertEqual(spiky_ans["power"]["parts"]["pump"]["effective_ma"], 0.5)
+
+        # Real air-quality build: XIAO ESP32-S3 (duty-cycled) + SEN66 (90 mA avg) + SEN0466 (5 mA avg) on 2000 mAh battery.
+        mcu = {"id": "mcu", "type": "xiao-esp32-s3", "avg_ma": 45, "sleep_ma": 0.05, "duty": 0.1}
+        sen66 = {"id": "sen66", "type": "module", "name": "Sensirion SEN66", "address": "0x6B", "takes": [3.15, 3.45],
+                 "ma": 110, "avg_ma": 90, "pullups": ["SDA", "SCL"], "pins": ["VDD power", "GND ground", "SDA i2c-sda", "SCL i2c-scl"]}
+        sen0466 = {"id": "sen0466", "type": "module", "name": "DFRobot SEN0466", "address": "0x74", "takes": [3.3, 5.5],
+                   "ma": 5, "avg_ma": 5, "pullups": ["SDA", "SCL"], "pins": ["VCC power", "GND ground", "SDA i2c-sda", "SCL i2c-scl"]}
+        wires = ["mcu:3V3 bb:tp", "mcu:GND bb:tn", "bb:tp sen66:VDD", "bb:tn sen66:GND", "bb:tp sen0466:VCC", "bb:tn sen0466:GND",
+                 "mcu:D4 bb:1t", "bb:1t sen66:SDA", "bb:1t sen0466:SDA", "mcu:D5 bb:2t", "bb:2t sen66:SCL", "bb:2t sen0466:SCL"]
+        aq_plan = {**plan([BREAD, mcu, sen66, sen0466], wires), "battery": {"mah": 2000}}
+        res = self.run_verb(plan=aq_plan)
+        self.assertEqual(res["problems"], [])
+        pwr = res["power"]
+        self.assertEqual(pwr["parts"]["mcu"]["effective_ma"], 4.545)
+        self.assertEqual(pwr["parts"]["sen66"]["effective_ma"], 90.0)
+        self.assertEqual(pwr["parts"]["sen0466"]["effective_ma"], 5.0)
+        self.assertEqual(pwr["total_avg_ma"], 99.545)
+        self.assertEqual(pwr["battery"], {"mah": 2000.0, "efficiency": 0.85, "usable_mah": 1700.0})
+        self.assertEqual(pwr["estimated_hours"], 17.08)
+        self.assertEqual(pwr["estimated_days"], 0.71)
+        self.assertNotIn("missing", pwr)
+        for word in ("temperature", "regulator", "discharge"):
+            self.assertIn(word, pwr["note"].lower())
+
+        # Duty-cycling SEN66 (10% active, 0.1 mA sleep) + custom efficiency 0.9 via battery verb arg.
+        res2 = self.run_verb(add={"parts": [{**sen66, "sleep_ma": 0.1, "duty": 0.1}]}, battery={"mah": 2000, "efficiency": 0.9})
+        pwr2 = res2["power"]
+        self.assertEqual(pwr2["parts"]["sen66"]["effective_ma"], 9.09)
+        self.assertEqual(pwr2["total_avg_ma"], 18.635)
+        self.assertEqual(pwr2["estimated_hours"], 96.59)
+        self.assertEqual(pwr2["estimated_days"], 4.02)
+
+        # Removing battery keeps avg_ma summary without runtime fields; zero total draw never divides by zero.
+        no_bat = self.run_verb(battery=None)
+        self.assertNotIn("battery", no_bat["power"])
+        self.assertNotIn("estimated_hours", no_bat["power"])
+        zero_draw = self.run_verb(plan={**plan([{"id": "mcu", "type": "pico", "avg_ma": 0}], []), "battery": {"mah": 1000}})
+        self.assertEqual(zero_draw["power"]["total_avg_ma"], 0.0)
+        self.assertIsNone(zero_draw["power"]["estimated_hours"])
+        self.assertIsNone(zero_draw["power"]["estimated_days"])
+
+        # Missing avg_ma/ma on a board is disclosed honestly while built-in peak ma fallback is tagged.
+        partial = self.run_verb(plan={**plan([PICO, AIR], [w.replace("oled", "air").replace("VCC", "VIN") for w in I2C]), "battery": {"mah": 1000}})
+        self.assertEqual(partial["power"]["missing"], ["mcu"])
+        self.assertEqual(partial["power"]["parts"]["air"]["source"], "peak_ma")
+        self.assertIn("mcu", partial["power"]["note"])
+
+        # Fail-closed rejections: negative currents, duty out of [0, 1], mah <= 0, efficiency out of (0, 1], NaN/Inf.
+        before = self.file.read_bytes()
+        bad_cases = [
+            (dict(plan=plan([{**mcu, "avg_ma": -1}], [])), "parts.0.avg_ma"),
+            (dict(plan=plan([{**mcu, "sleep_ma": -0.1}], [])), "parts.0.sleep_ma"),
+            (dict(plan=plan([{**mcu, "duty": -0.01}], [])), "parts.0.duty"),
+            (dict(plan=plan([{**mcu, "duty": 1.01}], [])), "parts.0.duty"),
+            (dict(plan=plan([{**mcu, "avg_ma": float("nan")}], [])), "parts.0.avg_ma"),
+            (dict(plan=plan([{**mcu, "avg_ma": float("inf")}], [])), "parts.0.avg_ma"),
+            (dict(plan={**plan([mcu], []), "battery": {"mah": 0}}), "battery.mah"),
+            (dict(plan={**plan([mcu], []), "battery": {"mah": -500}}), "battery.mah"),
+            (dict(plan={**plan([mcu], []), "battery": {"mah": 2000, "efficiency": 0}}), "battery.efficiency"),
+            (dict(plan={**plan([mcu], []), "battery": {"mah": 2000, "efficiency": -0.5}}), "battery.efficiency"),
+            (dict(plan={**plan([mcu], []), "battery": {"mah": 2000, "efficiency": 1.2}}), "battery.efficiency"),
+        ]
+        for args, field in bad_cases:
+            with self.subTest(field=field, args=args), self.assertRaises(Refused) as caught:
+                self.run_verb(**args)
+            self.assertIn(field, [p["field"] for p in caught.exception.error["problems"]])
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_custom_i2c_sim_and_path_containment(self):
+        """Project-local custom I2C sim files are validated in wiring.py and served strictly inside the project folder."""
+        sim_dir = self.folder / "sim"
+        sim_dir.mkdir()
+        (sim_dir / "sen66.js").write_text("export default () => ({ write() {}, read() { return [0]; } });\n", encoding="utf-8")
+        (sim_dir / "sen0466.mjs").write_text("export default () => ({ write() {}, read() { return [0]; } });\n", encoding="utf-8")
+        (sim_dir / "notes.txt").write_text("not js", encoding="utf-8")
+        (sim_dir / "dir.js").mkdir()
+        (self.folder.parent / "outside.js").write_text("export default () => ({});\n", encoding="utf-8")
+        with contextlib.suppress(OSError):
+            (sim_dir / "escape.js").symlink_to(self.folder.parent / "outside.js")
+            (sim_dir / "loop.js").symlink_to("loop.js")
+            (self.folder / "escape_dir").symlink_to(self.folder.parent)
+
+        sen66 = {"id": "sen66", "type": "module", "name": "Sensirion SEN66", "address": "0x6B", "sim": "sim/sen66.js",
+                 "takes": [3.15, 3.45], "ma": 110, "pullups": ["SDA", "SCL"], "pins": ["VDD power", "GND ground", "SDA i2c-sda", "SCL i2c-scl"]}
+        ok = self.run_verb(plan=plan([PICO, sen66], ["mcu:3V3 sen66:VDD", "mcu:GND sen66:GND", "mcu:GP4 sen66:SDA", "mcu:GP5 sen66:SCL"]))
+        self.assertEqual(ok["problems"], [])
+
+        # Case-insensitive duplicate I2C address detection catches 0x6b vs 0x6B.
+        dup = {**sen66, "id": "dup", "address": "0x6b"}
+        dup_plan = plan([BREAD, PICO, sen66, dup],
+                        ["mcu:3V3 bb:tp", "mcu:GND bb:tn", "bb:tp sen66:VDD", "bb:tn sen66:GND", "bb:tp dup:VDD", "bb:tn dup:GND",
+                         "mcu:GP4 bb:1t", "bb:1t sen66:SDA", "bb:1t dup:SDA", "mcu:GP5 bb:2t", "bb:2t sen66:SCL", "bb:2t dup:SCL"])
+        done, errs = wiring.complete(dup_plan, self.folder)
+        self.assertEqual(errs, [])
+        self.assertTrue(any("I2C address" in p["message"] for p in wiring.check(done)))
+
+        # Fail-closed validation in complete(): missing address, missing I2C pins, wrong part type, traversal & escaping symlinks.
+        bad_parts = [
+            ({k: v for k, v in sen66.items() if k != "address"}, "parts.1.address"),
+            ({**sen66, "pins": ["VDD power", "GND ground", "OUT out"]}, "parts.1.pins"),
+            ({**AIR, "sim": "sim/sen66.js"}, "parts.1.sim"),
+            ({**sen66, "sim": "../outside.js"}, "parts.1.sim"),
+            ({**sen66, "sim": "sim/../../outside.js"}, "parts.1.sim"),
+            ({**sen66, "sim": "/etc/passwd.js"}, "parts.1.sim"),
+            ({**sen66, "sim": "C:sen66.js"}, "parts.1.sim"),
+            ({**sen66, "sim": "\\\\host\\share\\sen66.js"}, "parts.1.sim"),
+            ({**sen66, "sim": "sim/notes.txt"}, "parts.1.sim"),
+        ]
+        if (sim_dir / "escape.js").is_symlink():
+            bad_parts += [
+                ({**sen66, "sim": "sim/escape.js"}, "parts.1.sim"),
+                ({**sen66, "sim": "sim/loop.js"}, "parts.1.sim"),
+                ({**sen66, "sim": "escape_dir/outside.js"}, "parts.1.sim"),
+            ]
+        for bad_part, field in bad_parts:
+            with self.subTest(field=field, sim=bad_part.get("sim")):
+                _, found = wiring.complete(plan([PICO, bad_part], []), self.folder)
+                self.assertIn(field, [p["field"] for p in found], found)
+
+        # GET /api/wiring/sim serves valid project-local .js/.mjs and refuses traversal, symlinks, non-JS, dirs, and >1 MB files.
+        app = types.SimpleNamespace(chat=lambda id: types.SimpleNamespace(row={"cwd": str(self.folder)}))
+        get_sim = lambda path: wiring.sim_file(types.SimpleNamespace(app=app, query={"session": "s1", "path": path}))
+        served_js = get_sim("sim/sen66.js")
+        self.assertEqual(served_js.type, "text/javascript; charset=utf-8")
+        self.assertIn(b"export default", served_js.source.read_bytes())
+        self.assertEqual(get_sim("sim/sen0466.mjs").type, "text/javascript; charset=utf-8")
+
+        for bad_path in ("", "sim/notes.txt", "sim/dir.js", "sim/missing.js", "../outside.js", "sim/../../outside.js",
+                         str(self.folder.parent / "outside.js"), "sim/escape.js", "sim/loop.js", "escape_dir/outside.js",
+                         "sim/a\0.js", "a" * 300 + ".js", "C:sen66.js", "\\\\host\\share\\sen66.js"):
+            with self.subTest(path=bad_path), self.assertRaises(Refused) as caught:
+                get_sim(bad_path)
+            self.assertEqual(caught.exception.status, 404)
+
+        huge = sim_dir / "huge.js"
+        with huge.open("wb") as f:
+            f.truncate(wiring.LARGEST_SIM + 1)
+        with self.assertRaisesRegex(Refused, "larger than 1 MB") as caught:
+            get_sim("sim/huge.js")
+        self.assertEqual(caught.exception.status, 413)
+
 
 if __name__ == "__main__":
     unittest.main()

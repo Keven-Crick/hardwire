@@ -43,7 +43,7 @@ export class BenchView {
     if (!this.seen || !this.board.running) this.ears.keep([]); // nobody would notice that the microphone of this computer is still on
     const parts = [...this.board.parts.values()].filter((part) => part.type.kind !== 'chip' && (!part.spec.quiet || part.frame));
     const notes = this.notes();
-    const wanted = [this.board, ...parts, ...notes];
+    const wanted = [this.board, ...parts, ...parts.map((part) => part.type.inputs), ...notes];
     if (wanted.length !== this.shown.length || wanted.some((item, i) => item !== this.shown[i])) {
       this.shown = wanted;
       this.build(parts, notes);
@@ -248,7 +248,7 @@ function range(id, { name, min, max, step, unit }, label, board) {
     set: (now) => {
       input.value = now;
       input.style.setProperty('--at', `${((now - min) / (max - min)) * 100}%`);
-      value.textContent = unit ? `${now.toFixed(digits)} ${unit}` : now ? 'High' : 'Low';
+      value.textContent = unit ? `${now.toFixed(digits)} ${unit}` : min === 0 && max === 1 && step === 1 ? (now ? 'High' : 'Low') : now.toFixed(digits);
     },
   };
 }

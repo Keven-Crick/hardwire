@@ -31,6 +31,14 @@
           "description": "where each part lies in your case, such as {\"mcu\": [0, 0, 3.6]}: x, y and z of the middle of its underside, as in base, where x goes right, y away from you and z up. Its far edge is the one with y 0 in its mm. A fourth number turns it clockwise: 90, 180 or 270. Only these parts are shown"
         }
       }
+    },
+    "battery": {
+      "type": "object", "additionalProperties": false, "required": ["mah"],
+      "description": "Optional battery for runtime estimates: capacity in mAh and usable share (efficiency, default 0.85). Real battery life also depends on temperature, regulator quiescent draw and battery discharge curve.",
+      "properties": {
+        "mah": {"type": "number", "minimum": 0, "maximum": 1000000, "description": "battery capacity in mAh, greater than 0"},
+        "efficiency": {"type": "number", "minimum": 0, "maximum": 1, "description": "usable share of rated capacity, greater than 0 and at most 1. Default 0.85"}
+      }
     }
   },
   "$defs": {
@@ -62,7 +70,11 @@
 
         "size": {"type": "string", "maxLength": 20, "description": "such as 128x64"},
         "color": {"type": "string", "maxLength": 20},
-        "address": {"type": "string", "pattern": "^0x[0-9A-F]{2}$", "description": "I2C address"},
+        "address": {"type": "string", "pattern": "^0x[0-9A-Fa-f]{2}$", "description": "I2C address"},
+        "sim": {"type": "string", "maxLength": 200, "pattern": "\\.m?js$", "description": "module and chip only: a JavaScript ES module in the project folder that simulates this I2C part on a virtual board, such as sim/sen66.js"},
+        "avg_ma": {"type": "number", "minimum": 0, "maximum": 50000, "description": "average active current in mA, for battery-life estimates"},
+        "sleep_ma": {"type": "number", "minimum": 0, "maximum": 50000, "description": "sleep or standby current in mA, used with duty"},
+        "duty": {"type": "number", "minimum": 0, "maximum": 1, "description": "fraction of time active, from 0 to 1. Default 1"},
         "count": {"type": "integer", "minimum": 1, "maximum": 1024, "description": "number of pixels"},
         "value": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?[a-zA-Z]{0,2}$", "description": "of a resistor or capacitor: 220, 4.7k, 100uF"},
         "common": {"enum": ["cathode", "anode"], "description": "what the LEDs in it share"},

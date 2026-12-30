@@ -165,6 +165,9 @@ a Mac with Apple silicon, the compiler for the Uno, Nano and Mega also needs App
 - **Have a model of your part?** Drop a binary or ASCII STL in the project folder and add `"model": "part.stl"` to the part in `wiring.json`. Use millimetres with Z up.
   The 3D view shows it at actual size and Enclosure leaves room for it. Try open CAD from Adafruit (MIT), M5Stack (MIT), Waveshare (Apache-2.0) or community STEP/STL
   libraries. Check the licence of the file you choose and verify critical dimensions with calipers before printing.
+- **Simulating an I2C sensor that isn't built in, or sizing a battery?** Add `address` and `"sim": "sim/my-sensor.js"` on a `module` in `wiring.json` to run a
+  project-local ES module (multi-byte commands, CRC/framed replies and live sliders) on any virtual board; add optional `avg_ma`, `sleep_ma`, `duty` and top-level
+  `"battery": {"mah": 2000}` for average current and estimated battery runtime. (A DIY carbon monoxide sensor does NOT replace a certified carbon monoxide alarm.)
 
 `hardwire --check` shows what is there and how to get what is missing.
 

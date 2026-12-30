@@ -25,7 +25,7 @@ TYPES = json.loads((HERE / "static" / "parts.json").read_text(encoding="utf-8"))
 TYPES = {name: {**TYPES[t["like"]], **t} if "like" in t else t for name, t in TYPES.items()}
 
 FILE = "wiring.json"
-EVERY = {"id", "type", "name", "note", "item", "on", "at", "turn", "model"}  # fields that any part can have
+EVERY = {"id", "type", "name", "note", "item", "on", "at", "turn", "model", "avg_ma", "sleep_ma", "duty"}  # fields that any part can have
 OWN = {"pins", "takes", "gives", "ma", "logic", "max", "pullups", "mm"}     # what a module or board brings along itself
 LOCK = threading.Lock()                                                    # several agents can change the plan of one folder
 OPEN = threading.Lock()                                                    # Windows can't replace a file while somebody has it open
@@ -37,6 +37,10 @@ COLUMN = "abcde  fghij"                                                    # one
 MODELS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "model/stl", ".bin": "application/octet-stream",
           ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 LARGEST_MODEL = 50_000_000                          # bytes
+SIMS = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8"}
+LARGEST_SIM = 1_000_000                             # bytes
+BATTERY_EFFICIENCY = 0.85
+BATTERY_NOTE = "Rough estimate only; real battery life depends on temperature, regulator quiescent draw, and battery discharge curve."
 
 
 def problem(field, message, level="error", accepted=None):
@@ -61,6 +65,29 @@ def local_model(folder, wanted):
         if path.is_relative_to(folder) and path.suffix.lower() in MODELS and path.is_file():
             return path
     except (OSError, RuntimeError, ValueError):     # too long for a name, a link to itself, a NUL in it
+        pass
+    return None
+
+
+def sim_escapes(folder, wanted):
+    """Does a relative simulator path resolve outside the project folder (for example through a symlink)?"""
+    try:
+        base = pathlib.Path(folder).resolve()
+        return not (base / wanted).resolve().is_relative_to(base)
+    except (OSError, RuntimeError, ValueError):
+        return True
+
+
+def local_sim(folder, wanted):
+    """A project-local custom I2C simulator ES module, strictly contained inside folder."""
+    if not wanted or outside(wanted):
+        return None
+    try:
+        base = pathlib.Path(folder).resolve()
+        path = (base / wanted).resolve()
+        if path.is_relative_to(base) and path.suffix.lower() in SIMS and path.is_file():
+            return path
+    except (OSError, RuntimeError, ValueError):
         pass
     return None
 
@@ -290,6 +317,14 @@ def complete(data, folder=None):
                         found.append(problem(field + "pins.%d" % k, "%s can't be %s and %s. Pins with the same name are one pin inside the part" % (pin, roles[split(pin)[0]], role)))
                 found += [problem(field + "gives", "must say how many volts %s gives, because it is a supply" % pin) for pin, role in roles.items() if role == "supply" and pin not in gives]
                 row = {**row, "gives": gives} if gives else row
+                if "sim" in row:
+                    sim = row["sim"]
+                    if outside(sim) or (folder is not None and sim_escapes(folder, sim)):
+                        found.append(problem(field + "sim", "must be a file in the project folder"))
+                    if not row.get("address"):
+                        found.append(problem(field + "address", "is needed for a simulated I2C part, such as 0x6B"))
+                    if not {"i2c-sda", "i2c-scl"} <= set(roles.values()):
+                        found.append(problem(field + "pins", "a simulated I2C part needs i2c-sda and i2c-scl pins"))
             name = row.get("model", "")
             if outside(name):
                 found.append(problem(field + "model", "must be a file in the project folder"))
@@ -317,6 +352,13 @@ def complete(data, folder=None):
         found.append(problem("enclosure", "a case of your own needs base, its .stl file, and parts, which says where the board lies in it, such as {\"mcu\": [0, 0, 3.6]}"))
     found += [problem("enclosure." + key, "must be a file in the project folder") for key in ("base", "lid") if outside(case.get(key, ""))]
     found += [problem("enclosure.parts." + id, "there is no part called %s" % id, accepted=list(parts)) for id in case.get("parts", {}) if id not in parts and id not in broken]
+
+    bat = data.get("battery")
+    if bat is not None:
+        if bat["mah"] <= 0:
+            found.append(problem("battery.mah", "must be greater than 0"))
+        if "efficiency" in bat and bat["efficiency"] <= 0:
+            found.append(problem("battery.efficiency", "must be greater than 0"))
 
     taken = {}
     for part in sorted(parts.values(), key=lambda p: -math.prod(p.size or ())):     # the largest first, because it needs the most room
@@ -738,9 +780,10 @@ def buses(c):
         seen = {}
         for n in sda:
             address = c.parts[n[0]].row.get("address")
-            if address and seen.setdefault(address, n[0]) != n[0]:
-                yield problem(c.parts[n[0]].field, "%s and %s both have the I2C address %s, so neither can be reached. Change one of them" % (seen[address], n[0], address),
-                              accepted=[a for a in c.parts[n[0]].type.get("settings", {}).get("address", ()) if a not in seen] or None)
+            key = address.lower() if address else None
+            if key and seen.setdefault(key, n[0]) != n[0]:
+                yield problem(c.parts[n[0]].field, "%s and %s both have the I2C address %s, so neither can be reached. Change one of them" % (seen[key], n[0], address),
+                              accepted=[a for a in c.parts[n[0]].type.get("settings", {}).get("address", ()) if a.lower() not in seen] or None)
     told = set()
     for part in c.parts.values():
         for bus, keys in BUSES.items():
@@ -873,6 +916,57 @@ def check(plan):
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 
+def power(plan):
+    """Average power budget and optional battery-life estimate for a complete plan, or None if not requested."""
+    if "battery" not in plan and not any(row.keys() & {"avg_ma", "sleep_ma", "duty"} for row in plan["parts"]):
+        return None
+    breakdown, missing, raw_total = {}, [], 0.0
+    for i, row in enumerate(plan["parts"]):
+        part = Part(row, i)
+        peak = part.type["ma_each"] * pixels(row) if "ma_each" in part.type else part.type.get("ma")
+        has_avg, has_sleep = "avg_ma" in row, "sleep_ma" in row
+        if has_avg or has_sleep:
+            duty = float(row.get("duty", 1.0))
+            sleep = float(row.get("sleep_ma", 0.0))
+            if has_avg:
+                active, source = float(row["avg_ma"]), None
+            elif duty == 0.0:
+                active, source = 0.0, None
+            elif peak is not None:
+                active, source = float(peak), "peak_ma"
+            else:
+                missing.append(part.id)
+                continue
+            effective = duty * active + (1.0 - duty) * sleep
+            raw_total += effective
+            breakdown[part.id] = {"avg_ma": round(active, 4), "sleep_ma": round(sleep, 4), "duty": round(duty, 4),
+                                  "effective_ma": round(effective, 4), **({"source": source} if source else {})}
+        elif peak is not None:
+            duty = float(row.get("duty", 1.0))
+            active = float(peak)
+            effective = duty * active
+            raw_total += effective
+            breakdown[part.id] = {"avg_ma": round(active, 4), "sleep_ma": 0.0, "duty": round(duty, 4),
+                                  "effective_ma": round(effective, 4), "source": "peak_ma"}
+        elif part.kind == "board" or (part.kind not in ("breadboard", "small", "power") and "power" in part.roles.values()):
+            missing.append(part.id)
+    out = {"parts": breakdown, "total_avg_ma": round(raw_total, 4)}
+    if "battery" in plan:
+        mah = float(plan["battery"]["mah"])
+        efficiency = float(plan["battery"].get("efficiency", BATTERY_EFFICIENCY))
+        usable = mah * efficiency
+        out["battery"] = {"mah": mah, "efficiency": efficiency, "usable_mah": round(usable, 4)}
+        out["estimated_hours"] = round(usable / raw_total, 2) if raw_total > 0 else None
+        out["estimated_days"] = round(usable / raw_total / 24.0, 2) if raw_total > 0 else None
+    if missing:
+        out["missing"] = missing
+    note = BATTERY_NOTE
+    if missing:
+        note += " Not included (no avg_ma or ma): %s." % listed(missing)
+    out["note"] = note
+    return out
+
+
 # ---- For the rest of Hardwire --------------------------------------------------------------
 
 def load(path):
@@ -959,8 +1053,10 @@ def explain(kinds):
         return {"types": types, **({"unknown": other} if unknown else {})}
     defs = SCHEMA["$defs"]
     case = SCHEMA["properties"]["enclosure"]
+    bat = SCHEMA["properties"]["battery"]
     return {"types": {kind: t["name"] for kind, t in TYPES.items()}, "part": fields(EVERY), "wire": "%s from and to: %s" % (defs["wire"]["description"], defs["end"]["description"]),
-            "enclosure": {"about": case["description"], **{k: v["description"] for k, v in case["properties"].items()}}}
+            "enclosure": {"about": case["description"], **{k: v["description"] for k, v in case["properties"].items()}},
+            "battery": {"about": bat["description"], **{k: v["description"] for k, v in bat["properties"].items()}}}
 
 
 def fields(names):
@@ -972,7 +1068,7 @@ def card(kind):
     out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "holes", "settings", "takes", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if k in t}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
-        return {**out, **fields(OWN), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}
+        return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}
     if "columns" in t:
         out["pins"] = "%d columns: 1t is the upper half of column 1, 1b the lower one. bb:1t is any free hole there, bb:1t.a the first" % t["columns"]
         out["pins"] += ". tp and tn are the upper rails, bp and bn the lower ones" * ("rails" in t)
@@ -1033,6 +1129,13 @@ def save(path, args):
     if "enclosure" in args:
         case = {k: v for k, v in {**data.get("enclosure", {}), **args["enclosure"]}.items() if v is not None}
         data = {**{k: v for k, v in data.items() if k != "enclosure"}, **({"enclosure": case} if case else {})}
+    if "battery" in args:
+        bat = args["battery"]
+        if bat is None:
+            data = {k: v for k, v in data.items() if k != "battery"}
+        else:
+            merged = {k: v for k, v in {**data.get("battery", {}), **bat}.items() if v is not None}
+            data = {**{k: v for k, v in data.items() if k != "battery"}, **({"battery": merged} if merged else {})}
     plan, found = complete(data, pathlib.Path(path).parent)
     if plan is None:
         for p in found:                             # name the fields as the caller sent them
@@ -1053,7 +1156,7 @@ def wiring(call):
     if not call.folder:
         raise Refused("no_folder", "The wiring plan is a file in a project folder. Open a chat first.")
     path = pathlib.Path(call.folder) / FILE
-    if not call.args.keys() & {"plan", "add", "remove", "title", "enclosure"}:
+    if not call.args.keys() & {"plan", "add", "remove", "title", "enclosure", "battery"}:
         data, plan, found = look(path)
         result = {"wiring": json.loads(text(plan)) if plan else data, "problems": found}
     else:
@@ -1061,7 +1164,8 @@ def wiring(call):
             plan = save(path, call.args)
         result = {"parts": parts(plan), "wires": len(plan["wires"]), "problems": check(plan)}
     boxes = {p["id"]: p["model_mm"] for p in plan["parts"] if "model_mm" in p} if plan else {}
-    return {"path": str(path), **result, **({"model_mm": boxes} if boxes else {})}
+    budget = power(plan) if plan else None
+    return {"path": str(path), **result, **({"model_mm": boxes} if boxes else {}), **({"power": budget} if budget else {})}
 
 
 def model(request):
@@ -1079,5 +1183,20 @@ def model(request):
     return File(path, MODELS[path.suffix.lower()])
 
 
+def sim_file(request):
+    """A project-local JavaScript ES module that simulates a custom I2C part on a virtual board."""
+    wanted = request.query.get("path", "")
+    path = local_sim(request.app.chat(request.query.get("session", "")).row["cwd"], wanted)
+    try:
+        size = path.stat().st_size if path else None
+    except OSError:
+        size = None
+    if size is None:
+        raise Refused("not_found", "There is no simulator file %s in the folder of this chat." % wanted[:200], 404)
+    if size > LARGEST_SIM:
+        raise Refused("too_large", "%s is larger than %d MB." % (wanted, LARGEST_SIM / 1e6), 413)
+    return File(path, SIMS[path.suffix.lower()])
+
+
 VERBS = {"wiring": wiring}
-ROUTES = {"GET /api/wiring/file": model}
+ROUTES = {"GET /api/wiring/file": model, "GET /api/wiring/sim": sim_file}

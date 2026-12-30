@@ -22,6 +22,7 @@ let Chip = null; // the engine of this board
 let source = null; // what was loaded, so reset can start it again
 let board = null;
 let parts = new Map(); // id -> part
+let simModules = new Map(); // id -> loaded ES module for project-local custom I2C parts
 let sent = new Map(); // id -> when its last picture was sent
 let running = false;
 let scheduled = false;
@@ -45,7 +46,9 @@ function start(image) {
   const chip = new Chip(bench, image, source.files);
   if (source.netlist?.parts.length) chip.circuit = new LiveCircuit(source.netlist, chip);
   const before = parts;
-  parts = new Map(source.parts.map((spec) => [spec.id, connect(chip, spec)]));
+  parts = new Map(source.parts.map((spec) => [spec.id, connect(chip, spec, simModules.get(spec.id))]));
+  const customInputs = Object.fromEntries([...parts].filter(([, part]) => part.inputs && Object.keys(part.inputs).length).map(([id, part]) => [id, part.inputs]));
+  if (Object.keys(customInputs).length) postMessage({ t: 'inputs', life, inputs: customInputs });
   for (const [id, part] of parts) part.keep?.(before.get(id));
   sent = new Map();
   for (const [id, part] of parts) if (part.onpicture) part.onpicture = () => picture(id, part, chip.nanos);
@@ -199,6 +202,16 @@ const ops = {
     if (files.wasm) files.wasm = new WebAssembly.Module(files.wasm); // once, not at every reset
     if (files.registers) files.registers = JSON.parse(new TextDecoder().decode(files.registers));
     Chip = await ENGINES[BENCHES[data.bench].kind]();
+    simModules = new Map();
+    for (const spec of data.parts) {
+      if (!spec.sim) continue;
+      if (!spec.simUrl) throw new Error(`Custom I2C sim ${spec.sim} (${spec.id}) has no session URL.`);
+      try {
+        simModules.set(spec.id, await import(spec.simUrl));
+      } catch (error) {
+        throw new Error(`Custom I2C sim ${spec.sim} (${spec.id}) could not load: ${error.message}`);
+      }
+    }
     source = data;
     start(data.image);
   },

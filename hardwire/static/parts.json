@@ -1291,8 +1291,8 @@
     "breadboard-mini": {"kind": "breadboard", "name": "Mini breadboard", "called": "^(?=.*(?:mini|170|tiny))(?!.*(?:power|jumper|wire)).*\\bbread ?boards?\\b", "mm": [46.5, 35], "columns": 17, "hole": [2.93, 3.53]},
     "breadboard": {"kind": "breadboard", "name": "Breadboard", "called": "^(?!.*(?:mini|170|tiny|power|supply|jumper|wire|830|full)).*(?:\\bbread ?boards?\\b)", "mm": [82.6, 54.6], "columns": 30, "hole": [4.47, 13.33], "rails": [3.2, 5.74, 48.86, 51.4]},
 
-    "module": {"kind": "module", "name": "Module", "own": true, "settings": {"address": {}}},
-    "chip": {"kind": "module", "name": "Chip", "own": true, "dip": true, "settings": {"address": {}}},
+    "module": {"kind": "module", "name": "Module", "own": true, "settings": {"address": {}, "sim": {}}},
+    "chip": {"kind": "module", "name": "Chip", "own": true, "dip": true, "settings": {"address": {}, "sim": {}}},
     "board": {"kind": "board", "usb_at": [["c", null, -1.2, "far"]], "name": "Board", "own": true}
   }
 }

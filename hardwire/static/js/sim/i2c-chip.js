@@ -27,3 +27,130 @@ export class I2cChip {
     this.values[register] = byte;
   }
 }
+
+// Sanitizes optional interactive slider descriptors declared by a project-local I2C module.
+export function cleanInputs(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  const out = {};
+  for (const [key, cfg] of Object.entries(raw)) {
+    if (!cfg || typeof cfg !== 'object') continue;
+    const min = Number(cfg.min ?? 0);
+    const max = Number(cfg.max ?? 100);
+    const step = Number(cfg.step ?? 1);
+    if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min || !Number.isFinite(step) || step <= 0) continue;
+    const startRaw = Number(cfg.start ?? min);
+    const start = Number.isFinite(startRaw) ? Math.min(max, Math.max(min, startRaw)) : min;
+    out[key] = { name: String(cfg.name ?? key), min, max, step, start, unit: String(cfg.unit ?? '') };
+  }
+  return out;
+}
+
+// A project-local custom I2C device loaded from an ES module in the active project folder.
+// Supports arbitrary multi-byte write transactions (flushed at STOP or repeated START) and stateful reads
+// returning either a full byte array / Uint8Array for the transaction or one byte per clock.
+export class CustomI2c {
+  constructor(spec, mod) {
+    this.spec = spec;
+    this.address = this.itsAddress = Number(spec.address);
+    this.mod = mod;
+    this.values = {};
+    this.inputs = {};
+    this.writing = false;
+    this.tx = [];
+    this.rx = null;
+    this.rxPos = 0;
+    this.reply = null;
+  }
+
+  attach(board, pins) {
+    this.board = board;
+    this.pins = pins;
+    const i2c = this.spec.i2c ?? { SDA: pins.SDA, SCL: pins.SCL };
+    if (i2c.SDA) board.pull(i2c.SDA, true);
+    if (i2c.SCL) board.pull(i2c.SCL, true);
+    const factory = typeof this.mod === 'function' ? this.mod : this.mod?.default ?? this.mod?.create ?? this.mod;
+    const staticInputs = cleanInputs(this.mod?.inputs);
+    for (const [k, cfg] of Object.entries(staticInputs)) this.values[k] = cfg.start;
+    const ctx = {
+      id: this.spec.id,
+      address: this.itsAddress,
+      values: this.values,
+      now: () => board.nanos,
+      later: (ms, fn) => board.later(ms * 1e6, fn),
+      drive: (pin, level) => pins[pin] && board.drive(pins[pin], level),
+      setVolts: (pin, volts) => pins[pin] && board.setVolts(pins[pin], volts),
+    };
+    this.device = typeof factory === 'function' ? factory(ctx) : factory;
+    if (!this.device || (typeof this.device.write !== 'function' && typeof this.device.read !== 'function')) {
+      throw new Error(`${this.spec.sim ?? this.spec.id} must export a function returning { write, read }.`);
+    }
+    this.inputs = Object.keys(staticInputs).length ? staticInputs : cleanInputs(this.device.inputs);
+    for (const [k, cfg] of Object.entries(this.inputs)) this.values[k] ??= cfg.start;
+    if (i2c.SDA && i2c.SCL) board.i2c(i2c.SDA, i2c.SCL, this);
+  }
+
+  set(values) {
+    if (!values || typeof values !== 'object') return;
+    Object.assign(this.values, values);
+    this.device?.set?.({ ...this.values });
+  }
+
+  power(isOn) {
+    this.address = isOn ? this.itsAddress : null;
+    this.writing = false;
+    this.tx.length = 0;
+    this.rx = null;
+    this.rxPos = 0;
+    this.reply = null;
+    this.device?.reset?.();
+  }
+
+  flushWrite() {
+    if (!this.writing) return;
+    this.writing = false;
+    if (!this.tx.length) return;
+    const bytes = Uint8Array.from(this.tx);
+    this.tx.length = 0;
+    const out = this.device.write?.(bytes);
+    this.reply = out && typeof out.length === 'number' ? out : null;
+  }
+
+  start(isRead) {
+    this.flushWrite();
+    if (isRead) {
+      this.rx = null;
+      this.rxPos = 0;
+    } else {
+      this.writing = true;
+      this.tx.length = 0;
+    }
+  }
+
+  write(byte) {
+    this.tx.push(byte & 0xff);
+  }
+
+  read() {
+    if (this.rx === null) {
+      if (typeof this.device.read === 'function') {
+        const out = this.device.read(this.rxPos);
+        if (typeof out === 'number') {
+          this.rxPos++;
+          return out & 0xff;
+        }
+        if (out && typeof out.length === 'number') this.rx = out;
+      }
+      if (this.rx === null && this.reply) this.rx = this.reply;
+      if (this.rx === null) return 0xff;
+    }
+    const byte = this.rxPos < this.rx.length ? this.rx[this.rxPos] : 0xff;
+    this.rxPos++;
+    return byte & 0xff;
+  }
+
+  stop() {
+    this.flushWrite();
+    this.rx = null;
+    this.rxPos = 0;
+  }
+}
