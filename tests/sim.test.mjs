@@ -14,6 +14,7 @@ import { BENCHES, ROLES } from '../hardwire/static/js/sim/bench.js';
 import { Meter } from '../hardwire/static/js/sim/board.js';
 import { Ch32 } from '../hardwire/static/js/sim/ch32.js';
 import { Esp32 } from '../hardwire/static/js/sim/esp32.js';
+import { cleanInputs } from '../hardwire/static/js/sim/i2c-chip.js';
 import { readImage } from '../hardwire/static/js/sim/image.js';
 import { CARDPUTER_KEYS, cardputerTextSteps, parseCardputerKeys } from '../hardwire/static/js/sim/keyboard.js';
 import { OWN } from '../hardwire/static/js/sim/own-parts.js';
@@ -1767,6 +1768,86 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     s66.reset();
     s66.write(Uint8Array.from([0x60, 0xd0]));
     assert.equal(s66.read().length, 18, 'SEN66 0x60D0 answers again after reset');
+
+    // cleanInputs preserves optional named slider labels and strips invalid non-array labels
+    const cleaned = cleanInputs({
+      ...sen66Doc.inputs,
+      bad: { name: 'Bad', min: 0, max: 1, step: 1, start: 0, labels: 'not-an-array' },
+    });
+    assert.deepEqual(cleaned.fault.labels, ['OK', 'Not ready', 'Status', 'Unavailable', 'Bad CRC']);
+    assert.equal(cleaned.bad.labels, undefined);
+
+    // SEN66 fault injection (1=not ready, 2=status flags, 3=unavailable sentinels, 4=bad CRC, 0=recovery)
+    const s66Vals = Object.fromEntries(Object.entries(sen66Doc.inputs).map(([k, item]) => [k, item.start]));
+    const s66f = sen66Doc.default({ values: s66Vals });
+    const checkAllCrc = (buf) => {
+      assert.equal(buf.length % 3, 0);
+      for (let i = 0; i < buf.length; i += 3) assert.equal(buf[i + 2], crc8(buf[i], buf[i + 1]));
+    };
+    s66f.write(Uint8Array.from([0x00, 0x21])); // start measuring
+    s66Vals.fault = 1; // Not ready
+    s66f.write(Uint8Array.from([0x02, 0x02]));
+    const notReady = s66f.read();
+    checkAllCrc(notReady);
+    assert.equal((notReady[0] << 8) | notReady[1], 0, 'SEN66 fault=1 forces data-ready=0 while measuring');
+
+    s66Vals.fault = 2; // SEN66 diagnostic status flags (bits 21, 11, 9, 7, 6, 4)
+    for (const cmd of [[0xd2, 0x06], [0xd2, 0x10]]) {
+      s66f.write(Uint8Array.from(cmd));
+      const st = s66f.read();
+      checkAllCrc(st);
+      const bits = (((st[0] << 8) | st[1]) << 16) | ((st[3] << 8) | st[4]);
+      assert.equal(bits >>> 0, 0x00200ad0, 'SEN66 fault=2 raises SEN66 diagnostic bits only');
+      for (const b of [4, 6, 7, 9, 11, 21]) assert.equal((bits >>> b) & 1, 1);
+      for (const b of [10, 12]) assert.equal((bits >>> b) & 1, 0);
+    }
+
+    s66Vals.fault = 3; // Unavailable readings (0xFFFF for PM/CO2 uint16, 0x7FFF for RH/temp/VOC/NOx int16)
+    s66f.write(Uint8Array.from([0x03, 0x00]));
+    const unavail = s66f.read();
+    checkAllCrc(unavail);
+    const words9 = Array.from({ length: 9 }, (_, i) => (unavail[3 * i] << 8) | unavail[3 * i + 1]);
+    assert.deepEqual(words9, [0xffff, 0xffff, 0xffff, 0xffff, 0x7fff, 0x7fff, 0x7fff, 0x7fff, 0xffff]);
+
+    s66Vals.fault = 4; // Bad CRC-8
+    s66f.write(Uint8Array.from([0x03, 0x00]));
+    const badCrc = s66f.read();
+    assert.notEqual(badCrc[2], crc8(badCrc[0], badCrc[1]), 'SEN66 fault=4 corrupts word-0 CRC-8');
+
+    s66Vals.fault = 0; // Clean recovery
+    s66f.write(Uint8Array.from([0x02, 0x02]));
+    const recoveredReady = s66f.read();
+    checkAllCrc(recoveredReady);
+    assert.equal((recoveredReady[0] << 8) | recoveredReady[1], 1);
+    s66f.write(Uint8Array.from([0x03, 0x00]));
+    const recoveredData = s66f.read();
+    checkAllCrc(recoveredData);
+    assert.equal((recoveredData[0] << 8) | recoveredData[1], Math.round(s66Vals.pm1 * 10));
+
+    // SEN0466 fault injection (1=bad checksum, 2=unavailable/unconfirmed, 3=all 0xFF, 0=recovery)
+    const coVals = { co: 32, temp: 25, fault: 1 };
+    const coF = sen0466Doc.default({ values: coVals });
+    coF.write(Uint8Array.from([0x00, 0xff, 0x01, 0x88, 0x00, 0x00, 0x00, 0x00, 0x00, 0x77]));
+    const badCs = [...coF.read()];
+    assert.notEqual(badCs[8], ((~badCs.slice(1, 7).reduce((a, b) => a + b, 0)) + 1) & 0xff, 'SEN0466 fault=1 corrupts checksum');
+
+    coVals.fault = 2; // Unavailable gas ID + disconnected thermistor + unconfirmed alarm setup (with valid checksum)
+    coF.write(Uint8Array.from([0x00, 0xff, 0x01, 0x88, 0x00, 0x00, 0x00, 0x00, 0x00, 0x77]));
+    const coUnavail = [...coF.read()];
+    assert.equal(coUnavail[4], 0x00);
+    assert.equal((coUnavail[6] << 8) | coUnavail[7], 0);
+    assert.equal(coUnavail[8], ((~coUnavail.slice(1, 7).reduce((a, b) => a + b, 0)) + 1) & 0xff);
+    coF.write(Uint8Array.from([0x00, 0xff, 0x01, 0x89, 0x00, 0x00, 0x00, 0x00, 0x00, 0x76]));
+    const alarmRej = [...coF.read()];
+    assert.equal(alarmRej[2], 0x00);
+    assert.equal(alarmRej[8], ((~alarmRej.slice(1, 7).reduce((a, b) => a + b, 0)) + 1) & 0xff);
+
+    coVals.fault = 3; // All-0xFF bus glitch
+    assert.deepEqual([...coF.read()], new Array(9).fill(0xff));
+
+    coVals.fault = 0; // Clean recovery
+    coF.write(Uint8Array.from([0x00, 0xff, 0x01, 0x88, 0x00, 0x00, 0x00, 0x00, 0x00, 0x77]));
+    assert.deepEqual([...coF.read()], [0xff, 0x88, 0x01, 0x40, 0x04, 0x01, 0x02, 0x00, 0x30]);
   }
   console.log('ok   Custom I2C sim: full SEN66 (0x6B identity + 9-value 0x0300) and SEN0466 (0x74 0x86 CO + 0x87 temp), live sliders, and NACK controls');
 }

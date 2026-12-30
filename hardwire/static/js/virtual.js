@@ -706,9 +706,14 @@ export class VirtualBoard {
     const those = this.inputs.filter(([other]) => other.toLowerCase().startsWith(`${wish}.`)); // the part, instead of the one thing that can be set on it
     const [id, input] = this.inputs.find(([other]) => other.toLowerCase() === wish) ?? (those.length === 1 ? those[0] : []);
     if (input) {
-      const { min, max, unit } = input;
-      if (typeof value === 'boolean' || !(+value >= min && +value <= max)) throw new Error(`${id} takes a number from ${min} to ${max} (${unit}), not ${value}.`);
-      return this.set(id, +value);
+      const { min, max, step = 1, unit, labels } = input;
+      const byLabel = typeof value === 'string' && labels ? labels.findIndex((item) => item.toLowerCase() === value.trim().toLowerCase()) : -1;
+      const num = byLabel >= 0 ? min + byLabel * step : value;
+      if (typeof num === 'boolean' || String(num).trim() === '' || !(+num >= min && +num <= max)) {
+        const hint = labels ? ` (${labels.join(', ')})` : unit ? ` (${unit})` : '';
+        throw new Error(`${id} takes a number from ${min} to ${max}${hint}, not ${value}.`);
+      }
+      return this.set(id, +num);
     }
     const part = this.find(name, 'button');
     const level = LEVELS[String(value).toLowerCase()];

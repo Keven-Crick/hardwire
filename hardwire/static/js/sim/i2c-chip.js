@@ -40,7 +40,8 @@ export function cleanInputs(raw) {
     if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min || !Number.isFinite(step) || step <= 0) continue;
     const startRaw = Number(cfg.start ?? min);
     const start = Number.isFinite(startRaw) ? Math.min(max, Math.max(min, startRaw)) : min;
-    out[key] = { name: String(cfg.name ?? key), min, max, step, start, unit: String(cfg.unit ?? '') };
+    const labels = Array.isArray(cfg.labels) ? cfg.labels.slice(0, 16).map((label) => String(label).slice(0, 32)) : undefined;
+    out[key] = { name: String(cfg.name ?? key), min, max, step, start, unit: String(cfg.unit ?? ''), ...(labels?.length ? { labels } : {}) };
   }
   return out;
 }

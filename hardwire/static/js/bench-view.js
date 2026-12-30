@@ -243,7 +243,7 @@ function button(part, { board }) {
 }
 
 // One number that can be set. id: the part, or one of the things that a sensor measures.
-function range(id, { name, min, max, step, unit }, label, board) {
+function range(id, { name, min, max, step, unit, labels }, label, board) {
   const value = h('output');
   const input = h('input', { type: 'range', min, max, step, 'aria-label': name, oninput: () => board.set(id, +input.value) });
   const digits = step < 0.1 ? 2 : step < 1 ? 1 : 0;
@@ -252,7 +252,8 @@ function range(id, { name, min, max, step, unit }, label, board) {
     set: (now) => {
       input.value = now;
       input.style.setProperty('--at', `${((now - min) / (max - min)) * 100}%`);
-      value.textContent = unit ? `${now.toFixed(digits)} ${unit}` : min === 0 && max === 1 && step === 1 ? (now ? 'High' : 'Low') : now.toFixed(digits);
+      const picked = labels?.[Math.round((now - min) / step)];
+      value.textContent = picked ?? (unit ? `${now.toFixed(digits)} ${unit}` : min === 0 && max === 1 && step === 1 ? (now ? 'High' : 'Low') : now.toFixed(digits));
     },
   };
 }

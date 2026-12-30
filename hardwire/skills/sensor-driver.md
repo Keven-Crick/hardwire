@@ -37,6 +37,7 @@ in the Virtual Screen (also controllable by agents via `simulate`) and a default
 export const inputs = {
   pm25: { name: 'PM2.5', min: 0, max: 500, step: 1, start: 12, unit: 'ug/m3' },
   temp: { name: 'Temperature', min: -40, max: 85, step: 0.5, start: 22.5, unit: 'C' },
+  fault: { name: 'Fault', min: 0, max: 1, step: 1, start: 0, labels: ['OK', 'Bad CRC'] }, // optional named labels
 };
 
 export default function create({ address, values, now, later, drive, setVolts }) {
@@ -60,11 +61,12 @@ export default function create({ address, values, now, later, drive, setVolts })
 
 Sensirion's official driver (`SensirionI2cSen66`) and ESPHome's `sen6x` read the serial number (`0xD033`),
 product name (`0xD014`), version (`0xD100`), status (`0xD206`/`0xD210`), data ready (`0x0202`), and all nine
-measured values from `0x0300` (each 16-bit big-endian word followed by CRC-8, polynomial `0x31`, init `0xFF`):
+measured values from `0x0300` (each 16-bit big-endian word followed by CRC-8, polynomial `0x31`, init `0xFF`).
+Use the `Fault` control (`0` = OK, `1` = not ready, `2` = SEN66 status flags, `3` = unavailable sentinels, `4` = bad CRC-8) to test firmware recovery:
 
 ```js
 // Sensirion SEN66 at 0x6B: 16-bit commands, and answers in words of two bytes and a CRC-8 each.
-// It knows what Sensirion's drivers and ESPHome's sen6x ask for: serial number, name, version, status, data ready and all nine values.
+// It knows what Sensirion's drivers and ESPHome's sen6x ask for: serial number, name, version, status, data ready, all nine values, and fault injection.
 const crc8 = (a, b) => {
   let c = 0xff;
   for (const byte of [a, b]) {
@@ -87,21 +89,27 @@ export const inputs = {
   voc: { name: 'VOC index', min: 1, max: 500, step: 1, start: 100 },
   nox: { name: 'NOx index', min: 1, max: 500, step: 1, start: 1 },
   co2: { name: 'CO2', min: 400, max: 5000, step: 10, start: 650, unit: 'ppm' },
+  fault: { name: 'Fault', min: 0, max: 4, step: 1, start: 0, labels: ['OK', 'Not ready', 'Status', 'Unavailable', 'Bad CRC'] },
 };
 
 export default function ({ values: v }) {
   let measuring = false;
   let last = 0;
+  const fault = () => Math.round(v.fault ?? 0);
   const x = (value, times) => Math.round(value * times);
+  const status = () => (fault() === 2 ? words(0x0020, 0x0ad0) : words(0, 0)); // SEN66 diagnostic bits 21, 11, 9, 7, 6, 4
   const answers = {
-    0x0202: () => words(measuring ? 1 : 0),
-    0x0300: () => words(x(v.pm1, 10), x(v.pm25, 10), x(v.pm4, 10), x(v.pm10, 10), x(v.humidity, 100), x(v.temp, 200), x(v.voc, 10), x(v.nox, 10), x(v.co2, 1)),
+    0x0202: () => words(measuring && fault() !== 1 ? 1 : 0),
+    0x0300: () =>
+      fault() === 3
+        ? words(0xffff, 0xffff, 0xffff, 0xffff, 0x7fff, 0x7fff, 0x7fff, 0x7fff, 0xffff) // SEN66 unavailable sentinels
+        : words(x(v.pm1, 10), x(v.pm25, 10), x(v.pm4, 10), x(v.pm10, 10), x(v.humidity, 100), x(v.temp, 200), x(v.voc, 10), x(v.nox, 10), x(v.co2, 1)),
     0xd014: () => text('SEN66'),
     0xd033: () => text('SIMULATED'),
     0xd100: () => words(0x0100),
     0x60d0: () => (measuring ? [] : words(100, 12, 12, 180, 50, 230)), // Get VOC Algorithm Tuning Parameters (idle-only probe, SEN6x datasheet §4.8.26)
-    0xd206: () => words(0, 0),
-    0xd210: () => words(0, 0),
+    0xd206: status,
+    0xd210: status,
   };
   return {
     write(bytes) {
@@ -112,7 +120,15 @@ export default function ({ values: v }) {
       if (last === 0x0021) measuring = true;
       else if (last === 0x0104 || last === 0xd304) measuring = false;
     },
-    read: () => answers[last]?.() ?? [],
+    read() {
+      const out = answers[last]?.() ?? [];
+      if (fault() === 4 && out.length >= 3) {
+        const bad = Uint8Array.from(out);
+        bad[2] ^= 0xff; // corrupt CRC-8 of the first word
+        return bad;
+      }
+      return out;
+    },
     reset() {
       measuring = false;
       last = 0;
@@ -134,6 +150,7 @@ const csum = (f) => ((~f.slice(1, 7).reduce((s, b) => s + b, 0)) + 1) & 0xff;
 export const inputs = {
   co: { name: 'CO', min: 0, max: 1000, step: 1, start: 0, unit: 'ppm' },
   temp: { name: 'Temperature', min: -19, max: 39, step: 1, start: 20, unit: 'C' }, // at 20 the correction of DFRobot's library changes nothing
+  fault: { name: 'Fault', min: 0, max: 3, step: 1, start: 0, labels: ['OK', 'Bad checksum', 'Unavailable', 'All 0xFF'] },
 };
 
 // Its thermistor, as DFRobot's readTempC() turns it back into degrees.
@@ -144,6 +161,7 @@ const adc = (celsius) => {
 
 export default function ({ values }) {
   let reply = new Uint8Array(9);
+  const fault = () => Math.round(values.fault ?? 0);
   return {
     write(bytes) {
       const frame = bytes[0] === 0x00 && bytes.length >= 10 ? bytes.subarray(1, 10) : bytes;
@@ -153,19 +171,29 @@ export default function ({ values }) {
       out[0] = 0xff;
       out[1] = frame[2];
       if (frame[2] === 0x86 || frame[2] === 0x88) {
-        put(Math.round(values.co * 10));
-        out[4] = 0x04; // the gas: CO
-        out[5] = 0x01; // one decimal
-        if (frame[2] === 0x88) {
-          const t = adc(values.temp);
-          out.set([(t >> 8) & 0xff, t & 0xff], 6);
+        if (fault() !== 2) {
+          put(Math.round(values.co * 10));
+          out[4] = 0x04; // the gas: CO
+          out[5] = 0x01; // one decimal
+          if (frame[2] === 0x88) {
+            const t = adc(values.temp);
+            out.set([(t >> 8) & 0xff, t & 0xff], 6);
+          }
         }
-      } else if (frame[2] === 0x87) put(adc(values.temp));
-      else if (frame[2] === 0x78 || frame[2] === 0x89) out[2] = 0x01;
+      } else if (frame[2] === 0x87 && fault() !== 2) put(adc(values.temp));
+      else if ((frame[2] === 0x78 || frame[2] === 0x89) && fault() !== 2) out[2] = 0x01;
       out[8] = csum(out);
       reply = out;
     },
-    read: () => reply,
+    read() {
+      if (fault() === 3) return new Uint8Array(9).fill(0xff);
+      if (fault() === 1) {
+        const bad = Uint8Array.from(reply);
+        bad[8] ^= 0xff;
+        return bad;
+      }
+      return reply;
+    },
   };
 }
 ```
