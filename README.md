@@ -213,11 +213,10 @@ Nine of those boards run right in the browser page with their built-in display a
 
 | Evidence | Boards | What we tried |
 |---|---|---|
-| Physically verified with Hardwire | Waveshare ESP32-S3-Touch-AMOLED-1.8 | Read the flash, put programs on the board, read their serial output and restored the original flash. |
+| Physically verified with Hardwire | Waveshare ESP32-S3-Touch-AMOLED-1.8 and AITRIP ESP32-WROOM-32 | Full flash dump, flash, serial monitor, reset, crash backtrace diagnosis and repair, closed-loop virtual I2C NACK diagnosis to physical flash (Waveshare), and full byte-identical restore. |
 | Physically verified with a separate uploader | Seeed Studio XIAO ESP32-S3 and an ESP32-C3 development board | Hardwire built the sketch. We flashed it with esptool, read a heartbeat every second over USB and put the original programs back. |
 | Physically verified separately | Hosyond ES3C35P | A display program reported transfers to the screen and replies from the touch controller. No visual check or finger tap. |
 | Virtual | For example, the Uno and Pico demos | They ran in the simulator. That doesn't test the USB cable or a real sensor. |
-| Experimental | AITRIP ESP32-WROOM-32 | The wiring check and build passed. We haven't flashed this sketch on it yet. |
 
 See [the test details](docs/ARCHITECTURE.md#status) for settings and limits. [Tell me](https://github.com/Keven-Crick/hardwire/issues) how yours does.
 
