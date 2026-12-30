@@ -99,13 +99,16 @@ export default function ({ values: v }) {
     0xd014: () => text('SEN66'),
     0xd033: () => text('SIMULATED'),
     0xd100: () => words(0x0100),
+    0x60d0: () => (measuring ? [] : words(100, 12, 12, 180, 50, 230)), // Get VOC Algorithm Tuning Parameters (idle-only probe, SEN6x datasheet §4.8.26)
     0xd206: () => words(0, 0),
     0xd210: () => words(0, 0),
   };
   return {
     write(bytes) {
       if (bytes.length < 2) return;
-      last = (bytes[0] << 8) | bytes[1];
+      const cmd = (bytes[0] << 8) | bytes[1];
+      if (cmd === 0x60d0 && bytes.length > 2) { last = 0; return; } // tuning write must not queue a read reply
+      last = cmd;
       if (last === 0x0021) measuring = true;
       else if (last === 0x0104 || last === 0xd304) measuring = false;
     },
@@ -122,12 +125,11 @@ export default function ({ values: v }) {
 
 **Life-safety warning:** A DIY carbon monoxide sensor (such as the DFRobot SEN0466) does NOT replace a certified carbon monoxide alarm. Never rely on a home-built monitor for life safety.
 
-DFRobot's official `DFRobot_MultiGasSensor` example defaults to `0x77` (DIP switches set `0x74` to `0x77`) and calls
-`setTempCompensation(gas.ON)`, which reads temperature (`0x87`) and zeros CO outside -20 to 40 C:
+DFRobot's official `DFRobot_MultiGasSensor` library and ESPHome's `dfrobot_sen0465_i2c` driver default to `0x77` (DIP switches set `0x74` to `0x77`). DFRobot's library calls `0x86` (CO) and `0x87` (temperature, zeroing CO outside -20 to 40 C); ESPHome uses `0x78` (passive mode), `0x89` (alarm setup) and `0x88` (combined CO + thermistor ADC). Like DFRobot's `FucCheckSum()` and ESPHome's `frame_checksum()`, the checksum sums bytes 1 through 6 only, excluding byte 7 (thanks to `@MartyEarthy` for the ESPHome 2026.12.2 frame captures and SEN66 `0x60D0` recovery check):
 
 ```js
-// DFRobot SEN0466 (carbon monoxide) at 0x74: frames of 9 bytes with a checksum. A home-made monitor does NOT replace a certified CO alarm.
-const csum = (f) => ((~f.slice(1, 8).reduce((s, b) => s + b, 0)) + 1) & 0xff;
+// DFRobot SEN0466 (carbon monoxide) at 0x74..0x77: frames of 9 bytes with a checksum over bytes 1..6. A home-made monitor does NOT replace a certified CO alarm.
+const csum = (f) => ((~f.slice(1, 7).reduce((s, b) => s + b, 0)) + 1) & 0xff;
 
 export const inputs = {
   co: { name: 'CO', min: 0, max: 1000, step: 1, start: 0, unit: 'ppm' },
@@ -150,12 +152,16 @@ export default function ({ values }) {
       const put = (n) => out.set([(n >> 8) & 0xff, n & 0xff], 2);
       out[0] = 0xff;
       out[1] = frame[2];
-      if (frame[2] === 0x86) {
+      if (frame[2] === 0x86 || frame[2] === 0x88) {
         put(Math.round(values.co * 10));
         out[4] = 0x04; // the gas: CO
         out[5] = 0x01; // one decimal
+        if (frame[2] === 0x88) {
+          const t = adc(values.temp);
+          out.set([(t >> 8) & 0xff, t & 0xff], 6);
+        }
       } else if (frame[2] === 0x87) put(adc(values.temp));
-      else if (frame[2] === 0x78) out[2] = 0x01;
+      else if (frame[2] === 0x78 || frame[2] === 0x89) out[2] = 0x01;
       out[8] = csum(out);
       reply = out;
     },

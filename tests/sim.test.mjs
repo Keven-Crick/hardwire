@@ -1715,6 +1715,59 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   // Negative control: unpowered custom I2C sensor NACKs its own address.
   const dark = runProbe({}, true);
   assert.equal(dark.ram[15] & 0xf8, 0x20, 'unpowered SEN66 NACKs 0x6B');
+
+  // Direct verification of the shipped SEN66 & SEN0466 examples in hardwire/skills/sensor-driver.md
+  // against ESPHome 2026.12.2 dfrobot_sen0465_i2c frames (0x88 combined, 0x89 alarm ack, bytes 1..6 checksum,
+  // 1-byte 0x00 reg-select preservation) and SEN66 0x60D0 idle-only recovery probe.
+  {
+    const doc = readFileSync(new URL('../hardwire/skills/sensor-driver.md', import.meta.url), 'utf8');
+    const blocks = [...doc.matchAll(/```js\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+    const loadMod = async (src) => import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
+    const sen66Doc = await loadMod(blocks.find((b) => b.includes('0x60d0')));
+    const sen0466Doc = await loadMod(blocks.find((b) => b.includes('frame[2] === 0x88')));
+
+    // SEN0466: 0x89 alarm-off exact ESPHome frame + 0x88 combined at 32 ppm & non-zero byte-7 ADC (0x0220 -> checksum 0x30, not 0x10)
+    const vals = { co: 32, temp: 25 };
+    const coSim = sen0466Doc.default({ values: vals });
+    coSim.write(Uint8Array.from([0x00, 0xff, 0x01, 0x89, 0x00, 0x00, 0x00, 0x00, 0x00, 0x76]));
+    coSim.write(Uint8Array.from([0x00])); // 1-byte register select must preserve pending reply
+    assert.deepEqual([...coSim.read()], [0xff, 0x89, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x76]);
+
+    coSim.write(Uint8Array.from([0x00, 0xff, 0x01, 0x88, 0x00, 0x00, 0x00, 0x00, 0x00, 0x77]));
+    coSim.write(Uint8Array.from([0x00]));
+    assert.deepEqual([...coSim.read()], [0xff, 0x88, 0x01, 0x40, 0x04, 0x01, 0x02, 0x00, 0x30]);
+
+    // Lower temperature so thermistor ADC low byte (byte 7) is non-zero -> checksum MUST exclude byte 7!
+    vals.temp = 20;
+    coSim.write(Uint8Array.from([0x00, 0xff, 0x01, 0x88, 0x00, 0x00, 0x00, 0x00, 0x00, 0x77]));
+    coSim.write(Uint8Array.from([0x00]));
+    const f20 = [...coSim.read()];
+    assert.equal(f20[0], 0xff);
+    assert.equal(f20[1], 0x88);
+    assert.equal((f20[2] << 8) | f20[3], 320);
+    assert.equal(f20[4], 0x04);
+    assert.equal(f20[5], 0x01);
+    assert.notEqual(f20[7], 0, 'test requires non-zero byte 7 to distinguish bytes 1..6 vs 1..7 checksum');
+    const csum1to6 = ((~f20.slice(1, 7).reduce((a, b) => a + b, 0)) + 1) & 0xff;
+    const csum1to7 = ((~f20.slice(1, 8).reduce((a, b) => a + b, 0)) + 1) & 0xff;
+    assert.equal(f20[8], csum1to6, 'SEN0466 0x88 checksum excludes byte 7 per DFRobot FucCheckSum & ESPHome');
+    assert.notEqual(f20[8], csum1to7);
+
+    // SEN66: 0x60D0 returns 18 bytes while idle, empty while measuring, and payload write clears pending reply
+    const s66 = sen66Doc.default({ values: Object.fromEntries(Object.entries(sen66Doc.inputs).map(([k, v]) => [k, v.start])) });
+    s66.write(Uint8Array.from([0x60, 0xd0]));
+    const idleVoc = s66.read();
+    assert.equal(idleVoc.length, 18, 'SEN66 0x60D0 returns 6 CRC-protected words while idle');
+    assert.equal((idleVoc[0] << 8) | idleVoc[1], 100);
+    s66.write(Uint8Array.from([0x60, 0xd0, 0x00, 0x64, 0x20])); // write with payload must not queue read reply
+    assert.equal(s66.read().length, 0);
+    s66.write(Uint8Array.from([0x00, 0x21])); // start measurement
+    s66.write(Uint8Array.from([0x60, 0xd0]));
+    assert.equal(s66.read().length, 0, 'SEN66 0x60D0 stays empty while measuring');
+    s66.reset();
+    s66.write(Uint8Array.from([0x60, 0xd0]));
+    assert.equal(s66.read().length, 18, 'SEN66 0x60D0 answers again after reset');
+  }
   console.log('ok   Custom I2C sim: full SEN66 (0x6B identity + 9-value 0x0300) and SEN0466 (0x74 0x86 CO + 0x87 temp), live sliders, and NACK controls');
 }
 
