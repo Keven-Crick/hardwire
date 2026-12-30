@@ -1438,6 +1438,16 @@ __main__.update(sys.argv[1])"""
         self.assertIn("TCA9554", card_p)
         self.assertIn("sim:waveshare-s3-amoled-1-75", card_p)
 
+    def test_esp32_c3_supermini(self):
+        for name in ("esp32-c3-supermini", "esp32-c3 supermini", "c3 supermini", "c3 super mini", "nologo esp32c3 super mini"):
+            self.assertEqual(boards.find(name)["id"], "esp32-c3-supermini")
+        chat = self.chat()
+        card = self.tool(chat, "find", {"query": "board:esp32-c3-supermini"})[1][0]["text"]
+        self.assertIn("4096 KB flash", card)
+        self.assertIn("nologo_esp32c3_super_mini", card)
+        self.assertIn("sim:esp32-c3-supermini", card)
+        self.assertIn("GPIO8", card)
+
     def test_boards(self):
         self.assertGreater(len(boards.all()), 40)
         chat = self.chat()

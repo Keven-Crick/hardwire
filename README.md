@@ -199,7 +199,7 @@ You also need a USB cable that carries data (not a charge-only cable). For a pla
 |---|---|---|
 | Arduino Uno, Nano, Mega | yes | in the page, with screens, buttons, LEDs and sensors |
 | Raspberry Pi Pico, Pico 2, Pico W, Pico 2 W; XIAO RP2040 and RP2350, Waveshare RP2040-Zero, Adafruit Feather RP2040 | yes | in the page, with screens, buttons, LEDs, sensors, loudspeaker and microphone; no Wi-Fi and no Bluetooth |
-| ESP32-S3, C3 | yes | in the page, with screens, buttons, LEDs, sensors, loudspeaker, microphone and [Wi-Fi inside the page](#wi-fi-a-logic-analyzer-and-kicad); no Bluetooth |
+| ESP32-S3, C3 (including ESP32-C3 SuperMini) | yes | in the page, with screens, buttons, LEDs, sensors, VL53L0X laser distance sensor, DRV8833 motor driver, N20 DC motors, loudspeaker, microphone and [Wi-Fi inside the page](#wi-fi-a-logic-analyzer-and-kicad); no Bluetooth |
 | ESP32-C6 (DevKitC-1, XIAO ESP32-C6, Waveshare C6 LCD 1.47) | yes | in the page, with screens, buttons, LEDs, sensors, native USB serial, MNA analog circuits and logic analyzer; no Wi-Fi, Bluetooth, Thread, Zigbee, I2S or MCPWM |
 | ESP32 | yes | in the page, with screens, buttons, LEDs, sensors and Wi-Fi inside the page; no sound and no Bluetooth |
 | XIAO CH32X035 | yes | in the page, with screens, buttons, LEDs and sensors; no USB, so its serial port is the one on D6 and D7 |
@@ -253,7 +253,7 @@ program, and press *Apply*. The board starts again and joins a network that exis
 program serves. For a network that your program opens itself, choose *SoftAP*. ESP-NOW works, too, with a partner that sends back what it gets. There is no Internet in there, so
 make up a name and a password for the test.
 
-**A logic analyzer.** *Logic*, above a virtual board, records up to eight pins for up to two seconds, and reads I2C, SPI, serial or PWM from them. Zoom in, measure the time between two
+**A logic analyzer.** *Logic*, above a virtual board, records up to eight pins for up to two seconds, and reads I2C, SPI, serial or PWM from them (including steady multi-channel 20 kHz LEDC/MCPWM PWM across ESP32, C3, S3 and C6, auto-discovering DRV8833 PWM pins). Zoom in, measure the time between two
 clicks, and save it all as a `.vcd` file for a waveform viewer. When the program was built with its `.elf` file, bus events and NACKs on AVR, ESP32/C3/S3/C6 and Pico/Pico 2 (and CPU-driven GPIO transitions on CH32X035, which has no reconstructed hardware I2C/SPI/UART lanes yet) also point to the firmware function and source line that triggered them (the idea of jumping from an I2C NACK to the source line came from [jumperwire.dev](https://jumperwire.dev) by [@ullnorse](https://x.com/ullnorse), thanks!). Your agent can use it, too, for example to find out whether a sensor answers and which line wrote to it.
 
 **KiCad.** *Export KiCad* in the Build Guide saves your wiring as a schematic for KiCad 8 or 9, or as a netlist. It is a start for a circuit board of your own, not a finished one:
@@ -282,6 +282,7 @@ More about that: [Protections](docs/ARCHITECTURE.md#protections).
 - **Photos in the picture of the Hardware Explorer,** scaled down: the boards by [Kleinesfilmröllchen](https://commons.wikimedia.org/wiki/File:Microcontroller_collection.jpg),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), the cable by [Fructibus](https://commons.wikimedia.org/wiki/File:USB-C_cable_2017_A.jpg),
   [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+- **Community feedback and rover testing:** thanks to [@r_davidjones](https://x.com/r_davidjones) for catching the multi-channel 20 kHz virtual ESP32-C3 PWM drift in the logic analyzer and prompting the ESP32-C3 SuperMini, DRV8833, N20 DC motor and TP4056 rover parts (virtual motor models track H-bridge logic, fast/slow-decay PWM speed, direction, brake, coast and nSLEEP, without back-EMF, stall current, inertia or thermal shutdown).
 - **The launch film and its photos:** [docs/FILM.md](docs/FILM.md).
 
 ## Licence

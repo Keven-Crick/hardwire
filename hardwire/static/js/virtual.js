@@ -64,6 +64,16 @@ class Part {
     if (this.type.kind === 'keyboard') return this.value.length ? this.value.join('+') : 'none';
     if (this.type.kind === 'screen') return look ? inWords(look) : 'unused';
     if (this.spec.type === 'sg90') return look ? `${look.angle}\u00b0` : 'idle';
+    if (this.spec.type === 'dc-motor') {
+      if (!look) return 'COAST 0%';
+      return look.mode === 'fwd' || look.mode === 'rev' ? `${look.mode.toUpperCase()} ${Math.round(look.duty * 100)}%` : `${look.mode.toUpperCase()} 0%`;
+    }
+    if (this.spec.type === 'drv8833') {
+      if (!look) return 'idle';
+      if (look.sleep) return 'SLEEP';
+      const fmt = (ch) => (ch.mode === 'fwd' || ch.mode === 'rev' ? `${ch.mode.toUpperCase()} ${Math.round(ch.duty * 100)}%` : ch.mode.toUpperCase());
+      return `A: ${fmt(look.a)}, B: ${fmt(look.b)}`;
+    }
     if (look?.colors) {
       const colors = Array.from({ length: look.colors.length / 3 }, (_, i) => `#${look.colors.slice(i * 3, i * 3 + 3).toHex()}`);
       return new Set(colors).size > 1 ? colors : `all ${colors[0]}`;
@@ -429,7 +439,7 @@ export class VirtualBoard {
     return {
       circuit: this.tick.circuit && { ...this.tick.circuit, ...meter }, // see worker.js. this.netlist says which net a pin is on
       pins: new Map(this.bench.pins.map((name, i) => [name, { level: level[i], duty: pins[i].duty, glow: pins[i].glow, role: ROLES[role[i]] }])),
-      parts: new Map(parts.map(([id, { canvas, frame, look, type, value }]) => [id, { canvas: look && canvas, frame, angle: look?.angle, level: look?.level ?? 0, colors: look?.colors ?? (look?.rgb && Uint8Array.from(look.rgb, (v) => v * 255)), hz: look?.hz ?? 0, pressed: type.kind === 'button' && value, value: type.kind === 'input' ? value : null }])),
+      parts: new Map(parts.map(([id, { canvas, frame, look, type, value }]) => [id, { canvas: look && canvas, frame, angle: look?.angle, mode: look?.mode, speed: look?.speed, sleep: look?.sleep, level: look?.level ?? 0, colors: look?.colors ?? (look?.rgb && Uint8Array.from(look.rgb, (v) => v * 255)), hz: look?.hz ?? 0, pressed: type.kind === 'button' && value, value: type.kind === 'input' ? value : null }])),
     };
   }
 

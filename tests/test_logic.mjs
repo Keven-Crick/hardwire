@@ -11,7 +11,7 @@ import { Pico } from '../hardwire/static/js/sim/pico.js';
 const CHIPS = { avr: Avr, rp2040: Pico, rp2350: Pico, esp32: Esp32 };
 const file = (url) => readFileSync(new URL(`../hardwire${url.replace(/^\/api\/registers\/(.+)/, '/registers/$1.json')}`, import.meta.url));
 const planOf = (demo) => JSON.parse(file(demo.plan));
-import {Logic, Ring, summary, vcd} from '../hardwire/static/js/sim/logic.js';
+import {Logic, probes, Ring, summary, vcd} from '../hardwire/static/js/sim/logic.js';
 import {writeFileSync} from 'node:fs';
 function rig(id, index = 0, remove) {
   const bench = BENCHES[id], demo = bench.demos[index];
@@ -327,5 +327,182 @@ reject('ESP32-C6 refuses wrong-chip and corrupt boot images', () => {
   broken[0] = 0x00;
   assert.throws(() => new Esp32(bench, readImage('broken-c6.bin', broken, bench), files), /no boot loader/);
 });
+// Dual-pin 20 kHz PWM regression across all 4 ESP32 families (C3, S3, C6, classic ESP32 HS+LS) + ESP32-S3 MCPWM0.
+// Captures exceed MANY=400 (20 ms at 20 kHz) and verify steady 20,000 Hz and exact duty in first half, second half, and full trace.
+{
+  const sliceTrace = (tr, lo, hi) => {
+    let i0 = 0;
+    while (i0 + 1 < tr.times.length && tr.times[i0 + 1] <= lo) i0++;
+    let i1 = i0;
+    while (i1 < tr.times.length && tr.times[i1] <= hi) i1++;
+    const times = new Float64Array(i1 - i0), masks = new Uint8Array(i1 - i0);
+    for (let i = i0; i < i1; i++) {
+      times[i - i0] = i === i0 ? Math.max(lo, tr.times[i]) : tr.times[i];
+      masks[i - i0] = tr.masks[i];
+    }
+    return { ...tr, times, masks, end_ns: hi };
+  };
+  for (const [id, pins, group] of [
+    ['esp32-c3', ['GPIO3', 'GPIO4'], ''],
+    ['esp32-s3', ['GPIO4', 'GPIO5'], ''],
+    ['esp32-c6', ['GPIO3', 'GPIO4'], ''],
+    ['esp32', ['GPIO16', 'GPIO17'], 'HS'],
+    ['esp32', ['GPIO16', 'GPIO17'], 'LS'],
+  ]) {
+    const r = rig(id);
+    r.run(250);
+    const { board } = r, { cpu, unit: { LEDC: ledc, GPIO: gpio }, map: { pins: { signals } } } = board;
+    const write = (unit, reg, val, n = 0) => cpu.poke(unit.block.base + unit.block.at(reg, n) * 4, val >>> 0);
+    const nums = pins.map((p) => board.pin[p].chip);
+    const chBase = group === 'LS' ? 8 : 0;
+    const [CH, TIMER] = [`${group}CH#`, `${group}TIMER#`];
+    for (let i = 0; i < 2; i++) {
+      const sig = signals[`LEDC${chBase + i}`];
+      const muxVal = id === 'esp32' ? (2 << 12) | (1 << 9) : (1 << 12) | (1 << 9);
+      if (gpio.mux.has('GPIO#')) write(gpio.mux, 'GPIO#', muxVal, nums[i]);
+      else write(gpio.mux, `GPIO${nums[i]}`, muxVal);
+      write(gpio, 'FUNC#_OUT_SEL_CFG', sig, nums[i]);
+    }
+    if (group) {
+      write(ledc, 'CONF', 1); // APB_CLK_SEL=1 (80 MHz slow_clk for LS)
+      const divField = ledc.field(`${TIMER}_CONF.DIV_NUM`, 0);
+      const div = 1000 << (31 - Math.clz32(divField.bits & -divField.bits)); // 80 MHz / (1000/256) / 1024 = 20,000 Hz
+      const rst = ledc.field(`${TIMER}_CONF.RST`, 0).bits;
+      const fast = ledc.field(`${TIMER}_CONF.TICK_SEL`, 0).bits;
+      const tUp = ledc.maybe(`${TIMER}_CONF.PARA_UP`, 0).bits;
+      write(ledc, `${TIMER}_CONF`, fast | rst | div | 10 | tUp, 0);
+      write(ledc, `${TIMER}_CONF`, fast | div | 10 | tUp, 0);
+    } else {
+      if (id === 'esp32-c6') board.unit.PCR.field('LEDC_SCLK_SEL').value = 3; // 40 MHz XTAL
+      else write(ledc, 'CONF', 3); // 40 MHz XTAL
+      const divField = ledc.field('TIMER#_CONF.CLK_DIV', 0);
+      const div = 500 << (31 - Math.clz32(divField.bits & -divField.bits)); // 40 MHz / (500/256) / 1024 = 20,000 Hz
+      const rst = ledc.field('TIMER#_CONF.RST', 0).bits;
+      const tUp = ledc.field('TIMER#_CONF.PARA_UP', 0).bits;
+      write(ledc, 'TIMER#_CONF', rst | div | 10 | tUp, 0);
+      write(ledc, 'TIMER#_CONF', div | 10 | tUp, 0);
+    }
+    const setDuty = (ch, duty10) => {
+      write(ledc, `${CH}_HPOINT`, 0, ch);
+      write(ledc, `${CH}_DUTY`, duty10 << 4, ch);
+      write(ledc, `${CH}_CONF1`, ledc.field(`${CH}_CONF1.DUTY_START`, ch).bits, ch);
+      const on = ledc.field(`${CH}_CONF0.SIG_OUT_EN`, ch).bits;
+      const up = ledc.maybe(`${CH}_CONF0.PARA_UP`, ch).bits;
+      write(ledc, `${CH}_CONF0`, on | up, ch);
+    };
+    for (const [d0, d1] of [[102, 512], [512, 922], [922, 102]]) {
+      setDuty(0, d0);
+      setDuty(1, d1);
+      r.run(5);
+      // Single 60 ms capture (> MANY=400 at 20 kHz = 20 ms) run in one uninterrupted 60 ms step + regular slices.
+      for (const singleStep of [false, true]) {
+        const cap = new Logic(board, [], { channels: pins, decode: 'pwm', window_ms: 60 });
+        if (singleStep) board.run((board.nanos + 60e6) / 1e9, Infinity);
+        else r.run(60);
+        const tr = cap.finish();
+        const rep = summary(tr, { decode: 'pwm' });
+        const mid = (tr.times[0] + tr.end_ns) / 2;
+        const h1 = summary(sliceTrace(tr, tr.times[0], mid), { decode: 'pwm' });
+        const h2 = summary(sliceTrace(tr, mid, tr.end_ns), { decode: 'pwm' });
+        for (const [idx, exp] of [[0, (d0 / 1024) * 100], [1, (d1 / 1024) * 100]]) {
+          for (const view of [rep, h1, h2]) {
+            const s = view.signals[pins[idx]];
+            assert.ok(Math.abs(s.hz - 20000) < 0.2, `${id} ${group} ${pins[idx]} step=${singleStep} hz=${s.hz}`);
+            assert.ok(Math.abs(s.duty_pct - exp) < 0.05, `${id} ${group} ${pins[idx]} step=${singleStep} duty=${s.duty_pct} exp=${exp}`);
+          }
+        }
+      }
+    }
+    // 0% and 100% edge cases: steady DC, 0 edges.
+    setDuty(0, 0);
+    setDuty(1, 1024);
+    r.run(5);
+    const dc = r.take(50, 'pwm', pins);
+    assert.deepEqual([dc.signals[pins[0]].edges, dc.signals[pins[0]].level, dc.signals[pins[0]].hz], [0, 0, undefined]);
+    assert.deepEqual([dc.signals[pins[1]].edges, dc.signals[pins[1]].level, dc.signals[pins[1]].hz], [0, 1, undefined]);
+    // Shadow-register duty latching: writing CH#_DUTY before PARA_UP must not rewrite un-flushed prior periods.
+    if (group !== 'HS') {
+      setDuty(0, 256); // 25%
+      r.run(5);
+      const latchCap = new Logic(board, [], { channels: [pins[0]], decode: 'pwm', window_ms: 40 });
+      board.cpu.run(board.nanos + 20e6, Infinity); // advance 20 ms without catchUp
+      write(ledc, `${CH}_DUTY`, 768 << 4, 0); // shadow write 75% WITHOUT PARA_UP
+      board.catchUp(); // first 20 ms must still flush at 25%
+      setDuty(0, 768); // now latch 75% for second 20 ms
+      r.run(20);
+      const lTr = latchCap.finish();
+      const lMid = lTr.times[0] + 19e6;
+      const firstHalf = summary(sliceTrace(lTr, lTr.times[0], lMid), { decode: 'pwm' }).signals[pins[0]];
+      const secondHalf = summary(sliceTrace(lTr, lTr.times[0] + 21e6, lTr.end_ns), { decode: 'pwm' }).signals[pins[0]];
+      assert.ok(Math.abs(firstHalf.duty_pct - 25) < 0.2, `${id} ${group} shadow write leaked: ${firstHalf.duty_pct}`);
+      assert.ok(Math.abs(secondHalf.duty_pct - 75) < 0.2, `${id} ${group} latched duty: ${secondHalf.duty_pct}`);
+    }
+    console.log(`ok ${id}${group ? '-' + group : ''} dual-pin 20 kHz LEDC PWM (10%/50%/90%/0%/100%, >MANY)`);
+  }
+  // Mid-capture plain GPIO toggle alongside 20 kHz LEDC PWM on ESP32-C3 must keep timestamps strictly ordered.
+  {
+    const c3 = rig('esp32-c3');
+    c3.run(250);
+    const { board } = c3, { cpu, unit: { LEDC: ledc, GPIO: gpio }, map: { pins: { signals } } } = board;
+    const write = (unit, reg, val, n = 0) => cpu.poke(unit.block.base + unit.block.at(reg, n) * 4, val >>> 0);
+    write(gpio.mux, 'GPIO#', 0x1200, 3);
+    write(gpio, 'FUNC#_OUT_SEL_CFG', signals.LEDC0, 3);
+    write(gpio.mux, 'GPIO#', 0x1200, 1);
+    write(gpio, 'FUNC#_OUT_SEL_CFG', signals.own, 1);
+    write(gpio, 'ENABLE_W1TS', 1 << 1);
+    write(ledc, 'CONF', 3);
+    const tUp = ledc.field('TIMER#_CONF.PARA_UP', 0).bits;
+    write(ledc, 'TIMER#_CONF', (500 << 4) | 10 | tUp, 0);
+    write(ledc, 'CH#_DUTY', 512 << 4, 0);
+    write(ledc, 'CH#_CONF1', ledc.field('CH#_CONF1.DUTY_START', 0).bits, 0);
+    write(ledc, 'CH#_CONF0', ledc.field('CH#_CONF0.SIG_OUT_EN', 0).bits | ledc.field('CH#_CONF0.PARA_UP', 0).bits, 0);
+    c3.run(5);
+    const cap = new Logic(board, [], { channels: ['GPIO3', 'GPIO1'], decode: 'pwm', window_ms: 50 });
+    for (let i = 0; i < 5; i++) {
+      board.cpu.run(board.nanos + 10e6, Infinity);
+      write(gpio, i & 1 ? 'OUT_W1TC' : 'OUT_W1TS', 1 << 1);
+    }
+    const rep = summary(cap.finish(), { decode: 'pwm' });
+    assert.ok(Math.abs(rep.signals.GPIO3.hz - 20000) < 0.2, `GPIO+LEDC hz=${rep.signals.GPIO3.hz}`);
+    assert.ok(Math.abs(rep.signals.GPIO3.duty_pct - 50) < 0.1, `GPIO+LEDC duty=${rep.signals.GPIO3.duty_pct}`);
+    assert.equal(rep.signals.GPIO1.edges, 5);
+    console.log('ok esp32-c3 mixed GPIO toggle + 20 kHz LEDC capture');
+  }
+  // ESP32-S3 MCPWM0 dual-output 20 kHz PWM (0A=25%, 0B=75%) over 50 ms (> MANY=400).
+  {
+    const s3 = rig('esp32-s3');
+    s3.run(250);
+    const { board } = s3, { cpu, unit: { MCPWM0: mcpwm, GPIO: gpio }, map: { pins: { signals } } } = board;
+    const write = (unit, reg, val, n = 0) => cpu.poke(unit.block.base + unit.block.at(reg, n) * 4, val >>> 0);
+    for (const [pin, sig] of [[4, 'MCPWM0_0A'], [5, 'MCPWM0_0B']]) {
+      write(gpio.mux, 'GPIO#', 0x1200, pin);
+      write(gpio, 'FUNC#_OUT_SEL_CFG', signals[sig], pin);
+    }
+    write(mcpwm, 'CLK_CFG', 0);
+    write(mcpwm, 'TIMER0_CFG0', (7999 << 8)); // prescale=0, period=7999 -> 8000 ticks @ 160 MHz = 20 kHz
+    write(mcpwm, 'OPERATOR_TIMERSEL', 0);
+    write(mcpwm, 'CMPR#_VALUE0', 2000, 0); // 25%
+    write(mcpwm, 'CMPR#_VALUE1', 6000, 0); // 75%
+    write(mcpwm, 'GEN#_A', 2 | (1 << 4), 0); // UTEZ=HIGH(2), UTEA=LOW(1)
+    write(mcpwm, 'GEN#_B', 2 | (1 << 6), 0); // UTEZ=HIGH(2), UTEB=LOW(1)
+    write(mcpwm, 'TIMER#_CFG1', 2 | (1 << 3), 0); // START=RUNS(2), MOD=UP(1)
+    s3.run(5);
+    const cap = new Logic(board, [], { channels: ['GPIO4', 'GPIO5'], decode: 'pwm', window_ms: 50 });
+    board.run((board.nanos + 50e6) / 1e9, Infinity);
+    const rep = summary(cap.finish(), { decode: 'pwm' });
+    assert.ok(Math.abs(rep.signals.GPIO4.hz - 20000) < 0.2, `MCPWM0 0A hz=${rep.signals.GPIO4.hz}`);
+    assert.ok(Math.abs(rep.signals.GPIO4.duty_pct - 25) < 0.1, `MCPWM0 0A duty=${rep.signals.GPIO4.duty_pct}`);
+    assert.ok(Math.abs(rep.signals.GPIO5.hz - 20000) < 0.2, `MCPWM0 0B hz=${rep.signals.GPIO5.hz}`);
+    assert.ok(Math.abs(rep.signals.GPIO5.duty_pct - 75) < 0.1, `MCPWM0 0B duty=${rep.signals.GPIO5.duty_pct}`);
+    console.log('ok esp32-s3 MCPWM0 dual-output 20 kHz PWM (>MANY)');
+  }
+  // probes() auto-discovers DRV8833 PWM pins for decode='pwm'.
+  {
+    const fakeBoard = { bench: BENCHES['esp32-c3-supermini'] };
+    const found = probes(fakeBoard, [{ type: 'drv8833', pins: { AIN1: 'GPIO3', AIN2: 'GPIO4', BIN1: 'GPIO5', BIN2: 'GPIO6', nSLEEP: 'GPIO7' } }], 'pwm');
+    assert.deepEqual(found.slice(0, 4), ['GPIO3', 'GPIO4', 'GPIO5', 'GPIO6']);
+    console.log('ok probes() auto-discovers DRV8833 AIN1/AIN2/BIN1/BIN2 for pwm');
+  }
+}
 assert.ok(negatives>=72);
 console.log('PASS', negatives, 'negative controls');

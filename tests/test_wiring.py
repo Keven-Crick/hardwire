@@ -1031,6 +1031,27 @@ class Verb(unittest.TestCase):
             get_sim("sim/huge.js")
         self.assertEqual(caught.exception.status, 413)
 
+    def test_rover_parts_and_wiring(self):
+        """ESP32-C3 SuperMini + TP4056 + DRV8833 + two N20 DC motors validate cleanly on a breadboard with zero false level-shifter warnings."""
+        rover = plan(
+            [BREAD, {"id": "mcu", "type": "esp32-c3-supermini", "on": "bb"}, {"id": "drv", "type": "drv8833", "on": "bb"},
+             {"id": "ml", "type": "dc-motor"}, {"id": "mr", "type": "dc-motor"}, {"id": "chg", "type": "tp4056"}],
+            ["chg:OUT+ drv:VM", "chg:OUT- bb:tn", "bb:tn drv:GND", "bb:tn mcu:GND",
+             "mcu:GPIO3 drv:AIN1", "mcu:GPIO4 drv:AIN2", "mcu:GPIO5 drv:BIN1", "mcu:GPIO6 drv:BIN2", "mcu:GPIO7 drv:nSLEEP",
+             "drv:AOUT1 ml:M+", "drv:AOUT2 ml:M-", "drv:BOUT1 mr:+", "drv:BOUT2 mr:-"],
+        )
+        done, errors = wiring.complete(rover)
+        self.assertEqual(errors, [])
+        self.assertEqual(wiring.check(done), [])
+        # 2S LiPo (7.4 V) on DRV8833 VM with 3.3 V SuperMini logic still produces zero false level-shifter warnings (DRV8833 VIH >= 2.0 V).
+        high_v = plan(
+            [BREAD, {"id": "mcu", "type": "esp32-c3-supermini", "on": "bb"}, {"id": "drv", "type": "drv8833", "on": "bb"}, {"id": "ml", "type": "dc-motor"}, {"id": "bat", "type": "supply", "volts": 7.4}],
+            ["bat:+ drv:VM", "bat:- bb:tn", "bb:tn drv:GND", "bb:tn mcu:GND", "mcu:GPIO3 drv:AIN1", "mcu:GPIO4 drv:AIN2", "drv:AOUT1 ml:+", "drv:AOUT2 ml:-"],
+        )
+        done_hv, errs_hv = wiring.complete(high_v)
+        self.assertEqual(errs_hv, [])
+        self.assertEqual(wiring.check(done_hv), [])
+
 
 if __name__ == "__main__":
     unittest.main()

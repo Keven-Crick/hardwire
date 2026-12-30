@@ -303,11 +303,12 @@ What can be wired to a board in the page, by its driver chip:
 |---|---|
 | Colour displays | ST7735, ST7789, ILI9341 with the touch chip XPT2046, and GC9A01, also with the touch chip CST816S |
 | Other displays | OLEDs with SSD1306 or SH1106, e-paper with SSD1680 or SSD1681, character LCDs with 16x2 or 20x4 letters, TM1637, plain 7-segment digits |
-| Light and sound | LEDs, NeoPixels, relay, buzzer, the amplifier MAX98357A, the microphones INMP441 and PDM |
-| Input | buttons, switches, knobs, light sensor, soil moisture sensor, TMP36, BME280, MPU-6050, ADS1115 |
+| Light and sound | LEDs, NeoPixels, relay, SG90 servo, DRV8833 dual H-bridge, N20 DC motor, buzzer, the amplifier MAX98357A, the microphones INMP441 and PDM |
+| Power and wiring | bench power supply, TP4056 1S LiPo charger breakout (with DW01A/FS8205A protection), resistors, capacitors, BSS138 level shifter, breadboards |
+| Input | buttons, switches, knobs, light sensor, soil moisture sensor, TMP36, BME280, MPU-6050, ADS1115, VL53L0X |
 
 Boards with a screen of their own bring what is soldered to them: an ILI9342C, a GC9107, a CO5300 or RM690B0 on four data lines, an ST7789 on SPI or eight data lines, the touch chips
-FT6336, FT3168, CST816S, CST820 and CST9217 (16-bit I2C at 0x5A), the M5Stack Cardputer's 56-key 74HC138 keyboard matrix, and the M5Stack Cardputer-Adv's 56-key TCA8418 I2C keyboard (0x34 on GPIO8/9, INT on GPIO11).
+FT6336, FT3168, CST816S, CST820 and CST9217 (16-bit I2C at 0x5A), the M5Stack Cardputer's 56-key 74HC138 keyboard matrix, and the M5Stack Cardputer-Adv's 56-key TCA8418 I2C keyboard (0x34 on GPIO8/9, INT on GPIO11). Compact boards like the ESP32-C3 SuperMini (`sim:esp32-c3-supermini`, 16 header pins, active-low blue LED on GPIO8, BOOT on GPIO9, 4 MB flash) and ESP32-S3 SuperMini carry their onboard LEDs and buttons too. The virtual DRV8833 and N20 DC motor implement the TI DRV8833 truth table, active-low `nSLEEP`, idle-high open-drain `nFAULT`, and both fast-decay (`PWM + LOW`) and slow-decay (`PWM + HIGH`) PWM speed/direction/brake/coast over shared part-to-part nets (`@`-wires); they do not model back-EMF, stall current, current chopping, mechanical inertia or thermal shutdown (thanks to [@r_davidjones](https://x.com/r_davidjones) for the rover testing and 20 kHz PWM bug report).
 
 Any other part can be in the wiring plan and in the 3D view, as a `module` with pins of its own. What its outputs give can be set by hand, in the page or by an
 agent. Without a simulator script, a module on a bus stays silent and `pins` lists it under `not_emulated`. For an I2C sensor that is not built in (such as a
@@ -354,7 +355,7 @@ panel also asks the program for a page on port 80 and shows it in a frame withou
 
 ### Logic analyzer
 
-`js/sim/logic.js` records the edges of up to eight pins, for the next 1 to 2000 ms of the chip's time, and keeps 65,536 of them. A program that moves a pin by itself is measured. What a
+`js/sim/logic.js` records the edges of up to eight pins, for the next 1 to 2000 ms of the chip's time, and keeps 65,536 of them. A program that moves a pin by itself is measured; ESP32/C3/S3/C6 LEDC and MCPWM lazy edges are interleaved chronologically across all active channels and pulse units and are not collapsed into synthetic mega-pulses during a Logic capture, keeping multi-channel 20 kHz PWM frequency and duty steady across the full window. What a
 hardware unit sends, such as SPI or a serial port, is worked out from its transfers and named in `reconstructed`, so its edges are exactly on time and never ring. The page draws them and
 saves a `.vcd` file; an agent gets the events, the first error and a warning from the verb `logic`. A probe knows only high and low, SPI is read on one data line in each direction, and of the
 chip's serial ports it sees only the first one. When an `.elf` file is present, `crashes.py` batch-resolves event PCs (`addr2line`) so agents and the Logic panel can jump from bus events and NACKs on AVR, ESP32/C3/S3/C6 and Pico/Pico 2 to the firmware function and source line (idea from [jumperwire.dev](https://jumperwire.dev) by [@ullnorse](https://x.com/ullnorse), thanks!); on `CH32X035`, causal PCs cover CPU-driven GPIO transitions only because its hardware I2C, SPI and UART lanes are not reconstructed in `logic.js` yet.
@@ -458,3 +459,4 @@ On every flashed board we checked the entire flash against a saved backup before
 `python3 tests/test_core.py`, the same for `test_wiring.py`, `test_inventory_concurrency.py` and `test_kicad.py`, and `node tests/sim.test.mjs`, the same for
 `test_analog_mna.mjs`, `test_logic.mjs`, `logic-worker.mjs` and `test_kicad.mjs`. They need no board and no network. `test_kicad.py` also asks KiCad itself if `KICAD_CLI` names its program `kicad-cli`.
 `node tests/test_wifi_espnow.mjs FOLDER` runs the programs that `tests/build_radio.sh FOLDER` has built with arduino-cli.
+| VL53L0X ToF distance sensor | I2C 0x29 register model (paged bank 0xFF, NVM strobe, single/continuous/timed ranging, out-of-range 8190, offset, Gaussian noise, runtime 0x8A address change) on virtual ESP32-C3 checked in Node.js (contributed by `@juice1492`, tested with Pololu 1.3.1 and Adafruit 1.2.5 sketches) | a real sensor; XSHUT and GPIO1 pins, real NVM/SPAD calibration and non-fixed signal/ambient rates |

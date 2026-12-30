@@ -33,7 +33,8 @@ export function partsOf(plan, id) {
     const source = all.map((end) => circuit.level(end)).find(Boolean);
     if (source) return source.volts > 0 ? 'VCC' : 'GND';
     const knob = all.find((end) => circuit.role(end) === 'analog'); // a voltage that goes to another part, such as the ADS1115
-    return knob && `@${knob}`;
+    if (knob) return `@${knob}`;
+    return ends.length ? `@${all.toSorted()[0]}` : undefined;
   }
 
   // A part needs its first power pin and its first ground pin. The others feed a backlight. A sensor or a knob takes so little that a pin of the chip can feed it.
@@ -66,7 +67,7 @@ export function partsOf(plan, id) {
     const spec = { ...part, pins, ...powerOf(part, pins), ...(part.sim ? { i2c: i2cOf(part, pins) } : TYPES[part.type].own && { gives: givenBy(part) }) };
     specs.set(part.id, spec);
     // NeoPixel parts in a row: each takes its share of the data and passes on the rest.
-    const before = 'DIN' in pins && !pins.DIN && wired.get(part.id).DIN.find((end) => pinOf(end) === 'DOUT');
+    const before = 'DIN' in pins && (!pins.DIN || pins.DIN.startsWith('@')) && wired.get(part.id).DIN.find((end) => pinOf(end) === 'DOUT');
     if (before) {
       const first = specOf(plan.parts.find((other) => other.id === partOf(before)));
       spec.pins.DIN = first.pins.DIN;

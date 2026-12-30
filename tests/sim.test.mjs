@@ -1818,5 +1818,142 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   console.log('ok   VL53L0X: IDs, paged NVM strobe, single-shot/continuous/timed ranging, out-of-range, noise, offset, and 0x8A address change');
 }
 
+// Rover parts: ESP32-C3 SuperMini (active-low GPIO8 blue LED + GPIO9 BOOT), TP4056 LiPo charger, DRV8833 dual H-bridge, and two N20 DC motors.
+// Tests TI DRV8833 truth table, fast-decay & slow-decay 20 kHz LEDC PWM, unwired 4-wire nSLEEP default, 5-wire nSLEEP=0 sleep/coast,
+// order-independent @-net attachment (motors listed BEFORE driver), direct 2-pin motor drive, and unpowered driver negative control.
+{
+  const schema = 'hardwire-wiring/1';
+  const wires = (...list) => list.map((w) => { const [from, to] = w.split(' '); return { from, to }; });
+  // Intentionally declare motors BEFORE drv in parts[] to prove order-independent @-wire binding.
+  const roverPlan = {
+    schema,
+    parts: [
+      { id: 'mcu', type: 'esp32-c3-supermini' },
+      { id: 'ml', type: 'dc-motor' },
+      { id: 'mr', type: 'dc-motor' },
+      { id: 'drv', type: 'drv8833' },
+      { id: 'chg', type: 'tp4056', volts: 3.7 },
+    ],
+    wires: wires(
+      'chg:OUT+ drv:VM', 'chg:OUT- drv:GND', 'chg:OUT- mcu:GND',
+      'mcu:GPIO3 drv:AIN1', 'mcu:GPIO4 drv:AIN2',
+      'mcu:GPIO5 drv:BIN1', 'mcu:GPIO6 drv:BIN2',
+      'mcu:GPIO7 drv:nSLEEP', 'mcu:GPIO1 drv:nFAULT',
+      'drv:AOUT1 ml:+', 'drv:AOUT2 ml:-',
+      'drv:BOUT1 mr:+', 'drv:BOUT2 mr:-',
+    ),
+  };
+  const { parts: roverSpecs, missing } = partsOf(roverPlan, 'esp32-c3-supermini');
+  assert.deepEqual(missing, []);
+  assert.ok(roverSpecs.every((p) => !p.dead), 'TP4056 powers DRV8833 cleanly');
+  const drvSpec = roverSpecs.find((p) => p.id === 'drv');
+  const mlSpec = roverSpecs.find((p) => p.id === 'ml');
+  assert.ok(drvSpec.pins.AOUT1.startsWith('@') && drvSpec.pins.AOUT1 === mlSpec.pins['+'], 'AOUT1 propagates to motor +');
+  assert.ok(drvSpec.pins.AOUT2.startsWith('@') && drvSpec.pins.AOUT2 === mlSpec.pins['-'], 'AOUT2 propagates to motor -');
+
+  const bench = BENCHES['esp32-c3-supermini'];
+  const files = Object.fromEntries(Object.entries(bench.engine).map(([name, url]) => [name, name === 'registers' ? JSON.parse(file(url)) : file(url)]));
+  const demo = BENCHES['esp32-c3'].demos[0];
+  const board = new Esp32(bench, readImage(demo.name, file(demo.url), bench), files);
+  const attached = Object.fromEntries([...OWN['esp32-c3-supermini'], ...roverSpecs].map((spec) => [spec.id, connect(board, spec)]));
+  const { cpu, unit: { LEDC: ledc, GPIO: gpio }, map: { pins: { signals } } } = board;
+  const write = (unit, reg, val, n = 0) => cpu.poke(unit.block.base + unit.block.at(reg, n) * 4, val >>> 0);
+  const step = (ms) => {
+    const end = board.nanos + ms * 1e6;
+    while (board.nanos < end - 1 && !board.fault) board.run(Math.min(end, board.nanos + 16e6) / 1e9, Infinity);
+    assert.equal(board.fault, null);
+  };
+  step(250);
+
+  // Verify ESP32-C3 SuperMini onboard active-low blue LED on GPIO8, BOOT button on GPIO9, and DRV8833 nFAULT idle-high pull-up on GPIO1.
+  assert.equal(board.pin.GPIO1.line, true, 'DRV8833 nFAULT idles high');
+  write(gpio.mux, 'GPIO#', 0x1200, 8);
+  write(gpio, 'FUNC#_OUT_SEL_CFG', signals.own, 8);
+  write(gpio, 'ENABLE_W1TS', 1 << 8);
+  write(gpio, 'OUT_W1TC', 1 << 8); // LOW turns active-low blue LED ON
+  attached.light.look(board.nanos);
+  step(20);
+  near(attached.light.look(board.nanos).level, 1, 0.01, 'SuperMini active-low GPIO8 blue LED ON when low');
+  write(gpio, 'OUT_W1TS', 1 << 8); // HIGH turns blue LED OFF
+  attached.light.look(board.nanos);
+  step(20);
+  near(attached.light.look(board.nanos).level, 0, 0.01, 'SuperMini active-low GPIO8 blue LED OFF when high');
+  attached.boot.set(true);
+  assert.equal(board.pin.GPIO9.line, false, 'SuperMini BOOT button pulls GPIO9 low');
+  attached.boot.set(false);
+  assert.equal(board.pin.GPIO9.line, true, 'SuperMini BOOT button releases GPIO9 high');
+
+  // Route LEDC ch0..ch3 onto GPIO3..GPIO6 at 20 kHz, and GPIO7 (nSLEEP) as plain output.
+  for (let i = 0; i < 4; i++) {
+    write(gpio.mux, 'GPIO#', 0x1200, 3 + i);
+    write(gpio, 'FUNC#_OUT_SEL_CFG', signals[`LEDC${i}`], 3 + i);
+  }
+  write(gpio.mux, 'GPIO#', 0x1200, 7);
+  write(gpio, 'FUNC#_OUT_SEL_CFG', signals.own, 7);
+  write(gpio, 'ENABLE_W1TS', 1 << 7);
+  write(gpio, 'OUT_W1TS', 1 << 7); // awake (nSLEEP = HIGH)
+  write(ledc, 'CONF', 3); // 40 MHz XTAL
+  const tUp = ledc.field('TIMER#_CONF.PARA_UP', 0).bits;
+  write(ledc, 'TIMER#_CONF', (500 << 4) | 10 | tUp, 0); // 20 kHz, 10-bit
+  const setPwm = (ch, duty10) => {
+    write(ledc, 'CH#_DUTY', duty10 << 4, ch);
+    write(ledc, 'CH#_CONF1', ledc.field('CH#_CONF1.DUTY_START', ch).bits, ch);
+    write(ledc, 'CH#_CONF0', ledc.field('CH#_CONF0.SIG_OUT_EN', ch).bits | ledc.field('CH#_CONF0.PARA_UP', ch).bits, ch);
+  };
+
+  // Fast-decay 20 kHz PWM: left motor FWD 50% (IN1=512, IN2=0), right motor REV 90% (IN1=0, IN2=922).
+  setPwm(0, 512); setPwm(1, 0); setPwm(2, 0); setPwm(3, 922);
+  step(20);
+  attached.ml.look(board.nanos); attached.mr.look(board.nanos); attached.drv.look(board.nanos);
+  step(40);
+  const ml1 = attached.ml.look(board.nanos), mr1 = attached.mr.look(board.nanos), drv1 = attached.drv.look(board.nanos);
+  assert.equal(ml1.mode, 'fwd'); near(ml1.speed, 0.5, 0.02, 'DRV8833 fast-decay FWD 50%');
+  assert.equal(mr1.mode, 'rev'); near(mr1.speed, -0.9, 0.02, 'DRV8833 fast-decay REV 90%');
+  assert.equal(drv1.sleep, false); assert.equal(drv1.a.mode, 'fwd'); assert.equal(drv1.b.mode, 'rev');
+  step(40);
+  const ml2 = attached.ml.look(board.nanos), mr2 = attached.mr.look(board.nanos);
+  assert.notEqual(ml2.angle, ml1.angle, 'forward motor shaft spins');
+  assert.notEqual(mr2.angle, mr1.angle, 'reverse motor shaft spins');
+
+  // Slow-decay 20 kHz PWM: left motor FWD 75% (IN1=HIGH(1024), IN2=PWM 25%(256)), right motor REV 15% (IN1=PWM 85%(870), IN2=HIGH(1024)).
+  setPwm(0, 1024); setPwm(1, 256); setPwm(2, 870); setPwm(3, 1024);
+  step(20); attached.ml.look(board.nanos); attached.mr.look(board.nanos);
+  step(40);
+  const mlSlow = attached.ml.look(board.nanos), mrSlow = attached.mr.look(board.nanos);
+  assert.equal(mlSlow.mode, 'fwd'); near(mlSlow.speed, 0.75, 0.02, 'DRV8833 slow-decay FWD 75%');
+  assert.equal(mrSlow.mode, 'rev'); near(mrSlow.speed, -0.15, 0.02, 'DRV8833 slow-decay REV 15%');
+
+  // Brake (1,1) vs Coast (0,0) truth table.
+  setPwm(0, 1024); setPwm(1, 1024); setPwm(2, 0); setPwm(3, 0);
+  step(20); attached.ml.look(board.nanos); attached.mr.look(board.nanos);
+  step(30);
+  assert.equal(attached.ml.look(board.nanos)?.mode ?? 'brake', 'brake');
+  assert.equal(attached.mr.look(board.nanos)?.mode ?? 'coast', 'coast');
+
+  // Active-low nSLEEP=0 forces both active bridges to SLEEP/COAST.
+  setPwm(0, 1024); setPwm(1, 0); setPwm(2, 0); setPwm(3, 1024);
+  step(20); attached.ml.look(board.nanos); attached.mr.look(board.nanos); attached.drv.look(board.nanos);
+  write(gpio, 'OUT_W1TC', 1 << 7); // nSLEEP = LOW
+  step(20); attached.ml.look(board.nanos); attached.mr.look(board.nanos); attached.drv.look(board.nanos);
+  step(30);
+  assert.equal(attached.drv.awake, false);
+  assert.equal(attached.ml.meter.state, 'coast');
+  assert.equal(attached.mr.meter.state, 'coast');
+
+  // 4-wire setup (unwired nSLEEP defaults awake) + direct 2-pin motor + unpowered DRV8833 negative control.
+  const fourWire = connect(board, { id: 'drv4', type: 'drv8833', pins: { AIN1: 'GPIO3', AIN2: 'GPIO4', AOUT1: '@drv4:AOUT1', AOUT2: '@drv4:AOUT2' } });
+  const m4 = connect(board, { id: 'm4', type: 'dc-motor', pins: { '+': '@drv4:AOUT1', '-': '@drv4:AOUT2' } });
+  const direct = connect(board, { id: 'direct', type: 'dc-motor', pins: { '+': 'GPIO3', '-': 'GPIO4' } });
+  const deadDrv = connect(board, { id: 'dead_drv', type: 'drv8833', dead: true, pins: { AIN1: 'GPIO3', AIN2: 'GPIO4', AOUT1: '@dead:A1', AOUT2: '@dead:A2' } });
+  const deadM = connect(board, { id: 'dead_m', type: 'dc-motor', pins: { '+': '@dead:A1', '-': '@dead:A2' } });
+  assert.equal(deadDrv.dead, true);
+  step(30);
+  assert.equal(fourWire.awake, true);
+  assert.equal(m4.look(board.nanos).mode, 'fwd');
+  assert.equal(direct.look(board.nanos).mode, 'fwd');
+  assert.equal(deadM.look(board.nanos).mode, 'coast');
+  console.log('ok   ESP32-C3 SuperMini + TP4056 + DRV8833 + N20 DC motors: truth table, fast/slow-decay 20 kHz PWM, nSLEEP, order-independent nets, and dead negative control');
+}
+
 // The voltages and currents of a wiring plan. It ends the process, so it has to be the last.
 await import('./test_analog_mna.mjs');

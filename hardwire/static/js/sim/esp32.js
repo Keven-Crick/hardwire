@@ -41,6 +41,7 @@ export class Esp32 extends Board {
   unit = {}; // name -> unit
   again = []; // what has to start again: [why, which core]
   moment = null; // the time of what happens to the pins just now, if it isn't the present
+  catchingUp = false; // prevents re-entrant catchUp while lazy edges settle pins
   temperature = 27; // of the chip, in degrees C
   matrix = []; // the interrupts of each processor core
   ports = { spi: [], i2c: [], parallel: [], i2s: [], pdm: [] }; // where parts are connected: the numbers of their pins, and `port`, see buses.js
@@ -211,7 +212,30 @@ export class Esp32 extends Board {
   }
 
   catchUp() {
-    for (const name of ['LEDC', 'MCPWM0', 'MCPWM1']) this.unit[name]?.catchUp();
+    if (this.catchingUp) return;
+    this.catchingUp = true;
+    try {
+      const { now } = this.cpu;
+      const units = ['LEDC', 'MCPWM0', 'MCPWM1'].map((name) => this.unit[name]).filter(Boolean);
+      const active = [];
+      for (const unit of units) {
+        for (const item of unit.sources()) {
+          const event = unit.nextEdge(item, now);
+          if (event) active.push({ unit, item, event });
+        }
+      }
+      while (active.length) {
+        let best = 0;
+        for (let i = 1; i < active.length; i++) if (active[i].event.at < active[best].event.at) best = i;
+        const one = active[best];
+        one.unit.emit(one.item, one.event);
+        one.event = one.unit.nextEdge(one.item, now);
+        if (!one.event) active.splice(best, 1);
+      }
+      for (const unit of units) unit.afterCatchUp(now);
+    } finally {
+      this.catchingUp = false;
+    }
   }
 
   input({ chip }, level) {
@@ -309,7 +333,7 @@ export class Esp32 extends Board {
       if (this.isFresh) this.unit.GPIO.latch();
       this.isFresh = false;
       cpu.run(end, deadline);
-      for (const name of ['LEDC', 'MCPWM0', 'MCPWM1']) this.unit[name]?.catchUp();
+      this.catchUp();
       if (!this.again.length) return;
       for (const [cause, core] of this.again.splice(0)) this.power(cause, core, cpu.core.get(core, this.map.debug.pc));
       if (performance.now() > deadline) return; // a chip can restart again and again, each time after a few microseconds

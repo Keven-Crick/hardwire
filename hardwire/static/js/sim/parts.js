@@ -387,6 +387,128 @@ class Relay {
   }
 }
 
+// Integrates instantaneous H-bridge drive states (fwd, rev, brake, coast) over chip time so both fast-decay and slow-decay PWM measure cleanly.
+class BridgeMeter {
+  state = 'coast';
+  since = 0;
+  from = 0;
+  sums = { fwd: 0, rev: 0, brake: 0, coast: 0 };
+
+  reset(at = 0) {
+    this.since = this.from = at;
+    this.sums.fwd = this.sums.rev = this.sums.brake = this.sums.coast = 0;
+  }
+
+  set(state, at) {
+    if (state === this.state) return;
+    if (at > this.since) this.sums[this.state] += at - this.since;
+    this.state = state;
+    this.since = at;
+  }
+
+  take(at) {
+    if (at > this.since) this.sums[this.state] += at - this.since;
+    const span = at - this.from;
+    const s = this.sums;
+    const fwd = span > 0 ? s.fwd / span : +(this.state === 'fwd');
+    const rev = span > 0 ? s.rev / span : +(this.state === 'rev');
+    const brake = span > 0 ? s.brake / span : +(this.state === 'brake');
+    s.fwd = s.rev = s.brake = s.coast = 0;
+    this.from = this.since = at;
+    const speed = Math.max(-1, Math.min(1, fwd - rev));
+    const mode = speed > 0.005 ? 'fwd' : speed < -0.005 ? 'rev' : brake >= 0.5 ? 'brake' : 'coast';
+    return { mode, speed: +speed.toFixed(4), duty: +Math.abs(speed).toFixed(4), span };
+  }
+}
+
+// TI DRV8833 dual H-bridge motor driver (SLVSAC8 Table 2).
+// Per channel (IN1, IN2) when awake: 0,0 = coast (Hi-Z), 1,0 = forward (H,L), 0,1 = reverse (L,H), 1,1 = brake (L,L).
+// Active-low nSLEEP: unwired defaults awake (breakout pull-up); driven low forces both bridges into coast/sleep.
+class Drv8833 {
+  a = new BridgeMeter();
+  b = new BridgeMeter();
+  awake = true;
+  shown = '';
+
+  attach(board, pins) {
+    const now = board.nanos;
+    this.a.reset(now);
+    this.b.reset(now);
+    if (pins.nFAULT && !pins.nFAULT.startsWith('@')) board.pull(pins.nFAULT, true); // active-low open-drain, idle high
+    const drive = (meter, in1Pin, in2Pin, out1Pin, out2Pin, at) => {
+      const awake = !pins.nSLEEP || board.level(pins.nSLEEP) === true;
+      const in1 = !!board.level(in1Pin);
+      const in2 = !!board.level(in2Pin);
+      let state = 'coast';
+      let out1 = null;
+      let out2 = null;
+      if (awake) {
+        if (in1 && !in2) [state, out1, out2] = ['fwd', true, false];
+        else if (!in1 && in2) [state, out1, out2] = ['rev', false, true];
+        else if (in1 && in2) [state, out1, out2] = ['brake', false, false];
+      }
+      meter.set(state, at);
+      board.feed(out1Pin, out1);
+      board.feed(out2Pin, out2);
+    };
+    const updateA = (at = board.nanos) => {
+      this.awake = !pins.nSLEEP || board.level(pins.nSLEEP) === true;
+      drive(this.a, pins.AIN1, pins.AIN2, pins.AOUT1, pins.AOUT2, at);
+    };
+    const updateB = (at = board.nanos) => {
+      this.awake = !pins.nSLEEP || board.level(pins.nSLEEP) === true;
+      drive(this.b, pins.BIN1, pins.BIN2, pins.BOUT1, pins.BOUT2, at);
+    };
+    const updateAll = (at = board.nanos) => (updateA(at), updateB(at));
+    for (const pin of new Set([pins.AIN1, pins.AIN2])) if (pin) board.watch(pin, (_, at) => updateA(at));
+    for (const pin of new Set([pins.BIN1, pins.BIN2])) if (pin) board.watch(pin, (_, at) => updateB(at));
+    if (pins.nSLEEP) board.watch(pins.nSLEEP, (_, at) => updateAll(at));
+    updateAll(now);
+  }
+
+  look(at) {
+    const a = this.a.take(at);
+    const b = this.b.take(at);
+    const sleep = !this.awake;
+    const key = `${sleep}|${a.mode}:${Math.round(a.duty * 100)}|${b.mode}:${Math.round(b.duty * 100)}`;
+    if (key === this.shown) return undefined;
+    this.shown = key;
+    return { sleep, a: { mode: a.mode, speed: a.speed, duty: a.duty }, b: { mode: b.mode, speed: b.speed, duty: b.duty } };
+  }
+}
+
+// Brushed DC motor (such as an N20 gearmotor). Driven by an H-bridge (DRV8833 AOUT1/AOUT2 or BOUT1/BOUT2) or two pins directly.
+class DcMotor {
+  meter = new BridgeMeter();
+  angle = 0;
+  shown = '';
+
+  attach(board, pins) {
+    const plus = pins['+'] ?? pins.A;
+    const minus = pins['-'] ?? pins.B;
+    const now = board.nanos;
+    this.meter.reset(now);
+    const update = (at = board.nanos) => {
+      const p = board.strong(plus);
+      const m = board.strong(minus);
+      const state = p === true && m === false ? 'fwd' : p === false && m === true ? 'rev' : p !== null && m !== null && p === m ? 'brake' : 'coast';
+      this.meter.set(state, at);
+    };
+    for (const pin of new Set([plus, minus])) if (pin) board.watchDrive(pin, (at) => update(at));
+    update(now);
+  }
+
+  look(at) {
+    const { mode, speed, duty, span } = this.meter.take(at);
+    if (span > 0 && Math.abs(speed) > 0.005) this.angle = (((this.angle + speed * (span / 1e9) * 540) % 360) + 360) % 360;
+    const angle = Math.round(this.angle) % 360;
+    const key = `${mode}|${Math.round(speed * 100)}|${angle}`;
+    if (key === this.shown) return undefined;
+    this.shown = key;
+    return { mode, speed, duty, angle };
+  }
+}
+
 // Plays what it is fed. Held high it only clicks, unless it is the kind that makes its own tone; `level` tells the two apart.
 // Of several notes since somebody last looked it tells the longest, and never a mixture of two, or of one and a rest.
 class Buzzer {
@@ -513,6 +635,8 @@ const TYPES = {
   'rgb-led': Led,
   relay: Relay,
   sg90: Servo,
+  drv8833: Drv8833,
+  'dc-motor': DcMotor,
   buzzer: Buzzer,
   button: Contacts,
   switch: Contacts,

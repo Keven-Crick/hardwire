@@ -59,14 +59,19 @@ export class Board extends Buses {
 
   // ---- For parts -----------------------------------------------------------------------------
 
+  // Returns the pin object, creating an internal '@...' wire on demand so part attachment order never matters.
+  wire(end) {
+    return end?.startsWith('@') ? (this.pin[end] ??= { name: end, line: null, out: null, edges: [], drives: [] }) : this.pin[end];
+  }
+
   // Calls fn(level, ns) each time the level at the end of this wire changes.
   watch(end, fn) {
-    this.pin[end]?.edges.push(fn);
+    this.wire(end)?.edges.push(fn);
   }
 
   // Calls fn(ns) each time the chip starts or stops driving this pin, or drives it the other way.
   watchDrive(end, fn) {
-    this.pin[end]?.drives.push(fn);
+    this.wire(end)?.drives.push(fn);
   }
 
   // The end of a wire as an object: its line is the level there now, its out what drives it. Worth keeping for a part that
@@ -111,9 +116,10 @@ export class Board extends Buses {
 
   // Sets a wire that no pin of the chip is on. more: { share } says how much of its full brightness a lamp on it gets, { volts } what is on it exactly.
   feed(name, level, more) {
-    const wire = (this.pin[name] ??= { name, line: null, out: null, edges: [], drives: [] });
-    Object.assign(wire, more);
-    if (wire.line === level) return;
+    if (!name?.startsWith('@')) return;
+    const wire = this.wire(name);
+    if (more) Object.assign(wire, more);
+    if (wire.line === level && wire.out === level) return;
     wire.line = wire.out = level;
     for (const fn of wire.drives) fn(this.nanos);
     for (const fn of wire.edges) fn(level, this.nanos);

@@ -44,6 +44,7 @@ export class Ledc extends Unit {
       fall: 0,
       due: 0, // when something happens again
       isHigh: false,
+      latched: 0, // duty in sixteenths, latched at PARA_UP / CONF1 so shadow writes never rewrite un-flushed history
       fade: null, // { first: the period in which it begins, start, slopes } while its duty changes by itself. A slope: every `cycles` periods it changes by `step`, `steps` times
       slopes: Array(16).fill(0), // what the program has written into the memory for them, which the chips from the C6 on have
       ended: cpu.alarm(() => this.flags.raise(ends[n].bits)),
@@ -63,7 +64,7 @@ export class Ledc extends Unit {
         write: (value, n) => {
           this.catchUp();
           regs[this.at(register, n)] = value & ~bits;
-          this.begin(channels[first + n]);
+          this.begin(channels[first + n], !bits || !!(value & bits));
         },
       });
     };
@@ -75,10 +76,16 @@ export class Ledc extends Unit {
         const timer = timers[firstTimer + n];
         regs[this.at(`${TIMER}_CONF`, n)] = value & ~updatesTimer.bits;
         if (timer.restarts.value) timer.since = cpu.now;
-        for (const channel of channels) if (channel.firstTimer + channel.timer.value === firstTimer + n) this.begin(channel);
+        for (const channel of channels) if (channel.firstTimer + channel.timer.value === firstTimer + n) this.begin(channel, false);
       },
     });
-    this.on('CONF', { write: (value) => (this.catchUp(), (regs[this.source.at] = value)) });
+    this.on('CONF', {
+      write: (value) => {
+        this.catchUp();
+        regs[this.source.at] = value;
+        for (const channel of this.channels) if (channel.wave) this.begin(channel, false);
+      },
+    });
     this.on(`${CH}_DUTY_R`, {
       read: (n) => {
         const channel = channels[first + n];
@@ -105,9 +112,10 @@ export class Ledc extends Unit {
   }
 
   // Something about a channel has changed. A period in progress goes on as it began, and what is new counts from the next one on.
-  begin(channel) {
+  begin(channel, latch = true) {
     const { cpu } = this;
     const { firstTimer, isOn, idle, from, duty, starts, wave } = channel;
+    if (latch || !wave) channel.latched = duty.value;
     const timer = this.timers[firstTimer + channel.timer.value];
     const { since, resolution, divider, isPaused } = timer;
     const count = 2 ** resolution.value;
@@ -143,8 +151,8 @@ export class Ledc extends Unit {
   }
 
   // The duty in a certain period, in sixteenths.
-  dutyAt({ fade, duty }, period) {
-    if (!fade) return duty.value;
+  dutyAt({ fade, latched }, period) {
+    if (!fade) return latched;
     let now = fade.start;
     period = Math.max(0, period - fade.first);
     for (const { step, cycles, steps } of fade.slopes) {
@@ -162,44 +170,70 @@ export class Ledc extends Unit {
     this.chip.moment = null;
   }
 
-  // Works out all edges until now.
+  // Works out all edges until now, interleaved chronologically across all active channels and pulse units.
   catchUp() {
-    const { now } = this.cpu;
-    for (const channel of this.channels) {
-      const { wave } = channel;
-      if (!wave) continue;
-      const { begin, period, tick, from, count } = wave;
-      for (;;) {
-        if (channel.rise === null) { // a period begins, with the duty of this moment
-          const missing = Math.floor((now - begin) / period) - channel.next;
-          if (missing > MANY) { // one long pulse stands for most of them
-            const [at, long] = [begin + channel.next * period, (missing - 8) * period];
-            const high = Math.min(1, this.dutyAt(channel, channel.next) / 16 / count) * long;
-            if (high) this.level(channel, 1, at);
-            if (high < long) this.level(channel, 0, at + high);
-            channel.next += missing - 8;
-          }
+    this.chip.catchUp();
+  }
+
+  sources() {
+    return this.channels.filter(({ wave }) => wave);
+  }
+
+  // Returns the next pending edge { at, level, end } at or before `now`, or null while updating channel.due.
+  nextEdge(channel, now) {
+    const { wave } = channel;
+    if (!wave) return null;
+    const { begin, period, tick, from, count } = wave;
+    for (;;) {
+      if (channel.rise === null) { // a period begins, with the duty of this moment
+        const missing = Math.floor((now - begin) / period) - channel.next;
+        if (missing > 0 && !channel.fade) {
+          const steady = channel.latched / 16;
+          if ((steady === 0 && !channel.isHigh) || (steady >= count && channel.isHigh)) channel.next += missing;
+        }
+        const keep = this.chip.logic ? this.chip.logic.raw.size : 8;
+        const limit = this.chip.logic ? keep : MANY;
+        const left = Math.floor((now - begin) / period) - channel.next;
+        if (left > limit) { // one long pulse stands for most of them (never collapses a normal Logic capture)
+          const skip = left - keep;
+          const [at, long] = [begin + channel.next * period, skip * period];
+          const high = Math.min(1, this.dutyAt(channel, channel.next) / 16 / count) * long;
+          channel.rise = at;
+          channel.fall = high < long ? at + high : Infinity;
+          channel.next += skip - 1;
+        } else {
           channel.due = begin + channel.next * period;
-          if (channel.due > now) break;
+          if (channel.due > now) return null;
           const duty = this.dutyAt(channel, channel.next) / 16;
           channel.rise = channel.due + from;
           channel.fall = duty < count ? channel.rise + duty * tick : Infinity;
         }
-        const { rise, fall } = channel;
-        if (!channel.isHigh && fall > rise) {
-          channel.due = rise;
-          if (rise > now) break;
-          this.level(channel, 1, rise);
-        }
-        if (channel.isHigh && fall < Infinity) {
-          channel.due = fall;
-          if (fall > now) break;
-          this.level(channel, 0, fall);
-        }
-        channel.next++;
-        channel.rise = null;
       }
+      const { rise, fall } = channel;
+      if (!channel.isHigh && fall > rise) {
+        channel.due = rise;
+        if (rise > now) return null;
+        return { at: rise, level: 1, end: fall === Infinity };
+      }
+      if (channel.isHigh && fall < Infinity) {
+        channel.due = fall;
+        if (fall > now) return null;
+        return { at: fall, level: 0, end: true };
+      }
+      channel.next++;
+      channel.rise = null;
     }
+  }
+
+  emit(channel, { at, level, end }) {
+    this.level(channel, level, at);
+    if (end) {
+      channel.next++;
+      channel.rise = null;
+    }
+  }
+
+  afterCatchUp() {
     this.wait();
   }
 
@@ -215,6 +249,7 @@ export class Ledc extends Unit {
     for (const channel of this.channels) {
       channel.wave = channel.fade = channel.rise = null;
       channel.isHigh = false;
+      channel.latched = 0;
       this.cpu.set(channel.ended, Infinity);
     }
     this.watch();
@@ -267,6 +302,7 @@ export class Rmt extends Unit {
           if (rewinds.of(value)) channel.read = 0;
           if (stops.of(value)) this.end(channel);
           if (!starts.of(value)) return;
+          chip.catchUp();
           Object.assign(channel, { sent: 0, loops: 0, at: cpu.now });
           this.send(channel);
         },

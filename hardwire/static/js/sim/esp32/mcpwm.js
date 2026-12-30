@@ -27,6 +27,7 @@ export class Mcpwm extends Unit {
       isHigh: false,
       plan: [], // see planOf()
       then: null, // the plan from the next period on
+      skipped: null, // queued mega-pulse edges when skipping without a Logic capture
       turn: 0, // the number of the period, and in it that of the event that comes next
       step: 0,
       timer: this.field(`OPERATOR${n}_TIMERSEL`),
@@ -85,7 +86,7 @@ export class Mcpwm extends Unit {
       const { run } = timer;
       if (order !== RUNS || run?.tick !== tick || run.top !== top || run.way !== way) { // else it just goes on
         timer.run = { begin: now, tick, way, top, counts: way === UP || way === DOWN ? top + 1 : Math.max(1, 2 * top) };
-        for (const output of outputs) if (timers[output.timer.value] === timer) Object.assign(output, { plan: this.planOf(output, timer.run), then: null, turn: 0, step: 0 });
+        for (const output of outputs) if (timers[output.timer.value] === timer) Object.assign(output, { plan: this.planOf(output, timer.run), then: null, skipped: null, turn: 0, step: 0 });
       }
       timer.run.until = Infinity;
     }
@@ -114,35 +115,57 @@ export class Mcpwm extends Unit {
     const { begin, tick, counts } = run;
     const turn = Math.floor((now - begin) / tick / counts);
     const step = output.then.findIndex(([at]) => begin + (turn * counts + at) * tick > now);
-    Object.assign(output, { plan: output.then, then: null, turn, step: step < 0 ? output.then.length : step });
+    Object.assign(output, { plan: output.then, then: null, skipped: null, turn, step: step < 0 ? output.then.length : step });
   }
 
-  // Works out all edges until now.
+  // Works out all edges until now, interleaved chronologically across all active outputs and pulse units.
   catchUp() {
-    const { cpu: { now }, outputs, timers } = this;
-    for (const output of outputs) {
-      const run = timers[output.timer.value]?.run;
-      if (run) this.follow(output, run, Math.min(now, run.until));
-    }
-    for (const timer of timers) if (timer.run?.until <= now) timer.run = null;
+    this.chip.catchUp();
   }
 
-  follow(output, { begin, tick, counts }, end) {
+  sources() {
+    return this.outputs.filter((output) => this.timers[output.timer.value]?.run);
+  }
+
+  nextEdge(output, now) {
+    const run = this.timers[output.timer.value]?.run;
+    if (!run) return null;
+    const { begin, tick, counts } = run;
+    const end = Math.min(now, run.until);
+    if (output.skipped?.length) return output.skipped[0].at <= end ? output.skipped.shift() : null;
     const missing = Math.floor((end - begin) / tick / counts) - output.turn;
-    if (missing > MANY) this.skip(output, begin, tick, counts, missing - 8);
+    if (!output.plan.length && !output.then) {
+      if (missing > 0) output.turn += missing;
+      return null;
+    }
+    const keep = this.chip.logic ? this.chip.logic.raw.size : 8;
+    const limit = this.chip.logic ? keep : MANY;
+    if (missing > limit && !output.then) {
+      this.skip(output, begin, tick, counts, missing - keep);
+      if (output.skipped?.length && output.skipped[0].at <= end) return output.skipped.shift();
+    }
     for (;;) {
       const [count, act] = output.plan[output.step] ?? [counts, 0]; // or the end of the period
       const at = begin + (output.turn * counts + count) * tick;
-      if (at > end) return;
+      if (at > end) return null;
       if (count < counts) {
         output.step++;
-        if (!(output.always.value % 3)) this.level(output, act === TOGGLE ? !output.isHigh : act === HIGH, at);
+        if (!(output.always.value % 3)) return { at, level: act === TOGGLE ? !output.isHigh : act === HIGH };
       } else {
         output.turn++;
         output.step = 0;
         if (output.then) Object.assign(output, { plan: output.then, then: null });
       }
     }
+  }
+
+  emit(output, { at, level, restore }) {
+    this.level(output, level, at);
+    if (restore !== undefined) output.isHigh = restore;
+  }
+
+  afterCatchUp(now) {
+    for (const timer of this.timers) if (timer.run?.until <= now) timer.run = null;
   }
 
   // One long pulse stands for many short ones, and is high for as long as all of them together.
@@ -157,9 +180,9 @@ export class Mcpwm extends Unit {
     }
     if (high && !(output.always.value % 3)) {
       const from = begin + (turn * counts + when(step)) * tick;
-      this.level(output, true, from);
-      if (high < counts) this.level(output, false, from + high * turns * tick);
-      output.isHigh = isHigh; // the next event finds it as it would be
+      output.skipped = high < counts
+        ? [{ at: from, level: true }, { at: from + high * turns * tick, level: false, restore: isHigh }]
+        : [{ at: from, level: true, restore: isHigh }];
     }
     output.turn += turns;
   }
@@ -176,7 +199,7 @@ export class Mcpwm extends Unit {
     super.reset();
     for (const timer of this.timers) timer.run = null;
     for (const output of this.outputs) {
-      Object.assign(output, { plan: [], then: null });
+      Object.assign(output, { plan: [], then: null, skipped: null });
       this.level(output, false, this.cpu.now);
     }
   }

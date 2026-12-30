@@ -2686,6 +2686,97 @@ function servo(m) {
   });
 }
 
+// N20 brushed DC micro metal gearmotor with a spinning wheel/hub on its D-shaft.
+function dcMotor(m) {
+  m.top = 0;
+  m.pads = true;
+  const brass = paint('#c79d42', 0.32, 0.85, { finish: BRUSHED });
+  const can = paint('#c8ccd2', 0.35, 0.9, { finish: BRUSHED });
+  const cap = plastic('#1b1d21');
+  // Back endcap, brushed steel motor can, and N20 rectangular brass gearbox.
+  m.box(1.2, 6, 2.4, 11.4, 9.6, cap, { up: 0.2, round: 0.8 });
+  m.box(8.8, 6, 13.2, 11.6, 10, can, { up: 0, round: 2.2 });
+  m.box(20.4, 6, 10, 12, 10, brass, { up: 0, round: 0.3 });
+  m.box(15.6, 6, 0.8, 12.1, 10.1, steel(), { up: 0, round: 0.1 });
+  m.box(25.2, 6, 0.8, 12.1, 10.1, steel(), { up: 0, round: 0.1 });
+  for (const [gx, gy] of [[18.5, 4.4], [21.5, 7.6]]) m.rod(gx, gy, 1.9, 0.6, brass, { up: 10 });
+  // Two soldered motor leads out the back cap.
+  for (const [pin, y, color] of [['+', 4, '#dc3440'], ['-', 8, '#2c2e33']]) {
+    m.solid(new CylinderGeometry(0.45, 0.45, 3, 12).rotateZ(Math.PI / 2), plastic(color), -1.2, y, 5);
+    m.pins.push({ pin, x: -2.6, y, up: 5, way: [-1, 0] });
+  }
+  // Rotating steel D-shaft and small spoked wheel hub.
+  const wheel = new Group();
+  wheel.position.set(29.2, 5, 6);
+  m.group.add(wheel);
+  const addPart = (geo, mat) => {
+    const mesh = new Mesh(shaded(geo, 0.2), mat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    wheel.add(mesh);
+  };
+  addPart(new CylinderGeometry(1.5, 1.5, 7.5, 24).rotateZ(Math.PI / 2).translate(-1.2, 0, 0), steel());
+  addPart(new CylinderGeometry(6.8, 6.8, 2.4, 32).rotateZ(Math.PI / 2), plastic('#1d1f24'));
+  addPart(new CylinderGeometry(4.8, 4.8, 2.55, 24).rotateZ(Math.PI / 2), paint('#e5e7eb', 0.4));
+  addPart(new BoxGeometry(2.7, 9.2, 1.2), paint('#2f8f4a', 0.4));
+  addPart(new BoxGeometry(2.7, 1.2, 9.2), paint('#2f8f4a', 0.4));
+  m.proud.push([25.6, -1.2, 0, 32.8, 13.2, 12.2]);
+  m.live((mine) => {
+    const turn = ((mine?.angle ?? 0) * Math.PI) / 180;
+    if (wheel.rotation.x === turn) return false;
+    wheel.rotation.x = turn;
+    return true;
+  });
+}
+
+// TI DRV8833 dual H-bridge breakout (two 6-pin rows across a breadboard gap).
+function drv8833(m) {
+  m.pcb('#4d1c6e', {
+    size: 0.7,
+    chip: [9, 10.5, 3.0],
+    silk: (ink) => ink.text('DRV8833', 9, 1.9, 1.35, { weight: 700 }),
+  }).header();
+  m.chip(9, 10.5, 4.4, 5.2, { legs: 2, text: 'DRV8833' });
+  m.grains([9, 5.2, 1], [9, 15.6, 1]);
+  m.lamp(9, 18.8, '#5fe08a', (mine) => (mine?.sleep ? 0 : 1));
+}
+
+// Compact 16-pin ESP32-C3 SuperMini board with USB-C, ceramic antenna, active-low blue LED on GPIO8 and BOOT on GPIO9.
+function superminiC3(m) {
+  m.pcb('#14161a', {
+    radius: 1.5,
+    size: 0.74,
+    silk: (ink) => {
+      ink.text('C3 MINI', 9, 5.6, 1.15, { weight: 700 });
+      ink.text('B', 4.6, 15.6, 0.85);
+      ink.text('R', 13.4, 15.6, 0.85);
+    },
+  }).header().ports();
+  m.box(9, 2.0, 6.4, 3.0, 1.2, paint('#b8282b', 0.35), { round: 0.2 }); // ceramic Wi-Fi/BLE antenna
+  m.chip(9, 9.6, 4.8, 4.8, { legs: 0, text: 'ESP32-C3' });
+  m.push(4.6, 13.4, '#eceded', 2.2).push(13.4, 13.4, '#eceded', 2.2);
+  m.lamp(4.8, 4.8, '#4b8dff', pinLow('GPIO8')).lamp(13.2, 4.8, '#ff5a5a', always);
+}
+
+// TP4056 USB-C 1S LiPo charger breakout with DW01A + FS8205A protection.
+function tp4056(m) {
+  m.pcb('#12468f', {
+    size: 0.82,
+    labels: false,
+    silk: (ink) => {
+      ink.text('TP4056', 8.65, 9.4, 1.55, { weight: 700 });
+      ink.text('IN+', 2.2, 5.2, 0.9);
+      ink.text('IN-', 15.1, 5.2, 0.9);
+      ['OUT+', 'B+', 'B-', 'OUT-'].forEach((t, i) => ink.text(t, 2.2 + i * 4.3, 21.8, 0.85));
+    },
+  }).ports();
+  m.solder(Object.fromEntries(m.spots.map((s) => [s.pin, [s.x, s.y]])), 2.2, 1.9);
+  m.chip(5.8, 15.2, 3.9, 4.9, { legs: 2, text: '4056' });
+  m.chip(12.4, 16.8, 2.6, 3.4, { legs: 2 });
+  m.chip(12.4, 12.2, 1.6, 2.8, { legs: 2 });
+  m.lamp(5.2, 7.2, '#ff5a5a', never).lamp(12.1, 7.2, '#4b8dff', always);
+  m.grains([5.8, 19.4], [9.4, 19.4]);
+}
+
 function knob(m) {
   m.top = 0.8;
   const can = [[7.9, 0], [7.9, 0.5], [7.7, 0.7], [7.7, 4.4], [7.3, 4.9], [3.9, 5], [3.9, 5.3], [0, 5.3]];
@@ -3170,7 +3261,7 @@ const ART = {
   'esp32-c5-devkitc-1': (m) => devkitNew(m, { module: 'ESP32-C5-WROOM-1', rgb: 27 }).box(14.2, 24.8, 3.4, 3.4, 1.6, inductor(), { round: 0.4 }).chip(18, 25.6, 1.6, 2.8, { legs: 2 }).lamp(17.6, 21.6, '#ff5a5a', always),
   'esp32-c61-devkitc-1': (m) => devkitNew(m, { module: 'ESP32-C61-WROOM-1', rgb: 8, ldo: true }).lamp(12.4, 21, '#ff5a5a', always),
   'esp32-h4-devkitc-1': (m) => devkitNew(m, { module: 'ESP32-H4', rgb: 38, ldo: true }).chip(12.7, 28.4, 4, 4, { legs: 0 }).lamp(17.4, 22.4, '#ff5a5a', always).grains([8, 23, 1], [8, 26, 1], [8, 29, 1], [17.4, 26, 1], [17.4, 29, 1], [11, 33.4], [14, 33.4]),
-  'esp32-c3-devkitm-1': devkitSmall('ESP32-C3-MINI-1', 'RGB@IO8'), 'esp8684-devkitm-1': devkitSmall('ESP8684-MINI-1', 'RGB'), 'esp8684-devkitc-02': devkitSmall('ESP8684-WROOM-02C', 'RGB', 1.6, { wide: 16.4, long: 20 }),
+  'esp32-c3-devkitm-1': devkitSmall('ESP32-C3-MINI-1', 'RGB@IO8'), 'esp32-c3-supermini': superminiC3, 'esp8684-devkitm-1': devkitSmall('ESP8684-MINI-1', 'RGB'), 'esp8684-devkitc-02': devkitSmall('ESP8684-WROOM-02C', 'RGB', 1.6, { wide: 16.4, long: 20 }),
   'esp32-h2-devkitm-1'(m) {
     devkitm(m, { module: 'ESP32-H2-MINI-1', usb: ['UART', 'USB'], keys: [['RESET', 8.2, 34.4], ['BOOT', 17.4, 34.4]], rgb: [8.2, 26.4], print: ['RGB@IO8', 9.2, 23.6], ldo: [16.6, 18.6], bridge: [15.6, 27.2] });
     spare(m, grid([8.4, 10.94], [18.6]));
@@ -3189,7 +3280,7 @@ const ART = {
   mpu6050: (m) => breakout(m, '#143f8a', 'MPU6050', 4, () => m.lamp(3.4, 8, '#5fe08a', always).grains([7, 7.4, 1], [14.4, 7.4, 1], [6.6, 11.6], [14.6, 12])),
   ads1115: (m) => breakout(m, '#143f8a', 'ADS1115', 3, () => m.grains([9.4, 9, 1], [18.6, 9, 1], [9.4, 12.4], [18.6, 12.4])),
   vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1])),
-  tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
-  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'level-shifter': shifter, supply, breadboard, 'breadboard-mini': breadboard,
+  tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
+  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'level-shifter': shifter, supply, tp4056, breadboard, 'breadboard-mini': breadboard,
   module: plain, chip: dip, board: plain,
 };

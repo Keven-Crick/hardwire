@@ -54,13 +54,14 @@ export class Ring {
 // Resolved wiring.json ends, not pin labels painted on the board.
 export function probes(board, parts, decode) {
   const groups = { i2c: [], spi: [], uart: [], pwm: [] };
-  for (const { pins: p, i2c: customI2c, dead } of parts) {
+  for (const { type, pins: p, i2c: customI2c, dead } of parts) {
     if (!p || dead) continue;
     const sda = p.SDA ?? customI2c?.SDA, scl = p.SCL ?? customI2c?.SCL;
     if (sda && scl) groups.i2c.push(sda, scl);
     if (p.SCK && p.MOSI) groups.spi.push(p.SCK, p.MOSI, p.CS, p.MISO);
     groups.uart.push(p.RX, p.TX);
-    groups.pwm.push(p.PWM, p.A, p.BL, p.SIG);
+    groups.pwm.push(p.PWM, p.A, p.BL, p.SIG, p.AIN1, p.AIN2, p.BIN1, p.BIN2);
+    if (type === 'dc-motor') groups.pwm.push(p['+'], p['-']);
   }
   const tx = board.bench.same?.TX ?? ({ avr: 'D1', rp2040: 'GP0', rp2350: 'GP0', esp32: board.bench.model === 'esp32-c6' ? 'GPIO16' : 'GPIO21' })[board.bench.kind];
   groups.uart.unshift(tx);
@@ -135,6 +136,7 @@ export class Logic {
     integer(window_ms, 1, 2000, 'window_ms');
     integer(mode, 0, 3, 'mode');
     if (baud !== undefined) integer(baud, 50, 10000000, 'baud');
+    board.catchUp?.();
     this.channels = [...channels];
     this.options = { decode, mode, baud };
     this.board = board;
@@ -146,6 +148,7 @@ export class Logic {
     this.off = channels.map((n, i) => {
       const pin = board.pin[n], bit = 1 << i;
       const edge = (level, at) => {
+        if (board.moment === null) board.catchUp?.();
         if (at <= this.end) this.raw.push(at, level ? this.raw.mask | bit : this.raw.mask & ~bit, this.pc());
       };
       // Record before a part's synchronous reply on another wire at the same ns.
@@ -222,6 +225,7 @@ export class Logic {
     }
   }
   finish() {
+    this.board.catchUp?.();
     this.detach();
     const end = Math.min(Math.round(this.board.nanos), this.end);
     const all = [{ edges: this.raw, mask: 255 }, ...this.lanes.values()];

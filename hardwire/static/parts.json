@@ -418,6 +418,26 @@
       },
       "notes": {"GPIO21": "Sends to the USB socket", "GPIO20": "Receives from the USB socket", "GPIO18": "A data line of the chip's own USB, which has no socket here", "GPIO19": "A data line of the chip's own USB, which has no socket here"}
     },
+    "esp32-c3-supermini": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 9.0, 23.3, "near"]], "down": true, "name": "ESP32-C3 SuperMini", "chip": "ESP32-C3",
+      "called": "esp32[ -]?c3[ -]?super ?mini|\\bc3[ -]?super ?mini\\b", "mm": [18.0, 22.52],
+      "rows": [
+        [1.38, 2.37, "down", "GPIO5 GPIO6 GPIO7 GPIO8 GPIO9 GPIO10 GPIO20 GPIO21"],
+        [16.62, 2.37, "down", "5V GND 3V3 GPIO4 GPIO3 GPIO2 GPIO1 GPIO0"]
+      ],
+      "labels": {"GPIO21": "TX", "GPIO20": "RX"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]},
+      "also": {"SDA": "GPIO8", "SCL": "GPIO9", "SCK": "GPIO4", "MOSI": "GPIO6", "MISO": "GPIO5", "SS": "GPIO7", "TX": "GPIO21", "RX": "GPIO20", "LED": "GPIO8", "BOOT": "GPIO9", "3.3V": "3V3", "VIN": "5V"},
+      "uart": [{"tx": ["GPIO21"], "rx": ["GPIO20"]}],
+      "analog": ["GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5"],
+      "careful": {
+        "GPIO2": "should be high or open at power-up, or the board may not start",
+        "GPIO8": "drives the onboard blue LED (active low) and must stay high or open at boot",
+        "GPIO9": "is the BOOT button. Low at power-up starts the loader instead of your program"
+      },
+      "notes": {"GPIO8": "Onboard blue LED, active low", "GPIO9": "BOOT button", "GPIO21": "UART0 TX", "GPIO20": "UART0 RX"}
+    },
     "esp32-s2-saola-1": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 13.95, 54.9, "near"]], "over": [18, 6.3], "down": true, "name": "ESP32-S2 Saola-1", "chip": "ESP32-S2", "mm": [27.9, 53.9],
       "rows": [
@@ -1195,6 +1215,26 @@
       "notes": {"SIG": "Orange, a 1 to 2 ms pulse every 20 ms", "VCC": "Red, separate 5 V supply", "GND": "Brown, shared with the board"},
       "about": ["9 g positional servo. Budget about 800 mA at stall; check your servo before choosing the supply. Start at 1.5 ms and check the travel before fitting the horn."]
     },
+    "dc-motor": {
+      "kind": "actuator", "name": "DC motor (N20)", "called": "^(?!.*(?:servo|stepper|driver|controller|shield|board|module|bracket|mount|wheel|hub|coupler|encoder|brushless|bldc)).*(?:\\bn20\\b|\\bdc[ -]?motors?\\b|\\bgear[ -]?motors?\\b|\\btt[ -]?motors?\\b)", "mm": [26, 12], "own_wires": true, "outside": true,
+      "pins": {"+": "contact", "-": "contact"},
+      "also": {"M+": "+", "M-": "-", "A": "+", "B": "-", "1": "+", "2": "-", "PLUS": "+", "MINUS": "-", "RED": "+", "BLACK": "-"},
+      "needs": ["+", "-"],
+      "notes": {"+": "Positive motor lead (to AOUT1 or BOUT1 of a motor driver)", "-": "Negative motor lead (to AOUT2 or BOUT2 of a motor driver)"},
+      "about": ["Compact N20 brushed DC gearmotor. Drive through an H-bridge such as a DRV8833 rather than straight from an MCU pin, which cannot supply motor current or survive inductive kickback.", "The virtual motor tracks direction, PWM duty speed, brake and coast from its terminals; it does not simulate back-EMF, stall current, mechanical inertia or gear friction."]
+    },
+    "drv8833": {
+      "kind": "output", "name": "DRV8833 motor driver", "chip": "DRV8833", "called": "\\bdrv-?8833\\b", "mm": [18, 21], "solder": "headers",
+      "rows": [
+        [2.65, 4.15, "down", "nSLEEP AIN1 AIN2 BIN1 BIN2 nFAULT"],
+        [15.35, 4.15, "down", "VM GND AOUT1 AOUT2 BOUT1 BOUT2"]
+      ],
+      "pins": {"VM": "power", "GND": "ground", "nSLEEP": "in", "AIN1": "in", "AIN2": "in", "BIN1": "in", "BIN2": "in", "nFAULT": "out", "AOUT1": "contact", "AOUT2": "contact", "BOUT1": "contact", "BOUT2": "contact"},
+      "also": {"VCC": "VM", "VIN": "VM", "VMM": "VM", "5V": "VM", "IN1": "AIN1", "IN2": "AIN2", "IN3": "BIN1", "IN4": "BIN2", "OUT1": "AOUT1", "OUT2": "AOUT2", "OUT3": "BOUT1", "OUT4": "BOUT2", "SLP": "nSLEEP", "SLEEP": "nSLEEP", "EEP": "nSLEEP", "NSLEEP": "nSLEEP", "STBY": "nSLEEP", "FLT": "nFAULT", "FAULT": "nFAULT", "ULT": "nFAULT", "NFAULT": "nFAULT"},
+      "takes": [2.7, 10.8], "ma": 1500, "logic": 3.3, "max": 5.75, "needs": ["VM", "GND"],
+      "notes": {"VM": "Motor power supply, 2.7 to 10.8 V (use a battery or separate supply, not an MCU 3V3 pin)", "nSLEEP": "Active-low sleep (low puts both bridges in coast; unwired defaults awake like pull-up breakouts)", "AIN1": "Channel A input 1 (PWM or direction)", "AIN2": "Channel A input 2 (PWM or direction)", "BIN1": "Channel B input 1 (PWM or direction)", "BIN2": "Channel B input 2 (PWM or direction)", "nFAULT": "Active-low open-drain fault output (idle high)", "AOUT1": "Channel A output 1 to motor +", "AOUT2": "Channel A output 2 to motor -", "BOUT1": "Channel B output 1 to motor +", "BOUT2": "Channel B output 2 to motor -"},
+      "about": ["Dual H-bridge brushed DC motor driver (2.7 to 10.8 V, up to 1.5 A RMS per channel). Accepts 3.3 V or 5 V logic directly.", "Truth table per channel (IN1, IN2): 0,0 coast (Hi-Z); 1,0 forward; 0,1 reverse; 1,1 brake (both outputs low). Works with both fast-decay (PWM + LOW) and slow-decay (PWM + HIGH) speed control.", "The virtual model implements the TI DRV8833 logic truth table and nSLEEP; it does not simulate current chopping, back-EMF, stall current or thermal shutdown."]
+    },
     "potentiometer": {
       "kind": "input", "name": "Knob", "called": "^(?!.*(?:trim|slid|fader|digital|multi|encoder|motor)).*(?:\\b(?:potentiometers?|pots?|knobs?)\\b)", "mm": [16, 20],
       "rows": [[2.92, 19, "right", "GND OUT VCC", 5.08]],
@@ -1296,6 +1336,20 @@
       "kind": "power", "name": "Power supply", "mm": [34, 24], "rows": [[14.46, 22.6, "right", "+ -", 5.08]],
       "pins": {"+": "supply", "-": "ground"}, "also": {"GND": "-", "VCC": "+"}, "needs": ["+", "-"], "gives": {"+": [5, 2000]},
       "settings": {"volts": {"default": 5}}
+    },
+    "tp4056": {
+      "kind": "power", "name": "TP4056 LiPo charger", "chip": "TP4056", "called": "\\btp-?4056\\b|\\blipo[ -]?charger\\b",
+      "mm": [17.3, 26.5], "usb": "USB-C", "usb_at": [["c", 8.65, -1.2, "far"]], "solder": "wires",
+      "rows": [
+        [2.2, 2.5, "right", "IN+ IN-", 12.9],
+        [2.2, 24.5, "right", "OUT+ BAT+ BAT- OUT-", 4.3]
+      ],
+      "pins": {"IN+": "power", "IN-": "ground", "BAT+": "contact", "BAT-": "contact", "OUT+": "supply", "OUT-": "ground"},
+      "also": {"B+": "BAT+", "B-": "BAT-", "VCC": "OUT+", "GND": "OUT-", "+": "OUT+", "-": "OUT-", "VIN": "IN+", "5V": "IN+"},
+      "takes": {"IN+": [4.5, 5.5]}, "gives": {"OUT+": [3.7, 2500]}, "needs": ["OUT+", "OUT-"],
+      "settings": {"volts": {"default": 3.7}},
+      "notes": {"IN+": "Optional 5 V input pad (same as USB-C)", "IN-": "Input ground", "BAT+": "Single-cell 3.7 V LiPo positive", "BAT-": "Single-cell 3.7 V LiPo negative (keep separate from OUT-)", "OUT+": "Protected battery output positive (3.0 to 4.2 V, up to 2.5 A discharge)", "OUT-": "Protected battery output ground"},
+      "about": ["1S LiPo charger breakout with DW01A + FS8205A protection (1 A default charge current, up to about 2.5 A protected discharge, red CHRG LED while charging, blue STDBY LED when full).", "Keep BAT- separate from OUT- so the protection MOSFETs stay in circuit. Do not draw heavy motor current while charging without a load-sharing path."]
     },
     "breadboard-mini": {"kind": "breadboard", "name": "Mini breadboard", "called": "^(?=.*(?:mini|170|tiny))(?!.*(?:power|jumper|wire)).*\\bbread ?boards?\\b", "mm": [46.5, 35], "columns": 17, "hole": [2.93, 3.53]},
     "breadboard": {"kind": "breadboard", "name": "Breadboard", "called": "^(?!.*(?:mini|170|tiny|power|supply|jumper|wire|830|full)).*(?:\\bbread ?boards?\\b)", "mm": [82.6, 54.6], "columns": 30, "hole": [4.47, 13.33], "rails": [3.2, 5.74, 48.86, 51.4]},

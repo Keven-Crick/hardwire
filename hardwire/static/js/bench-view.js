@@ -2,7 +2,7 @@
 // Everything drawn here is what the emulated chip did to its pins and buses.
 import { drawBoard } from './board-art.js';
 import { HALO, paintPixelPart, sizeWithHalo } from './displays.js';
-import { attempt, fill, h, iconButton } from './dom.js';
+import { attempt, fill, h, iconButton, s } from './dom.js';
 import { icon } from './icons.js';
 import { nameOf } from '../netlist.js';
 import { boardOf, describe } from './plan.js';
@@ -117,7 +117,8 @@ export class BenchView {
 }
 
 const pinsOf = (part) => [...new Set(Object.values(part.spec.pins))].filter((end) => end && end !== 'VCC' && end !== 'GND' && !end.startsWith('@'));
-const where = (part) => (part.spec.dead ? 'no power' : pinsOf(part).join(' ') || 'not wired');
+const viaOf = (part) => [...new Set(Object.values(part.spec.pins).filter((end) => end?.startsWith('@')).map((end) => end.slice(1).split(':')[0]))];
+const where = (part) => (part.spec.dead ? 'no power' : pinsOf(part).join(' ') || (viaOf(part).length ? `via ${viaOf(part).join(', ')}` : 'not wired'));
 
 function caption(part, ...more) {
   const pins = pinsOf(part);
@@ -297,6 +298,39 @@ function relay(part) {
   return lamp(part, h('div.state-lamp', icon('power', 20), text), ({ level }) => {
     text.textContent = level ? 'Closed' : 'Open';
     text.parentElement.dataset.on = level;
+  });
+}
+
+function dcMotor(part) {
+  const rotor = s(
+    'g',
+    { class: 'motor-rotor' },
+    s('circle', { cx: 0, cy: 0, r: 12, class: 'motor-rim' }),
+    s('line', { x1: 0, y1: -11, x2: 0, y2: 11, class: 'motor-spoke' }),
+    s('line', { x1: -9.5, y1: 5.5, x2: 9.5, y2: -5.5, class: 'motor-spoke' }),
+    s('line', { x1: -9.5, y1: -5.5, x2: 9.5, y2: 5.5, class: 'motor-spoke' }),
+    s('circle', { cx: 0, cy: -8.5, r: 2.2, class: 'motor-mark' }),
+    s('circle', { cx: 0, cy: 0, r: 3.4, class: 'motor-hub' }),
+  );
+  const wheel = s('svg', { class: 'motor-wheel', viewBox: '-15 -15 30 30', width: 30, height: 30, 'aria-hidden': 'true' }, rotor);
+  const text = h('b', 'COAST 0%');
+  const body = h('div.state-lamp.motor-lamp', { dataset: { mode: 'coast' } }, wheel, text);
+  return lamp(part, body, ({ mode, duty, angle }) => {
+    body.dataset.mode = mode;
+    body.dataset.on = +(mode === 'fwd' || mode === 'rev');
+    rotor.setAttribute('transform', `rotate(${angle ?? 0})`);
+    text.textContent = mode === 'fwd' || mode === 'rev' ? `${mode.toUpperCase()} ${Math.round(duty * 100)}%` : `${mode.toUpperCase()} 0%`;
+  });
+}
+
+function drv8833(part) {
+  const fmt = (ch) => (ch.mode === 'fwd' || ch.mode === 'rev' ? `${ch.mode.toUpperCase()} ${Math.round(ch.duty * 100)}%` : ch.mode.toUpperCase());
+  const text = h('b', 'A: COAST · B: COAST');
+  const body = h('div.state-lamp.driver-lamp', text);
+  return lamp(part, body, ({ sleep, a, b }) => {
+    body.dataset.sleep = +!!sleep;
+    body.dataset.on = +(!sleep && (a.mode === 'fwd' || a.mode === 'rev' || b.mode === 'fwd' || b.mode === 'rev'));
+    text.textContent = sleep ? 'SLEEP' : `A: ${fmt(a)} · B: ${fmt(b)}`;
   });
 }
 
@@ -502,7 +536,7 @@ function keyboard(part, { board }) {
 const VIEWS = {
   ...Object.fromEntries(Object.entries(PART_TYPES).filter(([, { kind }]) => kind === 'screen').map(([type]) => [type, screen])),
   'neopixel-ring': pixels, 'neopixel-strip': pixels, 'neopixel-matrix': pixels,
-  led, 'rgb-led': led, relay, sg90, buzzer, button, switch: button, 'cardputer-keyboard': keyboard, 'tca8418-keyboard': keyboard,
+  led, 'rgb-led': led, relay, sg90, drv8833, 'dc-motor': dcMotor, buzzer, button, switch: button, 'cardputer-keyboard': keyboard, 'tca8418-keyboard': keyboard,
   potentiometer: slider, 'light-sensor': slider, tmp36: slider, 'soil-moisture': slider,
   bme280: sensor, 'bme280-6pin': sensor, mpu6050: sensor, ads1115: sensor, vl53l0x: sensor,
   module: sensor, chip: sensor,
