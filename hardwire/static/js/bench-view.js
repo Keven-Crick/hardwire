@@ -501,7 +501,7 @@ function keyboard(part, { board }) {
 const VIEWS = {
   ...Object.fromEntries(Object.entries(PART_TYPES).filter(([, { kind }]) => kind === 'screen').map(([type]) => [type, screen])),
   'neopixel-ring': pixels, 'neopixel-strip': pixels, 'neopixel-matrix': pixels,
-  led, 'rgb-led': led, relay, sg90, buzzer, button, switch: button, 'cardputer-keyboard': keyboard,
+  led, 'rgb-led': led, relay, sg90, buzzer, button, switch: button, 'cardputer-keyboard': keyboard, 'tca8418-keyboard': keyboard,
   potentiometer: slider, 'light-sensor': slider, tmp36: slider, 'soil-moisture': slider,
   bme280: sensor, 'bme280-6pin': sensor, mpu6050: sensor, ads1115: sensor,
   module: sensor, chip: sensor,

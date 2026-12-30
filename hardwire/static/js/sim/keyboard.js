@@ -1,9 +1,10 @@
-// M5Stack Cardputer 56-key matrix behind a 74HC138 3-to-8 active-low decoder.
-// Address inputs: GPIO8 (A0), GPIO9 (A1), GPIO11 (A2) select active-low output Y0..Y7.
-// Active-low pull-up column inputs: GPIO13, GPIO15, GPIO3, GPIO4, GPIO5, GPIO6, GPIO7.
-// Exact 4x14 coordinate mapping matches M5Stack/M5Cardputer IOMatrix.cpp and Keyboard.h.
+// M5Stack Cardputer 56-key keyboards:
+// - Cardputer (M5StampS3): 74HC138 3-to-8 active-low decoder (GPIO8/9/11 -> GPIO13/15/3..7).
+// - Cardputer-Adv (Stamp-S3A): TCA8418 I2C 7x8 keypad controller (0x34 on GPIO8/9, active-low INT on GPIO11).
+// Exact 4x14 coordinate mappings match M5Stack/M5Cardputer IOMatrix.cpp, TCA8418.cpp and Keyboard.h.
 //
 // Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT
+import { I2cChip } from './i2c-chip.js';
 
 const ROWS = [
   [
@@ -32,21 +33,31 @@ const ROWS = [
   ],
 ];
 
-// Each key sits at visual (row, col), wired to 74HC138 output `sel` and column input `colPin` (0..6).
-// Forward decode in M5Cardputer IOMatrix.cpp:
+// Each key sits at visual (row, col).
+// Cardputer 74HC138 forward decode in M5Cardputer IOMatrix.cpp:
 //   x = (sel > 3) ? 2 * colPin : 2 * colPin + 1
 //   y = 3 - ((sel > 3) ? (sel - 4) : sel)
+// Cardputer-Adv TCA8418 forward decode in M5Cardputer TCA8418.cpp:
+//   col = tcaRow * 2 + (tcaCol > 3 ? 1 : 0), row = (tcaCol + 4) % 4
+//   event = (pressed ? 0x80 : 0) | (1 + tcaRow * 10 + tcaCol)
 export const CARDPUTER_KEYS = ROWS.map((keys, row) =>
-  keys.map(([id, label, shift, fn], col) => ({
-    id,
-    label,
-    shift,
-    fn,
-    row,
-    col,
-    sel: (col & 1) ? 3 - row : 7 - row,
-    colIdx: col >> 1,
-  })),
+  keys.map(([id, label, shift, fn], col) => {
+    const tcaRow = col >> 1;
+    const tcaCol = row + (col & 1 ? 4 : 0);
+    return {
+      id,
+      label,
+      shift,
+      fn,
+      row,
+      col,
+      sel: col & 1 ? 3 - row : 7 - row,
+      colIdx: col >> 1,
+      tcaRow,
+      tcaCol,
+      tcaCode: 1 + tcaRow * 10 + tcaCol,
+    };
+  }),
 );
 
 export const CARDPUTER_MODIFIERS = new Set(['fn', 'shift', 'ctrl', 'opt', 'alt']);
@@ -228,5 +239,136 @@ export class CardputerKeyboard {
       if (key) this.rows[key.sel] |= 1 << key.colIdx;
     }
     this.sync?.();
+  }
+}
+
+const REG_CFG = 0x01;
+const REG_INT_STAT = 0x02;
+const REG_KEY_LCK_EC = 0x03;
+const REG_KEY_EVENT_A = 0x04;
+const REG_KEY_EVENT_J = 0x0d;
+const REG_GPIO_INT_STAT_1 = 0x11;
+const REG_GPIO_INT_STAT_3 = 0x13;
+const REG_GPIO_DAT_STAT_3 = 0x16;
+const REG_KP_GPIO_1 = 0x1d;
+const REG_KP_GPIO_2 = 0x1e;
+const CFG_AI = 0x80;
+const CFG_OVR_FLOW_M = 0x20;
+const STAT_K_INT = 0x01;
+const STAT_OVR_FLOW_INT = 0x08;
+const TCA8418_FIFO_MAX = 10;
+
+// Hardware-faithful TI TCA8418 I2C keypad controller (Cardputer-Adv 7x8 matrix at 0x34).
+// Queues press (bit 7 = 1) and release (bit 7 = 0) key codes into a 10-entry FIFO, asserts open-drain INT low while
+// unacknowledged events are pending, and keeps K_INT asserted across INT_STAT writes until the FIFO drains.
+export class Tca8418Keyboard extends I2cChip {
+  constructor({ address = 0x34 } = {}) {
+    super();
+    this.address = Number(address);
+    this.fifo = [];
+    this.held = new Set();
+    this.intLow = false;
+  }
+
+  attach(board, { SDA, SCL, INT }) {
+    this.board = board;
+    this.intPin = INT;
+    board.pull(SDA, true);
+    board.pull(SCL, true);
+    if (INT) board.pull(INT, true);
+    board.i2c(SDA, SCL, this);
+    this.syncInt();
+  }
+
+  write(byte) {
+    if (this.head) this.at = byte & 0xff;
+    else {
+      this.put(this.at, byte & 0xff);
+      if (this.values[REG_CFG] & CFG_AI) this.at = (this.at + 1) & 0xff;
+    }
+    this.head = false;
+  }
+
+  read() {
+    const value = this.get(this.at) & 0xff;
+    if (this.values[REG_CFG] & CFG_AI) this.at = (this.at + 1) & 0xff;
+    return value;
+  }
+
+  get(register) {
+    if (register === REG_KEY_LCK_EC) return (this.values[REG_KEY_LCK_EC] & 0x70) | (this.fifo.length & 0x0f);
+    if (register === REG_KEY_EVENT_A) return this.fifo.length ? this.fifo.shift() : 0;
+    if (register > REG_KEY_EVENT_A && register <= REG_KEY_EVENT_J) return this.fifo[register - REG_KEY_EVENT_A] ?? 0;
+    if (register >= REG_GPIO_INT_STAT_1 && register <= REG_GPIO_INT_STAT_3) {
+      const value = this.values[register];
+      this.values[register] = 0;
+      return value;
+    }
+    return this.values[register];
+  }
+
+  put(register, byte) {
+    if (register === REG_CFG) {
+      this.values[REG_CFG] = byte;
+      this.syncInt();
+      return;
+    }
+    if (register === REG_INT_STAT) {
+      this.values[REG_INT_STAT] &= ~byte;
+      if (this.fifo.length) this.values[REG_INT_STAT] |= STAT_K_INT;
+      this.syncInt();
+      return;
+    }
+    if (register === REG_KEY_LCK_EC) {
+      this.values[REG_KEY_LCK_EC] = byte & 0x70;
+      return;
+    }
+    if ((register >= REG_KEY_EVENT_A && register <= REG_KEY_EVENT_J) || (register >= REG_GPIO_INT_STAT_1 && register <= REG_GPIO_DAT_STAT_3)) return;
+    this.values[register] = byte;
+  }
+
+  syncInt() {
+    if (!this.intPin) return;
+    const mask = (this.values[REG_CFG] & 0x0f) | 0x10;
+    const low = (this.values[REG_INT_STAT] & mask) !== 0;
+    if (low !== this.intLow) {
+      this.intLow = low;
+      this.board?.drive(this.intPin, low ? false : null);
+    }
+  }
+
+  pushEvent(eventByte) {
+    if (this.fifo.length >= TCA8418_FIFO_MAX) {
+      this.values[REG_INT_STAT] |= STAT_OVR_FLOW_INT;
+      if (this.values[REG_CFG] & CFG_OVR_FLOW_M) {
+        this.fifo.shift();
+        this.fifo.push(eventByte);
+      }
+    } else {
+      this.fifo.push(eventByte);
+    }
+    this.values[REG_INT_STAT] |= STAT_K_INT;
+    this.syncInt();
+  }
+
+  isMatrixKey(key) {
+    return !!(this.values[REG_KP_GPIO_1] & (1 << key.tcaRow)) && !!(this.values[REG_KP_GPIO_2] & (1 << key.tcaCol));
+  }
+
+  set(keys) {
+    const ids = parseCardputerKeys(keys);
+    const next = new Set(ids);
+    // Release non-modifiers before modifiers and press modifiers before non-modifiers so chords never tear.
+    const released = [...this.held].filter((id) => !next.has(id)).sort((a, b) => +CARDPUTER_MODIFIERS.has(a) - +CARDPUTER_MODIFIERS.has(b));
+    const pressed = ids.filter((id) => !this.held.has(id)).sort((a, b) => +CARDPUTER_MODIFIERS.has(b) - +CARDPUTER_MODIFIERS.has(a));
+    this.held = next;
+    for (const id of released) {
+      const key = BY_ID.get(id);
+      if (key && this.isMatrixKey(key)) this.pushEvent(key.tcaCode);
+    }
+    for (const id of pressed) {
+      const key = BY_ID.get(id);
+      if (key && this.isMatrixKey(key)) this.pushEvent(0x80 | key.tcaCode);
+    }
   }
 }

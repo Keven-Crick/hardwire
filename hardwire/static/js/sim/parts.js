@@ -9,7 +9,7 @@ import { Paper, PAPERS } from './epaper.js';
 import { numbers } from './glass.js';
 import { CustomI2c } from './i2c-chip.js';
 import { I2cSwitches } from './i2c-switches.js';
-import { CardputerKeyboard } from './keyboard.js';
+import { CardputerKeyboard, Tca8418Keyboard } from './keyboard.js';
 import { Oled, OLEDS } from './oled.js';
 import { Panel, PANELS } from './panels.js';
 import { Ads1115, Bme280, Mpu6050 } from './sensors.js';
@@ -517,6 +517,7 @@ const TYPES = {
   button: Contacts,
   switch: Contacts,
   'cardputer-keyboard': CardputerKeyboard,
+  'tca8418-keyboard': Tca8418Keyboard,
   resistor: Resistor,
   potentiometer: Analog,
   'light-sensor': Analog,

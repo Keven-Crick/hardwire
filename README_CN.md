@@ -157,7 +157,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 
 - **免接线直接上手（约 28 美元加运费）：** **Waveshare ESP32-S3-Touch-AMOLED-1.8**。板载 1.8 英寸触摸 AMOLED 屏幕、电池接口、扬声器、麦克风和运动传感器；既能在浏览器里仿真（`sim:waveshare-s3-amoled-1-8`），也在实体板上完整走通了 Hardwire 全流程（`probe`、`dump`、`flash`、`monitor`、`restore`）。
 - **高性价比入门（约 5 到 16 美元）：** 乐鑫官方 **ESP32-S3-DevKitC-1** 约 16 美元（如果想玩屏幕或音频，建议选 8 MB Flash + 8 MB PSRAM 版本），第三方 ESP32-S3 或经典 **ESP32-WROOM-32** 开发板约 5 到 10 美元（例如 AITRIP ESP32-WROOM-32，已在 Hardwire 上完成端到端实机验证）。这两类同样支持 Hardwire 页面虚拟屏幕。
-- **自带屏幕与键盘的掌上板（约 21 到 30 美元）：** **搭载 M5StampS3 的 M5Stack Cardputer**（请认准 M5StampS3 老款，部分店铺会标注为停产/EOL，不要买新款 **Cardputer-Adv**：Adv 换用了另一颗 I2C 键盘芯片 `TCA8418`，Hardwire 尚未仿真该芯片）。可在浏览器中运行 240x135 屏幕和 56 键键盘（`sim:m5stack-cardputer`；目前仅在虚拟环境验证，我们暂未在实体 Cardputer 上实测）。
+- **自带屏幕与键盘的掌上板（约 21 到 30 美元）：** **M5Stack Cardputer-Adv**（当前约 29.90 美元在售款，采用 `TCA8418` I2C 键盘，`sim:m5stack-cardputer-adv`）或初版 **M5Stack Cardputer（M5StampS3）**（店铺常标注为停产/EOL，采用 `74HC138` 矩阵键盘，`sim:m5stack-cardputer`）。两款现均可在 Hardwire 浏览器虚拟屏幕中运行 240x135 屏幕和 56 键键盘（目前仅在虚拟环境验证，我们暂未在实体 Cardputer 或 Cardputer-Adv 上实测；Cardputer-Adv 的 `ES8311` 音频编解码器与 `BMI270` 运动传感器暂不仿真）。
 - **接收卫星信号（约 5 到 6 美元）：** **Seeed Studio XIAO ESP32-C6**。支持 Hardwire 虚拟屏幕（`sim:xiao-esp32-c6`，不仿真无线射频），也是 [ESP32 Space Observatory](https://github.com/Keven-Crick/esp32-space-observatory#what-you-need) 的推荐开发板。卫星直连仅在当地移动运营商提供 Direct to Cell 服务的地区可用，购买前请先[查看你所在国家或地区的覆盖情况](https://github.com/Keven-Crick/esp32-space-observatory#can-i-hear-satellites-where-i-live)。
 
 你还需要一根支持数据传输的 USB 线（不要用纯充电线）。如果买的是普通裸板开发板，建议再配一块面包板、杜邦线和一两个外设，比如 BME280 传感器或小块 SSD1306 OLED 屏幕（这两款在 Hardwire 里也都有虚拟版）。
@@ -175,15 +175,16 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 | ESP32-S2、S31、C2、H4、ESP8266、Leonardo、Nano Every、SAMD21、Uno R4、STM32F1/F4/G4/L4/H7 与 WB07、micro:bit V2、nRF52840、nRF5340、nRF54L15、Teensy 3 与 4、CH32V | 支持 | 暂不支持 |
 | ATtiny85（Digispark） | 支持编译，需在终端手动烧录 | 暂不支持 |
 
-目前已有超过 80 款开发板拥有独立的配置文件，详细记录了各自引脚定义与常见坑点：涵盖 Nano、XIAO、Feather 和 Nucleo 系列，NodeMCU 与 D1 mini，以及多款带板载屏幕的开发板，如 M5Stack CoreS3、StickS3 和 Cardputer、LilyGO T-Display-S3、Heltec LoRa 32、Cheap Yellow Display，以及四款 Waveshare 屏幕板。
+目前已有超过 80 款开发板拥有独立的配置文件，详细记录了各自引脚定义与常见坑点：涵盖 Nano、XIAO、Feather 和 Nucleo 系列，NodeMCU 与 D1 mini，以及多款带板载屏幕的开发板，如 M5Stack CoreS3、StickS3、Cardputer 与 Cardputer-Adv、LilyGO T-Display-S3、Heltec LoRa 32、Cheap Yellow Display，以及四款 Waveshare 屏幕板。
 
 ### 带板载屏幕的虚拟开发板
 
-其中九款板载屏幕开发板可直接在浏览器页面中开箱即用，自带屏幕与板载外设连线（无需编写 `wiring.json`）：
+其中十款板载屏幕开发板可直接在浏览器页面中开箱即用，自带屏幕与板载外设连线（无需编写 `wiring.json`）：
 
 | 开发板 | 虚拟设备 ID | 板载屏幕 | 板载可交互部件 |
 |---|---|---|---|
-| **M5Stack Cardputer** | `sim:m5stack-cardputer` | ST7789 240x135（SPI） | **56 键 74HC138 矩阵键盘**（支持鼠标点击、键盘输入或 `simulate` 调用）、WS2812 RGB LED、G0 按键（Cardputer-Adv 的 TCA8418 I2C 键盘为独立硬件） |
+| **M5Stack Cardputer-Adv** | `sim:m5stack-cardputer-adv` | ST7789 240x135（SPI） | **56 键 TCA8418 I2C 键盘**（0x34，GPIO8/9，INT GPIO11；支持鼠标点击、键盘输入或 `simulate` 调用）、WS2812 RGB LED、G0 按键（不仿真 ES8311 音频与 BMI270 IMU） |
+| **M5Stack Cardputer（M5StampS3）** | `sim:m5stack-cardputer` | ST7789 240x135（SPI） | **56 键 74HC138 矩阵键盘**（支持鼠标点击、键盘输入或 `simulate` 调用）、WS2812 RGB LED、G0 按键 |
 | **M5Stack CoreS3** | `sim:m5stack-cores3` | ILI9342C 320x240（SPI） | FT6336U 触摸屏、AXP2101 / AW9523B 屏幕电源与复位控制 |
 | **M5Stack AtomS3** | `sim:m5stack-atoms3` | GC9107 128x128（SPI） | 屏幕按键（GPIO41） |
 | **LilyGO T-Display-S3** | `sim:lilygo-t-display-s3` | ST7789 320x170（8 位并口） | CST816S 触摸屏、左右按键（GPIO0、GPIO14） |

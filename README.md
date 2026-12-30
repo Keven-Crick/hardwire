@@ -189,7 +189,7 @@ You don't need to buy anything to start: try any of the virtual boards right in 
 
 - **Play around with zero wiring (~$28 plus shipping):** **Waveshare ESP32-S3-Touch-AMOLED-1.8**. Built-in 1.8 inch touch AMOLED, battery connector, speaker, microphone and motion sensor; runs both in the browser (`sim:waveshare-s3-amoled-1-8`) and physically end-to-end with Hardwire (`probe`, `dump`, `flash`, `monitor`, `restore`).
 - **On a budget (~$5 to $16):** about $16 for Espressif's official **ESP32-S3-DevKitC-1** (pick 8 MB flash + 8 MB PSRAM if you want room for screens or audio), or $5 to $10 for third-party ESP32-S3 or classic **ESP32-WROOM-32** devkits (such as the AITRIP ESP32-WROOM-32, physically verified end-to-end with Hardwire). Both also run in Hardwire's virtual screen.
-- **Pocket board with screen and keyboard (~$21 to $30):** **M5Stack Cardputer with M5StampS3** (get the M5StampS3 model, often marked EOL in shops, not the newer **Cardputer-Adv**: the Adv uses a different I2C keyboard chip, `TCA8418`, which Hardwire does not simulate yet). Runs in the browser with its 240x135 display and 56-key keyboard (`sim:m5stack-cardputer`; virtual only so far, not tested on physical Cardputer hardware here).
+- **Pocket board with screen and keyboard (~$21 to $30):** **M5Stack Cardputer-Adv** (the current ~$29.90 model with a `TCA8418` I2C keyboard; `sim:m5stack-cardputer-adv`) or the original **M5Stack Cardputer (M5StampS3)** (often marked EOL in shops; `74HC138` matrix, `sim:m5stack-cardputer`). Both run in Hardwire's browser virtual screen with their 240x135 display and 56-key keyboard (virtual only so far, not tested on physical Cardputer or Cardputer-Adv hardware here; on Cardputer-Adv, the `ES8311` audio codec and `BMI270` IMU are not simulated).
 - **To hear satellites (~$5 to $6):** **Seeed Studio XIAO ESP32-C6**. Runs in Hardwire's virtual screen (`sim:xiao-esp32-c6`, radio not simulated) and is the recommended board in [ESP32 Space Observatory](https://github.com/Keven-Crick/esp32-space-observatory#what-you-need). Satellite reception only works where a mobile carrier offers Direct to Cell: [check your country first](https://github.com/Keven-Crick/esp32-space-observatory#can-i-hear-satellites-where-i-live).
 
 You also need a USB cable that carries data (not a charge-only cable). For a plain devkit, add a breadboard, jumper wires and something to connect, such as a BME280 sensor or a small SSD1306 OLED (both have virtual versions in Hardwire, too).
@@ -209,16 +209,17 @@ You also need a USB cable that carries data (not a charge-only cable). For a pla
 | ATtiny85 (Digispark) | to build for; it is flashed from a terminal | no |
 
 More than 80 boards have entries of their own, with their pins and their traps: the Nano, XIAO, Feather and Nucleo families, NodeMCU and D1 mini, and
-boards with a built-in screen such as M5Stack CoreS3, StickS3 and Cardputer, LilyGO T-Display-S3, Heltec LoRa 32, the Cheap Yellow Display and four from
+boards with a built-in screen such as M5Stack CoreS3, StickS3, Cardputer and Cardputer-Adv, LilyGO T-Display-S3, Heltec LoRa 32, the Cheap Yellow Display and four from
 Waveshare.
 
 ### Virtual boards with built-in screens
 
-Nine of those boards run right in the browser page with their built-in display and onboard controls wired up out of the box (no `wiring.json` needed):
+Ten of those boards run right in the browser page with their built-in display and onboard controls wired up out of the box (no `wiring.json` needed):
 
 | Board | Virtual device | Built-in display | Onboard interactive parts |
 |---|---|---|---|
-| **M5Stack Cardputer** | `sim:m5stack-cardputer` | ST7789 240x135 (SPI) | **56-key 74HC138 keyboard** (click, type, or `simulate`), WS2812 RGB LED, G0 button (Cardputer-Adv TCA8418 I2C keyboard is separate) |
+| **M5Stack Cardputer-Adv** | `sim:m5stack-cardputer-adv` | ST7789 240x135 (SPI) | **56-key TCA8418 I2C keyboard** (0x34 on GPIO8/9, INT GPIO11; click, type, or `simulate`), WS2812 RGB LED, G0 button (ES8311 audio and BMI270 IMU not simulated) |
+| **M5Stack Cardputer (M5StampS3)** | `sim:m5stack-cardputer` | ST7789 240x135 (SPI) | **56-key 74HC138 keyboard** (click, type, or `simulate`), WS2812 RGB LED, G0 button |
 | **M5Stack CoreS3** | `sim:m5stack-cores3` | ILI9342C 320x240 (SPI) | FT6336U touch panel, AXP2101 / AW9523B display power & reset |
 | **M5Stack AtomS3** | `sim:m5stack-atoms3` | GC9107 128x128 (SPI) | Screen button (GPIO41) |
 | **LilyGO T-Display-S3** | `sim:lilygo-t-display-s3` | ST7789 320x170 (8-bit parallel) | CST816S touch panel, Left & Right buttons (GPIO0, GPIO14) |

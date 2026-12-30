@@ -1089,7 +1089,7 @@ console.log('ok   ESP32-C3, C6 and S3: USB Serial/JTAG IN tokens, 64-byte auto-f
 // The displays of M5Stack's boards, set up as M5's own library does it: which way the memory is turned, inversion off or on, and the column and row it begins with.
 {
   const { board } = new Bench('esp32-s3', BENCHES['esp32-s3'].demos[0], { parts: [] });
-  for (const [id, turn, invert, column, row] of [['m5stack-atoms3', 0x08, 0x20, 0, 32], ['m5stack-cardputer', 0x6c, 0x21, 40, 53]]) {
+  for (const [id, turn, invert, column, row] of [['m5stack-atoms3', 0x08, 0x20, 0, 32], ['m5stack-cardputer', 0x6c, 0x21, 40, 53], ['m5stack-cardputer-adv', 0x6c, 0x21, 40, 53]]) {
     const own = OWN[id].find((spec) => spec.id === 'screen');
     const screen = connect(board, { ...own, pins: { ...own.pins, BL: 'VCC' } });
     const send = (op, ...bytes) => (screen.command(op), screen.block(Uint8Array.from(bytes)));
@@ -1159,6 +1159,106 @@ console.log('ok   ESP32-C3, C6 and S3: USB Serial/JTAG IN tokens, 64-byte auto-f
   assert.throws(() => parseCardputerKeys('+a'), /Invalid Cardputer key chord/);
   assert.throws(() => cardputerTextSteps('\x01'), /Unsupported Cardputer character/);
   console.log('ok   M5Stack Cardputer keyboard: all 56 keys on 74HC138 matrix, chords, release, and fail-closed parsing');
+}
+
+// M5Stack Cardputer-Adv 56-key TCA8418 I2C keyboard (0x34 on GPIO8/9, active-low INT on GPIO11):
+// register semantics, 10-entry FIFO, interrupt stickiness, 56/56 key press/release bijection, chords, and negative controls.
+{
+  const { board, parts: { keyboard } } = new Bench('m5stack-cardputer-adv', BENCHES['esp32-s3'].demos[0], { parts: OWN['m5stack-cardputer-adv'] });
+  const i2cWrite = (reg, val) => {
+    keyboard.start(false);
+    keyboard.write(reg);
+    keyboard.write(val);
+    keyboard.stop?.();
+  };
+  const i2cRead = (reg) => {
+    keyboard.start(false);
+    keyboard.write(reg);
+    keyboard.start(true);
+    const out = keyboard.read();
+    keyboard.stop?.();
+    return out;
+  };
+  // Exact M5Cardputer TCA8418.cpp forward decode: returns { pressed, row, col }.
+  const decode = (raw) => {
+    const pressed = !!(raw & 0x80);
+    const buf = (raw & 0x7f) - 1;
+    const tcaRow = Math.floor(buf / 10);
+    const tcaCol = buf % 10;
+    return { pressed, row: (tcaCol + 4) % 4, col: tcaRow * 2 + (tcaCol > 3 ? 1 : 0) };
+  };
+
+  // External I2C & INT pull-ups sit high at power-on (required by M5GFX cardputer_family_detector_t).
+  assert.equal(keyboard.address, 0x34);
+  assert.deepEqual([board.level('GPIO8'), board.level('GPIO9'), board.level('GPIO11')], [true, true, true], 'SDA, SCL, INT idle high');
+  assert.deepEqual([i2cRead(0x02), i2cRead(0x03), i2cRead(0x04)], [0, 0, 0], 'idle INT_STAT, KEY_LCK_EC, KEY_EVENT_A are 0');
+
+  // Negative control: before matrix(7, 8) configures KP_GPIO_1/2, key activity queues 0 events and keeps INT high.
+  keyboard.set(['a']);
+  keyboard.set([]);
+  assert.deepEqual([i2cRead(0x03) & 0x0f, i2cRead(0x04), board.level('GPIO11')], [0, 0, true], 'unconfigured matrix emits zero events');
+
+  // Configure matrix(7, 8) and enable interrupts just as M5Cardputer TCA8418KeyboardReader::begin() does.
+  i2cWrite(0x1d, 0x7f); // KP_GPIO_1: 7 rows
+  i2cWrite(0x1e, 0xff); // KP_GPIO_2: 8 cols
+  i2cWrite(0x01, 0x03); // CFG: KE_IEN | GPI_IEN
+  assert.equal(board.level('GPIO11'), true, 'INT stays high while FIFO empty');
+
+  // Exhaustive 56/56 key press + release bijection against M5Cardputer _key_value_map[row][col].
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 14; col++) {
+      const key = CARDPUTER_KEYS[row][col];
+      keyboard.set([key.id]);
+      assert.equal(i2cRead(0x03) & 0x0f, 1, `press "${key.id}" queues 1 event`);
+      assert.equal(board.level('GPIO11'), false, `press "${key.id}" asserts GPIO11 low`);
+      assert.deepEqual(decode(i2cRead(0x04)), { pressed: true, row, col }, `press "${key.id}" decodes to (${row},${col})`);
+      i2cWrite(0x02, 0x01); // clear K_INT now that FIFO is empty
+      assert.equal(i2cRead(0x02) & 0x01, 0);
+      assert.equal(board.level('GPIO11'), true, `clearing empty FIFO releases GPIO11 high`);
+
+      keyboard.set([]);
+      assert.equal(i2cRead(0x03) & 0x0f, 1, `release "${key.id}" queues 1 event`);
+      assert.equal(board.level('GPIO11'), false);
+      assert.deepEqual(decode(i2cRead(0x04)), { pressed: false, row, col }, `release "${key.id}" decodes to (${row},${col})`);
+      i2cWrite(0x02, 0x01);
+      assert.equal(board.level('GPIO11'), true);
+    }
+  }
+
+  // Chord ordering & sticky K_INT: shift presses before 'a', 'a' releases before shift; INT_STAT stays set while FIFO non-empty.
+  keyboard.set('shift+a');
+  assert.equal(i2cRead(0x03) & 0x0f, 2);
+  assert.deepEqual(decode(i2cRead(0x05)), { pressed: true, row: 2, col: 2 }, 'KEY_EVENT_B peeks second event without popping');
+  assert.deepEqual(decode(i2cRead(0x04)), { pressed: true, row: 2, col: 1 }, 'shift pressed first');
+  i2cWrite(0x02, 0x01); // FIFO still has 1 event: K_INT must NOT clear
+  assert.deepEqual([i2cRead(0x02) & 0x01, board.level('GPIO11')], [1, false], 'K_INT and GPIO11 stay asserted while FIFO non-empty');
+  assert.deepEqual(decode(i2cRead(0x04)), { pressed: true, row: 2, col: 2 }, 'a pressed second');
+  i2cWrite(0x02, 0x01);
+  assert.deepEqual([i2cRead(0x02) & 0x01, board.level('GPIO11')], [0, true], 'K_INT and GPIO11 clear once FIFO empties');
+
+  keyboard.set('');
+  assert.deepEqual(decode(i2cRead(0x04)), { pressed: false, row: 2, col: 2 }, 'a released before shift');
+  assert.deepEqual(decode(i2cRead(0x04)), { pressed: false, row: 2, col: 1 }, 'shift released second');
+  i2cWrite(0x02, 0x01);
+  assert.deepEqual([i2cRead(0x03) & 0x0f, i2cRead(0x04), board.level('GPIO11')], [0, 0, true]);
+
+  // 10-entry FIFO overflow control: 11th event sets OVR_FLOW_INT (0x08) and drops new event when OVR_FLOW_M = 0.
+  for (const ch of ['q', 'w', 'e', 'r', 't', 'y']) {
+    keyboard.set([ch]);
+    keyboard.set([]);
+  }
+  assert.equal(i2cRead(0x03) & 0x0f, 10, 'FIFO caps at 10 entries');
+  assert.equal(i2cRead(0x02) & 0x08, 0x08, 'overflow sets OVR_FLOW_INT');
+  // Sequential reads from KEY_EVENT_A with CFG.AI = 0 drain all 10 events in one I2C read transaction.
+  keyboard.start(false);
+  keyboard.write(0x04);
+  keyboard.start(true);
+  const drained = Array.from({ length: 11 }, () => keyboard.read());
+  assert.equal(drained.slice(0, 10).every((b) => b !== 0), true);
+  assert.equal(drained[10], 0, '11th read from empty FIFO returns 0x00');
+  i2cWrite(0x02, 0x09); // clear K_INT + OVR_FLOW_INT
+  assert.deepEqual([i2cRead(0x02), i2cRead(0x03) & 0x0f, board.level('GPIO11')], [0, 0, true]);
+  console.log('ok   M5Stack Cardputer-Adv TCA8418 keyboard: 56/56 I2C FIFO press/release bijection, sticky K_INT, chords, overflow, and negative controls');
 }
 
 // WCH's own kind of RISC-V, with its short instructions, its interrupt controller and its tick timer. The demo uses them and says whether they work.

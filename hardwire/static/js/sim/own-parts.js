@@ -76,6 +76,18 @@ export const OWN = {
     { id: 'light', type: 'neopixel-strip', name: 'RGB LED', count: 1, chip: 'WS2812', pins: { DIN: 'GPIO21' } },
     { id: 'g0', type: 'button', chip: 'Button G0', pins: { 1: 'GPIO0', 2: 'GND' } },
   ],
+  'm5stack-cardputer-adv': [
+    {
+      id: 'screen', type: 'st7789', chip: 'ST7789', size: '135x240', shape: [240, 135], glass: { bgr: true },
+      pins: { SCK: 'GPIO36', MOSI: 'GPIO35', MISO: 'GPIO35', CS: 'GPIO37', DC: 'GPIO34', RST: 'GPIO33', BL: 'GPIO38' },
+    },
+    {
+      id: 'keyboard', type: 'tca8418-keyboard', name: 'Keyboard', chip: 'TCA8418 I2C 56-key matrix', address: '0x34',
+      pins: { SDA: 'GPIO8', SCL: 'GPIO9', INT: 'GPIO11' },
+    },
+    { id: 'light', type: 'neopixel-strip', name: 'RGB LED', count: 1, chip: 'WS2812', pins: { DIN: 'GPIO21' } },
+    { id: 'g0', type: 'button', chip: 'Button G0', pins: { 1: 'GPIO0', 2: 'GND' } },
+  ],
   'heltec-lora32-v3': [
     { id: 'screen', type: 'ssd1306', chip: 'SSD1306', size: '128x64', color: 'white', address: '0x3C', pins: { SDA: 'GPIO17', SCL: 'GPIO18', RST: 'GPIO21', OFF: 'GPIO36' } },
     { id: 'lamp', type: 'led', name: 'LED', color: 'white', chip: 'LED', pins: { A: 'GPIO35', C: 'GND' } },

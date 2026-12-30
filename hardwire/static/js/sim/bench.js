@@ -18,6 +18,12 @@ const climate = {
 const byHand = { kind: 'input', name: 'Module', about: 'Hardwire does not know this part. What its outputs give can be set by hand, with simulate' };
 const volts = (name) => ({ name, min: 0, max: 5, step: 0.01, start: 1, unit: 'V' });
 const microphone = { kind: 'input', name: 'Microphone', min: 0, max: 100, step: 1, start: 0, unit: '%', about: 'hears a test tone of 440 Hz, as loud as its value says' };
+const keyboard = {
+  kind: 'keyboard',
+  name: 'Keyboard',
+  start: [],
+  about: 'Use simulate: press keyboard.<key> or keyboard.shift+a, set keyboard to a chord or "" to release, or set keyboard.type to text',
+};
 
 // kind says what the page shows: a screen, a lamp, a button, or a slider for an input. It doesn't show a chip. A sensor that measures several things has
 // `inputs`, and an agent sets one of them as air.humidity. about: what else an agent has to know. stays: a switch stays where you have left it, and an e-paper keeps its picture without power.
@@ -53,12 +59,8 @@ export const PART_TYPES = {
   buzzer: { kind: 'lamp', name: 'Buzzer' },
   button: { kind: 'button', name: 'Button' },
   switch: { kind: 'button', name: 'Switch', stays: true },
-  'cardputer-keyboard': {
-    kind: 'keyboard',
-    name: 'Keyboard',
-    start: [],
-    about: 'Use simulate: press keyboard.<key> or keyboard.shift+a, set keyboard to a chord or "" to release, or set keyboard.type to text',
-  },
+  'cardputer-keyboard': keyboard,
+  'tca8418-keyboard': keyboard,
   potentiometer: { kind: 'input', name: 'Knob', min: 0, max: 100, step: 1, start: 50, unit: '%' },
   'light-sensor': { kind: 'input', name: 'Light', min: 0, max: 100, step: 1, start: 60, unit: '%' },
   tmp36: { kind: 'input', name: 'Temperature', min: -40, max: 125, step: 0.5, start: 22.5, unit: '°C' },
@@ -556,6 +558,14 @@ export const BENCHES = {
     print: 'CARD',
     top: ['GND', '5V', '2', '1'], // its port
     bottom: [],
+  },
+  'm5stack-cardputer-adv': {
+    ...s3Complete,
+    name: 'M5Stack Cardputer-Adv',
+    flash: 8 * MB,
+    print: 'CARD-ADV',
+    top: ['GND', '5V', '2', '1'], // its HY2.0-4P port
+    bottom: ['3', '4', '6', '8', '9', '13', '15', '', '40', '14', '39', '5', 'GND', '5V'], // EXT 2.54-14P header
   },
   'heltec-lora32-v3': {
     ...s3Complete,
