@@ -1405,6 +1405,31 @@ chip.write_bytes(data)
             with self.subTest(said=said), mock.patch.object(adapters, "run", return_value=["Chip type:          " + said]):
                 self.assertEqual(self.page.run("probe", {"device": device}, id)["device"]["board"], board)
 
+    def test_esptool_bridge_read_baud_and_pio_penv(self):
+        """CP210x/CH34x bridges default to 115200 on esptool read-flash; locate() finds PlatformIO penv tools."""
+        for vid, how, want in (
+            ("10c4", {"chip": "esp32"}, "115200"),
+            ("1a86", {"chip": "esp32"}, "115200"),
+            ("303a", {"chip": "esp32s3"}, "460800"),
+            ("0403", {"chip": "esp32"}, "460800"),
+            ("10c4", {"chip": "esp32", "baud": 230400}, "230400"),
+        ):
+            argv = adapters.READ["esptool"]("esptool", "5.6.0", how, {"port": "/dev/ttyUSB0", "vid": vid}, "out.bin", None, None)
+            self.assertEqual(argv[argv.index("--baud") + 1], want, (vid, how))
+        home = self.tmp / "empty_home"
+        pio_home = self.tmp / "pio_home"
+        penv_bin = pio_home / "penv" / ("Scripts" if os.name == "nt" else "bin")
+        penv_bin.mkdir(parents=True)
+        exe = ".exe" if os.name == "nt" else ""
+        for tool in ("pio", "esptool"):
+            t = penv_bin / (tool + exe)
+            t.write_text("#!/bin/sh\n", encoding="utf-8")
+            t.chmod(0o755)
+        env = {"HOME": str(home), "USERPROFILE": str(home), "PATH": "", "ARDUINO_DIRECTORIES_DATA": str(home / "no_arduino"), "PLATFORMIO_CORE_DIR": str(pio_home)}
+        with mock.patch.dict(os.environ, env, clear=False), mock.patch.object(shutil, "which", return_value=None):
+            self.assertEqual(probe.locate("pio", "platformio"), str(penv_bin / ("pio" + exe)))
+            self.assertEqual(probe.locate("esptool", "esptool.py"), str(penv_bin / ("esptool" + exe)))
+
     @unittest.skipIf(os.name == "nt", "needs a program that is a script")
     def test_a_copy_goes_back_through_a_probe(self):
         """The same for a chip on an ST-Link, whose flash doesn't begin at 0. Nothing outside of its flash is read or written."""

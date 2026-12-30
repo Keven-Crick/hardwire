@@ -131,7 +131,7 @@ const csum = (f) => ((~f.slice(1, 8).reduce((s, b) => s + b, 0)) + 1) & 0xff;
 
 export const inputs = {
   co: { name: 'CO', min: 0, max: 1000, step: 1, start: 0, unit: 'ppm' },
-  temp: { name: 'Temperature', min: -20, max: 40, step: 1, start: 20, unit: 'C' }, // at 20 the correction of DFRobot's library changes nothing
+  temp: { name: 'Temperature', min: -19, max: 39, step: 1, start: 20, unit: 'C' }, // at 20 the correction of DFRobot's library changes nothing
 };
 
 // Its thermistor, as DFRobot's readTempC() turns it back into degrees.

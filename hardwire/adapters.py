@@ -140,7 +140,7 @@ def platformio(call, folder, out, board):
     if "esp_chip_id" in board["image"]:             # PlatformIO leaves the pieces; one image for the whole flash is easier to handle
         start = next(m["address"] for m in board["flash"] if m["with"] == "esptool")
         pieces = {int(start, 16): made / "bootloader.bin", 0x8000: made / "partitions.bin", 0x10000: image}
-        first_app = next(iter(pathlib.Path(probe.PLATFORMIO, "packages").glob("framework-arduinoespressif32*/tools/partitions/boot_app0.bin")), None)
+        first_app = next(iter(pathlib.Path(os.path.expanduser(os.environ.get("PLATFORMIO_CORE_DIR") or probe.PLATFORMIO), "packages").glob("framework-arduinoespressif32*/tools/partitions/boot_app0.bin")), None)
         if first_app:
             pieces[0xE000] = first_app
         data = bytearray()
@@ -585,7 +585,7 @@ RESET = {"picotool": lambda tool, version, how, row: [tool, "reboot", "-f"],
          "wlink": lambda tool, version, how, row: [tool, "reset"]}
 
 # copying the flash into a file: f(tool, version, how, row, path, start, size) -> argument list; start and size are None for all of it
-READ = {"esptool": lambda tool, version, how, row, path, start, size: [tool, "--chip", how["chip"], "--port", row["port"], "--baud", str(how.get("baud", 460800)), word(version, "read-flash"), hex(start or 0), str(size or "ALL"), path],
+READ = {"esptool": lambda tool, version, how, row, path, start, size: [tool, "--chip", how["chip"], "--port", row["port"], "--baud", str(how.get("baud", 115200 if (row.get("vid") or "").lower() in ("10c4", "1a86") else 460800)), word(version, "read-flash"), hex(start or 0), str(size or "ALL"), path],
         "picotool": lambda tool, version, how, row, path, start, size: [tool, "save", *(["-a"] if start is None else ["-r", hex(start), hex(start + size)]), path, "-f"],
         "avrdude": lambda tool, version, how, row, path, start, size: [tool, "-p", how["chip"], "-c", how["protocol"], "-P", row["port"], "-b", str(how["baud"]), "-U", "flash:r:%s:i" % path, *avrdude_conf(tool)],
         "st-flash": lambda tool, version, how, row, path, start, size: [tool, "read", path, hex(start), hex(size)],

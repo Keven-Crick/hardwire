@@ -1087,7 +1087,7 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   const sen0466Mod = {
     inputs: {
       co: { name: 'CO', min: 0, max: 1000, step: 1, start: 0, unit: 'ppm' },
-      temp: { name: 'Temperature', min: -20, max: 40, step: 1, start: 20, unit: 'C' },
+      temp: { name: 'Temperature', min: -19, max: 39, step: 1, start: 20, unit: 'C' },
     },
     default({ values }) {
       let reply = new Uint8Array(9);

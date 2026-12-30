@@ -72,7 +72,7 @@ SLICERS = {
 # the same for a program that makes 3D parts
 CAD = {"openscad": ("OpenSCAD", ["openscad"], ["org.openscad.OpenSCAD"], ["OpenSCAD"], ["OpenSCAD*/openscad.exe"], "-o part.stl part.scad")}
 APPS, FLATPAKS = ["/Applications/", "~/Applications/"], ["/var/lib/flatpak/app/", "~/.local/share/flatpak/app/"]
-PLATFORMIO = os.environ.get("PLATFORMIO_CORE_DIR") or os.path.expanduser("~/.platformio")
+PLATFORMIO = "~/.platformio"
 ARDUINO = {"darwin": "~/Library/Arduino15", "win32": "~/AppData/Local/Arduino15"}.get(sys.platform, "~/.arduino15")
 
 
@@ -80,8 +80,8 @@ def locate(*names):
     """Path of the first of these programs that is there: on the PATH, or where uv, Grok Build, Arduino, PlatformIO, ESP-IDF and ST put theirs."""
     programs.look_around()
     exe = ".exe" if os.name == "nt" else ""
-    arduino, cube = os.environ.get("ARDUINO_DIRECTORIES_DATA") or ARDUINO, "/STMicroelectronics/STM32Cube/STM32CubeProgrammer/"
-    places = ["~/.local/bin/", "~/.grok/bin/", arduino + "/packages/*/tools/*/*/", arduino + "/packages/*/tools/*/*/bin/", PLATFORMIO + "/packages/*/bin/", "~/.espressif/tools/*/*/*/bin/",
+    arduino, pio, cube = os.environ.get("ARDUINO_DIRECTORIES_DATA") or ARDUINO, os.environ.get("PLATFORMIO_CORE_DIR") or PLATFORMIO, "/STMicroelectronics/STM32Cube/STM32CubeProgrammer/"
+    places = ["~/.local/bin/", "~/.grok/bin/", arduino + "/packages/*/tools/*/*/", arduino + "/packages/*/tools/*/*/bin/", pio + "/penv/bin/", pio + "/penv/Scripts/", pio + "/packages/*/bin/", "~/.espressif/tools/*/*/*/bin/",
               os.environ.get("ProgramFiles", "~") + cube + "bin/", "/Applications" + cube + "*.app/Contents/*/bin/"]
     for name in names:
         found = shutil.which(name)
