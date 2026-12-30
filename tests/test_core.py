@@ -1231,6 +1231,11 @@ __main__.update(sys.argv[1])"""
 
     def test_boards(self):
         self.assertGreater(len(boards.all()), 40)
+        chat = self.chat()
+        for name in ("stm32u5", "nucleo-u575zi-q", "b-u585i-iot02a"):
+            card = self.tool(chat, "find", {"query": "board:" + name})[1][0]["text"]
+            self.assertIn("STMicroelectronics:stm32:", card)
+            self.assertIn("STM32_Programmer_CLI", card)
         for vid, pid, port, mode, chip, board in (
                 ("2341", "0043", True, "app", "atmega328p", "uno"), ("2341", "0042", True, "app", "atmega2560", "mega"), ("2341", "0036", True, "bootloader", "atmega32u4", "leonardo"),
                 ("2e8a", "0003", False, "bootloader", "rp2040", "rp2040"), ("2e8a", "000f", False, "bootloader", "rp2350", "rp2350"), ("2e8a", "000f", True, "app", "rp2350", "rp2350"),
@@ -1311,7 +1316,13 @@ __main__.update(sys.argv[1])"""
                                     ("stm32wb07", elf(ARM, *parts(0x10040000)), "0x10040000")):        # and this one not where other STM32 have it
             with self.subTest(board=board):
                 self.assertEqual(adapters.from_elf(file, boards.get(board)), (code + values, "bin", offset))
-        for board, at, end in (("samd21", 0x2000, 0x40000), ("stm32wb07", 0x10040000, 0x10080000)):           # behind a boot loader, there is less room
+        u5 = boards.get("stm32u575")
+        image, kind, offset = adapters.from_elf(elf(ARM, *parts(0x08000000)), u5)
+        self.assertEqual((image, kind, offset), (code + values, "bin", "0x08000000"))
+        adapters.check(image, kind, u5, offset)
+        with self.assertRaises(Refused):
+            adapters.from_elf(elf(RISCV, *parts(0x08000000)), u5)
+        for board, at, end in (("samd21", 0x2000, 0x40000), ("stm32wb07", 0x10040000, 0x10080000), ("stm32u575", 0x08000000, 0x08200000)):           # behind a boot loader, there is less room
             with self.subTest(end=board), self.assertRaisesRegex(Refused, "ends at 0x%08x" % end):
                 adapters.from_elf(elf(ARM, *parts(at), (end - 1, end - 1, b"no")), boards.get(board))
         for at in (0x4000, 0x08004000):             # and this one has a boot loader that takes a .uf2 for the lower one

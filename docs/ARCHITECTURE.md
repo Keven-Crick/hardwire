@@ -422,8 +422,9 @@ It has not been run on macOS or Windows. A row that doesn't name 1.1 is from an 
 | Crashes | the right line of code on virtual ESP32, S3, C3, C5, C6, C61, H2 and P4, and on a real S3 | |
 | Sculta 0.6.0 | on Linux x86-64 and ARM64: drew two cases with lids with byte-identical .stl and .3mf outputs across both architectures, checked them strictly, showed them in Chromium and Chrome and tried the chat tools, including path escapes outside the folder which Sculta refused | printing and fitting the parts, macOS, Windows |
 | REA 7.2.0 | on Linux and macOS: what is in an ESP32-C3 flash image and the registers it uses; on Linux also: Codex found and used it unasked; two chats at once; decompiling with Ghidra 12.2, where setup() from the dump of a virtual C3 came out with the same calls and numbers as its source | decompiling on macOS, Windows |
-| Waveshare ESP32-S3-Touch-AMOLED-2.41 | RM690B0, FT6336 and screen power through the TCA9554 checked in the simulator. Not yet checked on a real board. |
-| Waveshare ESP32-S3-Touch-AMOLED-1.43 | Round CO5300 and FT3168 checked in the simulator. Not yet checked on a real board. |
+| STM32U5 | manifest schema, build and flash cards for `find("board:stm32u5")`, `nucleo-u575zi-q` and `b-u585i-iot02a`, ARM `.elf` and `.bin` checks at `0x08000000`, tool versions checked against upstream sources | a real board: building, flashing, reading, erasing and debugging it |
+| Waveshare ESP32-S3-Touch-AMOLED-2.41 | RM690B0, FT6336 and screen power through the TCA9554 checked in the simulator | a real board |
+| Waveshare ESP32-S3-Touch-AMOLED-1.43 | Round CO5300 and FT3168 checked in the simulator | a real board |
 | Real boards | Waveshare's ESP32-S3-Touch-AMOLED-1.8, on Linux: `probe`, `dump` of the whole flash, `flash`, `monitor`, `reset` also into the boot loader, `fuses` (reading), `erase`; the old flash then went back without a difference. Codex found out why the board kept restarting, repaired the program and watched 121 readings come in. Codex, Claude and Antigravity also built four plant gadgets for this board, flashed them and read that their displays had started, and in Claude's that the touch and sound chips had, too. The soil sensor wasn't connected, and nobody has reported on touch and sound | `debug`, burning fuses, every other board |
 
 ### The tests

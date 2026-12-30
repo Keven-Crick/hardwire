@@ -8,7 +8,7 @@ import re
 # The first line that fits decides, so the order matters: a board with a display is a board, a display for a board is a display.
 CATEGORIES = [(category, re.compile(r"\b(?:%s)\b" % words, re.I)) for category, words in (
     ("other", r"case|enclosure|cover|(?<!surface[ -])(?<!panel[ -])(?<!hole[ -])mount|bracket|stickers?|screws?(?! terminal)|spacers?|book"),
-    ("board", r"dev(?:elopment)?[ -]?(?:board|kit)\w*|devkit\w*|nodemcu|wemos|nucleo\S*|(?:blue|black) ?pill|xiao|teensy|t-(?:display|beam|deck|watch|embed|dongle)|"
+    ("board", r"dev(?:elopment)?[ -]?(?:board|kit)\w*|devkit\w*|nodemcu|wemos|b-u585i-iot02a|nucleo\S*|(?:blue|black) ?pill|xiao|teensy|t-(?:display|beam|deck|watch|embed|dongle)|"
               r"m5(?:stack |stick|atom|stamp)?(?:core\w*|stick\w*|atom\w*|basic|cardputer|dial|paper\w*)|cores3|feather|itsybitsy|qt ?py|micro:?bit|pi pico|pico ?2|"
               r"cheap yellow display|esp32-2432s\w*|esp32-[schp]\d\d?-(?:wifi6-)?(?:touch-)?(?:lcd|amoled)\S*|"
               r"raspberry pi (?:zero|[2345]|cm\d)|arduino (?:uno|nano|mega|leonardo|micro|due|mkr|giga|portenta|zero)|uno r[34]|mega ?2560|esp32-?cam|launchpad|thing plus|pro ?micro|pro ?mini"),
@@ -41,6 +41,7 @@ CHIPS = [(re.compile(words, re.I), id) for words, id in (
     (r"rp2040|\bpico\b", "rp2040"),
     (r"atmega328", "atmega328p"),
     (r"(nrf5\d{2,4}|stm32(?:[a-z]\d{3}|wb0\d)|gd32[a-z]\d{3}|ch32[vx]\d{3}|atmega\d+(?:u\d)?|attiny\d+|samd\d\d|imxrt\d{4})", r"\1"),
+    (r"\bb-u585i-iot02a\b", "stm32u585"), (r"\bstm32u5\b", "stm32u5"),
     (r"\bnucleo[ -]([a-z]\d{3}|wb0\d)", r"stm32\1"),
     (r"\bmega ?2560", "atmega2560"),
     (r"leonardo|\b(?:pro|arduino) ?micro\b|32u4", "atmega32u4"),

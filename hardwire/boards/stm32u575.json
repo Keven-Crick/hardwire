@@ -1,0 +1,44 @@
+{
+  "schema": "hardwire-board/1", "id": "stm32u575", "name": "STM32U575", "aliases": ["stm32u5", "stm32u575zi", "stm32u575zi-q", "stm32u585", "stm32u585ai"],
+  "vendor": "STMicroelectronics", "arch": "arm", "cpu": "1 Cortex-M33 core at 160 MHz", "flash_kb": 2048, "ram_kb": 786,
+  "usb": [{"id": "0483:df11", "is": "bootloader"}],
+  "image": {"format": "bin", "offset": "0x08000000"},
+  "build": {
+    "arduino": {"fqbn": "STMicroelectronics:stm32:GenU5:pnum=GENERIC_U575ZITXQ", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}
+  },
+  "flash": [{"with": "dfu-util", "address": "0x08000000"}, {"with": "STM32_Programmer_CLI"}, {"with": "probe-rs", "chip": "STM32U575ZITxQ"}, {"with": "st-flash"}],
+  "debug": {"openocd": ["interface/stlink.cfg", "target/stm32u5x.cfg"]},
+  "facts": [
+    "The generic build is for the U575ZI-Q. For the U585AI on the Discovery kit, choose b-u585i-iot02a instead. Both have a floating point unit, DSP instructions and TrustZone.",
+    "The first 768 KB of RAM (SRAM1 to SRAM3) run together from 0x20000000. There are another 16 KB in SRAM4 and 2 KB of backup RAM.",
+    "Moving from an ESP32-S3? The STM32U5 has no Wi-Fi or Bluetooth of its own. Plan for an external radio or module and port your ESP-IDF or Arduino-ESP32 code.",
+    "The STM32 Arduino core added these boards in 2.1.0 and fixed the U575ZI-Q RAM size in 2.4.0. PlatformIO added them in ststm32 15.0.0 and fixed the Nucleo variant in 16.1.0.",
+    "U575 and U585 support started in STM32CubeProgrammer 2.8.0, probe-rs 0.12.0, st-flash 1.8.0 and OpenOCD 0.12.0. Use current versions."
+  ],
+  "traps": [
+    "Use 3.3 V logic. Check the data sheet for the pin and its mode before connecting 5 V. The Q parts have a switching regulator (SMPS). Match the supply settings to the board wiring.",
+    "0x08000000 is the nonsecure flash address. With the TZEN option byte set, secure code uses the alias at 0x0C000000. Check the project's memory map before writing either image.",
+    "For USB DFU, use the chip's USB port, not the ST-Link port. If the boot options select system memory with BOOT0 high, hold PH3 high through reset. Hardwire needs dfu-util 0.7 or newer for :leave."
+  ],
+  "sources": ["https://www.st.com/resource/en/datasheet/stm32u575zi.pdf", "https://www.st.com/resource/en/datasheet/stm32u585ai.pdf", "https://www.st.com/resource/en/application_note/an2606-stm32-microcontroller-system-memory-boot-mode-stmicroelectronics.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
+  "boards": [
+    {
+      "id": "nucleo-u575zi-q", "name": "NUCLEO-U575ZI-Q", "aliases": ["nucleo u575", "nucleo u5"], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
+      "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_144:pnum=NUCLEO_U575ZI_Q", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_u575zi_q"}},
+      "flash": [{"with": "STM32_Programmer_CLI"}, {"with": "probe-rs", "chip": "STM32U575ZITxQ"}, {"with": "st-flash"}],
+      "pins": {"LED": "PC7 (green), PB7 (blue), PG2 (red)", "button": "PC13", "I2C SDA": "PB9 (D14)", "I2C SCL": "PB8 (D15)", "SPI MOSI": "PA7 (D11)", "SPI MISO": "PA6 (D12)", "SPI SCK": "PA5 (D13)", "SPI CS": "PD14 (D10)", "serial TX": "PA9", "serial RX": "PA10"},
+      "facts": ["STM32U575ZIT6Q. Arduino has 768 KB of RAM. The STLINK-V3E carries Serial over USART1. D1 and D0 go to PG7 and PG8 by default."],
+      "traps": ["Use a pull-down input for the button. Driving PC13 low would short it when you press the button."],
+      "sources": ["https://www.st.com/resource/en/user_manual/um2861-stm32u5-nucleo144-board-mb1549-stmicroelectronics.pdf"]
+    },
+    {
+      "id": "b-u585i-iot02a", "name": "B-U585I-IOT02A", "aliases": ["discovery u585"], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
+      "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Disco:pnum=B_U585I_IOT02A", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "disco_b_u585i_iot02a"}},
+      "flash": [{"with": "STM32_Programmer_CLI"}, {"with": "probe-rs", "chip": "STM32U585AIIxQ"}, {"with": "st-flash"}],
+      "pins": {"LED": "PE13 (blue), PH7 (green), PH6 (red)", "button": "PC13", "I2C SDA": "PB9 (D14)", "I2C SCL": "PB8 (D15)", "SPI MOSI": "PE15 (D11)", "SPI MISO": "PE14 (D12)", "SPI SCK": "PE13 (D13)", "SPI CS": "PE12 (D10)", "serial TX": "PA9", "serial RX": "PA10"},
+      "facts": ["STM32U585AII6Q. The board adds MXCHIP EMW3080 Wi-Fi and STM32WB5MMG Bluetooth LE modules, temperature, humidity and motion sensors, Arduino sockets and two STMod+ connectors. The STLINK-V3E carries Serial."],
+      "traps": ["Arduino budgets 256 KB of RAM here. The blue LED shares the SPI clock."],
+      "sources": ["https://www.st.com/resource/en/user_manual/um2839-discovery-kit-for-iot-node-with-stm32u5-series-stmicroelectronics.pdf"]
+    }
+  ]
+}
