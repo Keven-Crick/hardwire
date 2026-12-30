@@ -50,13 +50,13 @@ For a build on your own system you need [Rust](https://rustup.rs) and [Node.js](
 | For | Run | You get |
 |---|---|---|
 | macOS | `sh scripts/build-release.sh` | a `.dmg` for Apple silicon and Intel |
-| Linux | `sh scripts/build-release.sh --container` | an `.AppImage` for the processor of this computer |
+| Linux | `sh scripts/build-release.sh --container` | an `.AppImage` for the processor of this computer and its `.zsync` file |
 | Windows | `.\scripts\build-release.ps1` | an `.exe` installer for one user, and an `.msi` |
 
 macOS also needs the Xcode command line tools, Windows the C++ build tools that rustup offers.
 
 On Linux, install Podman or Docker and run the command above from `tray/`. It uses Podman if you have both. The first step needs the internet.
-Rust, Node.js and the libraries go into a fresh Ubuntu 22.04 container, not onto your computer. Only the `.AppImage` goes back into `dist/`.
+Rust, Node.js and the libraries go into a fresh Ubuntu 22.04 container, not onto your computer. Publish both files from `dist/` together so AppImageUpdate can find the update.
 Run it on x86-64 for `amd64`, or on ARM64 for `aarch64`.
 
 Why Ubuntu 22.04? The app and the libraries it brings along use the C library of the computer that runs it. Build them on a newer Ubuntu and they

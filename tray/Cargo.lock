@@ -1367,7 +1367,7 @@ dependencies = [
 
 [[package]]
 name = "hardwire-supervisor"
-version = "1.1.11"
+version = "1.1.13"
 dependencies = [
  "libc",
  "regex-lite",
@@ -1379,7 +1379,7 @@ dependencies = [
 
 [[package]]
 name = "hardwire-tray"
-version = "1.1.11"
+version = "1.1.13"
 dependencies = [
  "ctrlc",
  "hardwire-supervisor",

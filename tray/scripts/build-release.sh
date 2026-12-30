@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the tray app for the system that this runs on, and puts it into dist/: a .dmg on macOS, for Apple silicon and Intel, or an
-# .AppImage on Linux. Windows has build-release.ps1.
+# .AppImage and its .zsync file on Linux. Windows has build-release.ps1.
 #
 # Needs Rust (https://rustup.rs) and Node.js 22, for Tauri's own build program. macOS also needs the Xcode command line tools, and Linux the
 # headers of its web view, see below.
@@ -30,6 +30,10 @@ main() {
         echo "  sudo apt install build-essential file libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev" >&2
         exit 1
       fi
+      # linuxdeploy passes this to appimagetool -u, which also writes the .zsync file.
+      arch=$(uname -m)
+      if [ "$arch" = x86_64 ]; then arch=amd64; fi
+      export LDAI_UPDATE_INFORMATION="gh-releases-zsync|Keven-Crick|hardwire|latest|Hardwire_*_$arch.AppImage.zsync"
       set -- --bundles appimage
       ;;
     *)
@@ -48,6 +52,10 @@ main() {
   if [ -z "$(ls)" ]; then
     echo "The build has left no installer." >&2
     exit 1
+  fi
+  # zsyncmake writes to Tauri's working directory, not the bundle folder.
+  if [ "$(uname -s)" = Linux ]; then
+    for image in Hardwire_*.AppImage; do mv "../src-tauri/$image.zsync" .; done
   fi
   if command -v sha256sum > /dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi
 }

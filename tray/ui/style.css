@@ -8,21 +8,23 @@
 }
 
 :root {
-  color-scheme: dark;
-  --bg: #000;
-  --lift-1: rgb(255 255 255 / 4.5%);
-  --lift-2: rgb(255 255 255 / 7.5%);
-  --lift-3: rgb(255 255 255 / 11%);
-  --line: rgb(255 255 255 / 8%);
-  --line-strong: rgb(255 255 255 / 14%);
-  --text: #e7e9ea;
-  --muted: #8a9099;
-  --dim: #7d848f;
-  --accent: #e6e7ee;
-  --accent-rgb: 230 231 238;
-  --green: #5fcf8a;
-  --amber: #f5c97a;
-  --red: #ff6b7a;
+  color-scheme: light dark;
+  --bg: #fff;
+  --lift-1: rgb(20 28 40 / 5%);
+  --lift-2: rgb(20 28 40 / 8%);
+  --lift-3: rgb(20 28 40 / 14%);
+  --line: rgb(20 28 40 / 15%);
+  --line-strong: rgb(20 28 40 / 28%);
+  --text: #161a20;
+  --muted: #484f5b;
+  --dim: #606875;
+  --accent: #242933;
+  --accent-rgb: 36 41 51;
+  --accent-hover: #000;
+  --switch-on: #363c46;
+  --green: #146337;
+  --amber: #905300;
+  --red: #ac1830;
   --r-frame: 16px;
   --r-control: 8px;
   --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -31,6 +33,27 @@
   --fs-4: 13.5px;
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --hit: 30px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000;
+    --lift-1: rgb(255 255 255 / 4.5%);
+    --lift-2: rgb(255 255 255 / 7.5%);
+    --lift-3: rgb(255 255 255 / 11%);
+    --line: rgb(255 255 255 / 8%);
+    --line-strong: rgb(255 255 255 / 14%);
+    --text: #e7e9ea;
+    --muted: #8a9099;
+    --dim: #7d848f;
+    --accent: #e6e7ee;
+    --accent-rgb: 230 231 238;
+    --accent-hover: #fff;
+    --switch-on: #bdbfc0;
+    --green: #5fcf8a;
+    --amber: #f5c97a;
+    --red: #ff6b7a;
+  }
 }
 
 @media (pointer: coarse) {
@@ -214,7 +237,7 @@ h1 {
   font-weight: 700;
 }
 .button.primary:hover:not(:disabled) {
-  background: #fff;
+  background: var(--accent-hover);
 }
 .button.tonal {
   background: var(--lift-2);
@@ -312,10 +335,10 @@ h1 {
     background 160ms var(--ease);
 }
 .switch:checked {
-  background: #bdbfc0;
+  background: var(--switch-on);
 }
 .switch:checked::before {
-  background: #000;
+  background: var(--bg);
   transform: translateX(14px);
 }
 

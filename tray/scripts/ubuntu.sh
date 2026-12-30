@@ -5,7 +5,7 @@ mkdir /build
 cd /build
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends build-essential file curl ca-certificates pkg-config patchelf xz-utils \
+apt-get install -y --no-install-recommends build-essential file curl ca-certificates pkg-config patchelf xz-utils zsync \
   libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev
 
 case "$(uname -m)" in
@@ -27,4 +27,4 @@ node --version
 rustc --version
 ldd --version | head -1
 APPIMAGE_EXTRACT_AND_RUN=1 sh scripts/build-release.sh
-cp dist/*.AppImage /out/
+cp dist/*.AppImage dist/*.AppImage.zsync /out/
