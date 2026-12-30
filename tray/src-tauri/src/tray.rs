@@ -74,7 +74,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
     app.manage(items);
-    TrayIconBuilder::with_id(ID)
+    let icon = TrayIconBuilder::with_id(ID)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .icon_templated(icon::draw(State::Stopped))
@@ -107,7 +107,17 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
                 popover::toggle(tray.app_handle());
             }
         })
-        .build(app)?;
+        .build(app);
+    // Without a session bus Linux has nowhere to put the icon. The window still works.
+    #[cfg(target_os = "linux")]
+    if let Err(why) = icon {
+        eprintln!("Hardwire is running without a tray icon: {why}");
+        if let Some(window) = app.get_webview_window(popover::LABEL) {
+            window.set_skip_taskbar(false)?;
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    icon?;
     Ok(())
 }
 

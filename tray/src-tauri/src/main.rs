@@ -49,7 +49,9 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Hardwire's tray can't start")
         .run(move |app, event| match event {
-            RunEvent::Ready if !at_login => popover::show(app),
+            RunEvent::Ready if !at_login || app.tray_by_id(tray::ID).is_none() => {
+                popover::show(app)
+            }
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => popover::show(app),
             RunEvent::Exit => app.state::<Supervisor>().shut_down(),

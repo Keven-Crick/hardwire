@@ -63,6 +63,11 @@ pub fn show(app: &AppHandle) {
 }
 
 pub fn hide(app: &AppHandle) {
+    // With no icon and no session bus, neither a click nor a second start can bring it back.
+    #[cfg(target_os = "linux")]
+    if app.tray_by_id(tray::ID).is_none() {
+        return;
+    }
     if let Some(window) = app.get_webview_window(LABEL)
         && window.is_visible().unwrap_or(false)
     {

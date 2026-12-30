@@ -45,15 +45,22 @@ It updates Hardwire, not itself.
 
 ## Build it
 
-You need [Rust](https://rustup.rs) and [Node.js](https://nodejs.org) 22, on the system that the app is for. The result is in `dist/`.
+For a build on your own system you need [Rust](https://rustup.rs) and [Node.js](https://nodejs.org) 22, on the system that the app is for. The result is in `dist/`.
 
 | For | Run | You get |
 |---|---|---|
 | macOS | `sh scripts/build-release.sh` | a `.dmg` for Apple silicon and Intel |
-| Linux | `sh scripts/build-release.sh` | an `.AppImage` for the processor of this computer |
+| Linux | `sh scripts/build-release.sh --container` | an `.AppImage` for the processor of this computer |
 | Windows | `.\scripts\build-release.ps1` | an `.exe` installer for one user, and an `.msi` |
 
-macOS also needs the Xcode command line tools, Windows the C++ build tools that rustup offers. For Linux the script names the packages that are missing.
+macOS also needs the Xcode command line tools, Windows the C++ build tools that rustup offers.
+
+On Linux, install Podman or Docker and run the command above from `tray/`. It uses Podman if you have both. The first step needs the internet.
+Rust, Node.js and the libraries go into a fresh Ubuntu 22.04 container, not onto your computer. Only the `.AppImage` goes back into `dist/`.
+Run it on x86-64 for `amd64`, or on ARM64 for `aarch64`.
+
+Why Ubuntu 22.04? The app and the libraries it brings along use the C library of the computer that runs it. Build them on a newer Ubuntu and they
+can ask for a version newer than 2.35. For a local build without a container, leave off `--container`. The script names any missing headers.
 
 Without a certificate, macOS and Windows warn before the first start. For a `.dmg` without a warning, give Tauri an Apple Developer ID through its environment
 variables `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID`, and it also has the app notarized. Never write them into a file here.
@@ -67,7 +74,7 @@ To work on it: `cargo test` needs neither a desktop nor a web view. `cargo run -
 | `hardwire-supervisor/` | everything that happens to Hardwire: start, watch, end, port, update. A library without a window |
 | `src-tauri/` | the app around it, with [Tauri](https://tauri.app): icon, menu, where the window appears |
 | `ui/` | the window: HTML, CSS and one script, without a framework and without a build step |
-| `scripts/` | the two build scripts, and `third-party.py`, which writes [THIRD_PARTY_TRAY.md](THIRD_PARTY_TRAY.md) after a change of `Cargo.lock`. The libraries of the `.AppImage` are in `appimage-libraries.md` |
+| `scripts/` | the build scripts, and `third-party.py`, which writes [THIRD_PARTY_TRAY.md](THIRD_PARTY_TRAY.md) after a change of `Cargo.lock`. The libraries of the `.AppImage` are in `appimage-libraries.md` |
 
 ### What the tray and Hardwire have agreed on
 
@@ -87,7 +94,7 @@ A Hardwire that doesn't know the last two starts itself again. On macOS and Linu
 
 | | Tried | Not yet |
 |---|---|---|
-| Linux | Ubuntu 24.04 on x86-64 and on ARM, each with its `.AppImage` on a virtual screen, with the real uv and the real Hardwire. In a home folder with neither of them, one item of the menu installed both, once with `curl` and once with only `wget`. Then Stop, Start, Open, a restart and an update in Hardwire's page, a flash that must not be interrupted, a Hardwire that stands still, Quit, and the end of the session. The version before this one also in GNOME 46 on Wayland, on ARM, with Ubuntu's icons and without | KDE, a desktop on a real screen |
+| Linux | Ubuntu 22.04 on x86-64 and ARM64: both `.AppImage` files opened a window on a virtual screen without a network, a session bus, a tray, uv or Hardwire, and quit on a signal. Earlier builds: Ubuntu 24.04 on x86-64 and on ARM, each with its `.AppImage` on a virtual screen, with the real uv and the real Hardwire. In a home folder with neither of them, one item of the menu installed both, once with `curl` and once with only `wget`. Then Stop, Start, Open, a restart and an update in Hardwire's page, a flash that must not be interrupted, a Hardwire that stands still, Quit, and the end of the session. The version before this one also in GNOME 46 on Wayland, on ARM, with Ubuntu's icons and without | KDE, a desktop on a real screen |
 | macOS | the compiler and its lints accept the code, for Apple silicon | everything else. Nobody has linked or started it on a Mac |
 | Windows | the compiler and its lints accept the code | everything else. Nobody has linked or started it on Windows |
 | Updates | from 1.0.0 to 1.0.1, where a script played GitHub | from a real release |
@@ -99,7 +106,7 @@ A Hardwire that doesn't know the last two starts itself again. On macOS and Linu
 - On macOS and Linux it learns your `PATH` when it starts. If you put Node.js or `arduino-cli` into a new folder later, quit it and start it again. On Windows, Hardwire looks again by itself.
 - Only one Hardwire can use a data folder. If you have started one in a terminal, the tray says so and doesn't touch it.
 - If the tray itself is killed, Linux and Windows end Hardwire with it. On a Mac it goes on, and has to be ended by hand.
-- GNOME has no place for such icons without an extension. Ubuntu brings one, Fedora doesn't. There, start the app once more, and its window appears.
+- GNOME has no place for such icons without an extension. Ubuntu brings one, Fedora doesn't. There, start the app once more, and its window appears. If Linux has no session bus at all, the window stays open instead. Use Quit to close it.
 - On Wayland the system decides where a window appears. So this one isn't at the icon there.
 
 ## Licence

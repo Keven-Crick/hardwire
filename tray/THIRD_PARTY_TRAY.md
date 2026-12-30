@@ -1175,22 +1175,22 @@ the following restrictions:
 
 ## Libraries in the .AppImage
 
-The `.AppImage` for Linux also brings along libraries of Ubuntu 24.04: GTK, WebKitGTK and what they need. They are as Ubuntu has built them, and the app only links to them, so you can replace them:
-`--appimage-extract` unpacks everything. The notices of most are then in `squashfs-root/usr/share/doc`. Tauri's build program leaves out the ones of these:
+The `.AppImage` for Linux also brings along libraries of Ubuntu 22.04: GTK, WebKitGTK and what they need. The app links to them, so you can replace them:
+`--appimage-extract` unpacks everything. Most notices are in `squashfs-root/usr/share/doc`. Here are the ones for the tray and some modules that can be hard to find there:
 
 | Library | Source code | Licence | Copyright |
 |---|---|---|---|
-| `libayatana-appindicator3` | [libayatana-appindicator](https://launchpad.net/ubuntu/noble/+source/libayatana-appindicator) | LGPL 2.1 or LGPL 3 | 2009-2011 Canonical Ltd. |
-| `libayatana-ido3` | [ayatana-ido](https://launchpad.net/ubuntu/noble/+source/ayatana-ido) | GPL 3; parts LGPL 2.1 or LGPL 3, and LGPL 2 or later | 2010-2013 Canonical Ltd.; 2021-2023 Robert Tari; 2007 Carlos Garnacho |
-| `libayatana-indicator3` | [libayatana-indicator](https://launchpad.net/ubuntu/noble/+source/libayatana-indicator) | GPL 3 | 2009-2013 Canonical Ltd.; 2021-2022 Robert Tari |
-| `libdbusmenu-glib`, `libdbusmenu-gtk3` | [libdbusmenu](https://launchpad.net/ubuntu/noble/+source/libdbusmenu) | LGPL 2.1 or LGPL 3 | 2009-2010 Canonical Ltd. |
-| `libdconfsettings` | [dconf](https://launchpad.net/ubuntu/noble/+source/dconf) | LGPL 2 or later | 2008, 2009 Ryan Lortie; 2010 Codethink Limited |
-| `libgiognutls`, `libgiognomeproxy`, `libgiolibproxy` | [glib-networking](https://launchpad.net/ubuntu/noble/+source/glib-networking) | LGPL 2 or later, LGPL 2.1 or later | 2009-2013 Red Hat, Inc.; 2010-2016 Collabora, Ltd.; 2010 Stefan Walter; 2015 NICE s.r.l.; 2018-2021 Igalia S.L.; 2021 Ole André Vadla Ravnås; for the translations 2011-2019 Free Software Foundation, Inc., and the translators |
-| `libpixbufloader-svg` | [librsvg](https://launchpad.net/ubuntu/noble/+source/librsvg) | LGPL 2 or later | 2000 Eazel, Inc.; 1999-2003 Ximian, Inc.; 1999 Michael Zucchi; 1998-2000, 2005 Red Hat, Inc.; 2002-2005 Dom Lachowicz; 2002 Matthias Clasen; 2003-2005 Caleb Moore; 2006 Robert Staudinger; 2010-2012 Christian Persch; 2010 Igalia, S.L. |
+| `libayatana-appindicator3` | [libayatana-appindicator](https://launchpad.net/ubuntu/jammy/+source/libayatana-appindicator) | LGPL 2.1 or LGPL 3 | 2009-2011 Canonical Ltd. |
+| `libayatana-ido3` | [ayatana-ido](https://launchpad.net/ubuntu/jammy/+source/ayatana-ido) | GPL 3; parts LGPL 2.1 or LGPL 3, and LGPL 2 or later | 2010-2013 Canonical Ltd.; 2021 Robert Tari; 2007 Carlos Garnacho |
+| `libayatana-indicator3` | [libayatana-indicator](https://launchpad.net/ubuntu/jammy/+source/libayatana-indicator) | GPL 3 | 2009-2013 Canonical Ltd.; 2021 Robert Tari |
+| `libdbusmenu-glib`, `libdbusmenu-gtk3` | [libdbusmenu](https://launchpad.net/ubuntu/jammy/+source/libdbusmenu) | LGPL 2.1 or LGPL 3 | 2009-2010 Canonical Ltd. |
+| `libdconfsettings` | [dconf](https://launchpad.net/ubuntu/jammy/+source/dconf) | LGPL 2 or later | 2008, 2009 Ryan Lortie; 2010 Codethink Limited |
+| `libgiognutls`, `libgiognomeproxy`, `libgiolibproxy` | [glib-networking](https://launchpad.net/ubuntu/jammy/+source/glib-networking) | LGPL 2 or later, LGPL 2.1 or later | 2009-2013 Red Hat, Inc.; 2010-2016 Collabora, Ltd.; 2010 Stefan Walter; 2015 NICE s.r.l.; 2018-2021 Igalia S.L.; 2021 Ole André Vadla Ravnås; for the translations 2011-2019 Free Software Foundation, Inc., and the translators |
+| `libpixbufloader-svg` | [librsvg](https://launchpad.net/ubuntu/jammy/+source/librsvg) | LGPL 2 or later | 2000 Eazel, Inc.; 1999-2003 Ximian, Inc.; 1999 Michael Zucchi; 1998-2000, 2005 Red Hat, Inc.; 2002-2005 Dom Lachowicz; 2002 Matthias Clasen; 2003-2005 Caleb Moore; 2006 Robert Staudinger; 2010-2012 Christian Persch; 2010 Igalia, S.L. |
 
 The first four are there only because Tauri's build program wants them. The app never loads them.
 
-The source code of all the others is there, too, under `https://launchpad.net/ubuntu/noble/+source/` and the name of the source package. `apt-get source` gets it for any package
+The source code of all the others is there, too, under `https://launchpad.net/ubuntu/jammy/+source/` and the name of the source package. `apt-get source` gets it for any package
 that has a folder in `usr/share/doc`. Many of those notices refer to `/usr/share/common-licenses`, a folder that only Debian and its relatives have. These are the texts from it:
 
 ### GPL 3

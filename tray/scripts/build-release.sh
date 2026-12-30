@@ -14,6 +14,16 @@ main() {
       set -- --bundles dmg --target universal-apple-darwin
       ;;
     Linux)
+      if [ "${1:-}" = --container ]; then
+        if command -v podman >/dev/null; then engine=podman; else engine=docker; fi
+        if ! command -v "$engine" >/dev/null; then
+          echo "Install Podman or Docker to build in Ubuntu 22.04." >&2
+          exit 1
+        fi
+        mkdir -p dist
+        exec "$engine" run --rm --cpus=4 -e CARGO_BUILD_JOBS=4 -v "$PWD:/source:ro" -v "$PWD/dist:/out" \
+          docker.io/library/ubuntu:22.04 sh /source/scripts/ubuntu.sh
+      fi
       # The icon needs no appindicator, but Tauri's build program doesn't make an .AppImage with a tray icon without it.
       if ! pkg-config --exists webkit2gtk-4.1 librsvg-2.0 ayatana-appindicator3-0.1; then
         echo "Some headers are missing. On Debian and Ubuntu:" >&2
