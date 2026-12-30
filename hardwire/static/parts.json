@@ -1165,7 +1165,7 @@
       "pins": {"VIN": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda", "GPIO1": "out", "XSHUT": "in"}, "also": {"VCC": "VIN"},
       "takes": [2.8, 5.5], "ma": 20, "logic": 3.3, "max": 3.6, "pullups": ["SCL", "SDA"],
       "settings": {"address": ["0x29"]},
-      "about": ["Measures distance from 30 mm to 1200 mm with an infrared time-of-flight laser.", "Default I2C address is 0x29; firmware can change it at runtime via register 0x8A while XSHUT holds other units in reset."],
+      "about": ["Measures distance from 30 mm to 1200 mm with an infrared time-of-flight laser.", "Virtual sensor: offset defaults to 0 mm. Real units vary by several mm (two boards differed by 13 mm at 200 mm), so set offset to match your board. Noise scale defaults to 1× the measured distance-dependent noise (0 disables noise, 2 doubles it).", "Default I2C address is 0x29; firmware can change it at runtime via register 0x8A while XSHUT holds other units in reset."],
       "notes": {"GPIO1": "Interrupt output when a new range sample is ready", "XSHUT": "Active-low shutdown/reset. Drive LOW to hold in reset, release to INPUT for normal operation"}
     },
     "inmp441": {
