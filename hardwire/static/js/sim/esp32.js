@@ -326,7 +326,7 @@ function flashSize(image, map, bench) {
     throw new Error(`This file has no boot loader. The virtual ${bench.name} needs the whole image from address 0 on: boot loader, partition table and program in one file, such as the .merged.bin that Arduino makes.`);
   }
   if (head[12] !== map.id) throw new Error(`This image is for another chip. The ${bench.name} has an ${bench.chip}.`);
-  const size = 2 ** Math.ceil(Math.log2(Math.max(bench.flash ?? 4 * MB, (head[3] >> 4 < 5 ? 1 << (head[3] >> 4) : 1) * MB, image.length)));
-  if (size > 16 * MB) throw new Error(`This image is for a board with ${size / MB} MB of flash. The virtual one can have 16 MB at most.`);
+  const size = 2 ** Math.ceil(Math.log2(Math.max(bench.flash ?? 4 * MB, (head[3] >> 4 < 6 ? 1 << (head[3] >> 4) : 1) * MB, image.length)));
+  if (size > 32 * MB) throw new Error(`This image is for a board with ${size / MB} MB of flash. The virtual one can have 32 MB at most.`);
   return size;
 }

@@ -291,12 +291,14 @@ export class Panel {
   // Puts a finger on the picture, at a share of its width and height, or lifts it (null).
   set(place) {
     if (!place) return this.fingers?.set(null);
-    const { ram, at, width, mirrored } = this;
+    const { ram, at, width, height, mirrored, touchMirror } = this;
     const { cols, rows, isTurned, back } = this.layout();
     const [col, row] = [cols, rows].map((list, axis) => list[Math.max(0, Math.min(list.length - 1, Math.floor(place[isTurned ? 1 - axis : axis] * list.length)))]);
     const x = (back[0] ? ram[0] - 1 - col : col) - at[0];
     const y = (back[1] ? ram[1] - 1 - row : row) - at[1];
-    this.fingers?.set([mirrored ? width - 1 - x : x, y]);
+    const fx = !!mirrored !== !!touchMirror?.[0] ? width - 1 - x : x;
+    const fy = touchMirror?.[1] ? height - 1 - y : y;
+    this.fingers?.set([fx, fy]);
   }
 
   // Rows of the memory after hardware scrolling.

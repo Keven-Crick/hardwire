@@ -1423,7 +1423,20 @@ __main__.update(sys.argv[1])"""
             self.assertEqual(boards.find(name)["id"], "waveshare-s3-amoled-2-41")
         for name in ("esp32-s3-touch-amoled-1.43", "s3 amoled 1.43", "Waveshare AMOLED 1.43-B"):
             self.assertEqual(boards.find(name)["id"], "waveshare-s3-amoled-1-43")
+        for name in ("esp32-s3-touch-amoled-1.75c", "s3 amoled 1.75c", "Waveshare AMOLED 1.75C", "amoled 1.75c"):
+            self.assertEqual(boards.find(name)["id"], "waveshare-s3-amoled-1-75c")
+        for name in ("esp32-s3-touch-amoled-1.75", "s3 amoled 1.75", "Waveshare AMOLED 1.75", "amoled 1.75", "Waveshare AMOLED 1.75-B"):
+            self.assertEqual(boards.find(name)["id"], "waveshare-s3-amoled-1-75")
         self.assertEqual(boards.find("s3 amoled 1.8")["id"], "waveshare-s3-amoled-1-8")
+        chat = self.chat()
+        card_c = self.tool(chat, "find", {"query": "board:waveshare-s3-amoled-1-75c"})[1][0]["text"]
+        self.assertIn("32768 KB flash", card_c)
+        self.assertIn("CST9217", card_c)
+        self.assertIn("sim:waveshare-s3-amoled-1-75c", card_c)
+        card_p = self.tool(chat, "find", {"query": "board:waveshare-s3-amoled-1-75"})[1][0]["text"]
+        self.assertIn("16384 KB flash", card_p)
+        self.assertIn("TCA9554", card_p)
+        self.assertIn("sim:waveshare-s3-amoled-1-75", card_p)
 
     def test_boards(self):
         self.assertGreater(len(boards.all()), 40)

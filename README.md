@@ -209,12 +209,12 @@ You also need a USB cable that carries data (not a charge-only cable). For a pla
 | ATtiny85 (Digispark) | to build for; it is flashed from a terminal | no |
 
 More than 80 boards have entries of their own, with their pins and their traps: the Nano, XIAO, Feather and Nucleo families, NodeMCU and D1 mini, and
-boards with a built-in screen such as M5Stack CoreS3, StickS3, Cardputer and Cardputer-Adv, LilyGO T-Display-S3, Heltec LoRa 32, the Cheap Yellow Display and four from
+boards with a built-in screen such as M5Stack CoreS3, StickS3, Cardputer and Cardputer-Adv, LilyGO T-Display-S3, Heltec LoRa 32, the Cheap Yellow Display and six from
 Waveshare.
 
 ### Virtual boards with built-in screens
 
-Ten of those boards run right in the browser page with their built-in display and onboard controls wired up out of the box (no `wiring.json` needed):
+Twelve of those boards run right in the browser page with their built-in display and onboard controls wired up out of the box (no `wiring.json` needed):
 
 | Board | Virtual device | Built-in display | Onboard interactive parts |
 |---|---|---|---|
@@ -224,6 +224,8 @@ Ten of those boards run right in the browser page with their built-in display an
 | **M5Stack AtomS3** | `sim:m5stack-atoms3` | GC9107 128x128 (SPI) | Screen button (GPIO41) |
 | **LilyGO T-Display-S3** | `sim:lilygo-t-display-s3` | ST7789 320x170 (8-bit parallel) | CST816S touch panel, Left & Right buttons (GPIO0, GPIO14) |
 | **Heltec WiFi LoRa 32 V3** | `sim:heltec-lora32-v3` | SSD1306 128x64 (I2C OLED) | White LED (GPIO35), PRG button (GPIO0) |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.75C** | `sim:waveshare-s3-amoled-1-75c` | CO5300 466x466 round (QSPI) | CST9217 touch panel (0x5A on GPIO15/14, INT GPIO11, RST GPIO2), AXP2101 (0x34), 32 MB flash, BOOT button (ES8311, ES7210 and QMI8658 not simulated) |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.75** | `sim:waveshare-s3-amoled-1-75` | CO5300 466x466 round (QSPI) | CST9217 touch panel (0x5A on GPIO15/14, INT GPIO11, RST GPIO40), AXP2101 (0x34), TCA9554 (0x20), BOOT button (ES8311, ES7210, QMI8658, PCF85063 and SD not simulated) |
 | **Waveshare ESP32-S3-Touch-AMOLED-1.8** | `sim:waveshare-s3-amoled-1-8` | CO5300 368x448 (QSPI) | CST820 touch panel, TCA9554 / AXP2101 display control, BOOT button |
 | **Waveshare ESP32-S3-Touch-AMOLED-1.43** | `sim:waveshare-s3-amoled-1-43` | CO5300 466x466 round (QSPI) | FT3168 touch panel, BOOT button |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.41** | `sim:waveshare-s3-amoled-2-41` | RM690B0 450x600 (QSPI) | FT6336 touch panel, TCA9554 display power, BOOT button |

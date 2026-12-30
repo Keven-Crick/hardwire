@@ -592,6 +592,23 @@ export const BENCHES = {
     top: ['GND', '3V3', '3V3', '46', '45', '42', '48', '47', 'GND', '3V3', 'RX', 'TX', 'EXIO7', 'EXIO6', 'EXIO5', 'GND', 'VBAT'],
     bottom: ['GND', '5V', '19', '20', '41', '40', '39', '38', '18', '8', '7', '6', '5', '4', '2', '1', 'GND'],
   },
+  'waveshare-s3-amoled-1-75c': {
+    ...s3Complete,
+    name: 'Waveshare ESP32-S3-Touch-AMOLED-1.75C',
+    flash: 32 * MB,
+    psram: { size: 8 * MB, lines: 8 },
+    print: '1.75C',
+    top: ['5V', 'GND', '3V3', 'TX', 'RX', '17', '18', '39', '40', '41', '42'],
+    bottom: [],
+  },
+  'waveshare-s3-amoled-1-75': {
+    ...s3Complete,
+    name: 'Waveshare ESP32-S3-Touch-AMOLED-1.75',
+    psram: { size: 8 * MB, lines: 8 },
+    print: '1.75',
+    top: ['5V', 'GND', '3V3', 'RX', 'TX', '17', '18', '16'], // 8-pin header H2
+    bottom: [],
+  },
   'waveshare-s3-amoled-1-8': {
     ...s3Complete,
     name: 'Waveshare ESP32-S3-Touch-AMOLED-1.8',

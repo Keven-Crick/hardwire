@@ -61,7 +61,8 @@ export class BenchView {
     const [screens, lamps, buttons, inputs, keyboards] = [of('screen'), of('lamp'), of('button'), of('input'), of('keyboard')];
     this.pins = drawPins(this.board);
     fill(this.screens, screens);
-    this.element.replaceChildren(
+    fill(
+      this.element,
       this.screens,
       h('div.bench-side', lamps.length + buttons.length > 0 && h('div.bench-row', lamps, buttons), inputs.length > 0 && h('div.bench-inputs', inputs)),
       keyboards.length > 0 && h('div.bench-keyboard', keyboards),

@@ -134,5 +134,153 @@ class Capacitive extends I2cChip {
   }
 }
 
+// ---- CST9217: Hynitron capacitive touch, 16-bit big-endian registers on I2C 0x5A --------------
+
+const CST9217_ACK = 0xab;
+
+class Cst9217 extends I2cChip {
+  finger = null;
+  turn = 0;
+  mode = 0x09;
+  reg = 0;
+  writing = false;
+  tx = [];
+  rxPos = 0;
+  inReset = false;
+  asleep = false;
+
+  constructor(size) {
+    super();
+    this.size = size;
+    this.report = new Uint8Array(15);
+    this.report[6] = CST9217_ACK;
+  }
+
+  get address() {
+    return this.inReset || (this.asleep && this.rstPin) ? null : 0x5a;
+  }
+
+  attach(board, { T_SDA, T_SCL, T_INT, T_RST }) {
+    this.board = board;
+    this.pin = T_INT;
+    this.rstPin = T_RST;
+    for (const end of [T_SDA, T_SCL, T_INT, T_RST]) board.pull(end, true);
+    if (T_RST) {
+      board.watch(T_RST, (level) => {
+        this.inReset = !level;
+        if (!level) this.reset();
+      });
+    }
+    board.i2c(T_SDA, T_SCL, this);
+  }
+
+  reset() {
+    this.asleep = false;
+    this.mode = 0x09;
+    this.reg = 0;
+    this.writing = false;
+    this.tx.length = 0;
+    this.rxPos = 0;
+    this.turn++;
+    this.board?.drive(this.pin, null);
+    this.writeReport(this.finger);
+  }
+
+  set(finger) {
+    const was = this.finger;
+    this.finger = finger;
+    this.writeReport(finger);
+    if (!finger === !was || this.inReset || this.asleep) return;
+    this.signal(++this.turn);
+  }
+
+  writeReport(finger) {
+    this.report.fill(0);
+    if (finger) {
+      const [x, y] = finger;
+      this.report[0] = 0x06; // finger id 0, pressed event 0x06
+      this.report[1] = (x >> 4) & 0xff;
+      this.report[2] = (y >> 4) & 0xff;
+      this.report[3] = ((x & 0x0f) << 4) | (y & 0x0f);
+      this.report[5] = 1;
+    }
+    this.report[6] = CST9217_ACK;
+  }
+
+  signal(turn) {
+    const { board, pin } = this;
+    if (!board || this.inReset || this.asleep) return;
+    board.drive(pin, false);
+    board.later(PULSE, () => board.drive(pin, null));
+    if (!this.finger) return;
+    board.later(EVERY, () => {
+      if (turn !== this.turn || this.inReset || this.asleep) return;
+      this.writeReport(this.finger);
+      this.signal(turn);
+    });
+  }
+
+  start(isRead) {
+    this.flush();
+    this.writing = !isRead;
+    this.tx.length = 0;
+    if (isRead) this.rxPos = 0;
+  }
+
+  write(byte) {
+    if (this.writing) this.tx.push(byte & 0xff);
+  }
+
+  stop() {
+    this.flush();
+    this.rxPos = 0;
+  }
+
+  flush() {
+    if (!this.writing) return;
+    this.writing = false;
+    if (this.tx.length < 2) {
+      this.tx.length = 0;
+      return;
+    }
+    const reg = (this.tx[0] << 8) | this.tx[1];
+    this.reg = reg;
+    if (reg === 0xd000 && this.tx.length >= 3 && this.tx[2] === CST9217_ACK) {
+      this.board?.drive(this.pin, null);
+    } else if (this.tx[0] === 0xd1 && this.tx.length === 2 && this.tx[1] < 0xf0) {
+      this.mode = this.tx[1];
+      if (reg === 0xd105) {
+        this.asleep = true;
+        this.turn++;
+        this.board?.drive(this.pin, null);
+      } else if (reg === 0xd109) {
+        this.asleep = false;
+      }
+    }
+    this.tx.length = 0;
+  }
+
+  reply() {
+    const [w, h] = this.size;
+    switch (this.reg) {
+      case 0xd000: return this.report;
+      case 0xd1fc: return [0x01, 0x00, 0xca, 0xca]; // checkcode 0xCACA0001
+      case 0xd1f8: return [w & 0xff, w >> 8, h & 0xff, h >> 8]; // panel resolution
+      case 0xd204: return [0x01, 0x00, 0x17, 0x92]; // ProjectID 0x0001, chipType 0x9217
+      case 0xd208: return [0x01, 0x00, 0x01, 0x00, 0x78, 0x56, 0x34, 0x12]; // fwVersion, checksum
+      case 0x0002: return [0x00, this.mode, 0x00, 0x00]; // active work mode status
+      case 0x0009: return [0x14]; // factory mode ready status
+      default: return [];
+    }
+  }
+
+  read() {
+    const data = this.reply();
+    const byte = this.rxPos < data.length ? data[this.rxPos] : 0;
+    this.rxPos++;
+    return byte;
+  }
+}
+
 // size: columns and rows of the glass
-export const touchPanel = (chip, size) => (chip === 'xpt2046' ? new Xpt2046(size) : new Capacitive(chip));
+export const touchPanel = (chip, size) => (chip === 'xpt2046' ? new Xpt2046(size) : chip === 'cst9217' ? new Cst9217(size) : new Capacitive(chip));

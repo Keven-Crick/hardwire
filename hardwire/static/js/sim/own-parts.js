@@ -126,6 +126,29 @@ export const OWN = {
     },
     boot('GPIO0'),
   ],
+  'waveshare-s3-amoled-1-75c': [
+    { id: 'charger', type: 'i2c-switches', chip: 'AXP2101', address: '0x34', starts: { 0x03: 0x4a }, pins: { SDA: 'GPIO15', SCL: 'GPIO14' } },
+    {
+      id: 'screen', type: 'co5300', chip: 'CO5300', size: '466x466', glass: { touch: 'cst9217', touchMirror: [true, true] },
+      pins: {
+        SCK: 'GPIO38', CS: 'GPIO12', D0: 'GPIO4', D1: 'GPIO5', D2: 'GPIO6', D3: 'GPIO7', RST: 'GPIO1',
+        T_SDA: 'GPIO15', T_SCL: 'GPIO14', T_INT: 'GPIO11', T_RST: 'GPIO2',
+      },
+    },
+    boot('GPIO0'),
+  ],
+  'waveshare-s3-amoled-1-75': [
+    { id: 'expander', type: 'i2c-switches', chip: 'TCA9554', address: '0x20', starts: { 0: 0xef, 1: 0xff, 3: 0xff }, pins: { SDA: 'GPIO15', SCL: 'GPIO14' } },
+    { id: 'charger', type: 'i2c-switches', chip: 'AXP2101', address: '0x34', starts: { 0x03: 0x4a }, pins: { SDA: 'GPIO15', SCL: 'GPIO14' } },
+    {
+      id: 'screen', type: 'co5300', chip: 'CO5300', size: '466x466', glass: { touch: 'cst9217', touchMirror: [true, true] },
+      pins: {
+        SCK: 'GPIO38', CS: 'GPIO12', D0: 'GPIO4', D1: 'GPIO5', D2: 'GPIO6', D3: 'GPIO7', RST: 'GPIO39',
+        T_SDA: 'GPIO15', T_SCL: 'GPIO14', T_INT: 'GPIO11', T_RST: 'GPIO40',
+      },
+    },
+    boot('GPIO0'),
+  ],
   'waveshare-s3-amoled-1-8': [
     {
       id: 'expander', type: 'i2c-switches', chip: 'TCA9554', address: '0x20', starts: { 0: 0xff, 1: 0xff, 3: 0xff }, pins: { SDA: 'GPIO15', SCL: 'GPIO14' },

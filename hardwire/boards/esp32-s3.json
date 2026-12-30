@@ -190,6 +190,60 @@
       "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.41", "https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.41/ESP32-S3-Touch-AMOLED-2.41-Schematic.pdf", "https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.41/ESP32-S3-Touch-AMOLED-2.41-Demo.zip"]
     },
     {
+      "id": "waveshare-s3-amoled-1-75c",
+      "name": "Waveshare ESP32-S3-Touch-AMOLED-1.75C",
+      "aliases": ["esp32-s3-touch-amoled-1.75c", "s3 amoled 1.75c", "waveshare amoled 1.75c", "amoled 1.75c"],
+      "flash_kb": 32768, "psram_kb": 8192,
+      "usb": [{"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=32M,PartitionScheme=app5M_fat24M_32MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 466x466 round, with its CST9217 touch panel", "boot": "the BOOT button, from GPIO0 to ground"}},
+      "screen": {"driver": "CO5300", "w": 466, "h": 466, "bus": "qspi", "touch": "CST9217"},
+      "pins": {
+        "screen CS": "12", "screen SCK": "38", "screen D0 to D3": "4, 5, 6, 7", "screen RST": "1", "screen TE": "13",
+        "I2C SDA": "15", "I2C SCL": "14", "touch INT": "11", "touch RST": "2", "IMU interrupt": "21 (QMI8658 INT1)",
+        "audio MCLK": "16", "audio BCLK": "9", "audio LRCK": "45", "audio to the speaker": "8", "audio from the microphones": "10",
+        "loudspeaker on": "46", "UART TX/RX": "43, 44", "free on test pads": "17, 18, 39 to 42"
+      },
+      "facts": [
+        "Round 1.75 inch AMOLED in a CNC aluminum badge case, with AXP2101 charger (0x34), CST9217 touch (0x5A), QMI8658 IMU (0x6B), ES8311 codec (0x18) and ES7210 dual-mic ADC (0x40) on Wire.begin(15, 14). Serial is the USB port.",
+        "Unlike the plain 1.75 model, the 1.75C has 32 MB of flash, display RST on GPIO1, touch RST on GPIO2, audio MCLK on GPIO16, and no TCA9554 expander, PCF85063 RTC or microSD slot."
+      ],
+      "traps": [
+        "The CO5300 starts at column 6 and only keeps whole 2x2 pixel blocks at even columns and rows. In Arduino_GFX: Arduino_CO5300(bus, 1, 0, 466, 466, 6, 0, 0, 0). Set brightness with command 0x51, not a backlight pin.",
+        "The CST9217 touch panel (0x5A, INT GPIO11, RST GPIO2) is mounted upside down relative to the screen. In SensorLib call setMaxCoordinates(466, 466) and setMirrorXY(true, true), or mirror both axes (465 - x, 465 - y).",
+        "CST9217 uses 16-bit big-endian I2C registers: read 15 bytes from 0xD000 (ack byte 6 is 0xAB, count in byte 5 & 0x7F) and write 0xD000AB to acknowledge. Do not mix its reset pin (GPIO2) with the plain 1.75 model (GPIO40).",
+        "The virtual board emulates the round CO5300 QSPI screen, CST9217 touch, AXP2101 at 0x34 and the BOOT button. ES8311, ES7210, QMI8658 and battery telemetry are not simulated."
+      ],
+      "sources": ["https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C", "https://github.com/waveshareteam/waveshare_boards/tree/main/boards/esp32_s3_touch_amoled_1_75c"]
+    },
+    {
+      "id": "waveshare-s3-amoled-1-75",
+      "name": "Waveshare ESP32-S3-Touch-AMOLED-1.75",
+      "aliases": ["esp32-s3-touch-amoled-1.75", "s3 amoled 1.75", "waveshare amoled 1.75", "amoled 1.75", "esp32-s3-touch-amoled-1.75-b", "waveshare amoled 1.75-b", "esp32-s3-touch-amoled-1.75-g", "waveshare amoled 1.75-g"],
+      "flash_kb": 16384, "psram_kb": 8192,
+      "usb": [{"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 466x466 round, with its CST9217 touch panel", "boot": "the BOOT button, from GPIO0 to ground"}},
+      "screen": {"driver": "CO5300", "w": 466, "h": 466, "bus": "qspi", "touch": "CST9217"},
+      "pins": {
+        "screen CS": "12", "screen SCK": "38", "screen D0 to D3": "4, 5, 6, 7", "screen RST": "39", "screen TE": "13",
+        "I2C SDA": "15", "I2C SCL": "14", "touch INT": "11", "touch RST": "40", "IMU INT2": "21 (INT1 on TCA9554 EXIO6)",
+        "audio MCLK": "42", "audio BCLK": "9", "audio LRCK": "45", "audio to the speaker": "8", "audio from the microphones": "10",
+        "loudspeaker on": "46", "SD CMD/CLK/D0/CS": "1, 2, 3, 41", "8-pin header H2": "VBUS, GND, 3V3, RX 44, TX 43, 17, 18, 16"
+      },
+      "facts": [
+        "Round 1.75 inch AMOLED (also -B case and -G GNSS variants) with AXP2101 (0x34), TCA9554 (0x20), CST9217 touch (0x5A), QMI8658 IMU (0x6B), PCF85063 RTC (0x51), ES8311 (0x18), ES7210 (0x40) on Wire.begin(15, 14), and microSD.",
+        "The BOOT button pulls GPIO0 low. The PWR button drives AXP2101 and reads high while pressed on TCA9554 P4 (EXIO4). In an Arduino sketch, Serial is the USB port."
+      ],
+      "traps": [
+        "The CO5300 starts at column 6 and only keeps whole 2x2 pixel blocks at even columns and rows. In Arduino_GFX: Arduino_CO5300(bus, 39, 0, 466, 466, 6, 0, 0, 0). Set brightness with command 0x51, not a backlight pin.",
+        "The CST9217 touch panel (0x5A, INT GPIO11, RST GPIO40) is mounted upside down relative to the screen. In SensorLib call setMaxCoordinates(466, 466) and setMirrorXY(true, true), or mirror both axes (465 - x, 465 - y).",
+        "Do not mix binaries or pin maps with the 1.75C: the plain 1.75 has 16 MB flash, display RST GPIO39, touch RST GPIO40, audio MCLK GPIO42 (GPIO16 is free on header H2), TCA9554 at 0x20 and microSD on GPIO1 to 3.",
+        "The virtual board emulates the round CO5300 QSPI screen, CST9217 touch, AXP2101 (0x34), TCA9554 (0x20) and BOOT button. ES8311, ES7210, QMI8658, PCF85063, battery, microSD and LC76G GNSS are not simulated."
+      ],
+      "sources": ["https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75", "https://github.com/waveshareteam/waveshare_boards/tree/main/boards/esp32_s3_touch_amoled_1_75"]
+    },
+    {
       "id": "waveshare-s3-amoled-1-8", "name": "Waveshare ESP32-S3-Touch-AMOLED-1.8", "aliases": ["esp32-s3-touch-amoled-1.8", "s3 amoled 1.8", "waveshare amoled 1.8"], "flash_kb": 16384, "psram_kb": 8192,
       "usb": [{"id": "303a:1001", "is": "app"}, {"id": "303a:8255", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},

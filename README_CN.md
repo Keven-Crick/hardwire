@@ -175,11 +175,11 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 | ESP32-S2、S31、C2、H4、ESP8266、Leonardo、Nano Every、SAMD21、Uno R4、STM32F1/F4/G4/L4/H7 与 WB07、micro:bit V2、nRF52840、nRF5340、nRF54L15、Teensy 3 与 4、CH32V | 支持 | 暂不支持 |
 | ATtiny85（Digispark） | 支持编译，需在终端手动烧录 | 暂不支持 |
 
-目前已有超过 80 款开发板拥有独立的配置文件，详细记录了各自引脚定义与常见坑点：涵盖 Nano、XIAO、Feather 和 Nucleo 系列，NodeMCU 与 D1 mini，以及多款带板载屏幕的开发板，如 M5Stack CoreS3、StickS3、Cardputer 与 Cardputer-Adv、LilyGO T-Display-S3、Heltec LoRa 32、Cheap Yellow Display，以及四款 Waveshare 屏幕板。
+目前已有超过 80 款开发板拥有独立的配置文件，详细记录了各自引脚定义与常见坑点：涵盖 Nano、XIAO、Feather 和 Nucleo 系列，NodeMCU 与 D1 mini，以及多款带板载屏幕的开发板，如 M5Stack CoreS3、StickS3、Cardputer 与 Cardputer-Adv、LilyGO T-Display-S3、Heltec LoRa 32、Cheap Yellow Display，以及六款 Waveshare 屏幕板。
 
 ### 带板载屏幕的虚拟开发板
 
-其中十款板载屏幕开发板可直接在浏览器页面中开箱即用，自带屏幕与板载外设连线（无需编写 `wiring.json`）：
+其中十二款板载屏幕开发板可直接在浏览器页面中开箱即用，自带屏幕与板载外设连线（无需编写 `wiring.json`）：
 
 | 开发板 | 虚拟设备 ID | 板载屏幕 | 板载可交互部件 |
 |---|---|---|---|
@@ -189,6 +189,8 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 | **M5Stack AtomS3** | `sim:m5stack-atoms3` | GC9107 128x128（SPI） | 屏幕按键（GPIO41） |
 | **LilyGO T-Display-S3** | `sim:lilygo-t-display-s3` | ST7789 320x170（8 位并口） | CST816S 触摸屏、左右按键（GPIO0、GPIO14） |
 | **Heltec WiFi LoRa 32 V3** | `sim:heltec-lora32-v3` | SSD1306 128x64（I2C OLED） | 白色 LED（GPIO35）、PRG 按键（GPIO0） |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.75C** | `sim:waveshare-s3-amoled-1-75c` | CO5300 466x466 圆形（QSPI） | CST9217 触摸屏（0x5A，GPIO15/14，INT GPIO11，RST GPIO2）、AXP2101（0x34）、32 MB Flash、BOOT 按键（不仿真 ES8311、ES7210 与 QMI8658） |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.75** | `sim:waveshare-s3-amoled-1-75` | CO5300 466x466 圆形（QSPI） | CST9217 触摸屏（0x5A，GPIO15/14，INT GPIO11，RST GPIO40）、AXP2101（0x34）、TCA9554（0x20）、BOOT 按键（不仿真 ES8311、ES7210、QMI8658、PCF85063 与 microSD） |
 | **Waveshare ESP32-S3-Touch-AMOLED-1.8** | `sim:waveshare-s3-amoled-1-8` | CO5300 368x448（QSPI） | CST820 触摸屏、TCA9554 / AXP2101 屏幕控制、BOOT 按键 |
 | **Waveshare ESP32-S3-Touch-AMOLED-1.43** | `sim:waveshare-s3-amoled-1-43` | CO5300 466x466 圆形（QSPI） | FT3168 触摸屏、BOOT 按键 |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.41** | `sim:waveshare-s3-amoled-2-41` | RM690B0 450x600（QSPI） | FT6336 触摸屏、TCA9554 屏幕供电、BOOT 按键 |

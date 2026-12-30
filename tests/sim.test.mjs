@@ -1065,6 +1065,108 @@ console.log('ok   ESP32-C3, C6 and S3: USB Serial/JTAG IN tokens, 64-byte auto-f
   console.log('ok   Round AMOLED: 466x466, even blocks at column 6 and FT3168 touch');
 }
 
+// Waveshare ESP32-S3-Touch-AMOLED-1.75C (32 MB flash, RST GPIO1, TP_RST GPIO2) and 1.75 (16 MB flash, RST GPIO39, TP_RST GPIO40, TCA9554 0x20):
+// round 466x466 CO5300 at column 6, CST9217 16-bit I2C touch (0x5A) with 180-degree touchMirror, AXP2101 (0x34), and fail-closed controls.
+{
+  const regWrite = (dev, ...bytes) => {
+    dev.start(false);
+    for (const b of bytes) dev.write(b);
+    dev.stop();
+  };
+  const regRead = (dev, hi, lo, n, repeated = true) => {
+    dev.start(false);
+    dev.write(hi);
+    dev.write(lo);
+    if (!repeated) dev.stop();
+    dev.start(true);
+    const out = Array.from({ length: n }, () => dev.read());
+    dev.stop();
+    return out;
+  };
+  for (const [id, wantFlash, rstPin, hasExpander] of [
+    ['waveshare-s3-amoled-1-75c', 32 * 0x100000, 'GPIO2', false],
+    ['waveshare-s3-amoled-1-75', 16 * 0x100000, 'GPIO40', true],
+  ]) {
+    const { board, parts: { screen, charger, expander } } = new Bench(id, BENCHES['esp32-s3'].demos[0], { parts: OWN[id] });
+    assert.equal(board.flash.length, wantFlash, `${id}: flash size`);
+    assert.equal(charger.address, 0x34, `${id}: AXP2101 at 0x34`);
+    assert.equal(charger.get(0x03), 0x4a, `${id}: AXP2101 chip ID 0x4A`);
+    if (hasExpander) {
+      assert.equal(expander.address, 0x20, `${id}: TCA9554 at 0x20`);
+      assert.equal(expander.get(0) & 0x10, 0, `${id}: TCA9554 EXIO4 (PWR) low at idle`);
+    } else {
+      assert.equal(expander, undefined, `${id}: no TCA9554 expander`);
+    }
+
+    // Round CO5300 466x466 at column 6 keeps only 2x2 even blocks.
+    const send = (op, ...bytes) => (screen.command(op), screen.block(Uint8Array.from(bytes)));
+    send(0x11), send(0x29), send(0x51, 255), send(0x2a, 0, 237, 0, 240), send(0x2b, 0, 232, 0, 233);
+    send(0x2c, ...Array(16).fill(255));
+    const { image, w, h } = screen.look(board.nanos);
+    assert.deepEqual([w, h], [466, 466]);
+    for (const y of [232, 233]) assert.deepEqual([231, 232, 233, 234].map((x) => image[4 * (w * y + x)] > 200), [false, true, true, false]);
+
+    // CST9217 idle negative control: INT high, 0 fingers, ACK marker 0xAB at byte 6.
+    const tp = screen.fingers;
+    assert.equal(tp.address, 0x5a);
+    assert.equal(board.level('GPIO11'), true, `${id}: TP_INT idle high`);
+    const idle = regRead(tp, 0xd0, 0x00, 15, false);
+    assert.equal(idle[0], 0x00);
+    assert.equal(idle[5] & 0x7f, 0);
+    assert.equal(idle[6], 0xab);
+
+    // SensorLib getAttribute() + setMode() handshake over 16-bit big-endian registers.
+    regWrite(tp, 0xd1, 0x01);
+    const check = regRead(tp, 0xd1, 0xfc, 4);
+    assert.equal((check[3] << 8) | check[2], 0xcaca, `${id}: checkcode high word 0xCACA`);
+    const res = regRead(tp, 0xd1, 0xf8, 4);
+    assert.deepEqual([(res[1] << 8) | res[0], (res[3] << 8) | res[2]], [466, 466]);
+    const cid = regRead(tp, 0xd2, 0x04, 4);
+    assert.equal((cid[3] << 8) | cid[2], 0x9217, `${id}: chipType 0x9217`);
+    const fw = regRead(tp, 0xd2, 0x08, 8);
+    assert.notEqual(((fw[3] << 24) | (fw[2] << 16) | (fw[1] << 8) | fw[0]) >>> 0, 0xa5a5a5a5);
+    regWrite(tp, 0xd1, 0x1e);
+    assert.equal(regRead(tp, 0x00, 0x02, 4)[1], 0x1e);
+    regWrite(tp, 0xd1, 0x09);
+    assert.equal(regRead(tp, 0x00, 0x02, 2)[1], 0x09);
+
+    // Negative control: unknown 16-bit register returns 0x00 (no fake ACK or chip ID).
+    assert.deepEqual(regRead(tp, 0xde, 0xad, 7), [0, 0, 0, 0, 0, 0, 0]);
+
+    // Press at (0.25, 0.75) -> glass (116, 349) -> 180-deg mirrored raw (349, 116), active-low INT, ACK clears INT.
+    screen.set([0.25, 0.75]);
+    assert.equal(board.level('GPIO11'), false, `${id}: TP_INT asserted low on touch`);
+    const pkt = regRead(tp, 0xd0, 0x00, 15);
+    assert.equal(pkt[0], 0x06);
+    assert.equal((pkt[1] << 4) | (pkt[3] >> 4), 349);
+    assert.equal((pkt[2] << 4) | (pkt[3] & 0x0f), 116);
+    assert.equal(pkt[5] & 0x7f, 1);
+    assert.equal(pkt[6], 0xab);
+    regWrite(tp, 0xd0, 0x00, 0xab);
+    assert.equal(board.level('GPIO11'), true, `${id}: 0xD000AB ACK releases TP_INT`);
+
+    // Release clears touch packet back to 0 fingers and pulses INT once; ACK releases INT.
+    screen.set(null);
+    const rel = regRead(tp, 0xd0, 0x00, 15);
+    assert.equal(rel[0], 0x00);
+    assert.equal(rel[5] & 0x7f, 0);
+    assert.equal(rel[6], 0xab);
+    regWrite(tp, 0xd0, 0x00, 0xab);
+    assert.equal(board.level('GPIO11'), true);
+
+    // Sleep mode (0xD105) hides I2C address until hardware T_RST pulses low -> high.
+    regWrite(tp, 0xd1, 0x05);
+    assert.equal(tp.address, null, `${id}: asleep CST9217 stops ACKing`);
+    board.drive(rstPin, false);
+    assert.equal(tp.address, null, `${id}: CST9217 silent while held in reset`);
+    board.drive(rstPin, true);
+    assert.equal(tp.address, 0x5a, `${id}: CST9217 wakes after T_RST release`);
+    assert.equal(regRead(tp, 0x00, 0x02, 2)[1], 0x09);
+    board.drive(rstPin, null);
+  }
+  console.log('ok   Waveshare AMOLED 1.75C (32 MB) and 1.75 (16 MB): round CO5300, CST9217 16-bit I2C touch, 180-deg mirror, AXP2101/TCA9554 and negative controls');
+}
+
 // An AMOLED display only keeps whole blocks of 2x2 pixels. What a program draws thinner than that never appears, as on a real one.
 {
   const { board } = new Bench('esp32-s3', BENCHES['esp32-s3'].demos[0], { parts: [] });

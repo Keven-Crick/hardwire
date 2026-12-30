@@ -307,7 +307,7 @@ What can be wired to a board in the page, by its driver chip:
 | Input | buttons, switches, knobs, light sensor, soil moisture sensor, TMP36, BME280, MPU-6050, ADS1115 |
 
 Boards with a screen of their own bring what is soldered to them: an ILI9342C, a GC9107, a CO5300 or RM690B0 on four data lines, an ST7789 on SPI or eight data lines, the touch chips
-FT6336, FT3168, CST816S and CST820, the M5Stack Cardputer's 56-key 74HC138 keyboard matrix, and the M5Stack Cardputer-Adv's 56-key TCA8418 I2C keyboard (0x34 on GPIO8/9, INT on GPIO11).
+FT6336, FT3168, CST816S, CST820 and CST9217 (16-bit I2C at 0x5A), the M5Stack Cardputer's 56-key 74HC138 keyboard matrix, and the M5Stack Cardputer-Adv's 56-key TCA8418 I2C keyboard (0x34 on GPIO8/9, INT on GPIO11).
 
 Any other part can be in the wiring plan and in the 3D view, as a `module` with pins of its own. What its outputs give can be set by hand, in the page or by an
 agent. Without a simulator script, a module on a bus stays silent and `pins` lists it under `not_emulated`. For an I2C sensor that is not built in (such as a
@@ -434,6 +434,7 @@ It has not been run on macOS or Windows. A row that doesn't name 1.1 is from an 
 | REA 7.2.0 | on Linux and macOS: what is in an ESP32-C3 flash image and the registers it uses; on Linux also: Codex found and used it unasked; two chats at once; decompiling with Ghidra 12.2, where setup() from the dump of a virtual C3 came out with the same calls and numbers as its source | decompiling on macOS, Windows |
 | STM32U5 | manifest schema, build and flash cards for `find("board:stm32u5")`, `nucleo-u575zi-q` and `b-u585i-iot02a`, ARM `.elf` and `.bin` checks at `0x08000000`, tool versions checked against upstream sources | a real board: building, flashing, reading, erasing and debugging it |
 | Waveshare ESP32-S3-Touch-AMOLED-2.41 | RM690B0, FT6336 and screen power through the TCA9554 checked in the simulator | a real board |
+| Waveshare ESP32-S3-Touch-AMOLED-1.75C & 1.75 | Round 466x466 CO5300 QSPI display, CST9217 16-bit I2C touch (0x5A on GPIO15/14, INT GPIO11, RST GPIO2 on 1.75C / GPIO40 on 1.75, 180-degree touch mirror), AXP2101 (0x34), TCA9554 (0x20 on 1.75) and 32 MB / 16 MB flash checked in Node.js and Chrome SwiftShader with compiled Arduino sketches | a real board; ES8311, ES7210, QMI8658, PCF85063, battery telemetry, microSD and LC76G GNSS are not simulated |
 | Waveshare ESP32-S3-Touch-AMOLED-1.43 | Round CO5300 and FT3168 checked in the simulator | a real board |
 | Earlier hardware tests | Waveshare's ESP32-S3-Touch-AMOLED-1.8, on Linux: `probe`, `dump` of the whole flash, `flash`, `monitor`, `reset` also into the boot loader, `fuses` (reading), `erase`; the old flash then went back without a difference. Codex found out why the board kept restarting, repaired the program and watched 121 readings come in. Codex, Claude and Antigravity also built four plant gadgets for this board, flashed them and read that their displays had started, and in Claude's that the touch and sound chips had, too. The soil sensor wasn't connected, and nobody has reported on touch and sound | `debug`, burning fuses |
 

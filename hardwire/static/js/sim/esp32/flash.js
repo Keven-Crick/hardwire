@@ -12,6 +12,7 @@ export class FlashChip {
   busy = 0; // until when
   status = [0, 2, 0]; // four lines may be used
   mayWrite = false;
+  fourByte = false; // 32-bit addresses, for chips above 16 MB
 
   // memory: a part of cpu.memory
   constructor(cpu, memory, maker = 0xc8) {
@@ -21,7 +22,7 @@ export class FlashChip {
   run(command, address, data, wanted) {
     const { memory, size } = this;
     const answer = new Uint8Array(wanted);
-    const at = address % size;
+    const at = (address >>> 0) % size;
     const erase = (step, ns) => {
       const from = at - (at % step);
       this.write(from, step, ns, () => memory.fill(0xff, from, from + step));
@@ -48,17 +49,24 @@ export class FlashChip {
       case 0x04:
         this.mayWrite = false;
         break;
+      case 0xb7:
+        this.fourByte = true;
+        break;
+      case 0xe9:
+        this.fourByte = false;
+        break;
       case 0x03: case 0x0b: case 0x3b: case 0xbb: case 0x6b: case 0xeb:
+      case 0x13: case 0x0c: case 0x3c: case 0xbc: case 0x6c: case 0xec:
         for (let i = 0; i < wanted; i++) answer[i] = memory[(at + i) % size];
         break;
-      case 0x02: case 0x32: {
+      case 0x02: case 0x32: case 0x12: case 0x34: {
         const from = at - (at % PAGE);
         this.write(from, PAGE, 4e5, () => data.forEach((byte, i) => (memory[from + ((at + i) % PAGE)] &= byte))); // writing can only clear bits
         break;
       }
-      case 0x20: erase(0x1000, 45e6); break;
-      case 0x52: erase(0x8000, 150e6); break;
-      case 0xd8: erase(0x10000, 250e6); break;
+      case 0x20: case 0x21: erase(0x1000, 45e6); break;
+      case 0x52: case 0x5c: erase(0x8000, 150e6); break;
+      case 0xd8: case 0xdc: erase(0x10000, 250e6); break;
       case 0x60: case 0xc7: erase(size, 10e9); break;
       case 0x4b:
         answer.forEach((_, i) => (answer[i] = i * 17)); // its serial number
@@ -130,10 +138,12 @@ export class FlashPort extends Unit {
         const data = this.buffer.slice(0, bytes(sends, sent));
         const code = hasCommand.value ? command.value & (2 ** (commandBits.value + 1) - 1) : 0;
         if (isFlashOff.value) return this.buffer.set(psram ? psram.run(code, hasAddress.value ? regs[ADDR] : 0, data, bytes(reads, wanted)) : new Uint8Array(bytes(reads, wanted)));
+        const cmd = code & 255;
+        const wide = memory.fourByte || [0x13, 0x0c, 0x3c, 0xbc, 0x6c, 0xec, 0x12, 0x34, 0x21, 0x5c, 0xdc].includes(cmd);
         const given = chip.map.flash.isLeft ? regs[ADDR] >>> (31 - addressBits.value) : regs[ADDR]; // in the first ESP32 it begins at the highest bit
-        const missing = hasAddress.value ? 24 - (addressBits.value + 1) : 0; // bits of the address. Programs also send more, or its last byte as data
-        const address = missing > 0 ? data.slice(0, missing >> 3).reduce((sum, byte) => (sum << 8) | byte, given) : given >>> (hasModeApart ? 0 : -missing);
-        return this.buffer.set(memory.run(code & 255, address & 0xffffff, data.slice(Math.max(0, missing >> 3)), bytes(reads, wanted)));
+        const missing = hasAddress.value ? (wide ? 32 : 24) - (addressBits.value + 1) : 0; // bits of the address. Programs also send more, or its last byte as data
+        const address = missing > 0 ? data.slice(0, missing >> 3).reduce((sum, byte) => ((sum << 8) | byte) >>> 0, given) : given >>> (hasModeApart ? 0 : -missing);
+        return this.buffer.set(memory.run(cmd, wide ? address >>> 0 : address & 0xffffff, data.slice(Math.max(0, missing >> 3)), bytes(reads, wanted)));
       },
       FLASH_READ: (address, count) => this.buffer.set(memory.run(0x03, address, [], count)),
       FLASH_WREN: () => memory.run(0x06, 0, [], 0),
