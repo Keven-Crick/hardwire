@@ -37,8 +37,9 @@ export class ScreenPane {
     this.remote = h('div.remote');
     this.stage = h('div.stage', { style: { '--stage': `${remembered('stage', 68)}%` } });
     this.serial = new SerialView(ask, () => this.wake());
-    this.logic = h('button', { type: 'button', onclick: () => openLogic(this.board) }, 'Logic');
-    this.strip = h('div.screen-strip', this.firmware, this.speed, this.logic);
+    this.empty = h('button.strip-button', { type: 'button', 'aria-pressed': 'false', title: 'Hide demo parts and run only the board itself', onclick: () => this.board?.setEmpty(!this.board.empty) }, 'Empty board');
+    this.logic = h('button.strip-button', { type: 'button', onclick: () => openLogic(this.board) }, 'Logic');
+    this.strip = h('div.screen-strip', this.firmware, this.speed, h('span.strip-actions', this.empty, this.logic));
     this.element = h('div.screen', h('header.screen-head', this.kind, this.name, h('span.space'), this.make, this.pause, this.reset), this.strip, this.job.element, this.fault, this.wrong, this.stage, gutter({ across: true, name: 'stage', label: 'Height of the board', start: 68, apply: (share) => this.stage.style.setProperty('--stage', `${share}%`) }), this.serial.element);
     takeDrops(this.element, h('div.drop', icon('zap', 20), 'Drop firmware to run it'), ([file]) => attempt(() => useImage(state.target, file)));
     watch('online target session boards devices jobs sims', () => this.update());
@@ -61,6 +62,7 @@ export class ScreenPane {
     const name = target ? targetName(target) : 'No board yet';
     keep(this.name, name, () => [h('span.clip', name), icon('down', 14)]);
     this.strip.hidden = !isVirtual(target);
+    this.empty.hidden = !here;
     this.logic.hidden = !here;
     this.make.hidden = !isVirtual(target) || !canBuild(); // a real board has buttons of its own
     // What the user builds for a virtual board. What an agent does shows in its chat.
@@ -121,7 +123,7 @@ export class ScreenPane {
     this.serial.element.hidden = false;
     this.serial.open({ log: board.log, write: (data) => board.write(data) });
     board.keep({ visible: this.needed });
-    if (!board.firmware) attempt(() => board.start());
+    if (!board.firmware && !board.fault) attempt(() => board.start());
   }
 
   updateHere() {
@@ -132,6 +134,10 @@ export class ScreenPane {
     keep(this.pause, board.paused, () => icon(board.paused ? 'play' : 'pause'));
     this.pause.disabled = !board.firmware || !!board.fault;
     this.reset.disabled = !board.firmware;
+    this.empty.hidden = !board.bench.parts.length;
+    this.empty.disabled = board.fits;
+    this.empty.ariaPressed = String(board.empty && !board.fits);
+    this.empty.title = board.fits ? 'Using wiring.json' : board.empty ? 'Show standard bench parts' : 'Hide demo parts and run only the board itself';
     this.showFirmware(board.firmware?.name ?? (board.coming ? 'Loading…' : 'Load firmware'), board.firmware && bytes(board.firmware.size));
     this.paintSpeed();
 

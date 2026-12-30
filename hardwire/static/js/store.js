@@ -94,12 +94,115 @@ export function remembered(key, fallback) {
   }
 }
 export function remember(key, value) {
-  if (value === undefined || value === null || value === '') localStorage.removeItem(`hardwire.${key}`);
-  else localStorage.setItem(`hardwire.${key}`, JSON.stringify(value));
+  try {
+    if (value === undefined || value === null || value === '') localStorage.removeItem(`hardwire.${key}`);
+    else localStorage.setItem(`hardwire.${key}`, JSON.stringify(value));
+  } catch {}
 }
+
+// Dropped firmware images can be several megabytes, so they live in IndexedDB rather than localStorage.
+const DB_NAME = 'hardwire';
+const STORE_NAME = 'firmware';
+let dbPromise = null;
+
+function openFirmwareDb() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return (dbPromise ??= new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(STORE_NAME)) req.result.createObjectStore(STORE_NAME);
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        resolve(null);
+      };
+      req.onblocked = () => {
+        dbPromise = null;
+        resolve(null);
+      };
+    } catch {
+      dbPromise = null;
+      resolve(null);
+    }
+  }));
+}
+
+export async function saveFirmware(key, record) {
+  const db = await openFirmwareDb();
+  if (!db) return { ok: false, error: 'Browser storage (IndexedDB) is unavailable.' };
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(record, key);
+      tx.oncomplete = () => resolve({ ok: true });
+      tx.onerror = () => resolve({ ok: false, error: tx.error?.message || 'Could not save firmware to browser storage.' });
+      tx.onabort = () => resolve({ ok: false, error: tx.error?.message || 'Saving firmware to browser storage was aborted.' });
+    } catch (error) {
+      resolve({ ok: false, error: error?.message || 'Could not save firmware to browser storage.' });
+    }
+  });
+}
+
+export async function loadFirmware(key) {
+  const db = await openFirmwareDb();
+  if (!db) return { ok: false, error: 'Browser storage (IndexedDB) is unavailable.' };
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(key);
+      req.onsuccess = () => resolve({ ok: true, value: req.result ?? null });
+      req.onerror = () => resolve({ ok: false, error: req.error?.message || 'Could not read firmware from browser storage.' });
+    } catch (error) {
+      resolve({ ok: false, error: error?.message || 'Could not read firmware from browser storage.' });
+    }
+  });
+}
+
+export async function removeFirmware(key) {
+  const db = await openFirmwareDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(key);
+      tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function forgetFirmware(session) {
+  const db = await openFirmwareDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.getAllKeys();
+      req.onsuccess = () => {
+        for (const key of req.result) if (typeof key === 'string' && key.includes(session)) store.delete(key);
+      };
+      tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
 // Everything about a chat that was deleted: its draft, its files, its firmware.
 export function forget(session) {
   for (const key of Object.keys(localStorage)) if (key.startsWith('hardwire.') && key.includes(session)) localStorage.removeItem(key);
+  forgetFirmware(session);
 }
 
 // Options of an agent or a chat by purpose. ACP calls the reasoning level "thought_level".

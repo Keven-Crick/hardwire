@@ -5,7 +5,7 @@
 // Out: tick {life, circuit, radio, ...}   picture {life, part, look}   fault {life, message}   debug, logic {life, id, result or error}   page {life, status, body or error}
 import { LiveCircuit } from './analog-mna.js';
 import { BENCHES } from './bench.js';
-import { Logic, summary } from './logic.js';
+import { Logic, summary, vcd } from './logic.js';
 import { connect } from './parts.js';
 import { getPage } from './wifi/http.js';
 
@@ -157,12 +157,12 @@ let profile; // of the virtual Wi-Fi: [name, passphrase, isOwn]
 let capture; // what the logic analyzer records now
 function finishLogic(error) {
   if (!capture) return;
-  const { id, waveform, timer, options } = capture;
+  const { id, waveform, wantVcd, timer, options } = capture;
   clearTimeout(timer);
   try {
     if (error) throw new Error(error);
     const trace = capture.finish();
-    const result = waveform ? trace : summary(trace, options);
+    const result = waveform ? trace : { ...summary(trace, options), ...(wantVcd && { vcd: vcd(trace) }) };
     const transfer = waveform ? [trace.times.buffer, trace.masks.buffer, ...(trace.pcs ? [trace.pcs.buffer] : [])] : [];
     postMessage({ t: 'logic', life, id, result }, transfer);
   } catch (e) {
@@ -178,7 +178,7 @@ const ops = {
     try {
       if (!board || !running) throw new Error('Run the virtual board first.');
       capture = new Logic(board, source.parts, options);
-      Object.assign(capture, { id, waveform, timer: setTimeout(() => finishLogic('Capture timed out; shorten window_ms'), 8000) });
+      Object.assign(capture, { id, waveform, wantVcd: !!options?.vcd, timer: setTimeout(() => finishLogic('Capture timed out; shorten window_ms'), 8000) });
     } catch (error) {
       postMessage({ t: 'logic', life, id, error: error.message });
     }

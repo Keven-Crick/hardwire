@@ -2,6 +2,7 @@
 // The controls on the page and an agent's sim messages end up in the same methods.
 import { download } from './api.js';
 import { inWords, paint } from './displays.js';
+import { notify } from './dom.js';
 import { boardOf, circuitOf, describe, partsOf } from './plan.js';
 import { SerialLog } from './serial-log.js';
 import { Signals } from './signals.js';
@@ -10,7 +11,7 @@ import { OWN } from './sim/own-parts.js';
 import { readImage } from './sim/image.js';
 import { CARDPUTER_MODIFIERS, cardputerTextSteps, parseCardputerKeys } from './sim/keyboard.js';
 import { takesTouch } from './sim/panels.js';
-import { remember, remembered } from './store.js';
+import { loadFirmware, remember, remembered, removeFirmware, saveFirmware } from './store.js';
 import { wifiPanel } from './wifi-panel.js';
 
 const LEVELS = { high: true, 1: true, true: true, low: false, 0: false, false: false, open: null };
@@ -119,8 +120,10 @@ export class VirtualBoard {
   constructor(id, key) {
     this.id = id;
     this.key = key; // where this browser remembers its firmware
+    this.emptyKey = key.startsWith('firmware.') ? `empty.${key.slice(9)}` : `${key}.empty`;
     this.bench = BENCHES[id];
     this.type = this.bench.type ?? id; // in a wiring plan
+    this.empty = !!remembered(this.emptyKey, false);
   }
 
   // Each program gets a new worker, and that of the last one ends. One that hangs reads no messages any more, so there is no other way to go on.
@@ -155,18 +158,37 @@ export class VirtualBoard {
     await this.known.promise;
     if (this.loads) return this.ready;
     const last = remembered(this.key, null);
-    try {
-      if (last) return await this.bring(last);
-    } catch {
-      remember(this.key, null); // the server no longer has that build
+    if (last) {
+      let expected = this.loads;
+      try {
+        let source = last;
+        if (last.stored) {
+          const kept = await loadFirmware(this.key);
+          if (this.loads !== expected) return this.ready;
+          if (!kept.ok) throw new Error(kept.error);
+          if (!kept.value?.bytes) throw new Error('the saved file is no longer in browser storage');
+          const bytes = kept.value.bytes instanceof Uint8Array ? kept.value.bytes : new Uint8Array(kept.value.bytes);
+          source = { name: kept.value.name ?? last.name, bytes, stored: true };
+        }
+        expected = this.loads + 1;
+        return await this.bring(source);
+      } catch (error) {
+        if (this.loads !== expected) return this.ready; // a newer load replaced this restore
+        const reason = (error?.message ?? String(error)).replace(/\.$/, '');
+        await removeFirmware(this.key);
+        if (this.loads !== expected) return this.ready;
+        this.unload();
+        this.stopped({ message: `Could not reload ${last.name || 'the last firmware'}: ${reason}. Flash again, drop a file, or pick a demo.` });
+        return;
+      }
     }
     if (this.waitsForFirmware) this.unload();
     else await this.bring(this.bench.demos[0]);
   }
 
-  // A chat with a plan of its own shows its parts, without a program. Any other gets the demo, if there is one for this board.
+  // A chat with a plan of its own, or an empty board, waits without a demo. Any other gets the demo, if there is one for this board.
   get waitsForFirmware() {
-    return this.fits || !this.bench.demos.length;
+    return this.fits || this.empty || !this.bench.demos.length;
   }
 
   // Is the chat's plan made for this board?
@@ -186,17 +208,35 @@ export class VirtualBoard {
     this.coming = source;
     try {
       const demo = this.demoOf(source);
-      const image = readImage(source.name, source.bytes ?? (await download(source.url)), this.bench);
+      const raw = source.bytes ?? (await download(source.url));
+      const image = readImage(source.name, raw, this.bench);
       const files = await engineFiles(this.bench);
       if (this.bench.kind === 'rp2040' && !demo) Object.assign(files, await bootrom()); // the demos don't call it
       const example = demo && JSON.parse(new TextDecoder().decode(await download(demo.plan)));
       if (example) example.parts[0].type = this.type; // the Nano runs the demos of the Uno
       if (mine !== this.loads) return; // a newer one was faster or came later
+      let stored = !!source.stored;
+      if (!source.url && source.bytes) {
+        if (!stored) {
+          const saved = await saveFirmware(this.key, { name: source.name, bytes: new Uint8Array(source.bytes) });
+          if (mine !== this.loads) return;
+          stored = saved.ok;
+          if (!saved.ok && typeof document !== 'undefined') notify(`${source.name} is running, but could not be saved for reload: ${saved.error}`, 'error');
+        }
+      } else {
+        await removeFirmware(this.key);
+        if (mine !== this.loads) return;
+      }
+      const nextSource = stored && !source.stored ? { ...source, stored: true } : source;
       this.restart(source === this.source);
-      this.source = source;
+      if (demo && this.empty) {
+        this.empty = false;
+        remember(this.emptyKey, null);
+      }
+      this.source = nextSource;
       this.demo = demo;
       this.firmware = { name: source.name, size: image.length };
-      remember(this.key, source.url && demo !== this.bench.demos[0] ? { name: source.name, url: source.url } : null);
+      remember(this.key, source.url ? (demo !== this.bench.demos[0] ? { name: source.name, url: source.url } : null) : stored ? { name: source.name, stored: true } : null);
       this.connect(example ?? (this.fits ? this.wired : null));
       const world = Object.fromEntries([...this.parts.values()].filter((part) => ['button', 'input', 'keyboard'].includes(part.type.kind)).map((part) => [part.id, part.value]));
       this.renew();
@@ -223,13 +263,15 @@ export class VirtualBoard {
     this.restart();
     this.dismiss();
     this.source = this.coming = this.demo = this.firmware = null;
+    remember(this.key, null);
+    removeFirmware(this.key);
     this.connect(this.fits ? this.wired : null);
     this.settle();
   }
 
-  // Lays out what is on the board itself, and the parts of a plan, or of the standard bench. A control that was there before stays where it is.
+  // Lays out what is on the board itself, and the parts of a plan, or of the standard bench (unless Empty board is on). A control that was there before stays where it is.
   connect(plan) {
-    const { parts: added, missing } = plan ? partsOf(plan, this.type) : { parts: this.bench.parts, missing: [] };
+    const { parts: added, missing } = plan ? partsOf(plan, this.type) : { parts: this.empty ? [] : this.bench.parts, missing: [] };
     const taken = new Set(added.map((spec) => spec.id));
     const own = (OWN[this.id] ?? []).map((spec) => (taken.has(spec.id) ? { ...spec, id: `board_${spec.id}` } : spec));
     const parts = [...own, ...added];
@@ -239,6 +281,37 @@ export class VirtualBoard {
     this.missing = missing;
     this.screen = own.find((spec) => PART_TYPES[spec.type].kind === 'screen')?.id ?? null; // the display that is on the board
     this.parts = new Map(parts.map((spec) => [spec.id, new Part(spec, this.parts.get(spec.id)?.value, parts.filter((other) => other.type === spec.type).length > 1)]));
+  }
+
+  // Hide or restore standard bench demo parts when no wiring.json is active for this board.
+  setEmpty(empty) {
+    const next = !!empty;
+    if (next === this.empty) return;
+    this.empty = next;
+    remember(this.emptyKey, next || null);
+    if (!this.loads || this.fits) {
+      this.onchange();
+      return;
+    }
+    const source = this.coming ?? this.source;
+    if (source && !this.demoOf(source)) {
+      this.load(source).catch((error) => this.stopped(error));
+    } else if (next) {
+      if (this.fault) {
+        this.connect(null);
+        this.onchange();
+      } else {
+        this.unload();
+      }
+    } else if (this.fault) {
+      this.connect(null);
+      this.onchange();
+    } else if (!this.waitsForFirmware) {
+      this.load(this.bench.demos[0]).catch((error) => this.stopped(error));
+    } else {
+      this.connect(null);
+      this.onchange();
+    }
   }
 
   // The chat's wiring.json came or changed. Parts are connected with the power off, so its program starts over. A demo was only
@@ -252,8 +325,13 @@ export class VirtualBoard {
     if (source && !this.demoOf(source)) {
       if (!this.coming) this.load(source).catch((error) => this.stopped(error));
     } else if (this.waitsForFirmware) {
-      this.unload();
-    } else if (this.plan && !this.demo) {
+      if (this.fault) {
+        this.connect(this.fits ? this.wired : null);
+        this.onchange();
+      } else {
+        this.unload();
+      }
+    } else if (this.plan && !this.demo && !this.fault) {
       this.load(this.bench.demos[0]).catch((error) => this.stopped(error)); // the plan is gone
     }
   }
@@ -451,7 +529,7 @@ export class VirtualBoard {
       // The demo is for the user. An agent would take it for a program that somebody has flashed.
       const isDemo = !!this.demo && this.demo === this.bench.demos[0];
       if (!this.firmware || isDemo) {
-        const idle = `Nothing runs on this board yet${isDemo ? ', except for the demo that the page shows at first' : ''}. Build the project and flash it to sim:${this.id}.`;
+        const idle = this.fault ?? `Nothing runs on this board yet${isDemo ? ', except for the demo that the page shows at first' : ''}. Build the project and flash it to sim:${this.id}.`;
         if (op === 'pins') return { idle }; // what its pins are for is an answer by itself
         throw new Error(idle);
       }

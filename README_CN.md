@@ -207,7 +207,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 
 具体配置与限制请参阅[测试详情](docs/ARCHITECTURE.md#status)，也欢迎在 [Issues](https://github.com/Keven-Crick/hardwire/issues) 告诉我你的开发板跑得怎么样。
 
-**已有编译好的固件？** 直接把文件拖到 *Virtual Screen*（虚拟屏幕）即可运行：支持 `.hex`、`.uf2`、`.bin`，以及 Arduino 或 Pico 项目的 `.elf` 文件。
+**已有编译好的固件？** 直接把文件拖到 *Virtual Screen*（虚拟屏幕）即可运行：支持 `.hex`、`.uf2`、`.bin`，以及 Arduino 或 Pico 项目的 `.elf` 文件。刷新浏览器后，你烧录或拖入的固件会自动保持运行（若旧构建已失效，会明确报错，不再静默回退到演示程序）。点击开发板上方的 *Empty board* 开关，可以在不写 `wiring.json` 的情况下隐藏默认演示外设，避免占用排针引脚。
 
 **想添加其他芯片或开发板？** 只需新增一个 JSON 文件，详见[开发板定义](docs/ARCHITECTURE.md#boards)。
 
@@ -215,7 +215,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 
 **无需无线射频的虚拟 Wi-Fi。** 在 ESP32、ESP32-S3 或 ESP32-C3 上，打开虚拟屏幕右下角的 *Virtual Wi-Fi / Web Page*，填入程序里的网络名称和密码并点击 *Apply*。开发板会重启并接入一个仅存在于页面内的虚拟网络，获得 IP 地址、DNS 和时间。点击 *GET :80* 可以直接预览你的固件托管的网页。如果固件自己开启热点，则选择 *SoftAP*。同时也支持 ESP-NOW，内置一个会把收到的数据原样回传的虚拟节点。页面内没有外网连接，测试时随便起个 SSID 和密码即可。
 
-**因果逻辑分析仪。** 点击虚拟开发板上方的 *Logic*，可录制最多 8 个引脚、最长 2 秒的信号，并解码 I2C、SPI、串口或 PWM（支持 ESP32/C3/S3/C6 上稳定的多通道 20 kHz LEDC PWM 测量以及 ESP32-S3 上的 MCPWM，并自动识别 DRV8833 的 PWM 引脚）。支持缩放波形、两点点击测时差，以及导出 `.vcd` 文件交给专业波形查看器分析。只要程序编译时保留了 `.elf` 文件，在 AVR、ESP32/C3/S3/C6 和 Pico/Pico 2 上的总线事件与 NACK（以及 CH32X035 上由 CPU 驱动的 GPIO 跳变，该芯片暂未实现硬件 I2C/SPI/UART 通道重建）都能直接反查到触发它的固件函数名和源码行号（从 I2C NACK 跳转到对应源码行这一灵感来自 [@ullnorse](https://x.com/ullnorse) 的 [jumperwire.dev](https://jumperwire.dev)，在此致谢）。你的智能体同样可以调用逻辑分析仪，例如排查传感器是否应答以及是哪一行代码发起了写入。
+**因果逻辑分析仪。** 点击虚拟开发板上方的 *Logic*，可录制最多 8 个引脚、最长 2 秒的信号，并解码 I2C、SPI、串口或 PWM（支持 ESP32/C3/S3/C6 上稳定的多通道 20 kHz LEDC PWM 测量以及 ESP32-S3 上的 MCPWM，并自动识别 DRV8833 的 PWM 引脚）。支持缩放波形、两点点击测时差，以及导出 `.vcd` 文件交给专业波形查看器分析。只要程序编译时保留了 `.elf` 文件，在 AVR、ESP32/C3/S3/C6 和 Pico/Pico 2 上的总线事件与 NACK（以及 CH32X035 上由 CPU 驱动的 GPIO 跳变，该芯片暂未实现硬件 I2C/SPI/UART 通道重建）都能直接反查到触发它的固件函数名和源码行号（从 I2C NACK 跳转到对应源码行这一灵感来自 [@ullnorse](https://x.com/ullnorse) 的 [jumperwire.dev](https://jumperwire.dev)，在此致谢）。你的智能体同样可以调用逻辑分析仪，例如排查传感器是否应答以及是哪一行代码发起了写入，或者传入 `vcd: true`（或项目内的相对 `.vcd` 路径），将原始时间戳边沿直接保存为项目目录中的 `.vcd` 文件。
 
 **KiCad 导出。** 在组装指南（Build Guide）中点击 *Export KiCad*，可以把你的连线方案保存为 KiCad 8 或 9 原理图，或导出网表。这是设计自制 PCB 的起点，而非可直接投板的成品，动手前请先阅读 [docs/KICAD.md](docs/KICAD.md) 中的核对要点。
 
@@ -234,7 +234,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 
 - **第三方代码：** 详见 [THIRD_PARTY.md](hardwire/static/THIRD_PARTY.md)，包括 Uri Shaked 的 avr8js、Uri Shaked 与 c1570 的 rp2350js，以及 three.js。
 - **硬件浏览器演示图中的缩略照片：** 开发板合集摄自 [Kleinesfilmröllchen](https://commons.wikimedia.org/wiki/File:Microcontroller_collection.jpg)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），USB-C 线缆摄自 [Fructibus](https://commons.wikimedia.org/wiki/File:USB-C_cable_2017_A.jpg)（[CC0](https://creativecommons.org/publicdomain/zero/1.0/)）。
-- **社区反馈与小车部件测试：** 感谢 [@r_davidjones](https://x.com/r_davidjones) 发现虚拟 ESP32-C3 多通道 20 kHz PWM 在逻辑分析仪中的频偏与占空比问题，并促成 ESP32-C3 SuperMini、DRV8833、N20 直流电机与 TP4056 小车元器件支持（虚拟电机与驱动模型仿真 H 桥真值表、快/慢衰减 PWM 调速、正反转、刹车、滑行与 nSLEEP，不仿真反电动势、堵转电流、机械惯量或过温关断）。
+- **社区反馈与小车部件测试：** 感谢 [@r_davidjones](https://x.com/r_davidjones) 发现虚拟 ESP32-C3 多通道 20 kHz PWM 在逻辑分析仪中的频偏与占空比问题，促成 ESP32-C3 SuperMini、DRV8833、N20 直流电机与 TP4056 小车元器件支持（虚拟电机与驱动模型仿真 H 桥真值表、快/慢衰减 PWM 调速、正反转、刹车、滑行与 nSLEEP，不仿真反电动势、堵转电流、机械惯量或过温关断），并提出刷新保持固件、`logic` 工具导出 `.vcd` 原始边沿以及 *Empty board* 空板模式开关的建议。
 - **发布宣传片与配图说明：** [docs/FILM.md](docs/FILM.md)。
 
 ## 许可证

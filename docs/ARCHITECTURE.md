@@ -340,9 +340,9 @@ or crash. On most chips a program that has `analogRead` in it doesn't even get t
 reaches a virtual C5 or C6, stands among the traps in its board file. The board card says all this, so that an agent leaves these calls out of a test build.
 
 The agent tests on the same virtual board you are looking at: Hardwire passes its calls to the open page. What is wired to it
-comes from the chat's `wiring.json`. Without that file it has the parts listed in the board file: a screen, buttons, lamps, a knob.
+comes from the chat's `wiring.json`. Without that file it has the parts listed in the board file (a screen, buttons, lamps, a knob), unless *Empty board* is switched on in the Virtual Screen strip to hide the standard demo parts and leave only the board's own soldered parts (`OWN[id]`) so breakout pins have no collisions.
 A board with a screen of its own, such as the T-Display-S3, always has that one, and a plan adds to it.
-Either way the board card shows them, so the agent knows the pins.
+Either way the board card shows them, so the agent knows the pins. Flashed artifacts are remembered in `localStorage` by chat and board, and raw dropped binaries are persisted in IndexedDB (cleaned up when replaced, unloaded, or when the chat is deleted). If a remembered image cannot be reloaded (for example after an artifact is removed), the board stays unloaded and shows the reason instead of silently booting a demo (thanks to [@r_davidjones](https://x.com/r_davidjones) for the feedback).
 
 ### Wi-Fi inside the page
 
@@ -357,7 +357,7 @@ panel also asks the program for a page on port 80 and shows it in a frame withou
 
 `js/sim/logic.js` records the edges of up to eight pins, for the next 1 to 2000 ms of the chip's time, and keeps 65,536 of them. A program that moves a pin by itself is measured; Lazy edges from LEDC (on ESP32, C3, S3 and C6) and MCPWM (on ESP32-S3, the emulated family with MCPWM) are interleaved chronologically across all active channels and pulse units and are not collapsed into synthetic mega-pulses during a Logic capture, keeping multi-channel 20 kHz PWM frequency and duty steady across the full window. What a
 hardware unit sends, such as SPI or a serial port, is worked out from its transfers and named in `reconstructed`, so its edges are exactly on time and never ring. The page draws them and
-saves a `.vcd` file; an agent gets the events, the first error and a warning from the verb `logic`. A probe knows only high and low, SPI is read on one data line in each direction, and of the
+saves a `.vcd` file; an agent gets the events, the first error and a warning from the verb `logic`, and can pass `vcd: true` or a relative `.vcd` path to save the raw timestamped edges directly into the chat's project folder (returning `vcd_path` and `vcd_bytes` without inlining the VCD in JSON, while strictly blocking `..`, external paths and symlinks; suggested by [@r_davidjones](https://x.com/r_davidjones)). A probe knows only high and low, SPI is read on one data line in each direction, and of the
 chip's serial ports it sees only the first one. When an `.elf` file is present, `crashes.py` batch-resolves event PCs (`addr2line`) so agents and the Logic panel can jump from bus events and NACKs on AVR, ESP32/C3/S3/C6 and Pico/Pico 2 to the firmware function and source line (idea from [jumperwire.dev](https://jumperwire.dev) by [@ullnorse](https://x.com/ullnorse), thanks!); on `CH32X035`, causal PCs cover CPU-driven GPIO transitions only because its hardware I2C, SPI and UART lanes are not reconstructed in `logic.js` yet.
 
 ## Protections

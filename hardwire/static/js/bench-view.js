@@ -95,11 +95,11 @@ export class BenchView {
 
   // What this board can't show, so that nobody looks for a mistake in the program instead.
   notes() {
-    const { missing, wired, fits, plan } = this.board;
+    const { missing, wired, fits, plan, empty } = this.board;
     const other = wired && !fits && boardOf(wired);
     return [
       missing.length > 0 && `Not emulated, so the program won’t find it: ${missing.join(', ')}.`,
-      !plan && wired && `The wiring plan is for ${other ? nameOf(other) : 'another board'}. This one has the standard parts.`,
+      !plan && wired && `The wiring plan is for ${other ? nameOf(other) : 'another board'}. This one has ${empty ? 'no external parts' : 'the standard parts'}.`,
     ].filter(Boolean);
   }
 

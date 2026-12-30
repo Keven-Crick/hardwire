@@ -242,7 +242,7 @@ Twelve of those boards run right in the browser page with their built-in display
 
 See [the test details](docs/ARCHITECTURE.md#status) for settings and limits. [Tell me](https://github.com/Keven-Crick/hardwire/issues) how yours does.
 
-**A finished program?** Drop its file on *Virtual Screen*, and it runs there: a `.hex`, `.uf2` or `.bin`, or the `.elf` of an Arduino or Pico project.
+**A finished program?** Drop its file on *Virtual Screen*, and it runs there: a `.hex`, `.uf2` or `.bin`, or the `.elf` of an Arduino or Pico project. Your flashed or dropped firmware stays loaded across browser reloads (and shows an error instead of silently falling back to a demo if an old build is gone). Use *Empty board* above the board to hide the default bench demo parts and keep breakout pins free without writing a `wiring.json`.
 
 **Another chip or board?** Add a JSON file: see [Boards](docs/ARCHITECTURE.md#boards).
 
@@ -254,7 +254,7 @@ program serves. For a network that your program opens itself, choose *SoftAP*. E
 make up a name and a password for the test.
 
 **A logic analyzer.** *Logic*, above a virtual board, records up to eight pins for up to two seconds, and reads I2C, SPI, serial or PWM from them (including steady multi-channel 20 kHz LEDC PWM across ESP32, C3, S3 and C6, plus ESP32-S3 MCPWM, auto-discovering DRV8833 PWM pins). Zoom in, measure the time between two
-clicks, and save it all as a `.vcd` file for a waveform viewer. When the program was built with its `.elf` file, bus events and NACKs on AVR, ESP32/C3/S3/C6 and Pico/Pico 2 (and CPU-driven GPIO transitions on CH32X035, which has no reconstructed hardware I2C/SPI/UART lanes yet) also point to the firmware function and source line that triggered them (the idea of jumping from an I2C NACK to the source line came from [jumperwire.dev](https://jumperwire.dev) by [@ullnorse](https://x.com/ullnorse), thanks!). Your agent can use it, too, for example to find out whether a sensor answers and which line wrote to it.
+clicks, and save it all as a `.vcd` file for a waveform viewer. When the program was built with its `.elf` file, bus events and NACKs on AVR, ESP32/C3/S3/C6 and Pico/Pico 2 (and CPU-driven GPIO transitions on CH32X035, which has no reconstructed hardware I2C/SPI/UART lanes yet) also point to the firmware function and source line that triggered them (the idea of jumping from an I2C NACK to the source line came from [jumperwire.dev](https://jumperwire.dev) by [@ullnorse](https://x.com/ullnorse), thanks!). Your agent can use it, too, for example to find out whether a sensor answers and which line wrote to it, or pass `vcd: true` (or a relative `.vcd` path) to save raw timestamped edges straight into your project folder.
 
 **KiCad.** *Export KiCad* in the Build Guide saves your wiring as a schematic for KiCad 8 or 9, or as a netlist. It is a start for a circuit board of your own, not a finished one:
 [docs/KICAD.md](docs/KICAD.md) says what to check first.
@@ -282,7 +282,7 @@ More about that: [Protections](docs/ARCHITECTURE.md#protections).
 - **Photos in the picture of the Hardware Explorer,** scaled down: the boards by [Kleinesfilmröllchen](https://commons.wikimedia.org/wiki/File:Microcontroller_collection.jpg),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), the cable by [Fructibus](https://commons.wikimedia.org/wiki/File:USB-C_cable_2017_A.jpg),
   [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
-- **Community feedback and rover testing:** thanks to [@r_davidjones](https://x.com/r_davidjones) for catching the multi-channel 20 kHz virtual ESP32-C3 PWM drift in the logic analyzer and prompting the ESP32-C3 SuperMini, DRV8833, N20 DC motor and TP4056 rover parts (virtual motor models track H-bridge logic, fast/slow-decay PWM speed, direction, brake, coast and nSLEEP, without back-EMF, stall current, inertia or thermal shutdown).
+- **Community feedback and rover testing:** thanks to [@r_davidjones](https://x.com/r_davidjones) for catching the multi-channel 20 kHz virtual ESP32-C3 PWM drift in the logic analyzer, prompting the ESP32-C3 SuperMini, DRV8833, N20 DC motor and TP4056 rover parts (virtual motor models track H-bridge logic, fast/slow-decay PWM speed, direction, brake, coast and nSLEEP, without back-EMF, stall current, inertia or thermal shutdown), and suggesting firmware reload persistence, agent `.vcd` raw-edge export in `logic`, and the *Empty board* toggle.
 - **The launch film and its photos:** [docs/FILM.md](docs/FILM.md).
 
 ## Licence

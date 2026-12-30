@@ -8,16 +8,18 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import pathlib
 import queue
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import time
 
 from . import adapters, boards, crashes, programs
-from .contract import Refused
+from .contract import Refused, is_far
 from .media import picture
 from .probe import slicers
 
@@ -248,9 +250,119 @@ def pins(call):
     return result
 
 
+def _vcd_root(call):
+    cwd = call.chat and call.chat.row.get("cwd")
+    if not cwd:
+        raise Refused("invalid_arguments", "Saving a .vcd file needs a chat with a project folder.", problems=[{"field": "vcd", "message": "needs a chat with a project folder"}])
+    root = pathlib.Path(cwd).resolve()
+    if not root.is_dir():
+        raise Refused("not_found", "The project folder %s does not exist." % root, 404, problems=[{"field": "vcd", "message": "project folder does not exist"}])
+    return root
+
+
+def _vcd_target(root, raw):
+    """Validate a caller-supplied .vcd path strictly inside root, refusing '..', external absolute paths, UNC/far paths, and symlinks."""
+    if not raw.strip() or re.search(r"[\x00-\x1f]", raw):
+        raise Refused("invalid_arguments", "Invalid vcd path.", problems=[{"field": "vcd", "message": "is not a valid file path"}])
+    if is_far(raw, root):
+        raise Refused("invalid_arguments", "%s is outside the folder of this chat, %s." % (raw, root), problems=[{"field": "vcd", "message": "is outside the project folder"}])
+    posix = raw.replace("\\", "/")
+    if ".." in pathlib.PurePosixPath(posix).parts or ".." in pathlib.Path(raw).parts:
+        raise Refused("invalid_arguments", "%s cannot contain '..'." % raw, problems=[{"field": "vcd", "message": "cannot contain '..'"}])
+    if posix.endswith("/"):
+        raise Refused("invalid_arguments", "%s must name a .vcd file, not a folder." % raw, problems=[{"field": "vcd", "message": "must name a .vcd file"}])
+    cand = pathlib.Path(raw)
+    if cand.is_absolute() or posix.startswith("/") or re.match(r"^[A-Za-z]:", raw):
+        if not cand.is_absolute() or not cand.is_relative_to(root):
+            raise Refused("invalid_arguments", "%s is outside the folder of this chat, %s." % (raw, root), problems=[{"field": "vcd", "message": "is outside the project folder"}])
+        rel_parts = cand.relative_to(root).parts
+    else:
+        rel_parts = tuple(p for p in pathlib.PurePosixPath(posix).parts if p not in ("", "."))
+    if not rel_parts or not rel_parts[-1].lower().endswith(".vcd") or rel_parts[-1].lower() == ".vcd":
+        raise Refused("invalid_arguments", "vcd path must name a .vcd file.", problems=[{"field": "vcd", "message": "must end with .vcd"}])
+    cur = root
+    for part in rel_parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise Refused("invalid_arguments", "%s cannot follow a symbolic link." % raw, problems=[{"field": "vcd", "message": "cannot follow a symbolic link"}])
+    if not cur.resolve().is_relative_to(root):
+        raise Refused("invalid_arguments", "%s is outside the folder of this chat, %s." % (raw, root), problems=[{"field": "vcd", "message": "is outside the project folder"}])
+    if cur.exists() and cur.is_dir():
+        raise Refused("invalid_arguments", "%s is a folder, not a file." % raw, problems=[{"field": "vcd", "message": "is a folder"}])
+    return rel_parts
+
+
+def _write_vcd(root, rel_parts, board_id, start_ns, text):
+    """Write VCD text strictly inside root without following symlinks -> (relative posix path, byte count)."""
+    data = text.encode("utf-8")
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    if rel_parts is None:
+        safe_board = re.sub(r"[^A-Za-z0-9_.-]+", "_", board_id or "board")
+        stamp = int(start_ns) if isinstance(start_ns, (int, float)) else int(time.time() * 1000)
+        for n in range(1000):
+            name = "logic-%s-%d%s.vcd" % (safe_board, stamp, "" if n == 0 else "-%d" % n)
+            target = root / name
+            if target.is_symlink():
+                continue
+            try:
+                fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o600)
+            except FileExistsError:
+                continue
+            except OSError as e:
+                raise Refused("invalid_arguments", "Cannot write %s: %s" % (name, e.strerror or e))
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            return name, len(data)
+        raise Refused("exists", "Could not choose a free .vcd file name in %s." % root, 409)
+    cur = root
+    for part in rel_parts[:-1]:
+        cur = cur / part
+        if cur.is_symlink():
+            raise Refused("invalid_arguments", "%s cannot follow a symbolic link." % "/".join(rel_parts))
+        if not cur.exists():
+            try:
+                cur.mkdir()
+            except OSError as e:
+                raise Refused("invalid_arguments", "Cannot create folder for %s: %s" % ("/".join(rel_parts), e.strerror or e))
+        if cur.is_symlink() or not cur.is_dir() or not cur.resolve().is_relative_to(root):
+            raise Refused("invalid_arguments", "%s is not a valid folder inside %s." % ("/".join(rel_parts), root))
+    target = cur / rel_parts[-1]
+    if target.is_symlink() or not target.resolve().is_relative_to(root):
+        raise Refused("invalid_arguments", "%s cannot write outside the project folder or through a symbolic link." % "/".join(rel_parts))
+    try:
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | nofollow, 0o600)
+    except OSError as e:
+        raise Refused("invalid_arguments", "Cannot write %s: %s" % ("/".join(rel_parts), e.strerror or e))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Refused("invalid_arguments", "%s is not a regular file." % "/".join(rel_parts))
+    except BaseException:
+        os.close(fd)
+        raise
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    return target.relative_to(root).as_posix(), len(data)
+
+
 def logic(call):
     sim = virtual(call, device_of(call), "Use the Logic panel on a virtual board that runs in the page.")
-    result = sim.do("logic", **{k: v for k, v in call.args.items() if k != "device"})
+    vcd_arg = call.args.get("vcd")
+    want_vcd = bool(vcd_arg)
+    vcd_root = vcd_rel = None
+    if want_vcd:
+        vcd_root = _vcd_root(call)
+        if isinstance(vcd_arg, str):
+            vcd_rel = _vcd_target(vcd_root, vcd_arg)
+    sim_args = {k: v for k, v in call.args.items() if k not in ("device", "vcd")}
+    if want_vcd:
+        sim_args["vcd"] = True
+    result = sim.do("logic", **sim_args)
+    vcd_text = result.pop("vcd", None) if isinstance(result, dict) else None
+    if want_vcd:
+        if not isinstance(vcd_text, str):
+            raise Refused("sim", "The virtual board did not return VCD data.", 409)
+        rel_path, nbytes = _write_vcd(vcd_root, vcd_rel, sim.board["id"], result.get("start_ns"), vcd_text)
+        result["vcd_path"], result["vcd_bytes"] = rel_path, nbytes
     elf = sim.artifact and call.app.store.elf(sim.artifact["id"])
     root = call.chat and call.chat.row["cwd"]
     return crashes.annotate_logic(result, sim.board.get("arch"), elf, root)

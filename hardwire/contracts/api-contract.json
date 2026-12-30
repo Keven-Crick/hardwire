@@ -66,7 +66,7 @@
       "set": "{part, value} -> {}. Set an input: a pin, a knob, a sensor.",
       "pins": "{} -> {pins: [{name, mode, value?}], parts: [{name, kind, value, pins, about}], unused?: [name], not_emulated?: [name], warnings?: [string]}. Only pins that the program or a part uses. value: 0 or 1, or how a pin keeps changing, such as '1 Hz, 50% high'; a pin on a bus and an analog input have none. unused: displays that the program doesn't use. warnings: what is wrong with the circuit. While nothing runs yet: {idle: string}.",
       "screenshot": "{} -> {png: base64, w, h, screens: {name: what it shows, in words}}",
-      "logic": "{channels?, decode?, window_ms?, baud?, mode?} -> timestamped virtual pin measurements and protocol events",
+      "logic": "{channels?, decode?, window_ms?, baud?, mode?, vcd?} -> timestamped virtual pin measurements and protocol events",
       "debug": "{action, address?, count?, value?} -> {registers}, {words} or {halted}. As the verb debug, for the chips whose engine can do it."
     },
 
@@ -214,13 +214,14 @@
       "returns": "{board, map}, and of a virtual board that runs in the page {pins: [{name, mode, value?}], parts: [{name, kind, value, pins, about}], unused?, not_emulated?, warnings?}. Only pins that the program or a part uses. value: 0 or 1, or how the pin keeps changing, such as '1 Hz, 50% high'. unused: displays that the program doesn't use. not_emulated: parts of the wiring plan that the virtual board can't imitate. warnings: what is wrong with the circuit, such as a short circuit or an LED that gets too much current. While nothing runs on it yet, only {board, map, idle}: idle says so."
     },
     "logic": {
-      "does": "Capture the next window on a running in-page virtual board. Give 1 to 8 distinct board pin names in order: I2C SDA,SCL; SPI SCK,MOSI,CS[,MISO] (active low, mode 0 to 3); UART TX (8N1; set baud for bit-banged). Omit channels to infer from wiring. Default PWM statistics, 50 ms.",
+      "does": "Capture the next window on a running in-page virtual board. Give 1 to 8 distinct board pin names in order: I2C SDA,SCL; SPI SCK,MOSI,CS[,MISO] (active low, mode 0 to 3); UART TX (8N1; set baud for bit-banged). Omit channels to infer from wiring. Default PWM statistics, 50 ms. Set vcd to true or a relative .vcd path to save raw timestamped edges in the project folder.",
       "arguments": {"type": "object", "additionalProperties": false, "properties": {
         "device": {"type": "string"}, "channels": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string"}},
         "decode": {"enum": ["i2c", "spi", "uart", "pwm"]}, "window_ms": {"type": "integer", "minimum": 1, "maximum": 2000},
-        "mode": {"type": "integer", "minimum": 0, "maximum": 3}, "baud": {"type": "integer", "minimum": 50, "maximum": 10000000}
+        "mode": {"type": "integer", "minimum": 0, "maximum": 3}, "baud": {"type": "integer", "minimum": 50, "maximum": 10000000},
+        "vcd": {"type": ["boolean", "string"], "minLength": 1, "maxLength": 200, "description": "true to auto-name, or a relative .vcd path inside the project folder"}
       }},
-      "returns": "{channels,start_ns,end_ns,signals,decode,events,total,omitted,errors,first_error?,warning?,wrapped,reconstructed}. First 64 events retained in answer. Events and CPU-driven signals carry optional hex pc and, when an ELF is tracked for the flashed artifact, resolved where ('func at file:line'). SPI clocks without data, such as the dummy phase of an ESP32, are one event DUMMY with dummy_bits; no byte contains them. Signals include frequency Hz and duty_pct over complete cycles. Hardware-peripheral waveforms are reconstructed from transfers; GPIO edges are measured."
+      "returns": "{channels,start_ns,end_ns,signals,decode,events,total,omitted,errors,first_error?,warning?,wrapped,reconstructed,vcd_path?,vcd_bytes?}. First 64 events retained in answer. When vcd is set, raw timestamped edges are written to vcd_path inside the project folder instead of inline JSON. Events and CPU-driven signals carry optional hex pc and, when an ELF is tracked for the flashed artifact, resolved where ('func at file:line'). SPI clocks without data, such as the dummy phase of an ESP32, are one event DUMMY with dummy_bits; no byte contains them. Signals include frequency Hz and duty_pct over complete cycles. Hardware-peripheral waveforms are reconstructed from transfers; GPIO edges are measured."
     },
     "screenshot": {
       "does": "A picture of the screen of a virtual board.",

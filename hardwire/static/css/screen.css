@@ -78,6 +78,34 @@
   gap: 7px;
   font-variant-numeric: tabular-nums;
 }
+.strip-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.strip-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: max(24px, var(--hit-small));
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  color: var(--muted);
+  white-space: nowrap;
+  transition:
+    background 120ms var(--ease),
+    color 120ms var(--ease);
+
+  &:hover:not(:disabled) {
+    background: var(--lift-1);
+    color: var(--text);
+  }
+  &[aria-pressed="true"] {
+    background: var(--lift-2);
+    color: var(--text);
+  }
+}
 
 .fault,
 .crash {
@@ -159,6 +187,9 @@
     display: none;
   }
 }
+.bench[data-screens="0"]:has(> .bench-side:empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
 .bench-side {
   display: flex;
   flex-direction: column;
@@ -187,6 +218,11 @@
   .screen-head {
     gap: 2px;
     padding: 2px 4px 2px 8px;
+  }
+  .screen-strip {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding: 0 12px 4px;
   }
   .board-name {
     padding: 0 4px;

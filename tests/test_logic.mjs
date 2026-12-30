@@ -401,6 +401,21 @@ reject('ESP32-C6 refuses wrong-chip and corrupt boot images', () => {
         else r.run(60);
         const tr = cap.finish();
         const rep = summary(tr, { decode: 'pwm' });
+        if (id === 'esp32-c3' && !singleStep && d0 === 102 && d1 === 512) {
+          const vcdText = vcd(tr);
+          assert.match(vcdText, /\$timescale 1 ns \$end/);
+          assert.match(vcdText, /\$var wire 1 A ch0_GPIO3 \$end/);
+          assert.match(vcdText, /\$var wire 1 B ch1_GPIO4 \$end/);
+          const risesA = [];
+          let curT = 0;
+          for (const line of vcdText.split('\n')) {
+            if (line.startsWith('#')) curT = Number(line.slice(1));
+            else if (line === '1A') risesA.push(curT);
+          }
+          assert.ok(risesA.length > 1000, `expected >1000 20 kHz rises, got ${risesA.length}`);
+          const meanPeriod = (risesA.at(-1) - risesA[1]) / (risesA.length - 2);
+          assert.ok(Math.abs(meanPeriod - 50000) < 10, `expected 50000 ns period, got ${meanPeriod}`);
+        }
         const mid = (tr.times[0] + tr.end_ns) / 2;
         const h1 = summary(sliceTrace(tr, tr.times[0], mid), { decode: 'pwm' });
         const h2 = summary(sliceTrace(tr, mid, tr.end_ns), { decode: 'pwm' });

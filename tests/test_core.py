@@ -189,6 +189,7 @@ class Page:
         elif op == "serial_read":
             result = {"data": base64.b64encode(self.serial[args["since"]:]).decode(), "next": len(self.serial)}
         elif op == "logic":
+            self.logic_args = dict(args)
             result = json.loads(json.dumps(self.logic_result)) if getattr(self, "logic_result", None) is not None else {"channels": args["channels"], "decode": args["decode"], "end_ns": args["window_ms"] * 1000000}
         elif op == "screenshot":
             result = {"png": base64.b64encode(b"\x89PNG\r\n\x1a\n picture").decode(), "w": 8, "h": 8}
@@ -272,6 +273,117 @@ class Hardwire(unittest.TestCase):
         session = self.chat("sim:uno")
         args = {"channels": ["A4", "A5"], "decode": "i2c", "window_ms": 20}
         self.assertEqual(self.page.run("logic", args, session), {"channels": args["channels"], "decode": "i2c", "end_ns": 20000000})
+
+    def test_logic_vcd_export_and_containment(self):
+        session = self.chat("sim:esp32-c3")
+        # Build a realistic 20 kHz dual-channel PWM VCD (50,000 ns period, 25% and 50% duty).
+        vcd_lines = [
+            "$version Hardwire Logic $end",
+            "$timescale 1 ns $end",
+            "$scope module board $end",
+            "$var wire 1 A ch0_GPIO3 $end",
+            "$var wire 1 B ch1_GPIO4 $end",
+            "$upscope $end",
+            "$enddefinitions $end",
+            "#1000000",
+            "$dumpvars",
+            "1A",
+            "1B",
+            "$end",
+            "#1012500",
+            "0A",
+            "#1025000",
+            "0B",
+            "#1050000",
+            "1A",
+            "1B",
+            "#1062500",
+            "0A",
+            "#1075000",
+            "0B",
+            "#1100000",
+        ]
+        sample_vcd = "\n".join(vcd_lines) + "\n"
+        base_result = {
+            "channels": ["GPIO3", "GPIO4"], "decode": "pwm", "start_ns": 1000000, "end_ns": 1100000,
+            "signals": {"GPIO3": {"edges": 4, "level": 0, "hz": 20000.0, "duty_pct": 25.0}, "GPIO4": {"edges": 4, "level": 0, "hz": 20000.0, "duty_pct": 50.0}},
+            "events": [], "total": 0, "omitted": 0, "errors": 0, "wrapped": False, "reconstructed": [],
+        }
+
+        # Omitted or false vcd does not ask the page for VCD and writes no file.
+        self.page.logic_result = {**base_result}
+        plain = self.page.run("logic", {"channels": ["GPIO3", "GPIO4"], "decode": "pwm", "window_ms": 50, "vcd": False}, session)
+        self.assertNotIn("vcd", self.page.logic_args)
+        self.assertNotIn("vcd", plain)
+        self.assertNotIn("vcd_path", plain)
+        self.assertEqual(list(self.project.glob("*.vcd")), [])
+
+        # vcd: true writes an auto-named .vcd in the project folder and strips raw VCD from the JSON reply.
+        self.page.logic_result = {**base_result, "vcd": sample_vcd}
+        auto1 = self.page.run("logic", {"channels": ["GPIO3", "GPIO4"], "decode": "pwm", "window_ms": 50, "vcd": True}, session)
+        self.assertTrue(self.page.logic_args.get("vcd"))
+        self.assertNotIn("vcd", auto1)
+        self.assertEqual(auto1["vcd_path"], "logic-esp32-c3-1000000.vcd")
+        self.assertEqual(auto1["vcd_bytes"], len(sample_vcd.encode("utf-8")))
+        written = (self.project / auto1["vcd_path"]).read_text(encoding="utf-8")
+        self.assertEqual(written, sample_vcd)
+        self.assertIn("$timescale 1 ns $end", written)
+        self.assertIn("$var wire 1 A ch0_GPIO3 $end", written)
+        self.assertIn("#1050000\n1A\n1B", written)
+
+        # Second vcd: true picks a fresh non-colliding file name.
+        auto2 = self.page.run("logic", {"channels": ["GPIO3", "GPIO4"], "decode": "pwm", "window_ms": 50, "vcd": True}, session)
+        self.assertEqual(auto2["vcd_path"], "logic-esp32-c3-1000000-1.vcd")
+
+        # Relative nested path inside project root creates subdirectories and writes cleanly.
+        nested = self.page.run("logic", {"channels": ["GPIO3", "GPIO4"], "decode": "pwm", "window_ms": 50, "vcd": "captures/pwm20k.vcd"}, session)
+        self.assertNotIn("vcd", nested)
+        self.assertEqual(nested["vcd_path"], "captures/pwm20k.vcd")
+        self.assertEqual(nested["vcd_bytes"], len(sample_vcd.encode("utf-8")))
+        self.assertEqual((self.project / "captures" / "pwm20k.vcd").read_text(encoding="utf-8"), sample_vcd)
+
+        # Fail-closed negative controls: traversal, external absolute path, UNC/far path, non-.vcd, empty, wrong type, and symlinks.
+        outside_file = self.tmp / "outside.vcd"
+        outside_file.write_text("KEEP_OUTSIDE", encoding="utf-8")
+        outside_dir = self.tmp / "outside_dir"
+        outside_dir.mkdir()
+        (self.project / "escape_link.vcd").symlink_to(outside_file)
+        (self.project / "dangling_link.vcd").symlink_to(self.tmp / "nonexistent.vcd")
+        (self.project / "dir_link").symlink_to(outside_dir)
+
+        for bad in (
+            "../escape.vcd",
+            "captures/../../escape.vcd",
+            str(self.tmp / "abs_escape.vcd"),
+            "/tmp/escape.vcd",
+            "//evil-host/share/out.vcd",
+            "escape_link.vcd",
+            "dangling_link.vcd",
+            "dir_link/out.vcd",
+            "notes.txt",
+            ".vcd",
+            "captures/",
+        ):
+            self.page.logic_args = None
+            err = self.page.run("logic", {"channels": ["GPIO3", "GPIO4"], "decode": "pwm", "window_ms": 50, "vcd": bad}, session)
+            self.assertEqual(err.get("code"), "invalid_arguments", (bad, err))
+            self.assertIsNone(self.page.logic_args, f"capture should not run for bad vcd={bad!r}")
+
+        self.assertEqual(outside_file.read_text(encoding="utf-8"), "KEEP_OUTSIDE")
+        self.assertFalse((self.tmp / "abs_escape.vcd").exists())
+        self.assertFalse((self.tmp / "nonexistent.vcd").exists())
+        self.assertEqual(list(outside_dir.iterdir()), [])
+
+        # Schema rejects empty string and non-bool/non-string vcd.
+        for bad in ("", 123):
+            status, _, data = self.page.ask("POST", "/api/run", {"name": "logic", "arguments": {"channels": ["GPIO3"], "vcd": bad}, "session": session})
+            self.assertEqual(status, 400, (bad, data))
+
+        # Missing VCD payload from page fails closed instead of writing an empty file.
+        self.page.logic_result = {**base_result}
+        missing_vcd = self.page.run("logic", {"channels": ["GPIO3", "GPIO4"], "decode": "pwm", "window_ms": 50, "vcd": "missing.vcd"}, session)
+        self.assertEqual(missing_vcd.get("code"), "sim")
+        self.assertFalse((self.project / "missing.vcd").exists())
 
     def test_logic_causal_elf_resolution(self):
         session = self.chat("sim:esp32-c3")

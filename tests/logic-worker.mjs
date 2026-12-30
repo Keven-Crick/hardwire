@@ -20,11 +20,22 @@ globalThis.postMessage = data => {
   if (data.id === 1) {
     assert.equal(data.result.events[1].address,60);
     assert.equal(data.result.events[1].ack,'ACK');
+    assert.equal(data.result.vcd, undefined);
     console.log('ok   worker summary', JSON.stringify(data.result.events.slice(0,2)));
     send({op:'logic',id:2,options:{channels:['D9'],window_ms:50},waveform:true});
-  } else {
+  } else if (data.id === 2) {
     assert.ok(data.result.times.length > 40 && data.result.masks instanceof Uint8Array);
     console.log('ok   worker waveform', data.result.times.length, 'states');
+    send({op:'logic',id:3,options:{channels:['D9'],window_ms:50,vcd:true}});
+  } else {
+    assert.equal(typeof data.result.vcd, 'string');
+    assert.match(data.result.vcd, /\$timescale 1 ns \$end/);
+    assert.match(data.result.vcd, /\$var wire 1 A ch0_D9 \$end/);
+    const stamps = [...data.result.vcd.matchAll(/^#(\d+)$/gm)].map(m => Number(m[1]));
+    assert.ok(stamps.length > 40);
+    for (let i = 1; i < stamps.length; i++) assert.ok(stamps[i] > stamps[i - 1]);
+    assert.ok(Math.abs(data.result.signals.D9.hz - 976.5625) < 0.05);
+    console.log('ok   worker summary+vcd', stamps.length, 'timestamps,', data.result.vcd.length, 'bytes');
     process.exit(0);
   }
 };
