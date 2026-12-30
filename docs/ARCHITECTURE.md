@@ -357,7 +357,7 @@ panel also asks the program for a page on port 80 and shows it in a frame withou
 `js/sim/logic.js` records the edges of up to eight pins, for the next 1 to 2000 ms of the chip's time, and keeps 65,536 of them. A program that moves a pin by itself is measured. What a
 hardware unit sends, such as SPI or a serial port, is worked out from its transfers and named in `reconstructed`, so its edges are exactly on time and never ring. The page draws them and
 saves a `.vcd` file; an agent gets the events, the first error and a warning from the verb `logic`. A probe knows only high and low, SPI is read on one data line in each direction, and of the
-chip's serial ports it sees only the first one. When an `.elf` file is present, `crashes.py` batch-resolves event PCs (`addr2line`) so agents and the Logic panel can jump from bus events and NACKs to the firmware function and source line (idea from [jumperwire.dev](https://jumperwire.dev) by [@ullnorse](https://x.com/ullnorse), thanks!).
+chip's serial ports it sees only the first one. When an `.elf` file is present, `crashes.py` batch-resolves event PCs (`addr2line`) so agents and the Logic panel can jump from bus events and NACKs on AVR, ESP32/C3/S3 and Pico/Pico 2 to the firmware function and source line (idea from [jumperwire.dev](https://jumperwire.dev) by [@ullnorse](https://x.com/ullnorse), thanks!); on `CH32X035`, causal PCs cover CPU-driven GPIO transitions only because its hardware I2C, SPI and UART lanes are not reconstructed in `logic.js` yet.
 
 ## Protections
 
