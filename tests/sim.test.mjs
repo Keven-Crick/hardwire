@@ -1022,8 +1022,9 @@ assert.throws(() => readImage('uno-bench.hex', file(BENCHES.uno.demos[0].url), B
 }
 console.log('ok   an image for the wrong chip is refused, and a damaged one');
 
-// Project-local custom I2C devices: Sensirion-style 16-bit commands + CRC-8 (0x6B) and DFRobot-style 9-byte frames (0x74)
-// on the same hardware TWI bus of an Arduino Uno, including repeated START, live slider updates, and fail-closed NACK controls.
+// Project-local custom I2C devices: full Sensirion SEN66 (0x6B: identity, data-ready, 9-value 0x0300 + CRC-8) and
+// DFRobot SEN0466 (0x74: 0x86 CO + 0x87 thermistor temperature + 0x78 mode, 9-byte checksummed frames) on hardware TWI,
+// including repeated START, live slider updates, and fail-closed NACK controls.
 {
   const crc8 = (a, b) => {
     let c = 0xff;
@@ -1033,39 +1034,61 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     }
     return c;
   };
-  const senWord = (v) => [(v >> 8) & 0xff, v & 0xff, crc8((v >> 8) & 0xff, v & 0xff)];
-  const dfCsum = (f) => ((~(f.slice(1, 8).reduce((s, b) => s + b, 0) & 0xff) + 1) & 0xff);
+  const words = (...list) => Uint8Array.from(list.flatMap((n) => [(n >> 8) & 0xff, n & 0xff, crc8((n >> 8) & 0xff, n & 0xff)]));
+  const text = (str) => words(...Array.from({ length: 16 }, (_, i) => ((str.charCodeAt(2 * i) || 0) << 8) | (str.charCodeAt(2 * i + 1) || 0)));
+  const dfCsum = (f) => ((~f.slice(1, 8).reduce((acc, b) => acc + b, 0)) + 1) & 0xff;
+  const adc = (celsius) => {
+    const ohms = 10000 * Math.exp(3380.13 * (1 / (celsius + 273.15) - 1 / 298.15));
+    return Math.round((1024 * ohms) / (10000 + ohms));
+  };
 
+  const dust = (name, start) => ({ name, min: 0, max: 1000, step: 1, start, unit: 'ug/m3' });
   const sen66Mod = {
     inputs: {
-      pm25: { name: 'PM2.5', min: 0, max: 500, step: 1, start: 12, unit: 'ug/m3' },
-      temp: { name: 'Temperature', min: -40, max: 85, step: 0.5, start: 22.5, unit: 'C' },
+      pm1: dust('PM1.0', 8),
+      pm25: dust('PM2.5', 12),
+      pm4: dust('PM4.0', 14),
+      pm10: dust('PM10', 15),
+      humidity: { name: 'Humidity', min: 0, max: 100, step: 1, start: 45, unit: '%' },
+      temp: { name: 'Temperature', min: -10, max: 50, step: 0.5, start: 22.5, unit: 'C' },
+      voc: { name: 'VOC index', min: 1, max: 500, step: 1, start: 100 },
+      nox: { name: 'NOx index', min: 1, max: 500, step: 1, start: 1 },
+      co2: { name: 'CO2', min: 400, max: 5000, step: 10, start: 650, unit: 'ppm' },
     },
-    default({ values }) {
+    default({ values: v }) {
       let measuring = false;
-      let lastCmd = 0;
+      let last = 0;
+      const x = (value, times) => Math.round(value * times);
+      const answers = {
+        0x0202: () => words(measuring ? 1 : 0),
+        0x0300: () => words(x(v.pm1, 10), x(v.pm25, 10), x(v.pm4, 10), x(v.pm10, 10), x(v.humidity, 100), x(v.temp, 200), x(v.voc, 10), x(v.nox, 10), x(v.co2, 1)),
+        0xd014: () => text('SEN66'),
+        0xd033: () => text('SIMULATED'),
+        0xd100: () => words(0x0100),
+        0xd206: () => words(0, 0),
+        0xd210: () => words(0, 0),
+      };
       return {
         write(bytes) {
           if (bytes.length < 2) return;
-          lastCmd = (bytes[0] << 8) | bytes[1];
-          if (lastCmd === 0x0021) measuring = true;
-          else if (lastCmd === 0x0104) measuring = false;
+          last = (bytes[0] << 8) | bytes[1];
+          if (last === 0x0021) measuring = true;
+          else if (last === 0x0104 || last === 0xd304) measuring = false;
         },
-        read() {
-          if (lastCmd === 0x0202) return senWord(measuring ? 1 : 0);
-          if (lastCmd === 0x0300) return new Uint8Array([...senWord(Math.round(values.pm25 * 10)), ...senWord(Math.round(values.temp * 200) & 0xffff)]);
-          return new Uint8Array(0);
-        },
+        read: () => answers[last]?.() ?? [],
         reset() {
           measuring = false;
-          lastCmd = 0;
+          last = 0;
         },
       };
     },
   };
 
   const sen0466Mod = {
-    inputs: { co: { name: 'CO', min: 0, max: 1000, step: 1, start: 0, unit: 'ppm' } },
+    inputs: {
+      co: { name: 'CO', min: 0, max: 1000, step: 1, start: 0, unit: 'ppm' },
+      temp: { name: 'Temperature', min: -20, max: 40, step: 1, start: 20, unit: 'C' },
+    },
     default({ values }) {
       let reply = new Uint8Array(9);
       return {
@@ -1073,21 +1096,19 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
           const frame = bytes[0] === 0x00 && bytes.length >= 10 ? bytes.subarray(1, 10) : bytes;
           if (frame.length < 9 || frame[0] !== 0xff || frame[8] !== dfCsum(frame)) return;
           const out = new Uint8Array(9);
+          const put = (n) => out.set([(n >> 8) & 0xff, n & 0xff], 2);
           out[0] = 0xff;
           out[1] = frame[2];
           if (frame[2] === 0x86) {
-            const raw = Math.round(values.co * 10);
-            out[2] = (raw >> 8) & 0xff;
-            out[3] = raw & 0xff;
+            put(Math.round(values.co * 10));
             out[4] = 0x04;
             out[5] = 0x01;
-          }
+          } else if (frame[2] === 0x87) put(adc(values.temp));
+          else if (frame[2] === 0x78) out[2] = 0x01;
           out[8] = dfCsum(out);
           reply = out;
         },
-        read() {
-          return reply;
-        },
+        read: () => reply,
       };
     },
   };
@@ -1108,72 +1129,112 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   assert.deepEqual(missing, [], 'custom I2C sim modules are emulated, not missing');
   const modules = { sen66: sen66Mod, sen0466: sen0466Mod };
 
-  // Real ATmega328P hardware TWI program: talks to SEN66 (0x6B, including repeated START), SEN0466 (0x74), and unaddressed 0x55 (NACK).
+  // Real ATmega328P hardware TWI program: SEN66 serial (0xD033), name (0xD014), version (0xD100), start (0x0021),
+  // data-ready (0x0202 repeated START), all 9 measured values (0x0300, 27 bytes); SEN0466 CO (0x86) + temp (0x87); absent 0x55 NACK.
   const [TWBR, TWSR, TWDR, TWCR, RAM] = [0xb8, 0xb9, 0xbb, 0xbc, 0x100];
   const put = (address, value) => [0xe080 | ((value & 0xf0) << 4) | (value & 0x0f), 0x9380, address];
-  const wait = [0x9180, TWCR, 0xff87, 0xcffc]; // lds r24, TWCR; sbrs r24, 7; rjmp back
+  const wait = [0x9180, TWCR, 0xff87, 0xcffc];
   const start = [...put(TWCR, 0xa4), ...wait];
   const send = (b) => [...put(TWDR, b), ...put(TWCR, 0x84), ...wait];
   const recv = (ack, at) => [...put(TWCR, ack ? 0xc4 : 0x84), ...wait, 0x9180, TWDR, 0x9380, at];
-  const stop = [...put(TWCR, 0x94), 0x9180, TWCR, 0xfd84, 0xcffc]; // wait for TWSTO (bit 4) to clear
+  const recvMany = (count, base) => Array.from({ length: count }, (_, i) => recv(i + 1 < count, base + i)).flat();
+  const stop = [...put(TWCR, 0x94), 0x9180, TWCR, 0xfd84, 0xcffc];
   const status = (at) => [0x9180, TWSR, 0x9380, at];
 
-  const dfReq = [0xff, 0x01, 0x86, 0, 0, 0, 0, 0, 0x79];
+  const dfCoReq = [0x00, 0xff, 0x01, 0x86, 0, 0, 0, 0, 0, 0x79];
+  const dfTempReq = [0x00, 0xff, 0x01, 0x87, 0, 0, 0, 0, 0, 0x78];
   const prog = [
     ...put(TWBR, 72),
-    // 1) SEN66 Start Measurement (0x0021) + STOP
-    ...start, ...send((0x6b << 1) | 0), ...status(RAM + 0), ...send(0x00), ...send(0x21), ...stop,
-    // 2) SEN66 Get Data Ready (0x0202) + REPEATED START + Read 3 bytes -> RAM+1..3
+    // 1) SEN66 Serial (0xD033) first 15 bytes (5 words: "SIMULATED\0") -> RAM+0..14; status -> RAM+15
+    ...start, ...send((0x6b << 1) | 0), ...status(RAM + 15), ...send(0xd0), ...send(0x33), ...stop,
+    ...start, ...send((0x6b << 1) | 1), ...recvMany(15, RAM + 0), ...stop,
+    // 2) SEN66 Name (0xD014) first 9 bytes ("SEN66\0") -> RAM+16..24; Version (0xD100) 3 bytes -> RAM+25..27
+    ...start, ...send((0x6b << 1) | 0), ...send(0xd0), ...send(0x14), ...stop,
+    ...start, ...send((0x6b << 1) | 1), ...recvMany(9, RAM + 16), ...stop,
+    ...start, ...send((0x6b << 1) | 0), ...send(0xd1), ...send(0x00), ...stop,
+    ...start, ...send((0x6b << 1) | 1), ...recvMany(3, RAM + 25), ...stop,
+    // 3) SEN66 Start (0x0021) + Data Ready (0x0202 repeated START, 3 bytes -> RAM+28..30)
+    ...start, ...send((0x6b << 1) | 0), ...send(0x00), ...send(0x21), ...stop,
     ...start, ...send((0x6b << 1) | 0), ...send(0x02), ...send(0x02),
-    ...start, ...send((0x6b << 1) | 1), ...recv(true, RAM + 1), ...recv(true, RAM + 2), ...recv(false, RAM + 3), ...stop,
-    // 3) SEN66 Read Measured Values (0x0300) + STOP + Read 6 bytes -> RAM+4..9
+    ...start, ...send((0x6b << 1) | 1), ...recvMany(3, RAM + 28), ...stop,
+    // 4) SEN66 All 9 Measured Values (0x0300, 27 bytes -> RAM+31..57)
     ...start, ...send((0x6b << 1) | 0), ...send(0x03), ...send(0x00), ...stop,
-    ...start, ...send((0x6b << 1) | 1), ...recv(true, RAM + 4), ...recv(true, RAM + 5), ...recv(true, RAM + 6), ...recv(true, RAM + 7), ...recv(true, RAM + 8), ...recv(false, RAM + 9), ...stop,
-    // 4) SEN0466 Write 9-byte frame + STOP + Read 9 bytes -> RAM+10..18
-    ...start, ...send((0x74 << 1) | 0), ...dfReq.flatMap(send), ...stop,
-    ...start, ...send((0x74 << 1) | 1), ...Array.from({ length: 9 }, (_, i) => recv(i < 8, RAM + 10 + i)).flat(), ...stop,
-    // 5) Negative control: probe absent address 0x55 -> RAM+19 must be 0x20 (SLA+W NACK)
-    ...start, ...send((0x55 << 1) | 0), ...status(RAM + 19), ...stop,
-    0xcfff, // rjmp .
+    ...start, ...send((0x6b << 1) | 1), ...recvMany(27, RAM + 31), ...stop,
+    // 5) SEN0466 CO (0x86, with DFRobot leading 0x00 reg byte, 9 bytes -> RAM+58..66)
+    ...start, ...send((0x74 << 1) | 0), ...dfCoReq.flatMap(send), ...stop,
+    ...start, ...send((0x74 << 1) | 0), ...send(0x00), ...stop,
+    ...start, ...send((0x74 << 1) | 1), ...recvMany(9, RAM + 58), ...stop,
+    // 6) SEN0466 Temp (0x87, 9 bytes -> RAM+67..75)
+    ...start, ...send((0x74 << 1) | 0), ...dfTempReq.flatMap(send), ...stop,
+    ...start, ...send((0x74 << 1) | 0), ...send(0x00), ...stop,
+    ...start, ...send((0x74 << 1) | 1), ...recvMany(9, RAM + 67), ...stop,
+    // 7) Negative control: absent address 0x55 -> RAM+76 must be 0x20 (SLA+W NACK)
+    ...start, ...send((0x55 << 1) | 0), ...status(RAM + 76), ...stop,
+    0xcfff,
   ];
+  const decodeWords = (buf) => {
+    const vals = [];
+    for (let i = 0; i < buf.length; i += 3) {
+      assert.equal(buf[i + 2], crc8(buf[i], buf[i + 1]), `SEN66 word ${i / 3} CRC-8 valid`);
+      vals.push((buf[i] << 8) | buf[i + 1]);
+    }
+    return vals;
+  };
+  const decodeText = (buf) => decodeWords(buf).flatMap((w) => [w >> 8, w & 0xff]).filter(Boolean).map((c) => String.fromCharCode(c)).join('');
   const runProbe = (updates = {}, cutSen66 = false) => {
     const code = Uint16Array.from(prog);
     const board = new Avr(BENCHES.uno, new Uint8Array(code.buffer), { registers: JSON.parse(file(BENCHES.uno.engine.registers)) });
     const attached = Object.fromEntries(wiredParts.map((spec) => [spec.id, connect(board, spec, modules[spec.id])]));
     for (const [id, vals] of Object.entries(updates)) attached[id].set(vals);
     if (cutSen66) attached.sen66.power(false);
-    board.run(0.05, Infinity);
-    return { ram: board.cpu.data.subarray(RAM, RAM + 20), attached };
+    board.run(0.08, Infinity);
+    return { ram: board.cpu.data.subarray(RAM, RAM + 77), attached };
   };
 
   const first = runProbe();
-  assert.equal(first.ram[0] & 0xf8, 0x18, 'SEN66 0x6B ACKed SLA+W');
-  assert.deepEqual([...first.ram.subarray(1, 4)], [0x00, 0x01, crc8(0x00, 0x01)], 'SEN66 data-ready over repeated START with valid CRC-8');
-  assert.equal((first.ram[4] << 8) | first.ram[5], 120, 'SEN66 default PM2.5 = 12.0 ug/m3');
-  assert.equal(first.ram[6], crc8(first.ram[4], first.ram[5]), 'SEN66 PM2.5 CRC-8 valid');
-  assert.equal((first.ram[7] << 8) | first.ram[8], 4500, 'SEN66 default Temp = 22.5 C');
-  assert.equal(first.ram[9], crc8(first.ram[7], first.ram[8]), 'SEN66 Temp CRC-8 valid');
-  const df1 = [...first.ram.subarray(10, 19)];
-  assert.equal(df1[0], 0xff);
-  assert.equal(df1[1], 0x86);
-  assert.equal((df1[2] << 8) | df1[3], 0, 'SEN0466 default CO = 0.0 ppm');
-  assert.equal(df1[8], dfCsum(df1), 'SEN0466 checksum valid');
-  assert.equal(first.ram[19] & 0xf8, 0x20, 'absent address 0x55 NACKs');
+  assert.equal(first.ram[15] & 0xf8, 0x18, 'SEN66 0x6B ACKed SLA+W');
+  assert.equal(decodeText(first.ram.subarray(0, 15)), 'SIMULATED', 'SEN66 0xD033 serial number');
+  assert.equal(decodeText(first.ram.subarray(16, 25)), 'SEN66', 'SEN66 0xD014 product name');
+  assert.deepEqual(decodeWords(first.ram.subarray(25, 28)), [0x0100], 'SEN66 0xD100 firmware version');
+  assert.deepEqual(decodeWords(first.ram.subarray(28, 31)), [1], 'SEN66 0x0202 data-ready over repeated START');
+  assert.deepEqual(decodeWords(first.ram.subarray(31, 58)), [80, 120, 140, 150, 4500, 4500, 1000, 10, 650], 'SEN66 0x0300 all 9 default values');
 
-  // Interactive slider updates propagate immediately to subsequent I2C reads.
-  const moved = runProbe({ sen66: { pm25: 85, temp: 26.5 }, sen0466: { co: 42 } });
-  assert.equal((moved.ram[4] << 8) | moved.ram[5], 850, 'SEN66 updated PM2.5 = 85.0 ug/m3');
-  assert.equal(moved.ram[6], crc8(moved.ram[4], moved.ram[5]), 'SEN66 updated PM2.5 CRC-8 valid');
-  assert.equal((moved.ram[7] << 8) | moved.ram[8], 5300, 'SEN66 updated Temp = 26.5 C');
-  assert.equal(moved.ram[9], crc8(moved.ram[7], moved.ram[8]), 'SEN66 updated Temp CRC-8 valid');
-  const df2 = [...moved.ram.subarray(10, 19)];
-  assert.equal((df2[2] << 8) | df2[3], 420, 'SEN0466 updated CO = 42.0 ppm');
-  assert.equal(df2[8], dfCsum(df2), 'SEN0466 updated checksum valid');
+  const dfCo1 = [...first.ram.subarray(58, 67)];
+  assert.equal(dfCo1[0], 0xff);
+  assert.equal(dfCo1[1], 0x86);
+  assert.equal((dfCo1[2] << 8) | dfCo1[3], 0, 'SEN0466 default CO = 0.0 ppm');
+  assert.equal(dfCo1[4], 0x04);
+  assert.equal(dfCo1[5], 0x01);
+  assert.equal(dfCo1[8], dfCsum(dfCo1), 'SEN0466 CO checksum valid');
+
+  const dfTemp1 = [...first.ram.subarray(67, 76)];
+  assert.equal(dfTemp1[0], 0xff);
+  assert.equal(dfTemp1[1], 0x87);
+  assert.equal(dfTemp1[8], dfCsum(dfTemp1), 'SEN0466 temp checksum valid');
+  const rawAdc = (dfTemp1[2] << 8) | dfTemp1[3];
+  const vpd = (3 * rawAdc) / 1024;
+  const rth = (vpd * 10000) / (3 - vpd);
+  const tempC = 1 / (1 / 298.15 + Math.log(rth / 10000) / 3380.13) - 273.15;
+  assert.ok(Math.abs(tempC - 20) < 0.2, `SEN0466 0x87 default temp near 20 C (got ${tempC.toFixed(2)})`);
+  assert.equal(first.ram[76] & 0xf8, 0x20, 'absent address 0x55 NACKs');
+
+  // Interactive slider updates propagate across all 9 SEN66 values and SEN0466 CO/temp.
+  const moved = runProbe({
+    sen66: { pm1: 31, pm25: 55, pm4: 68, pm10: 82, humidity: 61, temp: 27.5, voc: 240, nox: 19, co2: 1230 },
+    sen0466: { co: 42, temp: 25 },
+  });
+  assert.deepEqual(decodeWords(moved.ram.subarray(31, 58)), [310, 550, 680, 820, 6100, 5500, 2400, 190, 1230], 'SEN66 0x0300 all 9 updated values');
+  const dfCo2 = [...moved.ram.subarray(58, 67)];
+  assert.equal((dfCo2[2] << 8) | dfCo2[3], 420, 'SEN0466 updated CO = 42.0 ppm');
+  assert.equal(dfCo2[8], dfCsum(dfCo2));
+  const dfTemp2 = [...moved.ram.subarray(67, 76)];
+  assert.equal((dfTemp2[2] << 8) | dfTemp2[3], 512, 'SEN0466 25 C thermistor ADC = 512');
+  assert.equal(dfTemp2[8], dfCsum(dfTemp2));
 
   // Negative control: unpowered custom I2C sensor NACKs its own address.
   const dark = runProbe({}, true);
-  assert.equal(dark.ram[0] & 0xf8, 0x20, 'unpowered SEN66 NACKs 0x6B');
-  console.log('ok   Custom I2C sim: SEN66 (0x6B 16-bit cmd + CRC-8, repeated START) and SEN0466 (0x74 9-byte frame + checksum), live sliders, and NACK controls');
+  assert.equal(dark.ram[15] & 0xf8, 0x20, 'unpowered SEN66 NACKs 0x6B');
+  console.log('ok   Custom I2C sim: full SEN66 (0x6B identity + 9-value 0x0300) and SEN0466 (0x74 0x86 CO + 0x87 temp), live sliders, and NACK controls');
 }
 
 // The voltages and currents of a wiring plan. It ends the process, so it has to be the last.

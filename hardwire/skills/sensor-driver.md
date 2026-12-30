@@ -58,10 +58,13 @@ export default function create({ address, values, now, later, drive, setVolts })
 
 ### Example 1: Sensirion SEN66 (0x6B, 16-bit commands + CRC-8)
 
-Sensirion sensors use 16-bit big-endian commands (`0x0202` data ready, `0x0300` read measured values) and reply with
-16-bit big-endian words followed by CRC-8 (polynomial `0x31`, init `0xFF`):
+Sensirion's official driver (`SensirionI2cSen66`) and ESPHome's `sen6x` read the serial number (`0xD033`),
+product name (`0xD014`), version (`0xD100`), status (`0xD206`/`0xD210`), data ready (`0x0202`), and all nine
+measured values from `0x0300` (each 16-bit big-endian word followed by CRC-8, polynomial `0x31`, init `0xFF`):
 
 ```js
+// Sensirion SEN66 at 0x6B: 16-bit commands, and answers in words of two bytes and a CRC-8 each.
+// It knows what Sensirion's drivers and ESPHome's sen6x ask for: serial number, name, version, status, data ready and all nine values.
 const crc8 = (a, b) => {
   let c = 0xff;
   for (const byte of [a, b]) {
@@ -70,46 +73,71 @@ const crc8 = (a, b) => {
   }
   return c;
 };
-const word = (v) => [(v >> 8) & 0xff, v & 0xff, crc8((v >> 8) & 0xff, v & 0xff)];
+const words = (...list) => Uint8Array.from(list.flatMap((n) => [(n >> 8) & 0xff, n & 0xff, crc8((n >> 8) & 0xff, n & 0xff)]));
+const text = (s) => words(...Array.from({ length: 16 }, (_, i) => ((s.charCodeAt(2 * i) || 0) << 8) | (s.charCodeAt(2 * i + 1) || 0))); // 32 characters
 
+const dust = (name, start) => ({ name, min: 0, max: 1000, step: 1, start, unit: 'ug/m3' });
 export const inputs = {
-  pm25: { name: 'PM2.5', min: 0, max: 500, step: 1, start: 12, unit: 'ug/m3' },
-  temp: { name: 'Temperature', min: -40, max: 85, step: 0.5, start: 22.5, unit: 'C' },
+  pm1: dust('PM1.0', 8),
+  pm25: dust('PM2.5', 12),
+  pm4: dust('PM4.0', 14),
+  pm10: dust('PM10', 15),
+  humidity: { name: 'Humidity', min: 0, max: 100, step: 1, start: 45, unit: '%' },
+  temp: { name: 'Temperature', min: -10, max: 50, step: 0.5, start: 22.5, unit: 'C' },
+  voc: { name: 'VOC index', min: 1, max: 500, step: 1, start: 100 },
+  nox: { name: 'NOx index', min: 1, max: 500, step: 1, start: 1 },
+  co2: { name: 'CO2', min: 400, max: 5000, step: 10, start: 650, unit: 'ppm' },
 };
 
-export default function ({ values }) {
+export default function ({ values: v }) {
   let measuring = false;
-  let lastCmd = 0;
+  let last = 0;
+  const x = (value, times) => Math.round(value * times);
+  const answers = {
+    0x0202: () => words(measuring ? 1 : 0),
+    0x0300: () => words(x(v.pm1, 10), x(v.pm25, 10), x(v.pm4, 10), x(v.pm10, 10), x(v.humidity, 100), x(v.temp, 200), x(v.voc, 10), x(v.nox, 10), x(v.co2, 1)),
+    0xd014: () => text('SEN66'),
+    0xd033: () => text('SIMULATED'),
+    0xd100: () => words(0x0100),
+    0xd206: () => words(0, 0),
+    0xd210: () => words(0, 0),
+  };
   return {
     write(bytes) {
       if (bytes.length < 2) return;
-      lastCmd = (bytes[0] << 8) | bytes[1];
-      if (lastCmd === 0x0021) measuring = true;
-      else if (lastCmd === 0x0104) measuring = false;
+      last = (bytes[0] << 8) | bytes[1];
+      if (last === 0x0021) measuring = true;
+      else if (last === 0x0104 || last === 0xd304) measuring = false;
     },
-    read() {
-      if (lastCmd === 0x0202) return word(measuring ? 1 : 0);
-      if (lastCmd === 0x0300) {
-        const pm25 = Math.round(values.pm25 * 10);
-        const temp = Math.round(values.temp * 200) & 0xffff;
-        return new Uint8Array([...word(pm25), ...word(temp)]);
-      }
-      return new Uint8Array(0);
+    read: () => answers[last]?.() ?? [],
+    reset() {
+      measuring = false;
+      last = 0;
     },
-    reset() { measuring = false; lastCmd = 0; },
   };
 }
 ```
 
-### Example 2: DFRobot SEN0466 (0x74, 9-byte framed CO sensor)
+### Example 2: DFRobot SEN0466 (0x74 to 0x77, 9-byte framed CO sensor)
 
 **Life-safety warning:** A DIY carbon monoxide sensor (such as the DFRobot SEN0466) does NOT replace a certified carbon monoxide alarm. Never rely on a home-built monitor for life safety.
 
+DFRobot's official `DFRobot_MultiGasSensor` example defaults to `0x77` (DIP switches set `0x74` to `0x77`) and calls
+`setTempCompensation(gas.ON)`, which reads temperature (`0x87`) and zeros CO outside -20 to 40 C:
+
 ```js
-const csum = (f) => ((~(f.slice(1, 8).reduce((s, b) => s + b, 0) & 0xff) + 1) & 0xff);
+// DFRobot SEN0466 (carbon monoxide) at 0x74: frames of 9 bytes with a checksum. A home-made monitor does NOT replace a certified CO alarm.
+const csum = (f) => ((~f.slice(1, 8).reduce((s, b) => s + b, 0)) + 1) & 0xff;
 
 export const inputs = {
   co: { name: 'CO', min: 0, max: 1000, step: 1, start: 0, unit: 'ppm' },
+  temp: { name: 'Temperature', min: -20, max: 40, step: 1, start: 20, unit: 'C' }, // at 20 the correction of DFRobot's library changes nothing
+};
+
+// Its thermistor, as DFRobot's readTempC() turns it back into degrees.
+const adc = (celsius) => {
+  const ohms = 10000 * Math.exp(3380.13 * (1 / (celsius + 273.15) - 1 / 298.15));
+  return Math.round((1024 * ohms) / (10000 + ohms));
 };
 
 export default function ({ values }) {
@@ -118,23 +146,20 @@ export default function ({ values }) {
     write(bytes) {
       const frame = bytes[0] === 0x00 && bytes.length >= 10 ? bytes.subarray(1, 10) : bytes;
       if (frame.length < 9 || frame[0] !== 0xff || frame[8] !== csum(frame)) return;
-      const cmd = frame[2];
       const out = new Uint8Array(9);
+      const put = (n) => out.set([(n >> 8) & 0xff, n & 0xff], 2);
       out[0] = 0xff;
-      out[1] = cmd;
-      if (cmd === 0x86 || cmd === 0x87) {
-        const raw = Math.round(values.co * 10); // 0.1 ppm resolution
-        out[2] = (raw >> 8) & 0xff;
-        out[3] = raw & 0xff;
-        out[4] = 0x04; // CO gas type
-        out[5] = 0x01; // 1 decimal place
-      } else if (cmd === 0x78) {
-        out[2] = 0x01;
-      }
+      out[1] = frame[2];
+      if (frame[2] === 0x86) {
+        put(Math.round(values.co * 10));
+        out[4] = 0x04; // the gas: CO
+        out[5] = 0x01; // one decimal
+      } else if (frame[2] === 0x87) put(adc(values.temp));
+      else if (frame[2] === 0x78) out[2] = 0x01;
       out[8] = csum(out);
       reply = out;
     },
-    read() { return reply; },
+    read: () => reply,
   };
 }
 ```
