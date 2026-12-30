@@ -348,7 +348,12 @@
     {
       "id": "m5stack-cardputer", "name": "M5Stack Cardputer", "aliases": ["cardputer", "m5cardputer"], "flash_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:m5stack_cardputer:FlashSize=8M,PartitionScheme=default_8MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "m5stack-stamps3"}},
-      "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 240x135", "light": "the RGB LED inside, a WS2812 at GPIO21", "g0": "the button G0, from GPIO0 to ground"}},
+      "sim": {"runner": "browser", "parts": {
+        "screen": "the display of the board, 240x135",
+        "keyboard": "56-key 74HC138 matrix (GPIO8, 9, 11; inputs 13, 15, 3 to 7). In simulate: press keyboard.<key>, set keyboard, or set keyboard.type",
+        "light": "the RGB LED inside, a WS2812 at GPIO21",
+        "g0": "the button G0, from GPIO0 to ground"
+      }},
       "screen": {"driver": "ST7789", "w": 240, "h": 135, "bus": "spi"},
       "pins": {
         "button G0": "0", "keyboard, picks the row": "8, 9, 11", "keyboard, reads": "13, 15, 3, 4, 5, 6, 7", "port SDA": "2", "port SCL": "1", "I2C SDA": "2 (port)", "I2C SCL": "1 (port)", "SPI MOSI": "14 (SD card)", "SPI MISO": "39 (SD card)", "SPI SCK": "40 (SD card)",
@@ -361,7 +366,7 @@
         "The loudspeaker and the microphone share GPIO43, so only one of them works at a time.",
         "If flashing doesn't start: switch on the side to OFF, hold G0 while you plug it in. The battery charges only with the switch on ON.",
         "The Cardputer-Adv is another board: its keyboard chip (TCA8418) and its audio chip (ES8311) are on I2C, GPIO8 and 9.",
-        "The virtual Cardputer has no keyboard, so programs that wait for a key go on waiting there."
+        "The virtual Cardputer emulates the 56-key 74HC138 keyboard matrix (not the Cardputer-Adv TCA8418 I2C keyboard). Click keys or focus the keyboard on the Virtual Screen, or use simulate with press keyboard.<key> or set keyboard.type."
       ],
       "sources": ["https://docs.m5stack.com/en/core/Cardputer", "https://docs.m5stack.com/en/core/Cardputer-Adv", "https://github.com/m5stack/M5Cardputer"]
     },

@@ -64,11 +64,14 @@ export const OWN = {
     { id: 'screen', type: 'gc9107', chip: 'GC9107', size: '128x128', pins: { SCK: 'GPIO17', MOSI: 'GPIO21', MISO: 'GPIO21', CS: 'GPIO15', DC: 'GPIO33', RST: 'GPIO34', BL: 'GPIO16' } },
     { id: 'button', type: 'button', chip: 'The screen is a button', pins: { 1: 'GPIO41', 2: 'GND' } },
   ],
-  // Its keyboard is missing: 56 keys behind a 74HC138.
   'm5stack-cardputer': [
     {
       id: 'screen', type: 'st7789', chip: 'ST7789', size: '135x240', shape: [240, 135], glass: { bgr: true },
       pins: { SCK: 'GPIO36', MOSI: 'GPIO35', MISO: 'GPIO35', CS: 'GPIO37', DC: 'GPIO34', RST: 'GPIO33', BL: 'GPIO38' },
+    },
+    {
+      id: 'keyboard', type: 'cardputer-keyboard', name: 'Keyboard', chip: '74HC138 56-key matrix',
+      pins: { A0: 'GPIO8', A1: 'GPIO9', A2: 'GPIO11', C0: 'GPIO13', C1: 'GPIO15', C2: 'GPIO3', C3: 'GPIO4', C4: 'GPIO5', C5: 'GPIO6', C6: 'GPIO7' },
     },
     { id: 'light', type: 'neopixel-strip', name: 'RGB LED', count: 1, chip: 'WS2812', pins: { DIN: 'GPIO21' } },
     { id: 'g0', type: 'button', chip: 'Button G0', pins: { 1: 'GPIO0', 2: 'GND' } },

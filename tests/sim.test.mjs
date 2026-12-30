@@ -14,6 +14,7 @@ import { Meter } from '../hardwire/static/js/sim/board.js';
 import { Ch32 } from '../hardwire/static/js/sim/ch32.js';
 import { Esp32 } from '../hardwire/static/js/sim/esp32.js';
 import { readImage } from '../hardwire/static/js/sim/image.js';
+import { CARDPUTER_KEYS, cardputerTextSteps, parseCardputerKeys } from '../hardwire/static/js/sim/keyboard.js';
 import { OWN } from '../hardwire/static/js/sim/own-parts.js';
 import { connect } from '../hardwire/static/js/sim/parts.js';
 import { Pico } from '../hardwire/static/js/sim/pico.js';
@@ -1097,6 +1098,67 @@ console.log('ok   ESP32-C3, C6 and S3: USB Serial/JTAG IN tokens, 64-byte auto-f
     assert.ok(image[0] > 200 && image[1] < 50 && image[2] < 50, `${id}: a red pixel in the corner is ${[...image.slice(0, 3)]}`);
   }
   console.log("ok   M5Stack AtomS3 and Cardputer: true colours in the right place with M5's library");
+}
+
+// M5Stack Cardputer 56-key 74HC138 matrix: every key maps cleanly through GPIO8/9/11 -> GPIO13/15/3..7,
+// chords scan cleanly, unpressed matrix stays all-high, and unknown keys fail closed.
+{
+  const { board, parts: { keyboard } } = new Bench('m5stack-cardputer', BENCHES['esp32-s3'].demos[0], { parts: OWN['m5stack-cardputer'] });
+  const addr = ['GPIO8', 'GPIO9', 'GPIO11'];
+  const cols = ['GPIO13', 'GPIO15', 'GPIO3', 'GPIO4', 'GPIO5', 'GPIO6', 'GPIO7'];
+  for (const p of cols) board.pull(p, true);
+
+  // Exact M5Cardputer IOMatrix.cpp forward scan: returns all detected [row, col] pairs.
+  const scan = () => {
+    const found = [];
+    for (let i = 0; i < 8; i++) {
+      board.drive(addr[0], !!(i & 1));
+      board.drive(addr[1], !!(i & 2));
+      board.drive(addr[2], !!(i & 4));
+      for (let j = 0; j < 7; j++) {
+        if (board.level(cols[j]) === false) {
+          const x = i > 3 ? 2 * j : 2 * j + 1;
+          const y = 3 - (i > 3 ? i - 4 : i);
+          found.push([y, x]);
+        }
+      }
+    }
+    return found;
+  };
+
+  // Negative control: unpressed matrix reads all 7 columns high across all 8 74HC138 outputs.
+  assert.deepEqual(scan(), [], 'unpressed Cardputer matrix has zero ghost keys');
+
+  // Exhaustive 56/56 key bijection check against M5Cardputer _key_value_map[row][col].
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 14; col++) {
+      const key = CARDPUTER_KEYS[row][col];
+      keyboard.set([key.id]);
+      assert.deepEqual(scan(), [[row, col]], `key "${key.id}" scans at (${row},${col})`);
+    }
+  }
+
+  // Multi-key chords and aliases.
+  keyboard.set('shift+a');
+  assert.deepEqual(scan().sort(), [[2, 1], [2, 2]], 'shift+a scans both Shift (2,1) and a (2,2)');
+  keyboard.set('up');
+  assert.deepEqual(scan().sort(), [[2, 0], [2, 11]], 'up scans Fn (2,0) and ; (2,11)');
+  keyboard.set('ctrl+shift+z');
+  assert.deepEqual(scan().sort(), [[2, 1], [3, 0], [3, 3]], '3-key chord scans without ghosting');
+
+  // Release clears all column drives back to pulled-up high.
+  keyboard.set('');
+  assert.deepEqual(scan(), [], 'releasing keys returns all columns high');
+
+  // Text-to-chord steps and fail-closed invalid key rejection.
+  assert.deepEqual(cardputerTextSteps('Hi!\n\b'), [['shift', 'h'], ['i'], ['shift', '1'], ['enter'], ['del']]);
+  assert.deepEqual(parseCardputerKeys('+'), ['shift', '=']);
+  assert.deepEqual(parseCardputerKeys('esc'), ['fn', '`']);
+  assert.throws(() => parseCardputerKeys('bogus'), /Unknown Cardputer key/);
+  assert.throws(() => parseCardputerKeys('++'), /Invalid Cardputer key chord/);
+  assert.throws(() => parseCardputerKeys('+a'), /Invalid Cardputer key chord/);
+  assert.throws(() => cardputerTextSteps('\x01'), /Unsupported Cardputer character/);
+  console.log('ok   M5Stack Cardputer keyboard: all 56 keys on 74HC138 matrix, chords, release, and fail-closed parsing');
 }
 
 // WCH's own kind of RISC-V, with its short instructions, its interrupt controller and its tick timer. The demo uses them and says whether they work.

@@ -191,8 +191,23 @@ API key is your choice under that provider's terms.
 
 More than 80 boards have entries of their own, with their pins and their traps: the Nano, XIAO, Feather and Nucleo families, NodeMCU and D1 mini, and
 boards with a built-in screen such as M5Stack CoreS3, StickS3 and Cardputer, LilyGO T-Display-S3, Heltec LoRa 32, the Cheap Yellow Display and four from
-Waveshare. Seven of them have a virtual one that shows its own screen: CoreS3, AtomS3, Cardputer (without its keyboard), T-Display-S3, Heltec,
-Waveshare's S3 with the 1.8 inch AMOLED, and Waveshare's ESP32-C6-LCD-1.47.
+Waveshare.
+
+### Virtual boards with built-in screens
+
+Nine of those boards run right in the browser page with their built-in display and onboard controls wired up out of the box (no `wiring.json` needed):
+
+| Board | Virtual device | Built-in display | Onboard interactive parts |
+|---|---|---|---|
+| **M5Stack Cardputer** | `sim:m5stack-cardputer` | ST7789 240x135 (SPI) | **56-key 74HC138 keyboard** (click, type, or `simulate`), WS2812 RGB LED, G0 button (Cardputer-Adv TCA8418 I2C keyboard is separate) |
+| **M5Stack CoreS3** | `sim:m5stack-cores3` | ILI9342C 320x240 (SPI) | FT6336U touch panel, AXP2101 / AW9523B display power & reset |
+| **M5Stack AtomS3** | `sim:m5stack-atoms3` | GC9107 128x128 (SPI) | Screen button (GPIO41) |
+| **LilyGO T-Display-S3** | `sim:lilygo-t-display-s3` | ST7789 320x170 (8-bit parallel) | CST816S touch panel, Left & Right buttons (GPIO0, GPIO14) |
+| **Heltec WiFi LoRa 32 V3** | `sim:heltec-lora32-v3` | SSD1306 128x64 (I2C OLED) | White LED (GPIO35), PRG button (GPIO0) |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.8** | `sim:waveshare-s3-amoled-1-8` | CO5300 368x448 (QSPI) | CST820 touch panel, TCA9554 / AXP2101 display control, BOOT button |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.43** | `sim:waveshare-s3-amoled-1-43` | CO5300 466x466 round (QSPI) | FT3168 touch panel, BOOT button |
+| **Waveshare ESP32-S3-Touch-AMOLED-2.41** | `sim:waveshare-s3-amoled-2-41` | RM690B0 450x600 (QSPI) | FT6336 touch panel, TCA9554 display power, BOOT button |
+| **Waveshare ESP32-C6-LCD-1.47** | `sim:waveshare-c6-lcd-1-47` | ST7789 172x320 (SPI) | WS2812 RGB LED, BOOT button |
 
 **Real hardware:** “yes” above means Hardwire has a way to work with the board. Here's what has actually run:
 

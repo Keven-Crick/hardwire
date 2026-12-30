@@ -8,6 +8,7 @@ import { Signals } from './signals.js';
 import { BENCHES, PART_TYPES, ROLE, ROLES } from './sim/bench.js';
 import { OWN } from './sim/own-parts.js';
 import { readImage } from './sim/image.js';
+import { CARDPUTER_MODIFIERS, cardputerTextSteps, parseCardputerKeys } from './sim/keyboard.js';
 import { takesTouch } from './sim/panels.js';
 import { remember, remembered } from './store.js';
 import { wifiPanel } from './wifi-panel.js';
@@ -38,7 +39,7 @@ class Part {
     const { inputs, start = false } = this.type;
     this.value = spec.sim && value && typeof value === 'object'
       ? { ...value }
-      : inputs ? Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, value?.[name] ?? input.start])) : typeof value === typeof start ? value : start;
+      : inputs ? Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, value?.[name] ?? input.start])) : Array.isArray(start) ? (Array.isArray(value) ? [...value] : []) : typeof value === typeof start ? value : start;
     if (this.type.kind === 'screen') this.canvas = document.createElement('canvas');
   }
 
@@ -60,6 +61,7 @@ class Part {
   report() {
     const { look } = this;
     if (this.type.kind === 'button' || this.type.kind === 'input') return this.value;
+    if (this.type.kind === 'keyboard') return this.value.length ? this.value.join('+') : 'none';
     if (this.type.kind === 'screen') return look ? inWords(look) : 'unused';
     if (this.spec.type === 'sg90') return look ? `${look.angle}\u00b0` : 'idle';
     if (look?.colors) {
@@ -186,7 +188,7 @@ export class VirtualBoard {
       this.firmware = { name: source.name, size: image.length };
       remember(this.key, source.url && demo !== this.bench.demos[0] ? { name: source.name, url: source.url } : null);
       this.connect(example ?? (this.fits ? this.wired : null));
-      const world = Object.fromEntries([...this.parts.values()].filter((part) => ['button', 'input'].includes(part.type.kind)).map((part) => [part.id, part.value]));
+      const world = Object.fromEntries([...this.parts.values()].filter((part) => ['button', 'input', 'keyboard'].includes(part.type.kind)).map((part) => [part.id, part.value]));
       this.renew();
       const nextLife = ++this.life;
       const specs = [...this.parts.values()].map(({ spec }) =>
@@ -509,9 +511,36 @@ export class VirtualBoard {
 
   async op_press({ part: name, ms = 100, at, to = at }) {
     if (at) return this.drag(name, ms, at, to);
+    const [head, keySpec] = name.split(/\.(.+)/);
+    const kbd = this.find(head, 'keyboard');
+    if (kbd) {
+      if (!keySpec) throw new Error(`Say which key to press on ${kbd.id}, such as ${kbd.id}.a, ${kbd.id}.enter or ${kbd.id}.shift+a (or set ${kbd.id}.type to text).`);
+      const keys = parseCardputerKeys(keySpec);
+      if (!keys.length) throw new Error(`Say which key to press on ${kbd.id}.`);
+      const before = [...kbd.value];
+      const next = [...new Set([...before, ...keys])];
+      const modsOnly = [...new Set([...before, ...keys.filter((k) => CARDPUTER_MODIFIERS.has(k))])];
+      const hasNewMods = modsOnly.length > before.length && modsOnly.length < next.length;
+      try {
+        // Press modifiers before keys and lift keys before modifiers so a mid-scan split never drops a modifier.
+        if (hasNewMods) {
+          this.set(kbd.id, modsOnly);
+          await this.chipTime(15);
+        }
+        this.set(kbd.id, next);
+        await this.chipTime(ms);
+        if (hasNewMods) {
+          this.set(kbd.id, modsOnly);
+          await this.chipTime(15);
+        }
+      } finally {
+        this.set(kbd.id, before);
+      }
+      return;
+    }
     const part = this.find(name, 'button');
     if (!part && this.find(name, 'screen')) throw new Error(`${name} is a display. To touch it, say where: at, as [x, y] in pixels of its picture.`);
-    if (!part) throw new Error(`There is no button ${name}. This board has ${this.names('button').join(', ') || 'none'}.`);
+    if (!part) throw new Error(`There is no button ${name}. This board has ${[...this.names('button'), ...this.names('keyboard').map((k) => `${k}.<key>`)].join(', ') || 'none'}.`);
     this.set(part.id, true);
     try {
       await this.chipTime(ms);
@@ -544,7 +573,47 @@ export class VirtualBoard {
     }
   }
 
-  op_set({ part: name, value }) {
+  async op_set({ part: name, value }) {
+    const [head, sub] = name.split(/\.(.+)/);
+    const kbd = this.find(head, 'keyboard');
+    if (kbd) {
+      if (sub?.toLowerCase() === 'type') {
+        if (typeof value !== 'string') throw new Error(`${kbd.id}.type takes a text string, not ${value}.`);
+        const steps = cardputerTextSteps(value);
+        if (steps.length > 64) throw new Error(`${kbd.id}.type takes at most 64 characters at a time.`);
+        try {
+          for (const chord of steps) {
+            const mods = chord.filter((k) => CARDPUTER_MODIFIERS.has(k));
+            const hasMods = mods.length > 0 && mods.length < chord.length;
+            if (hasMods) {
+              this.set(kbd.id, mods);
+              await this.chipTime(15);
+            }
+            this.set(kbd.id, chord);
+            await this.chipTime(45);
+            if (hasMods) {
+              this.set(kbd.id, mods);
+              await this.chipTime(15);
+            }
+            this.set(kbd.id, []);
+            await this.chipTime(45);
+          }
+        } finally {
+          this.set(kbd.id, []);
+        }
+        return;
+      }
+      if (sub) {
+        const keys = parseCardputerKeys(sub);
+        const level = LEVELS[String(value).toLowerCase()];
+        if (typeof level !== 'boolean') throw new Error(`${kbd.id}.${sub} takes true or false, not ${value}.`);
+        const next = new Set(kbd.value);
+        for (const k of keys) if (level) next.add(k); else next.delete(k);
+        return this.set(kbd.id, [...next]);
+      }
+      const keys = value === false || value === '' || String(value).toLowerCase() === 'none' ? [] : parseCardputerKeys(value);
+      return this.set(kbd.id, keys);
+    }
     const wish = name.toLowerCase();
     const those = this.inputs.filter(([other]) => other.toLowerCase().startsWith(`${wish}.`)); // the part, instead of the one thing that can be set on it
     const [id, input] = this.inputs.find(([other]) => other.toLowerCase() === wish) ?? (those.length === 1 ? those[0] : []);
@@ -560,7 +629,7 @@ export class VirtualBoard {
       return this.set(part.id, level);
     }
     const pin = this.bench.pins.find((other) => other.toLowerCase() === name.toLowerCase());
-    if (!pin) throw new Error(`There is no input ${name}. Use ${[...this.inputs.map(([other]) => other), ...this.names('button'), 'a pin such as ' + this.bench.pins[4]].join(', ')}.`);
+    if (!pin) throw new Error(`There is no input ${name}. Use ${[...this.inputs.map(([other]) => other), ...this.names('button'), ...this.names('keyboard'), 'a pin such as ' + this.bench.pins[4]].join(', ')}.`);
     const [, volts] = String(value).match(/^(\d*\.?\d+) ?v$/i) ?? [];
     if (level === undefined && !(+volts <= this.bench.volts)) throw new Error(`A pin takes high, low, open, or a voltage up to ${this.bench.volts}V, such as 1.2V, not ${value}.`);
     this.driven.set(pin, volts ? +volts : level);

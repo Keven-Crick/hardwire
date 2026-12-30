@@ -53,6 +53,12 @@ export const PART_TYPES = {
   buzzer: { kind: 'lamp', name: 'Buzzer' },
   button: { kind: 'button', name: 'Button' },
   switch: { kind: 'button', name: 'Switch', stays: true },
+  'cardputer-keyboard': {
+    kind: 'keyboard',
+    name: 'Keyboard',
+    start: [],
+    about: 'Use simulate: press keyboard.<key> or keyboard.shift+a, set keyboard to a chord or "" to release, or set keyboard.type to text',
+  },
   potentiometer: { kind: 'input', name: 'Knob', min: 0, max: 100, step: 1, start: 50, unit: '%' },
   'light-sensor': { kind: 'input', name: 'Light', min: 0, max: 100, step: 1, start: 60, unit: '%' },
   tmp36: { kind: 'input', name: 'Temperature', min: -40, max: 125, step: 0.5, start: 22.5, unit: '°C' },

@@ -974,7 +974,8 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                               ("Arduino SSD1306 screenshot monitor flash", "verb:monitor"), ("github", "skill:github-leapfrog"), ("driver", "skill:github-leapfrog"), ("i2s", "part:"),
                               ("small color screen", "board:"), ("epaper", "part:ssd1680"), ("plant watering", "part:soil-moisture"), ("speakers", "part:speaker"), ("a board with a touch screen", "board:")):
             self.assertIn(wanted, "\n".join(self.tool(id, "find", {"query": query})[1][0]["text"].splitlines()[1:3]), query)
-        for query, wanted in (("boards", "m5stack-cores3 (virtual, display 320x240 with touch)"), ("which boards are there", "uno (virtual)"), ("parts", "- display: ssd1306 (OLED display)"), ("part:soil,warp", '"unknown":"warp: ')):
+        for query, wanted in (("boards", "m5stack-cores3 (virtual, display 320x240 with touch)"), ("which boards are there", "uno (virtual)"), ("parts", "- display: ssd1306 (OLED display)"), ("part:soil,warp", '"unknown":"warp: '),
+                              ("board:m5stack-cardputer", "- keyboard: 56-key 74HC138 matrix"), ("board:m5stack-cardputer", "Cardputer-Adv is another board: its keyboard chip (TCA8418)")):
             self.assertIn(wanted, self.tool(id, "find", {"query": query})[1][0]["text"])
         for query in ("verb:build verb:flash board:unknown", "verb:build, flash", "verb:build flash a sketch"):
             self.assertRegex(self.tool(id, "find", {"query": query})[1][0]["text"], r"(?s)^build: Compile.*\n\nflash: Put a program")

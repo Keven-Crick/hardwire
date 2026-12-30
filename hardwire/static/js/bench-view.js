@@ -7,6 +7,7 @@ import { icon } from './icons.js';
 import { nameOf } from '../netlist.js';
 import { boardOf, describe } from './plan.js';
 import { PART_TYPES, ROLES } from './sim/bench.js';
+import { CARDPUTER_KEYS, CARDPUTER_MODIFIERS, cardputerEventKeys } from './sim/keyboard.js';
 import { panelOf, PANELS, takesTouch } from './sim/panels.js';
 import { beeper, loudspeaker, microphone, Sounds } from './sound.js';
 
@@ -57,12 +58,13 @@ export class BenchView {
     this.ears.keep(parts.map(soundOf));
     this.views = parts.map((part) => ({ part, ...VIEWS[part.spec.type](part, this) }));
     const of = (kind) => this.views.filter((view) => (view.isWide ? 'screen' : view.part.type.kind) === kind).map((view) => view.element);
-    const [screens, lamps, buttons, inputs] = [of('screen'), of('lamp'), of('button'), of('input')];
+    const [screens, lamps, buttons, inputs, keyboards] = [of('screen'), of('lamp'), of('button'), of('input'), of('keyboard')];
     this.pins = drawPins(this.board);
     fill(this.screens, screens);
     this.element.replaceChildren(
       this.screens,
       h('div.bench-side', lamps.length + buttons.length > 0 && h('div.bench-row', lamps, buttons), inputs.length > 0 && h('div.bench-inputs', inputs)),
+      keyboards.length > 0 && h('div.bench-keyboard', keyboards),
       this.pins.element,
       ...notes.map((text) => h('p.bench-note', icon('info', 14), h('span', text))),
     );
@@ -356,10 +358,150 @@ function ear(part, bench) {
   };
 }
 
+function keyboard(part, { board }) {
+  const latched = new Set();
+  const pointer = new Set();
+  const phys = new Map();
+  const modTimers = new Map();
+  let latchTimer = null;
+  const buttons = new Map();
+
+  const sync = () => {
+    const next = [...new Set([...latched, ...pointer, ...[...phys.values()].flat()])];
+    if (next.length !== part.value.length || next.some((k, i) => k !== part.value[i])) board.set(part.id, next);
+  };
+
+  const hint = h('span.kbd-hint', 'Click keys or focus here to type');
+  const deck = h(
+    'div.kbd-deck',
+    {
+      tabIndex: 0,
+      role: 'group',
+      'aria-label': 'Cardputer 56-key keyboard',
+      onfocus: () => {
+        deck.dataset.focus = '1';
+        hint.textContent = 'Typing active (Esc = Fn+`)';
+      },
+      onblur: () => {
+        delete deck.dataset.focus;
+        hint.textContent = 'Click keys or focus here to type';
+        for (const t of modTimers.values()) clearTimeout(t);
+        modTimers.clear();
+        if (phys.size) {
+          phys.clear();
+          sync();
+        }
+      },
+      onkeydown: (event) => {
+        const keys = cardputerEventKeys(event);
+        if (!keys) return;
+        event.preventDefault();
+        if (event.repeat) return;
+        if (modTimers.has(event.code)) {
+          clearTimeout(modTimers.get(event.code));
+          modTimers.delete(event.code);
+        }
+        phys.set(event.code, keys);
+        sync();
+      },
+      onkeyup: (event) => {
+        const held = phys.get(event.code);
+        if (!held) return;
+        event.preventDefault();
+        // Hold modifiers briefly on release so a simultaneous Shift+key / Fn+key up never tears mid-scan.
+        if (held.every((k) => CARDPUTER_MODIFIERS.has(k))) {
+          const code = event.code;
+          clearTimeout(modTimers.get(code));
+          modTimers.set(code, setTimeout(() => {
+            modTimers.delete(code);
+            phys.delete(code);
+            sync();
+          }, 25));
+          return;
+        }
+        phys.delete(event.code);
+        sync();
+      },
+    },
+    CARDPUTER_KEYS.map((row) =>
+      h(
+        'div.kbd-row',
+        row.map((key) => {
+          const isMod = CARDPUTER_MODIFIERS.has(key.id);
+          const isSpecial = key.id === 'del' || key.id === 'tab' || key.id === 'enter' || key.id === 'space';
+          const baseName = key.id === 'del' ? 'del (Backspace)' : key.id === 'enter' ? 'ok (Enter)' : key.id === 'shift' ? 'Aa (Shift)' : key.id === 'space' ? 'Space' : key.id;
+          const title = [baseName, key.shift && key.shift !== key.label.toUpperCase() ? `Shift: ${key.shift}` : '', key.fn ? `Fn: ${key.fn}` : ''].filter(Boolean).join(' · ');
+          const sub = { up: '↑', left: '←', down: '↓', right: '→', esc: 'esc' }[key.fn] ?? (key.shift && key.shift !== key.label.toUpperCase() ? key.shift : '');
+          const btn = h(
+            'button.kbd-key',
+            {
+              type: 'button',
+              tabIndex: -1,
+              title,
+              'aria-label': key.id,
+              'aria-pressed': 'false',
+              dataset: { key: key.id, ...(isMod && { mod: '1' }), ...(isSpecial && { special: '1' }) },
+              onpointerdown: (event) => {
+                if (event.button) return;
+                event.preventDefault();
+                deck.focus({ preventScroll: true });
+                clearTimeout(latchTimer);
+                latchTimer = null;
+                if (isMod) {
+                  if (latched.has(key.id)) latched.delete(key.id);
+                  else latched.add(key.id);
+                  sync();
+                  return;
+                }
+                btn.setPointerCapture(event.pointerId);
+                pointer.add(key.id);
+                sync();
+              },
+              onpointerup: () => {
+                if (isMod || !pointer.has(key.id)) return;
+                pointer.delete(key.id);
+                sync();
+                if (latched.size) {
+                  clearTimeout(latchTimer);
+                  latchTimer = setTimeout(() => {
+                    latchTimer = null;
+                    latched.clear();
+                    sync();
+                  }, 25);
+                }
+              },
+              onpointercancel: () => {
+                if (isMod || !pointer.has(key.id)) return;
+                pointer.delete(key.id);
+                sync();
+              },
+            },
+            sub && h('small', sub),
+            h('span', key.label),
+          );
+          buttons.set(key.id, btn);
+          return btn;
+        }),
+      ),
+    ),
+  );
+
+  return {
+    element: h('figure.kbd-part', deck, caption(part, hint)),
+    set: (pressed) => {
+      const active = new Set(Array.isArray(pressed) ? pressed : []);
+      for (const [id, btn] of buttons) {
+        btn.ariaPressed = String(active.has(id));
+        btn.dataset.latched = latched.has(id) ? '1' : '0';
+      }
+    },
+  };
+}
+
 const VIEWS = {
   ...Object.fromEntries(Object.entries(PART_TYPES).filter(([, { kind }]) => kind === 'screen').map(([type]) => [type, screen])),
   'neopixel-ring': pixels, 'neopixel-strip': pixels, 'neopixel-matrix': pixels,
-  led, 'rgb-led': led, relay, sg90, buzzer, button, switch: button,
+  led, 'rgb-led': led, relay, sg90, buzzer, button, switch: button, 'cardputer-keyboard': keyboard,
   potentiometer: slider, 'light-sensor': slider, tmp36: slider, 'soil-moisture': slider,
   bme280: sensor, 'bme280-6pin': sensor, mpu6050: sensor, ads1115: sensor,
   module: sensor, chip: sensor,
