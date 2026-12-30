@@ -763,6 +763,108 @@ for (const id of Object.keys(faces)) {
 }
 console.log('ok   ESP32-C3 and S3: a program that prints more than fits into the serial port goes on');
 
+// USB Serial/JTAG (HWCDC) multi-packet TX on ESP32-C3 and ESP32-S3: host IN tokens must wake IN_TOKEN_REC_IN_EP1,
+// a full 64-byte packet must leave SERIAL_IN_EP_DATA_FREE=0 across a trailing WR_DONE RMW, and >64-byte writes
+// (64, 100, 256 bytes and back-to-back bursts) must drain cleanly via SERIAL_IN_EMPTY wakeups with zero dropped bytes.
+for (const id of ['xiao-esp32-c3', 'xiao-esp32-s3']) {
+  const bench = new Bench(id, BENCHES[id].demos[0]).run(300);
+  const { board } = bench;
+  const usb = board.unit.USB_DEVICE;
+  const base = usb.block.base;
+  const [EP1, EP1_CONF, INT_RAW, INT_ST, INT_ENA, INT_CLR] = [0x00, 0x04, 0x08, 0x0c, 0x10, 0x14].map((o) => base + o);
+  const load = (addr) => board.cpu.load(addr, 4) >>> 0;
+  const store = (addr, val) => board.cpu.store(addr, val >>> 0, 4);
+  const stepUs = (us) => board.run(board.nanos / 1e9 + us / 1e6, Infinity);
+
+  // Stop the demo from writing to USB_DEVICE while we drive the hardware registers directly.
+  board.cpu.core.stall(0, true);
+  if (board.rtc.cores.length > 1) board.cpu.core.stall(1, true);
+  stepUs(100);
+  board.serialOut.length = 0;
+
+  // 1. Periodic host EP1 IN tokens raise IN_TOKEN_REC_IN_EP1_INT (0x100) so Arduino HWCDC sees the host connected.
+  store(INT_CLR, 0x7ffff);
+  store(INT_ENA, 0x108);
+  assert.equal(load(INT_RAW) & 0x100, 0, `${id}: IN_TOKEN cleared`);
+  stepUs(2000);
+  assert.notEqual(load(INT_RAW) & 0x100, 0, `${id}: IN_TOKEN_REC_IN_EP1_INT_RAW must fire`);
+  assert.notEqual(load(INT_ST) & 0x100, 0, `${id}: IN_TOKEN_REC_IN_EP1_INT_ST must fire`);
+  store(INT_CLR, 0x100);
+  assert.equal(load(INT_RAW) & 0x100, 0, `${id}: IN_TOKEN clears cleanly`);
+  stepUs(2000);
+  assert.notEqual(load(INT_RAW) & 0x100, 0, `${id}: IN_TOKEN fires again on subsequent frame`);
+
+  // 2. Writing 64 bytes auto-flushes EP1; a trailing WR_DONE read-modify-write must NOT hurry the packet or start a spurious ZLP.
+  store(INT_CLR, 0x108);
+  const pkt64 = 'A'.repeat(63) + '\n';
+  for (let i = 0; i < 64; i++) {
+    assert.notEqual(load(EP1_CONF) & 2, 0, `${id}: byte ${i} free`);
+    store(EP1, pkt64.charCodeAt(i));
+  }
+  const confAfter64 = load(EP1_CONF);
+  assert.equal(confAfter64 & 2, 0, `${id}: SERIAL_IN_EP_DATA_FREE must be 0 right after 64-byte auto-flush`);
+  assert.equal(load(INT_RAW) & 8, 0, `${id}: SERIAL_IN_EMPTY must not fire before host fetch`);
+  store(EP1_CONF, confAfter64 | 1); // WR_DONE RMW is a no-op while sending
+  stepUs(100);
+  assert.notEqual(load(INT_RAW) & 8, 0, `${id}: SERIAL_IN_EMPTY fires after host fetch`);
+  assert.notEqual(load(INT_RAW) & 0x100, 0, `${id}: IN_TOKEN fires on host fetch`);
+  assert.notEqual(load(EP1_CONF) & 2, 0, `${id}: FIFO free after fetch`);
+  // Explicit terminating ZLP on empty FIFO also raises SERIAL_IN_EMPTY.
+  store(INT_CLR, 0x108);
+  store(EP1_CONF, load(EP1_CONF) | 1);
+  assert.equal(load(EP1_CONF) & 2, 0, `${id}: ZLP in flight marks FIFO busy`);
+  stepUs(50);
+  assert.notEqual(load(INT_RAW) & 8, 0, `${id}: ZLP completion raises SERIAL_IN_EMPTY`);
+  assert.equal(String.fromCharCode(...board.serialOut.splice(0)), pkt64, `${id}: 64-byte payload intact`);
+
+  // 3. Multi-packet TX (64, 100, 256 bytes and rapid back-to-back writes) using LL write_txfifo + WR_DONE + IN_EMPTY wakeups.
+  const sendLine = (text) => {
+    let off = 0;
+    let wakeups = 0;
+    while (off < text.length) {
+      store(INT_CLR, 8);
+      let wrote = 0;
+      while (off < text.length && (load(EP1_CONF) & 2)) {
+        store(EP1, text.charCodeAt(off++));
+        wrote++;
+      }
+      assert.ok(wrote > 0 && wrote <= 64, `${id}: chunk size ${wrote} out of 1..64`);
+      store(EP1_CONF, load(EP1_CONF) | 1);
+      stepUs(100);
+      assert.notEqual(load(INT_RAW) & 8, 0, `${id}: lost SERIAL_IN_EMPTY wakeup at offset ${off}`);
+      wakeups++;
+    }
+    return wakeups;
+  };
+  const makeLine = (tag, len) => {
+    const head = `${tag}_`;
+    let body = '';
+    while (head.length + body.length + 4 < len) body += String.fromCharCode(97 + ((head.length + body.length) % 26));
+    return `${head}${body}END\n`;
+  };
+  const cases = [
+    [makeLine('L64', 64), 1],
+    [makeLine('L100', 100), 2],
+    [makeLine('L256', 256), 4],
+    [makeLine('B1', 70) + makeLine('B2', 95) + makeLine('B3', 64) + makeLine('B4', 130), 6],
+  ];
+  for (const [payload, minWakeups] of cases) {
+    board.serialOut.length = 0;
+    const wakeups = sendLine(payload);
+    assert.ok(wakeups >= minWakeups, `${id}: expected >=${minWakeups} wakeups, got ${wakeups}`);
+    assert.equal(String.fromCharCode(...board.serialOut.splice(0)), payload, `${id}: payload len=${payload.length} dropped bytes`);
+  }
+
+  // 4. Tight polling loops (boot ROM / no-driver VFS) still hurry cleanly without stalling.
+  store(INT_CLR, 8);
+  for (let i = 0; i < 64; i++) store(EP1, 0x58);
+  let polls = 0;
+  while ((load(EP1_CONF) & 2) === 0 && polls < 5) polls++;
+  assert.ok(polls >= 1 && polls <= 3, `${id}: tight poll should hurry on repeated read (polls=${polls})`);
+  board.serialOut.length = 0;
+}
+console.log('ok   ESP32-C3 and S3: USB Serial/JTAG IN tokens, 64-byte auto-flush and multi-packet TX without dropped bytes');
+
 // A servo gets a pulse 50 times a second, and the length of the pulse is the angle. A new angle counts from the next pulse on, so there is always exactly one in each period.
 {
   const { board } = new Bench('esp32-s3', BENCHES['esp32-s3'].demos[0]).run(300);

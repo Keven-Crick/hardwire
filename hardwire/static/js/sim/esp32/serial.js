@@ -209,7 +209,7 @@ export class Uart extends Unit {
   }
 }
 
-const [FRAME, RECEIVED, FETCHED] = [2, 4, 8]; // interrupts
+const [FRAME, RECEIVED, FETCHED, POLLED] = [2, 4, 8, 0x100]; // interrupts
 const PACKET = 64;
 
 // The serial port that the chip has on its own USB pins. A computer is always plugged in.
@@ -219,15 +219,20 @@ export class UsbSerial extends Unit {
   isSending = false;
   hasRead = false;
   frame = 0; // the last one that the program knows of
+  polled = 0; // the last frame in which the program saw an IN token on EP1
+  asked = -Infinity; // when the program last saw the TX FIFO busy
 
   constructor(chip, name) {
     super(chip, name);
     const { cpu } = this;
-    this.flags = new Flags(this, { always: () => (this.now > this.frame ? FRAME : 0), changed: () => this.tick() });
+    this.flags = new Flags(this, {
+      always: () => (this.now > this.frame ? FRAME : 0) | (this.now > this.polled ? POLLED : 0),
+      changed: () => this.tick(),
+    });
     this.fetched = cpu.alarm(() => {
       this.held = 0;
       this.isSending = false;
-      this.flags.raise(FETCHED);
+      this.flags.raise(FETCHED | POLLED);
     });
     this.ticks = cpu.alarm(() => this.tick());
     this.on('EP1', {
@@ -239,6 +244,7 @@ export class UsbSerial extends Unit {
       },
       read: () => {
         this.hasRead = true;
+        this.asked = -Infinity;
         return this.fifo.shift() ?? 0;
       },
     });
@@ -246,15 +252,18 @@ export class UsbSerial extends Unit {
     this.on('EP1_CONF', {
       write: (value) => done.of(value) && this.flush(),
       read: () => {
-        if (this.isSending) cpu.hurry(this.fetched); // it waits until there is room
+        if (this.isSending && cpu.now - this.asked < 100 * cpu.cycle) cpu.hurry(this.fetched); // hurry only tight polling loops, not single checks or WR_DONE RMW
+        this.asked = this.isSending ? cpu.now : -Infinity;
         return (this.isSending ? 0 : room.bits) | (this.fifo.length ? some.bits : 0);
       },
     });
     this.on('INT_RAW', { read: () => (this.flags.update(), cpu.regs[this.flags.raw]) });
+    this.on('INT_ST', { read: () => (this.flags.update(), cpu.regs[this.flags.st]) });
     cpu.hook(this.at('INT_CLR'), {
       write: (value) => {
         this.flags.seen &= ~value;
         if (value & FRAME) this.frame = this.now;
+        if (value & POLLED) this.polled = this.now;
         this.tick();
       },
     });
@@ -270,12 +279,23 @@ export class UsbSerial extends Unit {
   flush() {
     if (this.isSending) return;
     this.isSending = true;
-    this.cpu.set(this.fetched, this.cpu.now + 50_000);
+    this.asked = -Infinity;
+    this.cpu.set(this.fetched, this.cpu.now + 5_000 + this.held * 700);
   }
 
   tick() {
     this.flags.update();
-    this.cpu.set(this.ticks, this.flags.wanted & FRAME ? (this.now + 1) * 1e6 : Infinity);
+    const need = (this.flags.wanted & FRAME && this.now <= this.frame) || (this.flags.wanted & POLLED && this.now <= this.polled);
+    this.cpu.set(this.ticks, need ? (this.now + 1) * 1e6 : Infinity);
+  }
+
+  pause() {
+    this.cpu.set(this.ticks, Infinity);
+  }
+
+  resume() {
+    this.frame = this.polled = this.now;
+    this.tick();
   }
 
   // Does the program want to hear what comes in here?
@@ -289,8 +309,10 @@ export class UsbSerial extends Unit {
   }
 
   reset() {
-    Object.assign(this, { held: 0, isSending: false, hasRead: false });
+    Object.assign(this, { held: 0, isSending: false, hasRead: false, frame: this.now, polled: this.now, asked: -Infinity });
     this.fifo.length = 0;
+    this.cpu.set(this.fetched, Infinity);
+    this.cpu.set(this.ticks, Infinity);
     super.reset();
     this.flags.raise(FETCHED);
   }
