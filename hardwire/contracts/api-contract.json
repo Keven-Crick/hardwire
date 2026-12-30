@@ -110,7 +110,7 @@
     "GET /api/attachments/{id}": {"does": "The bytes of an attached file or a picture of a part. The id is the SHA-256 of the content, so it can be cached for good. PNG, JPEG, GIF and WebP can be shown with <img>; anything else is a download.", "returns": null},
     "PUT /api/agents/{id}": {
       "does": "Settings of one agent. null forgets a value. A key can be written, never read back.",
-      "body": {"type": "object", "additionalProperties": false, "properties": {"path": {"type": ["string", "null"], "description": "cli: where the program is, if not on PATH"}, "base_url": {"type": ["string", "null"], "pattern": "^https?://[^\\s@]+$", "description": "local: address of the OpenAI-compatible server, up to and including /v1"}, "api_key": {"type": ["string", "null"], "minLength": 1, "maxLength": 4000}}},
+      "body": {"type": "object", "additionalProperties": false, "properties": {"path": {"type": ["string", "null"], "description": "cli: where the program is, if not on PATH"}, "base_url": {"type": ["string", "null"], "pattern": "^https?://[^\\s@]+$", "description": "local or configurable API provider (qwen): address of the OpenAI-compatible server, up to and including /v1"}, "api_key": {"type": ["string", "null"], "minLength": 1, "maxLength": 4000}}},
       "returns": {"$ref": "#/$defs/agent"}
     },
     "POST /api/agents/{id}/check": {"does": "Ask the program again what it is, whether it is signed in and what it offers.", "returns": {"$ref": "#/$defs/agent"}},
@@ -314,7 +314,7 @@
     "agent": {
       "type": "object", "required": ["id", "name", "kind", "installed", "version", "path", "install", "login_hint", "auth_methods", "auth", "can_logout", "api_key", "base_url", "config_options", "error"],
       "properties": {
-        "id": {"enum": ["codex", "antigravity", "grok", "claude", "openai", "google", "xai", "openrouter", "anthropic", "ollama", "lmstudio", "local"]}, "name": {"type": "string"},
+        "id": {"enum": ["codex", "antigravity", "grok", "claude", "openai", "google", "xai", "openrouter", "anthropic", "deepseek", "qwen", "ollama", "lmstudio", "local"]}, "name": {"type": "string"},
         "kind": {"enum": ["cli", "api", "local"], "description": "cli: the user's own program with its own sign-in. api: a provider with an API key. local: an OpenAI-compatible server such as Ollama or LM Studio."},
         "installed": {"type": "boolean", "description": "cli: the program was found. api: always true. local: the server answers."},
         "version": {"type": ["string", "null"]}, "path": {"type": ["string", "null"]},

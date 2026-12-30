@@ -1,5 +1,7 @@
 # Hardwire
 
+English | [简体中文](README_CN.md)
+
 **Say what you want to build. The AI agent you already use picks the parts, wires them in 3D, writes the firmware, flashes it, and goes on until it works.**
 On your real board, or on a virtual one in the page. Free, open source, and on your own computer.
 
@@ -129,7 +131,7 @@ knob, a button, the wave on a small display, and a case. You can hear it in the 
 | | |
 |---|---|
 | A program you already use | Codex, Claude, Antigravity or Grok Build, with its own sign-in |
-| An API key | OpenAI, Anthropic, Google, xAI or OpenRouter |
+| An API key | OpenAI, Anthropic, Google, xAI, OpenRouter, DeepSeek or Qwen (Alibaba Cloud Bailian) |
 | A model on your computer | Ollama, LM Studio, or any server that speaks the OpenAI format. Give it a context of 32,000 tokens or more: without a graphics card, Ollama starts with 4,096 |
 
 Codex and Claude also need a small adapter from npm, with [Node.js](https://nodejs.org) 22 or later. The sign-in that you have in your terminal works there, too.
@@ -146,6 +148,11 @@ npm install -g @agentclientprotocol/claude-agent-acp   # for Claude
 - **OpenRouter:** make a key at [openrouter.ai/keys](https://openrouter.ai/keys). The models with `(free)` in their name are at the top of the list. They answer 20
   requests a minute and 50 a day, or 1,000 a day once you have bought credits for 10 dollars. Every step of an agent is a request.
 - **A model on your computer,** in Ollama or LM Studio: no key, no limit, and nothing you write leaves your computer. It has to be one that can use tools.
+
+**DeepSeek and Qwen (Alibaba Cloud Bailian):** enter an API key from [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) or
+[bailian.console.aliyun.com](https://bailian.console.aliyun.com/) under *Settings*. Qwen defaults to the mainland China endpoint
+(`https://dashscope.aliyuncs.com/compatible-mode/v1`); outside mainland China, press *Address* on the Qwen row to switch to
+`https://dashscope-intl.aliyuncs.com/compatible-mode/v1`. Both presets are verified against scripted local OpenAI-compatible mock servers, not live paid API keys.
 
 **A build program** for your boards. For most of them that is [arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/) with the core of the
 board. PlatformIO, ESP-IDF and the Pico SDK work too. If something is missing, an agent with a terminal, such as Codex or Claude, installs it when it needs it: for

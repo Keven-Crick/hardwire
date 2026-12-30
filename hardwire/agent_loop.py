@@ -182,7 +182,7 @@ def parse(arguments):
 # and returns an Answer. blocks are dicts: {text}, {picture, mime} or {pdf, name}, with the bytes in base64.
 
 class Completions:
-    """Chat Completions: local servers, Google, and OpenRouter."""
+    """Chat Completions: local servers, Google, OpenRouter, DeepSeek and Qwen."""
 
     def __init__(self, http, url, headers):
         self.http, self.url, self.headers = http, url.rstrip("/"), headers
@@ -190,7 +190,11 @@ class Completions:
     def models(self):
         if PROVIDER == "google":
             return google_models(self.http)
-        return (openrouter_models if PROVIDER == "openrouter" else local_models)(self.http, self.url, self.headers)
+        if PROVIDER == "openrouter":
+            return openrouter_models(self.http, self.url, self.headers)
+        if PROVIDER in ("deepseek", "qwen"):
+            return compatible_models(self.http, self.url, self.headers)
+        return local_models(self.http, self.url, self.headers)
 
     def user(self, blocks, model):
         parts = [{"type": "image_url", "image_url": {"url": "data:%s;base64,%s" % (b["mime"], b["picture"])}} if "picture" in b and model.sees else {"type": "text", "text": words(b)} for b in blocks]
@@ -429,6 +433,23 @@ def openrouter_models(http, url, headers):
     return [Model(m["id"], m["name"], m.get("context_length"), efforts(m), "image" in (dig(m, "architecture", "input_modalities") or [])) for m in rows]
 
 
+def compatible_models(http, url, headers):
+    """OpenAI-compatible cloud APIs (DeepSeek, Qwen/Bailian): list models via /models and skip non-tool media or embedding entries."""
+    odd = re.compile(r"embed|rerank|image|video|audio|voice|tts|stt|asr|ocr|wanx|wan2|flux|diffusion|paraformer|sambert|qwen-mt|imagine", re.I)
+    found = []
+    for m in http.get("GET", url + "/models", headers).get("data") or []:
+        mid = m.get("id") or ""
+        if not mid or m.get("type") == "embeddings" or odd.search(mid):
+            continue
+        if "supported_parameters" in m and "tools" not in (m.get("supported_parameters") or []):
+            continue
+        size = m.get("context_length") or m.get("max_context_length") or m.get("max_model_len") or (128000 if PROVIDER == "deepseek" else None)
+        efforts = m.get("supported_reasoning_efforts") or m.get("reasoning_efforts") or []
+        sees = "image" in (m.get("input_modalities") or []) or m.get("type") == "vlm" or bool(re.search(r"(?:^|-)vl(?:-|$)", mid, re.I))
+        found.append(Model(mid, m.get("name") or mid, size, efforts, sees))
+    return found
+
+
 def local_models(http, url, headers):
     """Every server lists its models at /models, but each says how much they can hold in its own way."""
     root, found = url.removesuffix("/v1"), []
@@ -464,6 +485,10 @@ def provider(http):
         return Completions(http, URL or "https://generativelanguage.googleapis.com/v1beta/openai", bearer)
     if PROVIDER == "openrouter":                    # it asks which app is calling
         return Completions(http, URL or "https://openrouter.ai/api/v1", {**bearer, "HTTP-Referer": "https://github.com/Keven-Crick/hardwire", "X-OpenRouter-Title": "Hardwire"})
+    if PROVIDER == "deepseek":
+        return Completions(http, URL or "https://api.deepseek.com/v1", bearer)
+    if PROVIDER == "qwen":
+        return Completions(http, URL or "https://dashscope.aliyuncs.com/compatible-mode/v1", bearer)
     return Completions(http, URL, bearer)           # a server of the user, and never another one
 
 
@@ -721,7 +746,7 @@ def answer(method, params):
         return {"protocolVersion": 1, "agentInfo": {"name": "hardwire-agent", "title": "Hardwire", "version": VERSION}, "authMethods": [],
                 "agentCapabilities": {"loadSession": False, "promptCapabilities": {"image": True}, "mcpCapabilities": {"http": True}, "auth": {"status": {}}, "sessionCapabilities": {"resume": {}, "options": {}}}}
     if method == "auth/status":
-        return {"state": "authenticated" if KEY else "unauthenticated" if PROVIDER in ("anthropic", "openai", "google", "xai", "openrouter") else "not_required"}
+        return {"state": "authenticated" if KEY else "unauthenticated" if PROVIDER in ("anthropic", "openai", "google", "xai", "openrouter", "deepseek", "qwen") else "not_required"}
     if method == "session/options":
         return {"configOptions": Session(params).options()}
     if method == "session/new":

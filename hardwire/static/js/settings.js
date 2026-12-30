@@ -140,7 +140,7 @@ class AgentRow {
     const { agent } = this;
     const check = button('Check', () => attempt(() => api.checkAgent(agent.id)), { kind: 'ghost', name: 'refresh' });
     const keys = (kind) => [button(agent.api_key.set ? 'Replace the key' : 'Add a key', () => this.toggle('key'), { kind }), agent.api_key.set && button('Remove the key', () => this.change({ api_key: null }), { kind: 'ghost' })];
-    if (agent.kind === 'api') return keys('tonal');
+    if (agent.kind === 'api') return [...(agent.base_url ? [button('Address', () => this.toggle('url'), { kind: 'ghost' })] : []), ...keys('tonal')];
     if (agent.kind === 'local') return [button('Address', () => this.toggle('url')), keys('ghost'), check]; // most need no key
     if (!agent.installed) return [button('How to install', () => this.toggle('install')), button('Set its path…', () => this.toggle('path'), { kind: 'ghost' })];
     const isOut = agent.auth?.state === 'unauthenticated';
@@ -174,7 +174,7 @@ class AgentRow {
     };
     const command = (text) => h('div.command', h('code', text), copyButton(() => text, 'Copy the command'));
     if (form === 'key') return field(`API key for ${agent.name}`, { type: 'password', placeholder: 'Paste the key' }, (key) => key && this.change({ api_key: key }));
-    if (form === 'url') return field('Address', { type: 'url', value: agent.base_url ?? '', placeholder: 'http://127.0.0.1:11434/v1' }, (url) => this.change({ base_url: url || null }));
+    if (form === 'url') return field('Address', { type: 'url', value: agent.base_url ?? '', placeholder: agent.kind === 'api' ? 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' : 'http://127.0.0.1:11434/v1' }, (url) => this.change({ base_url: url || null }));
     if (form === 'path') return field('Path of the program', { value: agent.path ?? '', placeholder: `/usr/local/bin/${agent.install.adapter ?? '…'}` }, (path) => this.change({ path: path || null }));
     if (form === 'install') return h('div.drawer.stack', agent.install.adapter && h('p', `Hardwire talks to ${agent.name} through ${agent.install.adapter}, a small program from npm that needs Node.js 22 or later. If you already use ${agent.name}, your sign-in stays as it is.`), agent.install.command && command(agent.install.command), h('p', h('a', { href: agent.install.url, target: '_blank', rel: 'noopener noreferrer' }, 'Instructions from its maker'), '. Hardwire finds it once it is installed.'));
     if (form === 'logout') return h('div.drawer.danger', h('p', `Sign out of ${agent.name}? You are then signed out in your terminal too.`), h('span.space'), button('Cancel', () => this.toggle('logout'), { kind: 'ghost' }), button('Sign out', () => ((this.form = null), attempt(() => api.logout(agent.id))), { kind: 'danger' }));

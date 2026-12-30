@@ -6,11 +6,14 @@ Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import os
 import pathlib
 import re
+import socket
 import sys
 import threading
+import urllib.parse
 
 from . import acp, probe, programs
 from .chat import choices
@@ -37,6 +40,9 @@ APIS = {
     "google": {"name": "Google Gemini", "url": "https://aistudio.google.com/apikey"},
     "xai": {"name": "xAI", "url": "https://console.x.ai"},
     "openrouter": {"name": "OpenRouter", "url": "https://openrouter.ai/keys"},
+    "deepseek": {"name": "DeepSeek", "url": "https://platform.deepseek.com/api_keys"},
+    "qwen": {"name": "Qwen (Alibaba Cloud Bailian)", "url": "https://bailian.console.aliyun.com/",
+             "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
 }
 LOCALS = {
     "ollama": {"name": "Ollama", "url": "https://ollama.com/download", "base_url": "http://127.0.0.1:11434/v1"},
@@ -45,6 +51,42 @@ LOCALS = {
 }
 LOOP = pathlib.Path(__file__).with_name("agent_loop.py")
 HOME = str(pathlib.Path.home())
+INTERNAL_HOSTS = (".localhost", ".local", ".localdomain", ".internal", ".home.arpa", ".lan", ".localnet", ".arpa")
+PUBLIC_HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
+
+
+def _is_ip_literal(host):
+    try:
+        ipaddress.ip_address(host.partition("%")[0])
+        return True
+    except ValueError:
+        pass
+    try:
+        socket.inet_aton(host)
+        return True
+    except OSError:
+        return False
+
+
+def _valid_base_url(url, is_api):
+    if not isinstance(url, str) or re.search(r"[\x00-\x1f\x7f\s\\]", url):
+        raise Refused("invalid_arguments", "That is not a valid address.")
+    try:
+        u = urllib.parse.urlsplit(url)
+        port = u.port
+    except ValueError:
+        raise Refused("invalid_arguments", "That is not a valid address.")
+    host = (u.hostname or "").lower()
+    if u.username is not None or u.password is not None or "@" in u.netloc or not host or host.endswith(".") or u.query or u.fragment or ".." in u.path.split("/"):
+        raise Refused("invalid_arguments", "The address must be a plain server URL without credentials, query or fragment.")
+    if is_api:
+        if u.scheme != "https" or port not in (None, 443):
+            raise Refused("invalid_arguments", "API provider addresses must use plain https:// on the standard port.")
+        if _is_ip_literal(host) or host == "localhost" or host.endswith(INTERNAL_HOSTS) or not PUBLIC_HOST.fullmatch(host):
+            raise Refused("invalid_arguments", "%s is not a public server address." % host)
+    elif u.scheme not in ("http", "https"):
+        raise Refused("invalid_arguments", "The address must start with http:// or https://.")
+    return url.rstrip("/")
 
 
 def pick(option, wish):
@@ -85,6 +127,8 @@ class Agents:
             row["installed"] = row["path"] is not None
         elif row["kind"] == "local":
             row["base_url"] = mine or LOCALS[id]["base_url"]
+        elif "base_url" in APIS[id]:
+            row["base_url"] = mine or APIS[id]["base_url"]
 
     def start(self, id, cwd, hear=lambda method, params: None, ask=None):
         """-> a running agent program. The next step is its hello()."""
@@ -165,13 +209,17 @@ class Agents:
 
     def change(self, id, wish):
         row = self.get(id)
-        for field, kind in (("path", "cli"), ("base_url", "local")):
-            if field in wish:
-                if row["kind"] != kind:
-                    raise Refused("invalid_arguments", "%s has no %s." % (row["name"], field))
-                if field == "path" and wish[field] and not (os.path.isfile(wish[field]) and os.access(wish[field], os.X_OK)):
-                    raise Refused("invalid_arguments", "%s is not a program that can be started." % wish[field])
-                self.app.store.put("place " + id, wish[field] and wish[field].rstrip("/"))
+        if "path" in wish:
+            if row["kind"] != "cli":
+                raise Refused("invalid_arguments", "%s has no path." % row["name"])
+            if wish["path"] and not (os.path.isfile(wish["path"]) and os.access(wish["path"], os.X_OK)):
+                raise Refused("invalid_arguments", "%s is not a program that can be started." % wish["path"])
+            self.app.store.put("place " + id, wish["path"] and wish["path"].rstrip("/"))
+        if "base_url" in wish:
+            is_api = row["kind"] == "api"
+            if row["kind"] != "local" and not (is_api and "base_url" in APIS[id]):
+                raise Refused("invalid_arguments", "%s has no base_url." % row["name"])
+            self.app.store.put("place " + id, _valid_base_url(wish["base_url"], is_api) if wish["base_url"] else None)
         if "api_key" in wish:
             if not row["api_key"]["supported"]:
                 raise Refused("invalid_arguments", "%s signs in by itself and takes no key from Hardwire." % row["name"])

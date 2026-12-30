@@ -37,7 +37,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hardwire import acp, adapters, bench, boards, chat, contract, crashes, enricher, outside, probe, programs, tool_router, updates, verbs      # noqa: E402
+from hardwire import acp, adapters, agents, bench, boards, chat, contract, crashes, enricher, outside, probe, programs, schema, tool_router, updates, verbs      # noqa: E402
 from hardwire.contract import Refused   # noqa: E402
 from hardwire.server import App         # noqa: E402
 from hardwire.store import Store        # noqa: E402
@@ -81,7 +81,7 @@ class Model(http.server.ThreadingHTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), Answers)
         self.say, self.keys, self.senses, self.url = None, set(), ["text"], "http://127.0.0.1:%d/v1" % self.server_address[1]
-        self.models, self.thoughts = None, []           # as OpenRouter gives them
+        self.models, self.thoughts, self.check_auth = None, [], False           # as OpenRouter / OpenAI-compatible APIs give them
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
 
@@ -91,7 +91,7 @@ class Answers(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.keys.add(self.headers["Authorization"])
-        is_wrong = self.path.endswith("/key") and self.headers["Authorization"] != "Bearer " + KEY
+        is_wrong = (self.path.endswith("/key") or self.server.check_auth) and self.headers.get("Authorization") != "Bearer " + KEY
         self.send_response(401 if is_wrong else 200)
         self.end_headers()
         rows = self.server.models or [{"id": "test-model", "context_length": 100000, "input_modalities": self.server.senses}]
@@ -99,7 +99,7 @@ class Answers(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        said = self.server.say(asked["messages"])
+        said = 401 if self.server.check_auth and self.headers.get("Authorization") != "Bearer " + KEY else self.server.say(asked["messages"])
         self.send_response(said if isinstance(said, int) else 200)
         self.end_headers()
         if isinstance(said, int):
@@ -112,7 +112,7 @@ class Answers(http.server.BaseHTTPRequestHandler):
                 text = json.dumps(arguments)
                 pieces += [{"tool_calls": [{"index": i, "id": "call-%d-%d" % (len(asked["messages"]), i), "type": "function", "function": {"name": tool, "arguments": text[:5]}}]},
                            {"tool_calls": [{"index": i, "function": {"arguments": text[5:]}}]}]
-        pieces = [*({"reasoning_details": thought} for thought in self.server.thoughts), *pieces]
+        pieces = [*({"reasoning_content": thought} if isinstance(thought, str) else {"reasoning_details": thought} for thought in self.server.thoughts), *pieces]
         end = "stop" if isinstance(said, str) else "tool_calls"
         with contextlib.suppress(ConnectionError):      # the turn was stopped
             for choice in [*({"index": 0, "delta": p} for p in pieces), {"index": 0, "delta": {}, "finish_reason": end}]:
@@ -1199,6 +1199,125 @@ os.execv(sys.argv[2], sys.argv[2:])"""
         self.page.send("prompt", session=id, prompt=text("What is an Uno?"))
         self.assertEqual(self.page.event("stop", id), {"stopReason": "end_turn"})
         self.assertEqual([m["reasoning_details"] for m in heard[1] if m["role"] == "assistant"], [[{**thought, "text": "A board from Arduino.", "signature": "s1"}, secret]])
+
+    def test_deepseek_and_qwen(self):
+        """DeepSeek and Qwen (Alibaba Cloud Bailian) appear as API providers, discover tool-capable models via /models, stream tool calls
+        with reasoning_content, fail closed on invalid keys (401), and Qwen allows safe HTTPS base_url overrides while blocking SSRF/invalid URLs."""
+        for check in self.app.agents.checks:
+            check.join()
+        by_id = {a["id"]: a for a in self.page.do("GET", "/api/state")["agents"]}
+        for pid, default_url in (("deepseek", None), ("qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1")):
+            row = by_id[pid]
+            self.assertEqual(schema.problems(row, self.app.contract["$defs"]["agent"], self.app.contract), [])
+            self.assertEqual((row["kind"], row["installed"], row["api_key"], row["auth"], row["base_url"]),
+                             ("api", True, {"supported": True, "set": False}, {"state": "unauthenticated"}, default_url))
+
+        # Qwen base_url override (international region) + reset to default
+        intl = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+        updated = self.page.do("PUT", "/api/agents/qwen", {"base_url": intl + "/"})
+        self.assertEqual((updated["base_url"], updated["auth"], updated["error"]), (intl, {"state": "unauthenticated"}, None))
+        self.assertEqual(self.page.do("POST", "/api/agents/qwen/check")["base_url"], intl)
+        reset = self.page.do("PUT", "/api/agents/qwen", {"base_url": None})
+        self.assertEqual(reset["base_url"], "https://dashscope.aliyuncs.com/compatible-mode/v1")
+
+        # Fail-closed 400 on invalid / SSRF / credentialed URLs for Qwen and any base_url on DeepSeek
+        bad_urls = (
+            "http://dashscope.aliyuncs.com/compatible-mode/v1",
+            "https://user:pass@dashscope.aliyuncs.com/compatible-mode/v1",
+            "https://token@dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            "https://127.0.0.1/v1",
+            "https://localhost/v1",
+            "https://[::1]/v1",
+            "https://0.0.0.0/v1",
+            "https://169.254.169.254/latest/meta-data",
+            "https://10.0.0.1/v1",
+            "https://172.16.0.1/v1",
+            "https://192.168.1.1/v1",
+            "https://[::ffff:127.0.0.1]/v1",
+            "https://[fe80::1]/v1",
+            "https://2130706433/v1",
+            "https://0x7f000001/v1",
+            "https://0177.0.0.1/v1",
+            "https://metadata.google.internal/v1",
+            "https://printer.local/v1",
+            "https://router.lan/v1",
+            "https://intranet/v1",
+            "https://dashscope.aliyuncs.com./compatible-mode/v1",
+            "https://dashscope.aliyuncs.com:8443/compatible-mode/v1",
+            "https://dashscope.aliyuncs.com/compatible-mode/v1?x=1",
+            "https://dashscope.aliyuncs.com/compatible-mode/v1#frag",
+            "https://dashscope.aliyuncs.com/compatible-mode/../v1",
+            "https://127.0.0.1\\@dashscope.aliyuncs.com/v1",
+            "ftp://dashscope.aliyuncs.com/v1",
+            "file:///etc/passwd",
+            "",
+        )
+        for bad in bad_urls:
+            with self.subTest(qwen_bad_url=bad):
+                status, _, body = self.page.ask("PUT", "/api/agents/qwen", {"base_url": bad})
+                self.assertEqual(status, 400, (bad, body))
+                self.assertEqual(json.loads(body)["error"]["code"], "invalid_arguments")
+        status, _, body = self.page.ask("PUT", "/api/agents/deepseek", {"base_url": "https://api.deepseek.com/v1"})
+        self.assertEqual((status, json.loads(body)["error"]["code"]), (400, "invalid_arguments"))
+        self.assertEqual(self.app.agents.get("qwen")["base_url"], "https://dashscope.aliyuncs.com/compatible-mode/v1")
+
+        # E2E against scripted local OpenAI-compatible mock server for both DeepSeek and Qwen
+        self.model.check_auth = True
+        cases = (
+            ("deepseek",
+             [{"id": "deepseek-chat"}, {"id": "deepseek-reasoner"}, {"id": "text-embedding-v1"}],
+             ["deepseek-chat", "deepseek-reasoner"]),
+            ("qwen",
+             [{"id": "qwen-plus", "context_length": 131072}, {"id": "qwen3-vl-plus"}, {"id": "text-embedding-v3"},
+              {"id": "qwen-tts"}, {"id": "wanx2.1-t2v-turbo"}, {"id": "qwen-no-tools", "supported_parameters": ["temperature"]}],
+             ["qwen-plus", "qwen3-vl-plus"]),
+        )
+        with mock.patch.dict(agents.APIS["qwen"], {"base_url": self.model.url}):
+            self.app.agents.rows["deepseek"]["base_url"] = self.model.url
+            for pid, advertised, wanted in cases:
+                with self.subTest(provider=pid):
+                    self.model.models = advertised
+                    bad = self.page.do("PUT", "/api/agents/" + pid, {"api_key": "sk-bad-" + pid})
+                    self.assertIn("did not accept the API key", bad["error"])
+                    good = self.page.do("PUT", "/api/agents/" + pid, {"api_key": KEY})
+                    self.assertEqual((good["auth"], good["error"], good["api_key"]["set"]), ({"state": "authenticated"}, None, True))
+                    self.assertEqual([o["value"] for o in good["config_options"][0]["options"]], wanted)
+
+                    heard = []
+                    self.model.thoughts = ["Checking ", "board card."]
+                    self.model.say = lambda messages, h=heard: h.append(messages) or ("It is an Uno." if results(messages) else [("find", {"query": "board:uno"})])
+                    cid = self.chat(agent=pid)
+                    self.page.send("prompt", session=cid, prompt=text("What is an Uno?"))
+                    self.assertEqual(self.page.event("stop", cid), {"stopReason": "end_turn"})
+                    self.assertEqual(len(heard), 2)
+                    self.assertIn("Arduino Uno", results(heard[1])[0])
+                    self.assertEqual([m.get("reasoning_content") for m in heard[1] if m["role"] == "assistant"], ["Checking board card."])
+
+                    # Runtime 401 redacts the key cleanly fail-closed
+                    self.model.say = lambda messages: 401
+                    self.page.send("prompt", session=cid, prompt=text("Check again"))
+                    err = self.page.event("error", cid)["message"]
+                    self.assertIn("Bearer (hidden)", err)
+                    self.assertNotIn(KEY, err)
+
+                    # Clearing the key returns auth to unauthenticated
+                    cleared = self.page.do("PUT", "/api/agents/" + pid, {"api_key": None})
+                    self.assertEqual((cleared["auth"], cleared["api_key"]["set"]), ({"state": "unauthenticated"}, False))
+                    thoughts = "".join(m["data"]["content"]["text"] for m in self.page.messages if m["t"] == "event" and m["session"] == cid and m["kind"] == "acp" and m["data"].get("sessionUpdate") == "agent_thought_chunk")
+                    self.assertEqual(thoughts, "Checking board card." * 2)
+
+            # Verify a saved base_url override routes live agent_loop.py qwen traffic to the override server
+            alt = Model()
+            self.addCleanup(alt.server_close)
+            self.addCleanup(alt.shutdown)
+            alt.check_auth = True
+            alt.models = [{"id": "qwen3-coder-plus"}]
+            self.app.store.put("place qwen", alt.url)
+            try:
+                via_alt = self.page.do("PUT", "/api/agents/qwen", {"api_key": KEY})
+                self.assertEqual((via_alt["base_url"], [o["value"] for o in via_alt["config_options"][0]["options"]]), (alt.url, ["qwen3-coder-plus"]))
+            finally:
+                self.page.do("PUT", "/api/agents/qwen", {"base_url": None, "api_key": None})
 
     def test_a_crash(self):
         """monitor says what a crash means and where it was. RA is where the function returns to, so the call is just before it."""

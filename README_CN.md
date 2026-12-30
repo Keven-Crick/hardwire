@@ -1,0 +1,240 @@
+# Hardwire
+
+[English](README.md) | 简体中文
+
+**说出你想做的硬件。你已经在用的 AI 智能体会挑选元器件、完成 3D 连线、编写固件并烧录，直到运行正常。**
+既可以在你的实体开发板上运行，也可以直接在浏览器页面中的虚拟开发板上运行。免费、开源，完全运行在你自己的电脑上。
+
+本项目没有任何虚拟货币或代币。任何借用本项目名称或链接到此处的代币均与我们无关。
+
+<img src="docs/hardwire.png" width="100%" alt="Hardwire 本地运行界面：左侧是对话区，智能体仅凭一句话规划、编写并自检了一个植物缺水提醒器；右侧是完整的 3D 电路视图，包含 Seeed XIAO ESP32-S3、电容式土壤湿度传感器、圆形彩屏、蜂鸣器、按键、面包板和 17 根导线。">
+
+- **用手头现有的元器件来做。** 把订单、收据、电子表格和桌面照片直接扔进对话，它就知道你抽屉里有什么。
+- **没有开发板也能开始。** 虚拟 Arduino、Pico 和 ESP32 开发板运行与实体板完全相同的固件镜像，自带屏幕、旋钮、传感器和声音。其中三种 ESP32 还支持页面内虚拟 Wi-Fi，不需要无线射频也不联网。
+- **动手前先测电路。** 虚拟开发板运行时，3D 视图会显示导线电压和流经 LED 的毫安数，过流时会及时发出警告。内置逻辑分析仪可以直接读取引脚上的 I2C、SPI、串口和 PWM 信号。
+- **一路做到成品。** 自动生成可打印的组装指南、KiCad 原理图、缺件采购清单，以及贴合器件尺寸的外壳，一键在切片软件中打开。
+- **随时手动接管。** 每一步过程都清晰可见，页面上的按钮可以手动完成与智能体相同的操作。
+
+**Hardwire 目前处于 Alpha 阶段。** [状态表](docs/ARCHITECTURE.md#status)严格区分了实体开发板实测与模拟器运行结果。部分功能可能仍会出现问题，欢迎反馈以便我们逐一修复：[提交 Issue](https://github.com/Keven-Crick/hardwire/issues)，或在 X 上 @ 我 [@keven_ink](https://x.com/keven_ink)（最好附上截图）。
+
+[安装](#安装) · [准备工作](#准备工作) · [开发板](#开发板) · [项目示例](examples/README.md) · [工作原理](docs/ARCHITECTURE.md)
+
+## 用手头现有的元器件来做
+
+![包含两张照片和三个文件的对话，用户输入：“这里是我手头零散堆着的所有东西：一份订单、箱子清单、一封邮件、一张收据和一张开发板照片。”旁边是硬件浏览器（Hardware Explorer），自动整理出 33 条器件记录及配图。](docs/parts.png)
+
+把你手头关于元器件的一切资料一次性扔进对话：PDF 订单、抽屉库存表格、网店发货邮件、收据照片、桌上开发板照片，以及你记得的零散信息。智能体会把它们整理进**硬件浏览器（Hardware Explorer）**：器件型号、数量、放在哪个盒子里，以及哪些已经损坏。
+
+从那之后，每一个新建的智能体会话都知道你拥有哪些元器件、该去哪里查找。只要说一句“用我现有的东西给厨房做点好玩的”，它就会优先按你抽屉里的零件来规划。组装指南会标出你已有的器件，缺少的部分自动汇总为采购清单。
+
+它支持直接读取 PDF、Excel、Numbers、Word、CSV、网页、邮件和纯文本，即使不开智能体也能用：把文件拖到硬件浏览器上勾选确认即可。照片和扫描件则需要具备视觉能力的智能体。你可以搜索库存（如 `oled i2c`、`box 3`）、打印清单，或导出为 CSV、Markdown 或网页。
+
+可以用 [examples/what-i-own](examples/what-i-own) 里的一堆示例文件亲自试试。
+
+## 一句话与四个智能体
+
+> I keep forgetting to water my plant. Make me something cute that tells me when it's thirsty.
+> （我老是忘记给植物浇水。帮我做一个可爱的小玩意，在它口渴时提醒我。）
+
+我们只给了这一句话。下面就是四个智能体在 Hardwire 3D 视图中各自做出的作品：
+
+<img src="docs/hardwire.gif" width="100%" alt="深色桌面上摆着四个装在透明外壳里的植物缺水提醒器，分别由 Codex、Claude、Antigravity 和 Grok Build 仅凭一句话独立完成。一开始它们的表情都很开心，随后土壤变干，四个小家伙都显露出口渴的表情。">
+
+每个智能体都独立挑选了器件、规划了连线、编写了程序，并在虚拟 XIAO ESP32-S3 上完成了测试，全部在几分钟内完成。
+
+![四块并排的屏幕，每块都显示着一株需要浇水的小植物。Codex 中的 GPT-6.2 Sol：一株垂着叶子的小盆栽嫩芽，写着“I'm thirsty!”；Claude 中的 Claude Opus 5.6：带着悲伤表情、流着眼泪、叶子泛黄的花盆，写着“Water me!”；Antigravity 中的 Gemini 4 Neon：头顶嫩芽、流泪的圆脸，写着“WATER ME!”；Grok Build 中的 Grok 4.7：琥珀色天空下垂着叶子的难过花盆，写着“thirsty!”。](docs/four-plants.png)
+
+| 智能体 | 作品 | 土壤变干时的表现 |
+|---|---|---|
+| **GPT-6.2 Sol**（Codex） | Sprout Scout，小彩屏上的盆栽嫩芽 | 叶片低垂，并提示 "I'm thirsty!" |
+| **Claude Opus 5.6**（Claude） | Plant buddy，圆形屏幕上的嫩芽，按键可查看剩余水分 | 叶片变褐、流下一滴眼泪，每两小时播放一段委屈的小曲 |
+| **Gemini 4 Neon**（Antigravity） | Sprout，头顶小草的圆脸，按键可以抚摸它 | 喊出 "WATER ME!" 并每 15 秒叫一声，直到你按一下摸摸它 |
+| **Grok 4.7**（Grok Build） | Thirsty plant buddy，圆形屏幕上带表情的花盆 | 叶片低垂，背景变成琥珀色，每 7 秒提示一次 |
+
+它们还会自己查看屏幕截图来改进视觉效果。Opus 截下口渴嫩芽的画面后写道：“难过的表情没问题，但枯萎的叶子看起来像一颗核桃，我重新画让它们自然垂下来。”Grok 发现自己画的撇嘴“看起来倒像一个小小的微笑”，于是主动重绘了表情。
+
+<img src="docs/walnut.png" width="500" alt="两张圆形屏幕对比图，画的是同一个难过的花盆。左边图里的叶子缩成一团褐色块，看起来像核桃；右边图里改为从茎上自然垂下的两片褐色叶子。">
+
+这四个完整程序及其连线方案都放在 [examples/thirsty-plant](examples/thirsty-plant)。
+
+## 安装
+
+macOS 和 Linux：
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.sh | sh
+```
+
+如果系统没有预装 `curl`（例如刚装好的 Ubuntu）：`wget -qO- https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.sh | sh`
+
+Windows（在 PowerShell 中运行）：
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.ps1 | iex"
+```
+
+打开一个新的终端并启动，程序会自动在浏览器中打开：
+
+```sh
+hardwire
+```
+
+所有文件都会安装到你的用户主目录中，无需 `sudo`。有新版本时，可以直接点击页面上的更新按钮，或在终端执行 `hardwire update`。卸载命令为 `uv tool uninstall hardwire`，你的对话记录和设置会保留在 `~/.hardwire`。
+
+如果本机已有 Python 3.11 或更新版本，也可以不经安装直接从仓库副本运行：`python3 -m hardwire`。在 Windows 上使用 USB 串口时需额外安装 `python -m pip install pyserial`。
+
+### 在 Linux 上使用系统托盘应用
+
+如果更习惯点图标启动，可以从[最新 Release](https://github.com/Keven-Crick/hardwire/releases/latest) 下载 `.AppImage`：PC 选择 `amd64`，ARM 设备选择 `aarch64`。用 `chmod +x` 赋予可执行权限后直接打开。托盘图标负责安装 Hardwire、启动服务、打开浏览器页面以及保持版本更新。
+
+该托盘应用仅支持 Linux。macOS 和 Windows 请使用上面的命令行方式。源码位于 [tray/](tray)。
+
+### 或者直接让智能体帮你装好
+
+把下面这段话粘贴到任何能在你电脑上使用终端的智能体里，它会自动安装 Hardwire、检查你的开发板，并安装所需工具链：
+
+```text
+Install and set up Hardwire on this computer for me.
+Read https://raw.githubusercontent.com/Keven-Crick/hardwire/main/SETUP_WITH_AGENT.md and follow it.
+```
+
+### 在树莓派或其他无头主机上运行
+
+从你自己的电脑用 `ssh -L 8765:127.0.0.1:8765 user@pi` 登录，在远端运行 `hardwire --no-open`，然后把终端打印出的链接粘贴到你本地电脑的浏览器中打开。两侧端口必须一致，因为 Hardwire 会校验 `Host` 请求头，只响应自身监听的地址。如果 8765 已被占用，两侧同时换成另一个端口即可：`ssh -L 8770:127.0.0.1:8770 user@pi` 和 `hardwire --no-open --port 8770`。
+
+### 可以让它做什么
+
+一句话就够了，正如[上方示例](#一句话与四个智能体)所示。如果手头没有实体硬件，可以先试试[六个小项目](examples/README.md)，每个都附带原始提示词、连线方案和程序代码：贪吃蛇游戏、摩尔斯电码练习器、绘图小玩具等。
+
+如果想看更复杂的作品，可以看看 [examples/pocket-synth](examples/pocket-synth)。Codex 仅凭一条指令就在虚拟 Pico 2 上做出了一台袖珍合成器，带旋钮、按键、小屏幕波形显示和定制外壳，而且你可以直接在浏览器页面里听到声音。
+
+## 准备工作
+
+**一个 AI 智能体**，三类任选其一：
+
+| 类型 | 支持项 |
+|---|---|
+| 你已经在用的 CLI 工具 | Codex、Claude、Antigravity 或 Grok Build，沿用各自原有的登录状态 |
+| API 密钥 | OpenAI、Anthropic、Google、xAI、OpenRouter、DeepSeek 或 Qwen（阿里云百炼 / Alibaba Cloud Bailian） |
+| 本地模型 | Ollama、LM Studio，或任意兼容 OpenAI 接口的本地服务。请将上下文长度设为 32,000 token 或更高（无独立显卡时 Ollama 默认仅 4,096） |
+
+Codex 和 Claude 还需要一个来自 npm 的轻量适配器，要求 [Node.js](https://nodejs.org) 22 或更新版本，同样直接复用你终端里已有的登录状态：
+
+```sh
+npm install -g @agentclientprotocol/codex-acp          # 用于 Codex
+npm install -g @agentclientprotocol/claude-agent-acp   # 用于 Claude
+```
+
+**想要零成本体验**，可以选择以下任意方式。API 密钥在页面右上角 *Settings*（设置）的智能体列表中填入：
+
+- **Google Gemini：** 前往 [aistudio.google.com/apikey](https://aistudio.google.com/apikey) 创建密钥，并在[定价表](https://ai.google.dev/gemini-api/docs/pricing)中选择免费额度内的模型。
+- **OpenRouter：** 前往 [openrouter.ai/keys](https://openrouter.ai/keys) 创建密钥，名称带 `(free)` 的免费模型会排在列表最前。免费额度为每分钟 20 次、每天 50 次请求；充值 10 美元余额后可提升至每天 1,000 次。智能体每执行一步算一次请求。
+- **本地运行模型**（Ollama 或 LM Studio）：不需要密钥、没有调用上限，所有内容都留在你的本机。所选模型必须支持工具调用（tool calling）。
+
+**DeepSeek 与 Qwen（阿里云百炼）：** 在 *Settings* 中分别填入来自 [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) 或 [bailian.console.aliyun.com](https://bailian.console.aliyun.com/) 的 API 密钥即可。Qwen 默认使用中国大陆接入点（`https://dashscope.aliyuncs.com/compatible-mode/v1`）；中国大陆以外地区的用户可在 Qwen 这一行点击 *Address*，切换为国际接入点 `https://dashscope-intl.aliyuncs.com/compatible-mode/v1`。需要说明的是，这两个预设目前通过本地脚本化 OpenAI 兼容模拟服务器完成测试验证，尚未在实时付费 API 密钥上实测。
+
+**一套面向你开发板的编译工具。** 对大多数开发板而言，装好 [arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/) 及对应的开发板 Core 即可；PlatformIO、ESP-IDF 和 Pico SDK 也同样支持。如果缺少工具链，具备终端权限的智能体（如 Codex 或 Claude）会在需要时自动为当前用户安装，无需 `sudo`（Windows 安装器会请求管理员权限）。ESP32 的 Arduino Core 体积较大，下载约 2 GB、解包占磁盘约 9 GB。在 Apple Silicon Mac 上编译 Uno、Nano 和 Mega 时，还需要安装 Apple Rosetta。
+
+**现代浏览器：** Chrome、Edge、Firefox 或 Safari。
+
+**按需选配：**
+
+- **切片软件（用于 3D 打印外壳）：** 一键在 OrcaSlicer、Bambu Studio、PrusaSlicer、Cura 或 SuperSlicer 中打开外壳模型，壁厚和公差会根据你在 *My Bench* 中填写的打印机、喷嘴与耗材自动计算。目前尚未做过实物打印验证，打印前请先用卡尺复核器件尺寸。
+- **[REA](https://github.com/morluto/rea)（用于固件逆向分析）：** 可查看分区、寄存器、符号表，搭配 Ghidra 等反编译器还能输出可读代码。通过 `npm i -g rea-agents` 安装。它的工具能读取当前用户有权限读取的任意文件，可在 Settings 中随时关闭。
+- **需要支架、壁挂件或自定义外壳时**，可以试试 [Sculta](https://github.com/wrong-nebula/sculta)。下载体积很小，且 `sculta-mcp` 即使在没有终端的环境里也能运行。如果有终端，智能体还可以通过 uv 调用 [build123d](https://github.com/gumyr/build123d) 或使用 [OpenSCAD](https://openscad.org)。只需要普通贴合盒体时，直接在 3D 视图打开 Enclosure 即可，无需安装额外软件。
+- **手头已有元器件的 3D 模型？** 把二进制或 ASCII 格式的 `.stl` 文件放到项目目录中，并在 `wiring.json` 对应器件下加上 `"model": "part.stl"`（单位毫米，Z 轴朝上）。3D 视图会按真实尺寸显示，Enclosure 也会为它留出空间。可以使用 Adafruit（MIT）、M5Stack（MIT）、Waveshare（Apache-2.0）或社区开源的 STEP/STL 库。使用前请核对文件许可证，打印前务必用卡尺确认关键尺寸。
+- **需要仿真未内置的 I2C 传感器，或估算电池续航？** 在 `wiring.json` 的 `module` 项上添加 `address` 和 `"sim": "sim/my-sensor.js"`，即可在任意虚拟开发板上运行项目本地的 ES 模块（支持多字节命令、CRC/帧格式应答和实时滑块）；还可以补充可选的 `avg_ma`、`sleep_ma`、`duty` 以及顶层 `"battery": {"mah": 2000}` 来计算平均电流和估算续航。（安全提示：自制的一氧化碳传感器不能替代经过认证的一氧化碳报警器。）
+
+运行 `hardwire --check` 可查看本机已就绪的工具以及缺失项的安装方法。
+
+Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 工具、API 密钥或本地模型；选择使用服务商的 CLI 还是 API 密钥完全由你在相应服务条款下自行决定。
+
+## 开发板
+
+### 你的第一块开发板
+
+刚开始不需要买任何硬件：先在 Hardwire 的浏览器页面里试试任意一块虚拟开发板。等你真的想在桌上放一块实体板时，可以参考以下几款（以下为大致参考价，无返佣链接；实际价格因店铺与地区而异）：
+
+- **免接线直接上手（约 28 美元加运费）：** **Waveshare ESP32-S3-Touch-AMOLED-1.8**。板载 1.8 英寸触摸 AMOLED 屏幕、电池接口、扬声器、麦克风和运动传感器；既能在浏览器里仿真（`sim:waveshare-s3-amoled-1-8`），也在实体板上完整走通了 Hardwire 全流程（`probe`、`dump`、`flash`、`monitor`、`restore`）。
+- **高性价比入门（约 5 到 16 美元）：** 乐鑫官方 **ESP32-S3-DevKitC-1** 约 16 美元（如果想玩屏幕或音频，建议选 8 MB Flash + 8 MB PSRAM 版本），第三方 ESP32-S3 或经典 **ESP32-WROOM-32** 开发板约 5 到 10 美元（例如 AITRIP ESP32-WROOM-32，已在 Hardwire 上完成端到端实机验证）。这两类同样支持 Hardwire 页面虚拟屏幕。
+- **自带屏幕与键盘的掌上板（约 21 到 30 美元）：** **搭载 M5StampS3 的 M5Stack Cardputer**（请认准 M5StampS3 老款，部分店铺会标注为停产/EOL，不要买新款 **Cardputer-Adv**：Adv 换用了另一颗 I2C 键盘芯片 `TCA8418`，Hardwire 尚未仿真该芯片）。可在浏览器中运行 240x135 屏幕和 56 键键盘（`sim:m5stack-cardputer`；目前仅在虚拟环境验证，我们暂未在实体 Cardputer 上实测）。
+- **接收卫星信号（约 5 到 6 美元）：** **Seeed Studio XIAO ESP32-C6**。支持 Hardwire 虚拟屏幕（`sim:xiao-esp32-c6`，不仿真无线射频），也是 [ESP32 Space Observatory](https://github.com/Keven-Crick/esp32-space-observatory#what-you-need) 的推荐开发板。卫星直连仅在当地移动运营商提供 Direct to Cell 服务的地区可用，购买前请先[查看你所在国家或地区的覆盖情况](https://github.com/Keven-Crick/esp32-space-observatory#can-i-hear-satellites-where-i-live)。
+
+你还需要一根支持数据传输的 USB 线（不要用纯充电线）。如果买的是普通裸板开发板，建议再配一块面包板、杜邦线和一两个外设，比如 BME280 传感器或小块 SSD1306 OLED 屏幕（这两款在 Hardwire 里也都有虚拟版）。
+
+| 开发板 / 芯片家族 | 实体板支持 | 虚拟板支持 |
+|---|---|---|
+| Arduino Uno、Nano、Mega | 支持 | 浏览器页面内运行，支持屏幕、按键、LED 和传感器 |
+| Raspberry Pi Pico、Pico 2、Pico W、Pico 2 W；XIAO RP2040 与 RP2350、Waveshare RP2040-Zero、Adafruit Feather RP2040 | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器、扬声器和麦克风；无 Wi-Fi 与蓝牙 |
+| ESP32-S3、C3 | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器、扬声器、麦克风和[页面内虚拟 Wi-Fi](#虚拟-wi-fi-与逻辑分析仪及-kicad)；无蓝牙 |
+| ESP32-C6（DevKitC-1、XIAO ESP32-C6、Waveshare C6 LCD 1.47） | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器、原生 USB 串口、MNA 模拟电路和逻辑分析仪；不支持 Wi-Fi、蓝牙、Thread、Zigbee、I2S 与 MCPWM |
+| ESP32 | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器和页面内虚拟 Wi-Fi；无音频与蓝牙 |
+| XIAO CH32X035 | 支持 | 浏览器页面内运行，支持屏幕、按键、LED 和传感器；无 USB，因此串口位于 D6 和 D7 |
+| ESP32-C5、C61、H2、P4 | 支持 | 处理器与串口输出，通过 [QEMU](https://github.com/espressif/qemu/releases) 运行 |
+| STM32F4 Discovery | 支持 | 处理器与串口输出，通过 [Renode](https://renode.io) 运行 |
+| ESP32-S2、S31、C2、H4、ESP8266、Leonardo、Nano Every、SAMD21、Uno R4、STM32F1/F4/G4/L4/H7 与 WB07、micro:bit V2、nRF52840、nRF5340、nRF54L15、Teensy 3 与 4、CH32V | 支持 | 暂不支持 |
+| ATtiny85（Digispark） | 支持编译，需在终端手动烧录 | 暂不支持 |
+
+目前已有超过 80 款开发板拥有独立的配置文件，详细记录了各自引脚定义与常见坑点：涵盖 Nano、XIAO、Feather 和 Nucleo 系列，NodeMCU 与 D1 mini，以及多款带板载屏幕的开发板，如 M5Stack CoreS3、StickS3 和 Cardputer、LilyGO T-Display-S3、Heltec LoRa 32、Cheap Yellow Display，以及四款 Waveshare 屏幕板。
+
+### 带板载屏幕的虚拟开发板
+
+其中九款板载屏幕开发板可直接在浏览器页面中开箱即用，自带屏幕与板载外设连线（无需编写 `wiring.json`）：
+
+| 开发板 | 虚拟设备 ID | 板载屏幕 | 板载可交互部件 |
+|---|---|---|---|
+| **M5Stack Cardputer** | `sim:m5stack-cardputer` | ST7789 240x135（SPI） | **56 键 74HC138 矩阵键盘**（支持鼠标点击、键盘输入或 `simulate` 调用）、WS2812 RGB LED、G0 按键（Cardputer-Adv 的 TCA8418 I2C 键盘为独立硬件） |
+| **M5Stack CoreS3** | `sim:m5stack-cores3` | ILI9342C 320x240（SPI） | FT6336U 触摸屏、AXP2101 / AW9523B 屏幕电源与复位控制 |
+| **M5Stack AtomS3** | `sim:m5stack-atoms3` | GC9107 128x128（SPI） | 屏幕按键（GPIO41） |
+| **LilyGO T-Display-S3** | `sim:lilygo-t-display-s3` | ST7789 320x170（8 位并口） | CST816S 触摸屏、左右按键（GPIO0、GPIO14） |
+| **Heltec WiFi LoRa 32 V3** | `sim:heltec-lora32-v3` | SSD1306 128x64（I2C OLED） | 白色 LED（GPIO35）、PRG 按键（GPIO0） |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.8** | `sim:waveshare-s3-amoled-1-8` | CO5300 368x448（QSPI） | CST820 触摸屏、TCA9554 / AXP2101 屏幕控制、BOOT 按键 |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.43** | `sim:waveshare-s3-amoled-1-43` | CO5300 466x466 圆形（QSPI） | FT3168 触摸屏、BOOT 按键 |
+| **Waveshare ESP32-S3-Touch-AMOLED-2.41** | `sim:waveshare-s3-amoled-2-41` | RM690B0 450x600（QSPI） | FT6336 触摸屏、TCA9554 屏幕供电、BOOT 按键 |
+| **Waveshare ESP32-C6-LCD-1.47** | `sim:waveshare-c6-lcd-1-47` | ST7789 172x320（SPI） | WS2812 RGB LED、BOOT 按键 |
+
+**实体硬件验证情况：** 上表中的“支持”表示 Hardwire 具备操作该开发板的能力。下面列出我们实际通电跑过的硬件：
+
+| 验证级别 | 开发板 | 实测内容 |
+|---|---|---|
+| 使用 Hardwire 实机验证 | Waveshare ESP32-S3-Touch-AMOLED-1.8 与 AITRIP ESP32-WROOM-32 | 完整 Flash 备份读取、烧录、串口监视、复位、崩溃调用栈定位与修复、从虚拟 I2C NACK 诊断到实体板烧录的闭环验证（Waveshare），以及逐字节一致的原厂固件完整恢复。 |
+| 使用独立烧录器实机验证 | Seeed Studio XIAO ESP32-S3 与一块 ESP32-C3 开发板 | 由 Hardwire 编译固件，使用 esptool 烧录，通过 USB 读取每秒一次的心跳输出，并完整恢复原厂固件。 |
+| 独立实机测试 | Hosyond ES3C35P | 板载显示程序回报了屏幕传输和触摸控制器应答。未做肉眼观感或手指触控检查。 |
+| 虚拟环境 | 例如 Uno 和 Pico 示例 | 在模拟器中运行通过。这无法替代对真实 USB 线缆或实体传感器的测试。 |
+
+具体配置与限制请参阅[测试详情](docs/ARCHITECTURE.md#status)，也欢迎在 [Issues](https://github.com/Keven-Crick/hardwire/issues) 告诉我你的开发板跑得怎么样。
+
+**已有编译好的固件？** 直接把文件拖到 *Virtual Screen*（虚拟屏幕）即可运行：支持 `.hex`、`.uf2`、`.bin`，以及 Arduino 或 Pico 项目的 `.elf` 文件。
+
+**想添加其他芯片或开发板？** 只需新增一个 JSON 文件，详见[开发板定义](docs/ARCHITECTURE.md#boards)。
+
+## 虚拟 Wi-Fi 与逻辑分析仪及 KiCad
+
+**无需无线射频的虚拟 Wi-Fi。** 在 ESP32、ESP32-S3 或 ESP32-C3 上，打开虚拟屏幕右下角的 *Virtual Wi-Fi / Web Page*，填入程序里的网络名称和密码并点击 *Apply*。开发板会重启并接入一个仅存在于页面内的虚拟网络，获得 IP 地址、DNS 和时间。点击 *GET :80* 可以直接预览你的固件托管的网页。如果固件自己开启热点，则选择 *SoftAP*。同时也支持 ESP-NOW，内置一个会把收到的数据原样回传的虚拟节点。页面内没有外网连接，测试时随便起个 SSID 和密码即可。
+
+**因果逻辑分析仪。** 点击虚拟开发板上方的 *Logic*，可录制最多 8 个引脚、最长 2 秒的信号，并解码 I2C、SPI、串口或 PWM。支持缩放波形、两点点击测时差，以及导出 `.vcd` 文件交给专业波形查看器分析。只要程序编译时保留了 `.elf` 文件，在 AVR、ESP32/C3/S3/C6 和 Pico/Pico 2 上的总线事件与 NACK（以及 CH32X035 上由 CPU 驱动的 GPIO 跳变，该芯片暂未实现硬件 I2C/SPI/UART 通道重建）都能直接反查到触发它的固件函数名和源码行号（从 I2C NACK 跳转到对应源码行这一灵感来自 [@ullnorse](https://x.com/ullnorse) 的 [jumperwire.dev](https://jumperwire.dev)，在此致谢）。你的智能体同样可以调用逻辑分析仪，例如排查传感器是否应答以及是哪一行代码发起了写入。
+
+**KiCad 导出。** 在组装指南（Build Guide）中点击 *Export KiCad*，可以把你的连线方案保存为 KiCad 8 或 9 原理图，或导出网表。这是设计自制 PCB 的起点，而非可直接投板的成品，动手前请先阅读 [docs/KICAD.md](docs/KICAD.md) 中的核对要点。
+
+## 本地优先与安全
+
+- **仅限本机访问。** Hardwire 只监听 `127.0.0.1`，其他电脑和其他网页均无法访问。你的 API 密钥保存在仅本人可读的文件中，各 CLI 的登录凭证继续留在它们各自的程序里。
+- **不可逆操作必先询问。** Hardwire 自带的整片擦除（erase）和熔丝烧写（fuses）每次都会先向你确认。不过具备终端权限的智能体仍可能在其自身权限模式下直接调用烧录工具，且常规编译、烧录和复位不会弹窗确认，因此请拔掉你不想误刷的重要开发板。
+- **智能体沿用各自的权限机制。** 智能体会在你指定的项目目录中启动，但该目录并非沙箱隔离墙：哪些操作可以免确认执行，取决于该智能体自身的权限模式（页面上会标明）。例如 Grok Build 每一步都会询问，直到你点击 *always allow*。编译过程会以你的用户权限运行项目构建脚本。
+- **发进对话的内容会提交给所选智能体的服务商**（包括收据与照片），部分免费档位可能会用于模型训练。使用本机模型时所有数据均不离开你的电脑；直接拖进硬件浏览器的文件同样只在本地解析。
+- **外部联网由你掌控。** 器件配图与数据手册查询只向少量元器件商城和维基百科发送器件名称；Hardwire 每天会向 GitHub 查询一次最新版本号。这两项都可以在 Settings 中关闭，且在你主动点击更新按钮前不会安装任何内容。
+- **麦克风**仅在你手动打开虚拟麦克风开关时才处于开启状态。
+
+更多安全机制详见[安全防护说明](docs/ARCHITECTURE.md#protections)。
+
+## 致谢
+
+- **第三方代码：** 详见 [THIRD_PARTY.md](hardwire/static/THIRD_PARTY.md)，包括 Uri Shaked 的 avr8js、Uri Shaked 与 c1570 的 rp2350js，以及 three.js。
+- **硬件浏览器演示图中的缩略照片：** 开发板合集摄自 [Kleinesfilmröllchen](https://commons.wikimedia.org/wiki/File:Microcontroller_collection.jpg)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），USB-C 线缆摄自 [Fructibus](https://commons.wikimedia.org/wiki/File:USB-C_cable_2017_A.jpg)（[CC0](https://creativecommons.org/publicdomain/zero/1.0/)）。
+- **发布宣传片与配图说明：** [docs/FILM.md](docs/FILM.md)。
+
+## 许可证
+
+采用 [MIT](LICENSE) 许可证，Copyright (c) 2026 [Keven Crick](https://kevencrick.com)。
+
+Hardwire 是我的个人项目，并非我雇主或文中提及任何其他公司的产品。所有商标与名称均归其各自所有者所有。
