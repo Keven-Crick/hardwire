@@ -159,6 +159,15 @@ class Checks(unittest.TestCase):
                              ([PICO, R, {**R, "id": "r1"}, {**R2, "value": "3.3k"}], ["mcu:VBUS r:1", "r:2 r1:1", "r1:2 mcu:GP4", "mcu:GP4 r2:1", "r2:2 mcu:GND"])):     # 3.1 V from a divider of three
             self.assertEqual([p for p in look(parts, wires) if "room for" not in p["message"]], [])
         self.assertEqual(look([PORTS, OLED, BUTTON], ["mcu:VDD oled:VCC", "mcu:GND oled:GND", "mcu:P0.26 oled:SDA", "mcu:P0.27 oled:SCL", "mcu:P0.13 b:1", "mcu:GND b:2"]), [])     # P0.13 isn't the 13th pin called P0
+        for board_type in ("waveshare-s3-amoled-1-43", "waveshare-s3-amoled-2-41"):
+            bat = {"id": "bat", "type": "supply", "volts": 3.7}
+            load5 = {"id": "load", "type": "module", "name": "5V load", "takes": [4.75, 5.25], "ma": 50, "pins": ["VCC power", "GND ground"]}
+            p_bat, probs = wiring.complete(plan([{"id": "mcu", "type": board_type}, bat, load5], ["bat:+ mcu:VBAT", "bat:- mcu:GND", "mcu:5V load:VCC", "mcu:GND load:GND"]))
+            self.assertEqual(probs, [])
+            c_bat = wiring.Circuit(p_bat)
+            self.assertEqual(c_bat.parts["mcu"].roles["5V"], "power")
+            self.assertIsNone(c_bat.powered(("load", "VCC")))
+            self.assertTrue(any("VCC of load isn't connected to a supply" in x["message"] for x in wiring.check(p_bat)))
         begun = look([BREAD, {**R, "on": "bb:5t.a"}, {**LED, "on": "bb:20t.a"}], [])                      # parts first, wires later
         self.assertEqual([(p["field"], p["level"]) for p in begun], [("parts.1", "warning"), ("parts.2", "warning")])
 
