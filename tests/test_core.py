@@ -1349,7 +1349,7 @@ __main__.update(sys.argv[1])"""
                 ("cut.hex", good[:-20], "sim:uno", "wrong_image", "cut off|damaged"), ("bad.hex", good.replace(b"0C94", b"0C95", 1), "sim:uno", "wrong_image", "Line 1 of the .hex file is damaged"),
                 ("mega.hex", b":020000040001F9\n:0400000001020304F2\n:00000001FF\n", "sim:uno", "wrong_image", "more flash"), ("pico.uf2", uf2, "sim:uno", "wrong_image", "takes .hex files"),
                 ("rp2350.uf2", uf2.replace(struct.pack("<I", 0xE48BFF56), struct.pack("<I", 0xE48BFF59)), "sim:pico", "wrong_image", "another chip"), ("cut.uf2", uf2[:-1], "sim:pico", "wrong_image", "cut off"),
-                ("c3.bin", esp(5), "sim:esp32-s3", "wrong_image", "another chip than the esp32-s3"), ("text.bin", b"hello" * 999, "sim:esp32-s3", "wrong_image", "not an image"),
+                ("c3.bin", esp(5), "sim:esp32-s3", "wrong_image", "another chip than the esp32-s3"), ("c3_on_c6.bin", esp(5), "sim:esp32-c6", "wrong_image", "another chip than the esp32-c6"), ("text.bin", b"hello" * 999, "sim:esp32-s3", "wrong_image", "not an image"),
                 ("short.bin", b"\xe9", "sim:esp32-s3", "wrong_image", "not an image"), ("large.bin", b"\xe9\x01\x02\x50" + esp(qemu["image"]["esp_chip_id"])[4:], there, "wrong_image", "with 32 MB"), ("photo.png", b"x", "sim:uno", "wrong_image", "not a .bin"),
                 ("cut.elf", uno[:-1], "sim:uno", "wrong_image", "cut off"), ("pc.elf", uno[:4] + b"\2" + uno[5:], "sim:uno", "wrong_image", "64-bit"), ("uno.elf", uno, "sim:pico", "wrong_image", "for an AVR processor"),
                 ("mega.elf", uno + mega, "sim:uno", "wrong_image", "for the atmega2560"), ("pico2.elf", linked("pico2-bench.uf2", ARM), "sim:pico", "wrong_image", "for the rp2350"), ("sum.elf", pico[:300] + b"\1" + pico[301:], "sim:pico", "wrong_image", "checksum"),
@@ -1374,7 +1374,7 @@ __main__.update(sys.argv[1])"""
     def test_an_elf_file(self):
         """The .elf file of a program becomes the very image that ships, for each kind of processor, and stays with it to explain a crash. Nothing goes where a boot loader is."""
         plain, id = lambda data: adapters.hex_ranges(data) if data[:1] == b":" else data, self.chat("sim:uno")
-        for board, name, machine in (("pico", "pico-bench.uf2", ARM), ("pico2", "pico2-bench.uf2", ARM), ("esp32-c3", "esp32-c3-face.bin", RISCV), ("esp32-s3", "esp32-s3-face.bin", XTENSA), ("uno", "uno-bench.hex", AVR)):
+        for board, name, machine in (("pico", "pico-bench.uf2", ARM), ("pico2", "pico2-bench.uf2", ARM), ("esp32-c3", "esp32-c3-face.bin", RISCV), ("esp32-c6", "esp32-c6-face.bin", RISCV), ("esp32-s3", "esp32-s3-face.bin", XTENSA), ("uno", "uno-bench.hex", AVR)):
             with self.subTest(board=board):
                 file, ships = linked(name, machine), (FIRMWARE / name).read_bytes()
                 artifact = json.loads(self.page.ask("POST", "/api/artifacts?name=demo.elf&board=" + board, file)[2])

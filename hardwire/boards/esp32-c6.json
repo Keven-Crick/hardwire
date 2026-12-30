@@ -11,15 +11,30 @@
   },
   "flash": [{"with": "esptool", "chip": "esp32c6", "address": "0x0"}],
   "debug": {"openocd": ["board/esp32c6-builtin.cfg"]},
-  "sim": {"runner": "qemu", "machine": "esp32c6"},
+  "sim": {
+    "runner": "browser",
+    "parts": {
+      "oled": "SSD1306 128x64, I2C 0x3C: SDA GPIO23, SCL GPIO22",
+      "lcd": "LCD 16x2 with an I2C backpack at 0x27: SDA GPIO23, SCL GPIO22",
+      "tft": "ST7789 240x240, SPI: SCK GPIO21, MOSI GPIO19, CS GPIO18, DC GPIO7, RST tied high",
+      "clock": "TM1637 with 4 digits: CLK GPIO11, DIO GPIO15",
+      "ring": "16 WS2812 LEDs: data GPIO10",
+      "led": "LED at GPIO4",
+      "A": "button from GPIO2 to ground, needs a pull-up",
+      "B": "button from GPIO3 to ground, needs a pull-up",
+      "knob": "GPIO0, 0 V to 3.3 V; set takes 0 to 100 percent",
+      "temp": "TMP36 at GPIO1, 0.5 V plus 10 mV per °C; set takes °C",
+      "light": "the RGB LED on the board, a WS2812 at GPIO8",
+      "boot": "the BOOT button, from GPIO9 to ground"
+    }
+  },
   "pins": {"I2C SDA": "23", "I2C SCL": "22", "SPI MOSI": "19", "SPI MISO": "20", "SPI SCK": "21", "SPI CS": "18", "serial TX": "16", "serial RX": "17", "USB": "12, 13", "boot button": "9"},
   "facts": ["Wi-Fi 6 at 2.4 GHz, Bluetooth LE 5, Thread and Zigbee, USB of its own with a serial port and JTAG.", "3.3 V logic. No pin takes 5 V."],
   "traps": [
     "In Arduino code, Wire takes at most 128 bytes per transmission and drops the rest without an error. Send a screen in smaller pieces.",
     "GPIO24 to 30 belong to the flash.",
     "GPIO4, 5, 8, 9 and 15 are read when the chip starts. GPIO9 low at that moment means boot loader.",
-    "In an Arduino sketch for the general ESP32-C6, Serial prints to GPIO16 and 17. To print over the chip's own USB port, use HWCDCSerial instead of Serial.",
-    "On the virtual C6 nothing arrives that you send over serial, and tone() crashes. After ESP.restart() the program crashes there before setup() and stays dead, until you use reset."
+    "In an Arduino sketch for the general ESP32-C6, Serial prints to GPIO16 and 17. To print over the chip's own USB port, use HWCDCSerial instead of Serial."
   ],
   "sources": ["https://documentation.espressif.com/esp32-c6_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32"],
   "boards": [
@@ -32,7 +47,20 @@
     {
       "id": "xiao-esp32-c6", "name": "Seeed XIAO ESP32-C6", "aliases": ["xiao c6"], "usb": [{"id": "303a:1001", "is": "app"}, {"id": "2886:0048", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:XIAO_ESP32C6", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "seeed_xiao_esp32c6"}},
-      "sim": {"runner": "qemu", "machine": "esp32c6", "build": {"arduino": {"fqbn": "esp32:esp32:XIAO_ESP32C6:CDCOnBoot=default", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "tft": "ST7789 240x240, SPI: SCK D8, MOSI D10, CS D3, DC D6, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA D4, SCL D5",
+          "lcd": "LCD 16x2 with an I2C backpack at 0x27: SDA D4, SCL D5",
+          "ring": "16 WS2812 LEDs: data D7",
+          "A": "button from D2 to ground, needs a pull-up",
+          "B": "button from D0 to ground, needs a pull-up",
+          "knob": "D1, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "light": "the yellow LED on the board at GPIO15, on when low",
+          "boot": "the BOOT button, from GPIO9 to ground"
+        }
+      },
       "pins": {"LED": "15", "I2C SDA": "22", "I2C SCL": "23", "SPI MOSI": "18", "SPI MISO": "20", "SPI SCK": "19", "SPI CS": "21", "antenna power": "3", "antenna choice": "14"},
       "facts": ["In an Arduino sketch for this board, Serial is the USB port."],
       "traps": [
@@ -45,7 +73,7 @@
     {
       "id": "waveshare-c6-lcd-1-47", "name": "Waveshare ESP32-C6-LCD-1.47", "aliases": ["esp32-c6-lcd-1.47", "esp32-c6-lcd-1.47-m", "c6 lcd 1.47"], "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32c6:CDCOnBoot=cdc", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
-      "sim": null,
+      "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 172x320 ST7789", "light": "the RGB LED on the board, a WS2812 at GPIO8", "boot": "the BOOT button, from GPIO9 to ground"}},
       "screen": {"driver": "ST7789", "w": 172, "h": 320, "bus": "spi"},
       "pins": {
         "SPI MOSI": "6", "SPI SCK": "7", "SPI MISO": "5", "SPI CS": "4 (SD card)", "screen CS": "14", "screen DC": "15", "screen reset": "21", "backlight": "22", "RGB LED": "8",
@@ -56,7 +84,8 @@
         "Say which pins you mean: SPI.begin(7, 5, 6) and, for I2C, Wire.begin(0, 1). The default pins of the ESP32-C6 are taken here: GPIO22, the usual SCL, is the backlight, and GPIO21, the usual SCK, resets the screen.",
         "The screen shows columns 34 to 205 of its driver, and its colours have to be inverted. In Arduino_GFX: Arduino_ST7789(bus, 21, 0, true, 172, 320, 34, 0, 34, 0).",
         "Keep the backlight at half or less, for example with analogWrite(22, 128). Waveshare warns that the screen overheats at full brightness.",
-        "The screen and the SD card share GPIO6 and 7. Keep GPIO14 and GPIO4 high, except the one you are talking to."
+        "The screen and the SD card share GPIO6 and 7. Keep GPIO14 and GPIO4 high, except the one you are talking to.",
+        "The virtual one has the ST7789 screen, the RGB LED and the BOOT button. The SD slot and radios are missing."
       ],
       "sources": ["https://docs.waveshare.com/ESP32-C6-LCD-1.47", "https://files.waveshare.com/wiki/ESP32-C6-LCD-1.47/ESP32-C6-LCD-1.47_schemetics.pdf", "https://files.waveshare.com/wiki/ESP32-C6-LCD-1.47/ESP32-C6-LCD-1.47-Demo.zip"]
     }

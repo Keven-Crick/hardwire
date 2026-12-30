@@ -181,17 +181,18 @@ API key is your choice under that provider's terms.
 | Arduino Uno, Nano, Mega | yes | in the page, with screens, buttons, LEDs and sensors |
 | Raspberry Pi Pico, Pico 2, Pico W, Pico 2 W; XIAO RP2040 and RP2350, Waveshare RP2040-Zero, Adafruit Feather RP2040 | yes | in the page, with screens, buttons, LEDs, sensors, loudspeaker and microphone; no Wi-Fi and no Bluetooth |
 | ESP32-S3, C3 | yes | in the page, with screens, buttons, LEDs, sensors, loudspeaker, microphone and [Wi-Fi inside the page](#wi-fi-a-logic-analyzer-and-kicad); no Bluetooth |
+| ESP32-C6 (DevKitC-1, XIAO ESP32-C6, Waveshare C6 LCD 1.47) | yes | in the page, with screens, buttons, LEDs, sensors, native USB serial, MNA analog circuits and logic analyzer; no Wi-Fi, Bluetooth, Thread, Zigbee, I2S or MCPWM |
 | ESP32 | yes | in the page, with screens, buttons, LEDs, sensors and Wi-Fi inside the page; no sound and no Bluetooth |
 | XIAO CH32X035 | yes | in the page, with screens, buttons, LEDs and sensors; no USB, so its serial port is the one on D6 and D7 |
-| ESP32-C5, C6, C61, H2, P4 | yes | processor and serial output, with [QEMU](https://github.com/espressif/qemu/releases) |
+| ESP32-C5, C61, H2, P4 | yes | processor and serial output, with [QEMU](https://github.com/espressif/qemu/releases) |
 | STM32F4 Discovery | yes | processor and serial output, with [Renode](https://renode.io) |
 | ESP32-S2, S31, C2, H4, ESP8266, Leonardo, Nano Every, SAMD21, Uno R4, STM32F1, F4, G4, L4, H7 and WB07, micro:bit V2, nRF52840, nRF5340, nRF54L15, Teensy 3 and 4, CH32V | yes | no |
 | ATtiny85 (Digispark) | to build for; it is flashed from a terminal | no |
 
 More than 80 boards have entries of their own, with their pins and their traps: the Nano, XIAO, Feather and Nucleo families, NodeMCU and D1 mini, and
 boards with a built-in screen such as M5Stack CoreS3, StickS3 and Cardputer, LilyGO T-Display-S3, Heltec LoRa 32, the Cheap Yellow Display and four from
-Waveshare. Six of them have a virtual one that shows its own screen: CoreS3, AtomS3, Cardputer (without its keyboard), T-Display-S3, Heltec, and
-Waveshare's S3 with the 1.8 inch AMOLED.
+Waveshare. Seven of them have a virtual one that shows its own screen: CoreS3, AtomS3, Cardputer (without its keyboard), T-Display-S3, Heltec,
+Waveshare's S3 with the 1.8 inch AMOLED, and Waveshare's ESP32-C6-LCD-1.47.
 
 **Real hardware:** “yes” above means Hardwire has a way to work with the board. Here's what has actually run:
 
@@ -217,7 +218,7 @@ program serves. For a network that your program opens itself, choose *SoftAP*. E
 make up a name and a password for the test.
 
 **A logic analyzer.** *Logic*, above a virtual board, records up to eight pins for up to two seconds, and reads I2C, SPI, serial or PWM from them. Zoom in, measure the time between two
-clicks, and save it all as a `.vcd` file for a waveform viewer. When the program was built with its `.elf` file, bus events and NACKs on AVR, ESP32/C3/S3 and Pico/Pico 2 (and CPU-driven GPIO transitions on CH32X035, which has no reconstructed hardware I2C/SPI/UART lanes yet) also point to the firmware function and source line that triggered them (the idea of jumping from an I2C NACK to the source line came from [jumperwire.dev](https://jumperwire.dev) by [@ullnorse](https://x.com/ullnorse), thanks!). Your agent can use it, too, for example to find out whether a sensor answers and which line wrote to it.
+clicks, and save it all as a `.vcd` file for a waveform viewer. When the program was built with its `.elf` file, bus events and NACKs on AVR, ESP32/C3/S3/C6 and Pico/Pico 2 (and CPU-driven GPIO transitions on CH32X035, which has no reconstructed hardware I2C/SPI/UART lanes yet) also point to the firmware function and source line that triggered them (the idea of jumping from an I2C NACK to the source line came from [jumperwire.dev](https://jumperwire.dev) by [@ullnorse](https://x.com/ullnorse), thanks!). Your agent can use it, too, for example to find out whether a sensor answers and which line wrote to it.
 
 **KiCad.** *Export KiCad* in the Build Guide saves your wiring as a schematic for KiCad 8 or 9, or as a netlist. It is a start for a circuit board of your own, not a finished one:
 [docs/KICAD.md](docs/KICAD.md) says what to check first.

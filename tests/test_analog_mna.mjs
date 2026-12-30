@@ -421,7 +421,7 @@ const registers = file(BENCHES.uno.engine.registers);
 
 // The same chips with digitalWrite(): such a pin only gets a new level, and its circuit has to hear of that. And with analogRead() of a capacitor that fills, which gives the voltage of that
 // moment, not the one when somebody last looked. out: a pin that no face uses. adc: an analog input of unit 1 without a pull-up, and its channel
-for (const [id, out, [adc, channel]] of [['esp32-c3-devkitm-1', 8, [2, 2]], ['esp32-s3-devkitc-1', 38, [1, 0]], ['esp32-devkitc', 26, [35, 7]]]) {
+for (const [id, out, [adc, channel]] of [['esp32-c3-devkitm-1', 8, [2, 2]], ['esp32-c6-devkitc-1', 4, [1, 1]], ['esp32-s3-devkitc-1', 38, [1, 0]], ['esp32-devkitc', 26, [35, 7]]]) {
   const { engine, demos: [face] } = BENCHES[id];
   const parts = [{ id: 'mcu', type: id }, { id: 'r', type: 'resistor', value: '220' }, { id: 'led', type: 'led', color: 'red' }, { id: 'f', type: 'resistor', value: '10k' }, { id: 'c', type: 'capacitor', value: '10uF' }];
   const plan = { schema, parts, wires: wires(`mcu:GPIO${out} r:1`, 'r:2 led:A', 'led:C mcu:GND', `mcu:GPIO${out} f:1`, 'f:2 c:+', 'c:- mcu:GND', `c:+ mcu:GPIO${adc}`) };

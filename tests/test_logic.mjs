@@ -121,19 +121,55 @@ assert.equal(commands.events[0].hz,62500000);
 assert.match(commands.events[0].pc, /^0x1000[0-9a-f]{4}$/);
 sample('pico-tft',commands);
 // All that a chip prints from its first microsecond on, with the baud rate that its boot ROM works out for itself from the crystal.
-for (const id of ['esp32','esp32-c3','esp32-s3']) {
+for (const id of ['esp32','esp32-c3','esp32-c6','esp32-s3']) {
   const chip = rig(id), boot = chip.take(400,'uart'), text = Buffer.from(summary(boot.trace,{decode:'uart'},4096).events.map(e=>e.byte)).toString();
   assert.equal(boot.errors,0);
   assert.equal(text,Buffer.from(chip.board.serialOut).toString());
   assert.match(text,/POWERON[^]*moods: calm/);
   console.log('ok',id,'boot messages,',text.length,'bytes at',Math.round(boot.trace.baud),'baud');
 }
-for (const [id, pair] of [['esp32',[95,111]],['esp32-c3',[0,66]],['esp32-s3',[151,127]]]) {
+for (const [id, pair] of [['esp32',[95,111]],['esp32-c3',[0,66]],['esp32-c6',[127,143]],['esp32-s3',[151,127]]]) {
   const frame = rig(id).take(400,'spi');
   assert.ok(frame.total > 3000 && frame.wrapped);
   assert.deepEqual(frame.events.slice(0,16).map(e=>e.mosi),Array(8).fill(pair).flat());
   assert.ok(frame.events.every(e=>e.hz === 40000000 && /^0x[0-9a-f]{8}$/.test(e.pc)));
   sample(id+'-tft',frame);
+}
+{
+  // ESP32-C6 hardware I2C0 ACK (0x3C) + absent 0x55 NACK with causal PC capture.
+  const c6 = rig('esp32-c6');
+  c6.run(300);
+  const {board} = c6, {cpu, unit:{I2C0:i2c, GPIO:gpio, PCR:pcr}, map:{pins:{signals}}} = board;
+  const write = (unit, register, value, n = 0) => cpu.poke(unit.block.base + unit.block.at(register, n) * 4, value);
+  board.hardI2c({SDA:'GPIO23',SCL:'GPIO22'},{address:0x3c,start(){},write(){},read(){return 0;},stop(){}});
+  for (const [pin, sig] of [[23,'I2C0_SDA'],[22,'I2C0_SCL']]) {
+    write(gpio.mux,'GPIO#',0x1300,pin);
+    write(gpio,'FUNC#_OUT_SEL_CFG',signals[sig],pin);
+  }
+  write(pcr,'I2C_SCLK_CONF',1<<22); // 40 MHz XTAL
+  write(i2c,'SCL_LOW_PERIOD',199);
+  write(i2c,'SCL_HIGH_PERIOD',200);
+  const capture = new Logic(board,[],{channels:['GPIO23','GPIO22'],decode:'i2c',window_ms:10});
+  const xfer = (addr) => {
+    write(i2c,'FIFO_CONF',(1<<12)|(1<<13));
+    write(i2c,'FIFO_CONF',0);
+    write(i2c,'DATA',addr<<1);
+    write(i2c,'COMD#',6<<11,0); // START
+    write(i2c,'COMD#',(1<<11)|0x100|1,1); // WRITE 1 byte, check ACK
+    write(i2c,'COMD#',2<<11,2); // STOP
+    write(i2c,'CTR',(1<<4)|(1<<5)); // MS_MODE | TRANS_START
+    cpu.time = i2c.done.at;
+    cpu.ring(i2c.done);
+  };
+  xfer(0x3c);
+  xfer(0x55);
+  const trace = capture.finish(), report = summary(trace,{decode:'i2c'});
+  assert.equal(report.errors,1);
+  assert.equal(report.events.find(e=>e.type==='ADDRESS' && e.address===0x3c)?.ack,'ACK');
+  assert.equal(report.first_error.address,0x55);
+  assert.equal(report.first_error.ack,'NACK');
+  assert.match(report.first_error.pc,/^0x4080[0-9a-f]{4}$/);
+  sample('esp32-c6-i2c-nack',{trace,...report});
 }
 
 reject('hardware NACK without SSD1306', () => {
@@ -282,5 +318,14 @@ reject('synthetic ring without pc emits no fake pc', () => {
   assert.equal(res.signals.D1.pc, undefined);
   assert.ok(res.events.every(e => e.pc === undefined));
 });
-assert.ok(negatives>=71);
+reject('ESP32-C6 refuses wrong-chip and corrupt boot images', () => {
+  const bench = BENCHES['esp32-c6'];
+  const c3 = file(BENCHES['esp32-c3'].demos[0].url);
+  const files = Object.fromEntries(Object.entries(bench.engine).map(([name, url]) => [name, name === 'registers' ? JSON.parse(file(url)) : file(url)]));
+  assert.throws(() => new Esp32(bench, readImage('esp32-c3-face.bin', c3, bench), files), /another chip/);
+  const broken = Uint8Array.from(file(bench.demos[0].url));
+  broken[0] = 0x00;
+  assert.throws(() => new Esp32(bench, readImage('broken-c6.bin', broken, bench), files), /no boot loader/);
+});
+assert.ok(negatives>=72);
 console.log('PASS', negatives, 'negative controls');

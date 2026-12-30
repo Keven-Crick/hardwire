@@ -8,7 +8,7 @@ const HIGH = 2 ** 32;
 const RESETS = 2; // the bit that resets a unit, in its register in PCR
 const UNITS = {
   UART0: 'UART0', UART1: 'UART1', I2C0: 'I2C0', I2C: 'I2C0', I2C1: 'I2C1', RMT: 'RMT', LEDC: 'LEDC', TIMERGROUP0: 'TIMG0', TIMERGROUP1: 'TIMG1', SYSTIMER: 'SYSTIMER', SARADC: 'APB_SARADC', USB_DEVICE: 'USB_DEVICE', GDMA: 'DMA', SPI2: 'SPI2',
-  SHA: 'SHA', I2S: 'I2S0', TWAI0: 'TWAI0', TWAI1: 'TWAI1', PCNT: 'PCNT', PWM: 'MCPWM0',
+  SHA: 'SHA', AES: 'AES', I2S: 'I2S0', TWAI0: 'TWAI0', TWAI1: 'TWAI1', PCNT: 'PCNT', PWM: 'MCPWM0',
 };
 
 // All clocks and resets.
@@ -24,6 +24,17 @@ export class Pcr extends Unit {
       return [register, { sources, select, whole, a, b }];
     }));
     for (const register of ['SYSCLK_CONF', 'CPU_FREQ_CONF']) this.on(register, { write: (value) => ((regs[this.at(register)] = value), this.setClock()) });
+    for (const [register, unit] of [['TIMERGROUP0_TIMER_CLK_CONF', 'TIMG0'], ['TIMERGROUP1_TIMER_CLK_CONF', 'TIMG1']]) {
+      if (!this.has(register)) continue;
+      const at = this.at(register);
+      this.on(register, {
+        write: (value) => {
+          chip.unit[unit]?.beforeClock?.();
+          regs[at] = value;
+          chip.unit[unit]?.afterClock?.();
+        },
+      });
+    }
     if (this.has('BUS_CLK_UPDATE')) this.on('BUS_CLK_UPDATE', { write: () => {} }); // some chips take over new clocks on this order. Here they always do at once
     for (const [start, unit] of Object.entries(UNITS)) {
       if (!this.has(`${start}_CONF`)) continue;
@@ -51,7 +62,8 @@ export class Pcr extends Unit {
     const source = this.field('SOC_CLK_SEL').value;
     const kind = !this.has('CPU_HS_DIV_NUM') ? '' : source === 1 ? 'HS_' : 'LS_'; // some chips have two dividers, for the fast source and for the slow ones
     const by = (field) => (this.has(field) ? this.field(field).value + 1 : 1);
-    const hz = chip.map.clocks.cpu[source] / (by(`SYSCLK_CONF.${kind}DIV_NUM`) * by(`CPU_FREQ_CONF.CPU_${kind}DIV_NUM`));
+    const force120 = source === 1 && this.has('CPU_HS_120M_FORCE') && this.field('CPU_HS_120M_FORCE').value && !this.field('CPU_HS_DIV_NUM').value;
+    const hz = force120 ? 120e6 : chip.map.clocks.cpu[source] / (by(`SYSCLK_CONF.${kind}DIV_NUM`) * by(`CPU_FREQ_CONF.CPU_${kind}DIV_NUM`));
     if (hz !== cpu.hz) cpu.hz = hz;
   }
 
@@ -75,12 +87,12 @@ export class IntPri extends Unit {
 }
 
 const HELD = 0x86; // a program holds the processor with this number, so that it doesn't happen by mistake
-const [BY_PIN, BY_TIMER] = [4, 0x10]; // what may end a sleep, and has
-const WOKEN = 1 << 31; // interrupt
+const [BY_EXT1, BY_PIN, BY_TIMER, BY_SERIAL] = [2, 4, 0x10, 0x40]; // what may end a sleep, and has
+const [REJECTED, WOKEN] = [1 << 30, 1 << 31]; // interrupts
 
 // Sleep, and around it the small units that stay on: why the chip started, restarts by the program, a clock and an alarm.
 export class Pmu extends Unit {
-  asleep = null; // { since, isDeep } while the chip sleeps
+  asleep = null; // { since, isDeep, cutsPins } while the chip sleeps
 
   constructor(chip, name) {
     super(chip, name);
@@ -101,6 +113,25 @@ export class Pmu extends Unit {
         chip.settleCores();
       },
     });
+    if (aon.has('GPIO_HOLD0')) {
+      const at = aon.at('GPIO_HOLD0');
+      aon.on('GPIO_HOLD0', {
+        write: (value) => {
+          regs[at] = value;
+          for (let n = 0; n < Math.min(32, chip.unit.GPIO.count); n++) chip.unit.GPIO.keep(n, ((value >>> n) & 1) === 1);
+        },
+      });
+    }
+    if (aon.has('EXT_WAKEUP_CNTL')) {
+      this.ext = aon.fields('EXT_WAKEUP_CNTL', { status: 'EXT_WAKEUP_STATUS', clear: 'EXT_WAKEUP_STATUS_CLR', sel: 'EXT_WAKEUP_SEL', lv: 'EXT_WAKEUP_LV' });
+      const at = aon.at('EXT_WAKEUP_CNTL');
+      aon.on('EXT_WAKEUP_CNTL', {
+        write: (value) => {
+          const kept = this.ext.clear.of(value) ? 0 : this.ext.status.value;
+          regs[at] = (value & ~(this.ext.clear.bits | this.ext.status.bits)) | kept;
+        },
+      });
+    }
 
     const update = timer.field('MAIN_TIMER_UPDATE');
     timer.on('UPDATE', {
@@ -118,7 +149,17 @@ export class Pmu extends Unit {
 
     const sleep = this.field('SLEEP_REQ');
     this.on('SLP_WAKEUP_CNTL0', { write: (value) => sleep.of(value) && this.sleep() });
-    [this.mayWake, this.hasWoken] = [this.at('SLP_WAKEUP_CNTL2'), this.at('SLP_WAKEUP_STATUS0')];
+    [this.mayWake, this.hasWoken, this.rejectCause] = [this.at('SLP_WAKEUP_CNTL2'), this.at('SLP_WAKEUP_STATUS0'), this.at('SLP_WAKEUP_STATUS1')];
+    [this.rejectEn, this.rejectMask] = [this.maybe('SLP_REJECT_EN'), this.maybe('SLEEP_REJECT_ENA')];
+    if (this.has('SLP_REJECT_CAUSE_CLR')) {
+      const clearReject = this.field('SLP_REJECT_CAUSE_CLR');
+      this.on('SLP_WAKEUP_CNTL4', {
+        write: (value) => {
+          regs[clearReject.at] = value & ~clearReject.bits;
+          if (clearReject.of(value)) regs[this.rejectCause] = 0;
+        },
+      });
+    }
   }
 
   holds() {
@@ -131,13 +172,44 @@ export class Pmu extends Unit {
     cpu.set(this.morning, isOn.value ? Math.max(cpu.now, (ticks * 1e9) / chip.clocks.slow[0]) : Infinity);
   }
 
+  // Which pins have the level just now that may wake the chip, as bits of SLP_WAKEUP_CNTL2.
+  pinsThatWake(isDeep) {
+    const { GPIO: gpio } = this.chip.unit;
+    const wanted = this.cpu.regs[this.mayWake];
+    let causes = 0;
+    if (wanted & BY_EXT1 && this.ext) {
+      const [sel, lv] = [this.ext.sel.value, this.ext.lv.value];
+      let pins = 0;
+      for (let n = 0; n < 8; n++) if ((sel >> n) & 1 && gpio.lines[n] === ((lv >> n) & 1)) pins |= 1 << n;
+      if (pins) {
+        this.ext.status.value = pins;
+        causes |= BY_EXT1;
+      }
+    }
+    if (wanted & BY_PIN && !isDeep && gpio.wakesChip()) causes |= BY_PIN;
+    return causes;
+  }
+
   // A light sleep goes on where it was, a deep one ends with a restart.
   sleep() {
     const { cpu, chip } = this;
-    this.asleep = { since: cpu.now, isDeep: !!this.field('HP_SLEEP_PD_TOP_PD_EN').value };
+    const isDeep = !!this.field('HP_SLEEP_PD_TOP_PD_EN').value;
+    const now = this.pinsThatWake(isDeep);
+    if (this.rejectEn.value && (now & this.rejectMask.value)) {
+      cpu.regs[this.rejectCause] = now;
+      return this.flags.raise(REJECTED);
+    }
+    this.asleep = { since: cpu.now, isDeep, cutsPins: isDeep };
     chip.pause();
+    if (isDeep) chip.unit.GPIO.settleAll();
     cpu.cut(cpu.now);
-    if (cpu.regs[this.mayWake] & BY_PIN) chip.unit.GPIO.watchOver();
+    if (now) this.wake(now);
+  }
+
+  // Text comes over a serial port of a chip that sleeps.
+  hears(port) {
+    const cause = port < 2 ? BY_SERIAL << port : 0;
+    if (!this.asleep.isDeep && this.cpu.regs[this.mayWake] & cause) this.wake(cause);
   }
 
   wake(cause) {
@@ -145,7 +217,11 @@ export class Pmu extends Unit {
     if (!asleep || !(cpu.regs[this.mayWake] & cause)) return;
     this.asleep = null;
     cpu.regs[this.hasWoken] = cause;
-    if (asleep.isDeep) return chip.restart(5);
+    if (asleep.isDeep) {
+      cpu.set(this.morning, Infinity);
+      chip.unit.LP_WDT?.resume?.();
+      return chip.restart(5);
+    }
     chip.resume(cpu.now - asleep.since);
     this.flags.raise(WOKEN);
   }
@@ -153,6 +229,7 @@ export class Pmu extends Unit {
   reset() {
     super.reset();
     this.asleep = null;
+    this.chip.unit.GPIO.letGo();
     this.arm();
   }
 }

@@ -46,10 +46,11 @@ EOF
 done
 
 # The boot ROM of an ESP32 takes an image that begins with a list of what goes where.
-for name in esp32-c3-face xiao-esp32-c3-face esp32-s3-face xiao-esp32-s3-face esp32-s3-parrot; do
+for name in esp32-c3-face xiao-esp32-c3-face esp32-c6-face xiao-esp32-c6-face esp32-s3-face xiao-esp32-s3-face esp32-s3-parrot; do
   case $name in xiao*) kind=-DXIAO ;; *parrot) kind=-DPARROT ;; *) kind= ;; esac
   case $name in
     *c3*) chip=esp32-c3 id=5 tools=riscv32-esp-elf target='-march=rv32imc_zicsr -mabi=ilp32' ;;
+    *c6*) chip=esp32-c6 id=13 tools=riscv32-esp-elf target='-march=rv32imac_zicsr -mabi=ilp32 -DC6' ;;
     *s3*) chip=esp32-s3 id=9 tools=xtensa-esp32s3-elf target=-mlongcalls ;;
   esac
   $tools-gcc $target -O2 -std=gnu11 -Wall -Wextra -ffreestanding -fno-tree-loop-distribute-patterns \

@@ -110,10 +110,10 @@ export const CHIPS = {
     },
     rmt: { memory: 0x400, block: 48 },
     dma: { high: 0x40800000, SPI2: 0, UHCI0: 2, I2S0: 3, AES: 6, SHA: 7, APB_SARADC: 8, PARL_IO: 9 },
-    more: { I2C_ANA_MST: [0x600af800, { CONF0: 0x18 }], SHA: [0x60089000], EFUSE: [0x600b0800, { STATUS: 0x1d0 }] },
+    more: { I2C_ANA_MST: [0x600af800, { CONF0: 0x18 }], SHA: [0x60089000], AES: [0x60088000], EFUSE: [0x600b0800, { STATUS: 0x1d0 }] },
     radio: { does: 'Wi-Fi, Bluetooth, Thread or Zigbee', at: [[0x600a1000, 0x8800], [0x600ad000, 0x1000]] }, // the registers around them also have clocks, and a switch of the ADC
     analog: { 0x361: 9 }, // the voltage reference is calibrated
-    sources: { SHA: 74 },
+    sources: { SHA: 74, AES: 73 },
     units: { PCR: Pcr, PMU: Pmu, LP_WDT: LpDog, INTPRI: IntPri, SPI0: FlashMap, I2S0: null, MCPWM0: null }, // I2S and MCPWM have other signals here, and their clocks in PCR. Until that is written, nothing answers
     efuse: { RD_MAC_SPI_SYS_0: 0x00c60001, RD_MAC_SPI_SYS_1: 0xfffe0200, RD_MAC_SPI_SYS_3: (2 << 18) | (3 << 27) }, // the address 02:00:00:c6:00:01, revision 0.2, calibrated
     pins: {

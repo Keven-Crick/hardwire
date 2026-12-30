@@ -62,7 +62,7 @@ export function probes(board, parts, decode) {
     groups.uart.push(p.RX, p.TX);
     groups.pwm.push(p.PWM, p.A, p.BL, p.SIG);
   }
-  const tx = board.bench.same?.TX ?? ({ avr: 'D1', rp2040: 'GP0', rp2350: 'GP0', esp32: 'GPIO21' })[board.bench.kind];
+  const tx = board.bench.same?.TX ?? ({ avr: 'D1', rp2040: 'GP0', rp2350: 'GP0', esp32: board.bench.model === 'esp32-c6' ? 'GPIO16' : 'GPIO21' })[board.bench.kind];
   groups.uart.unshift(tx);
   const names = board.bench.pins;
   if (decode && decode !== 'pwm') {

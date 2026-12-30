@@ -180,6 +180,26 @@ const c3Devkit = {
   bottom: ['GND', '3V3', '3V3', '2', '3', 'GND', 'RST', 'GND', '0', '1', '10', 'GND', '5V', '5V', 'GND'],
 };
 
+const C6_PINS = [...range('GPIO', 0, 13), ...range('GPIO', 15, 23)]; // GPIO24 to 30 belong to the flash
+const c6 = {
+  ...esp32('esp32-c6', 'rv32'),
+  same: { ...printed(C6_PINS.map((name) => +name.slice(4))), TX: 'GPIO16', RX: 'GPIO17' },
+  pins: C6_PINS,
+};
+
+const c6Devkit = {
+  ...c6,
+  type: 'esp32-c6-devkitc-1',
+  parts: bench({
+    sda: 'GPIO23', scl: 'GPIO22', clk: 'GPIO11', dio: 'GPIO15', ring: 'GPIO10', led: 'GPIO4', a: 'GPIO2', b: 'GPIO3', knob: 'GPIO0', temp: 'GPIO1',
+    tft: { SCK: 'GPIO21', MOSI: 'GPIO19', CS: 'GPIO18', DC: 'GPIO7', RST: 'VCC' },
+  }),
+  print: 'C6',
+  usb: 'right',
+  top: ['GND', 'TX', 'RX', '15', '23', '22', '21', '20', '19', '18', '9', 'GND', '13', '12', 'GND', 'NC'],
+  bottom: ['3V3', 'RST', '4', '5', '6', '7', '0', '1', '8', '10', '11', '2', '3', '5V', 'GND', 'NC'],
+};
+
 // The first ESP32. GPIO6 to 11 belong to the flash.
 const first = {
   ...esp32('esp32', 'xtensa'),
@@ -396,6 +416,35 @@ export const BENCHES = {
     same: {},
     top: ['5V', 'GND', '3V3', 'D10', 'D9', 'D8', 'D7'],
     bottom: ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'],
+  },
+  'esp32-c6': { ...c6Devkit, name: 'ESP32-C6' },
+  'esp32-c6-devkitc-1': { ...c6Devkit, name: 'ESP32-C6-DevKitC-1', flash: 8 * MB }, // two USB connectors: UART bridge and native USB
+  'xiao-esp32-c6': {
+    ...c6,
+    name: 'Seeed XIAO ESP32-C6',
+    pins: [...range('D', 0, 10), 'LED', 'BOOT'],
+    numbers: [0, 1, 2, 21, 22, 23, 16, 17, 19, 20, 18, 15, 9],
+    serial: ['USB_DEVICE'],
+    parts: small({ tft: { SCK: 'D8', MOSI: 'D10', CS: 'D3', DC: 'D6', RST: 'VCC' }, sda: 'D4', scl: 'D5', ring: 'D7', a: 'D2', b: 'D0', knob: 'D1' }),
+    demos: [face('xiao-esp32-c6')],
+    print: 'XIAO',
+    usb: 'left',
+    same: {},
+    top: ['5V', 'GND', '3V3', 'D10', 'D9', 'D8', 'D7'],
+    bottom: ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'],
+  },
+  'waveshare-c6-lcd-1-47': {
+    ...c6,
+    name: 'Waveshare ESP32-C6-LCD-1.47',
+    pins: range('GPIO', 0, 23),
+    same: { ...printed(Array.from({ length: 24 }, (_, i) => i)), TX: 'GPIO16', RX: 'GPIO17' },
+    serial: ['USB_DEVICE'],
+    parts: [],
+    demos: [],
+    print: 'LCD',
+    usb: 'right',
+    top: ['9', '18', '19', '20', '23', '12', '13', 'RX', 'TX'],
+    bottom: ['5', '4', '3', '2', '1', '0', '3V3', 'GND', '5V'],
   },
   esp32: { ...firstDevkit, name: 'ESP32' },
   'esp32-devkitc': { ...firstDevkit, name: 'ESP32-DevKitC' },

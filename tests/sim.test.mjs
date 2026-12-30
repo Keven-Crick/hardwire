@@ -201,6 +201,7 @@ for (const [id, screen, pin, more] of [['uno', 'oled', 'D9'], ['pico', 'tft', 'G
 const faces = {
   'esp32-devkitc': { rom: 'ets Jul 29 2019 12:21:46', knob: 1872, word: '0x1049c500', code: '0x4008[0-9a-f]{4}', again: ['0x3ff48000', 'SW_RESET'], bluetooth: '0x3ff71010', hash: 0x3ff03000 },
   'esp32-c3-devkitm-1': { rom: 'ESP-ROM:esp32c3-api1-20210207', knob: 2421, word: '0x6910106f', code: '0x4038[0-9a-f]{4}', again: ['0x60008000', 'RTC_SW_SYS_RST'], bluetooth: '0x60031010', hash: 0x6003b000 },
+  'esp32-c6-devkitc-1': { rom: 'ESP-ROM:esp32c6-20220919', knob: 1677, word: '0x6800106f', code: '0x4080[0-9a-f]{4}', again: ['0x600b1034', 'LP_SW_HPSYS'], bluetooth: '0x600a1010', hash: 0x60089000 },
   'esp32-s3-devkitc-1': { rom: 'ESP-ROM:esp32s3-20210327', knob: 2023, word: '0x1049c500', code: '0x4037[89a-f][0-9a-f]{3}', again: ['0x60008000', 'RTC_SW_SYS_RST'], bluetooth: '0x60031010', hash: 0x6003b000 },
 };
 for (const [id, { rom, knob, word, code, again, bluetooth, hash }] of Object.entries(faces)) {
@@ -264,9 +265,9 @@ for (const [id, { rom, knob, word, code, again, bluetooth, hash }] of Object.ent
     assert.notDeepEqual(sha(2), sha(1));
   }
 
-  // Without this, a program that uses Bluetooth would hang.
+  // Without this, a program that uses an unsupported radio would hang.
   bench.board.debug({ action: 'write', address: bluetooth, value: 1 });
-  assert.match(bench.board.fault, /uses Bluetooth[^]*no radio, so it stops here/);
+  assert.match(bench.board.fault, /uses (?:Wi-Fi, )?Bluetooth[^]*no radio, so it stops here/);
   console.log(`ok   ${BENCHES[id].name} from its boot ROM: display, ring, buttons, knob, serial both ways, debug, restart`);
 }
 
@@ -287,6 +288,35 @@ for (const [id, { rom, knob, word, code, again, bluetooth, hash }] of Object.ent
   xiao.board.serialIn(new TextEncoder().encode('sleepy\n'));
   assert.match(xiao.run(100).log.text(), /mood: happy\n[^]*mood: sleepy/);
   console.log('ok   ESP32-C3: two serial ports or one, pins with names of their own, no program without a boot loader');
+}
+
+{
+  // Fail-closed C6 image controls: missing bootloader, wrong chip (C3 image on C6), and truncated/corrupt header.
+  assert.throws(() => new Bench('esp32-c6', BENCHES['esp32-c6'].demos[0], { image: (bytes) => (bytes.set([0x32, 0x54, 0xcd, 0xab], 32), bytes) }), /has no boot loader/);
+  assert.throws(() => new Bench('esp32-c6', BENCHES['esp32-c3'].demos[0], { parts: [] }), /another chip/);
+  assert.throws(() => new Bench('esp32-c6', BENCHES['esp32-c6'].demos[0], { image: (bytes) => ((bytes[0] = 0x00), bytes) }), /has no boot loader/);
+
+  // Dual serial on ESP32-C6 DevKit: ROM prints to both UART0 and USB_DEVICE without duplication; USB-only byte appears too.
+  const plain = new Bench('esp32-c6', BENCHES['esp32-c6'].demos[0]).run(400);
+  assert.equal(plain.log.text(Infinity).match(/ESP-ROM/g).length, 1);
+  plain.board.debug({ action: 'write', address: '0x6000f000', value: 0x55 });
+  assert.match(plain.run(100).log.text(Infinity), /U$/, 'C6 USB port alone');
+
+  // Seeed XIAO ESP32-C6: D0..D10 pin mapping and native USB_DEVICE serial both ways.
+  const xiao = new Bench('xiao-esp32-c6', BENCHES['xiao-esp32-c6'].demos[0]).run(1500);
+  assert.ok(xiao.last('fps') === 60 && xiao.seen.tft && bright(xiao.seen.ring) > 6, xiao.log.text());
+  near(xiao.last('knob'), 1677, 3);
+  xiao.tap('b');
+  xiao.board.serialIn(new TextEncoder().encode('sleepy\n'));
+  assert.match(xiao.run(100).log.text(), /mood: happy\n[^]*mood: sleepy/);
+
+  // Waveshare ESP32-C6-LCD-1.47: own parts attach cleanly (172x320 ST7789 at col offset 34, WS2812 RGB LED, BOOT button).
+  const wsBench = BENCHES['waveshare-c6-lcd-1-47'];
+  const wsFiles = Object.fromEntries(Object.entries(wsBench.engine).map(([name, url]) => [name, name === 'registers' ? JSON.parse(file(url)) : file(url)]));
+  const wsBoard = new Esp32(wsBench, readImage('esp32-c6-face.bin', file(BENCHES['esp32-c6'].demos[0].url), wsBench), wsFiles);
+  const wsParts = Object.fromEntries(OWN['waveshare-c6-lcd-1-47'].map((spec) => [spec.id, connect(wsBoard, spec)]));
+  assert.deepEqual([wsParts.screen.width, wsParts.screen.height, wsParts.screen.at], [172, 320, [34, 0]]);
+  console.log('ok   ESP32-C6: dual/USB serial, XIAO D0..D10, Waveshare LCD 1.47 parts, and fail-closed image controls');
 }
 
 // Busy code of an S3 becomes functions in WebAssembly. They have to do the same as the interpreter, so the picture is the same without them. It also is with room for only
@@ -332,7 +362,7 @@ for (const id of Object.keys(faces)) {
     }
   }
 }
-console.log('ok   ESP32-C3 and S3: nonsense in every register, and the chip goes on');
+console.log('ok   ESP32-C3, C6 and S3: nonsense in every register, and the chip goes on');
 
 // Sleep, with the registers written as ESP-IDF does it. button: what lets button A wake the chip from deep sleep, and which bit of WAKEUP_ENA that is. a: its pin. dc: a pin that the face drives.
 // free: two pins that nobody uses, and the registers that hold them.
@@ -432,6 +462,90 @@ for (const [id, { button, bit, a, dc, boot, free }] of Object.entries(naps)) {
   near(Number(board.debug({ action: 'read', address: at('TIMG0', 'T0LO') }).words[0]), 150_000, 100, 'what the timer has counted');
 }
 console.log('ok   ESP32-C3 and S3: light sleep that the clock or text ends, one that is refused, deep sleep until a button is pressed, pins that are held, and a timer while the clock changes');
+
+// ESP32-C6 PMU sleep, UART wakeup, reject, LP_AON GPIO hold, deep sleep EXT1 wakeup, and PCR timer clock switch.
+{
+  const id = 'esp32-c6-devkitc-1';
+  const bench = new Bench(id, BENCHES[id].demos[0]).run(1500);
+  const { board } = bench;
+  const { blocks } = JSON.parse(file(BENCHES[id].engine.registers));
+  const at = (unit, register) => Number(blocks[unit].base) + Number((blocks[unit].registers ?? blocks[blocks[unit].like].registers)[register].offset);
+  const write = (unit, register, value) => board.debug({ action: 'write', address: at(unit, register), value: value >>> 0 });
+  const sleep = (wakes, isDeep, ms = 0) => {
+    const ticks = Math.floor(((board.nanos / 1e6 + ms) * 136));
+    write('LP_TIMER', 'TAR0_LOW', ticks >>> 0);
+    write('LP_TIMER', 'TAR0_HIGH', (ms ? (1 << 31) : 0) | Math.floor(ticks / 2 ** 32));
+    write('PMU', 'SLP_WAKEUP_CNTL2', wakes);
+    write('PMU', 'HP_SLEEP_DIG_POWER', isDeep ? 1 << 31 : 0);
+    write('PMU', 'SLP_WAKEUP_CNTL0', 1 << 31);
+  };
+  const starts = () => bench.log.text(Infinity).match(/rst:0x\w+/g).join(' ');
+  const { PMU: pmu, GPIO: gpio } = board.unit;
+
+  // Light sleep woken by LP_TIMER.
+  sleep(0x10, false, 300);
+  const before = bench.log.text(Infinity);
+  assert.equal(bench.run(250).log.text(Infinity), before, 'C6 silent while in light sleep');
+  bench.run(100);
+  assert.equal(pmu.asleep, null);
+  assert.equal(starts(), 'rst:0x1');
+
+  // Light sleep woken by UART0, and sleep rejection when wake pin is already active.
+  sleep(0x40, false);
+  bench.run(100);
+  assert.ok(pmu.asleep, 'C6 waits for UART0 text');
+  board.serialIn(new TextEncoder().encode('hi'));
+  assert.deepEqual([pmu.asleep, board.cpu.regs[pmu.hasWoken]], [null, 0x40]);
+
+  const pin2 = gpio.at('PIN#', 2);
+  const savedPin2 = board.cpu.regs[pin2];
+  board.cpu.regs[pin2] = (1 << 10) | (4 << 7); // low level wakes GPIO2
+  board.drive('GPIO2', false);
+  write('PMU', 'SLP_WAKEUP_CNTL1', (1 << 31) | 4);
+  sleep(4, false);
+  assert.deepEqual([pmu.asleep, board.cpu.regs[pmu.rejectCause]], [null, 4]);
+  write('PMU', 'SLP_WAKEUP_CNTL1', 0);
+  write('PMU', 'SLP_WAKEUP_CNTL4', 1 << 31);
+  assert.equal(board.cpu.regs[pmu.rejectCause], 0);
+  board.drive('GPIO2', null);
+  board.cpu.regs[pin2] = savedPin2;
+
+  // LP_AON.GPIO_HOLD0 holds GPIO4 across deep sleep and reboot while unheld GPIO7 loses power, woken by EXT1 on GPIO2.
+  const driveOut = (n, level) => {
+    gpio.mux.function[n].value = 1;
+    gpio.connect(n);
+    write('GPIO', level ? 'OUT_W1TS' : 'OUT_W1TC', 1 << n);
+    write('GPIO', 'ENABLE_W1TS', 1 << n);
+  };
+  driveOut(4, true);
+  write('LP_AON', 'GPIO_HOLD0', 1 << 4);
+  driveOut(4, false);
+  assert.equal(board.strong('GPIO4'), true, 'C6 GPIO4 held');
+
+  write('LP_AON', 'EXT_WAKEUP_CNTL', (1 << 14) | ((1 << 2) << 15)); // EXT1 on GPIO2 active low
+  sleep(2, true);
+  bench.run(2000);
+  assert.equal(board.strong('GPIO7'), null, 'C6 unheld pin cut in deep sleep');
+  assert.equal(board.strong('GPIO4'), true, 'C6 held pin kept in deep sleep');
+  assert.equal(starts(), 'rst:0x1');
+  bench.tap('a'); // button A is GPIO2
+  assert.equal(starts(), 'rst:0x1 rst:0x5');
+  bench.run(1500);
+  assert.equal(board.strong('GPIO4'), true, 'C6 held pin kept after wake');
+  write('LP_AON', 'GPIO_HOLD0', 0);
+  assert.equal(board.strong('GPIO4'), null, 'C6 GPIO4 released');
+  assert.equal(bench.last('fps'), 60);
+
+  // TIMG0 keeps its count when PCR switches its clock source between 80 MHz and 40 MHz.
+  write('PCR', 'TIMERGROUP0_TIMER_CLK_CONF', (1 << 22) | (1 << 20)); // 80 MHz
+  write('TIMG0', 'T0CONFIG', (3 << 30) | (80 << 13)); // 1 MHz
+  bench.run(100);
+  write('PCR', 'TIMERGROUP0_TIMER_CLK_CONF', 1 << 22); // 40 MHz -> 0.5 MHz
+  bench.run(100);
+  write('TIMG0', 'T0UPDATE', 1 << 31);
+  near(Number(board.debug({ action: 'read', address: at('TIMG0', 'T0LO') }).words[0]), 150_000, 100, 'C6 timer across PCR clock switch');
+  console.log('ok   ESP32-C6: PMU light/deep sleep (timer, UART, reject, EXT1), LP_AON GPIO hold, and PCR timer clock switch');
+}
 
 // A list of the DMA unit may lead back to itself. The real chip works on that in the background. Here it stops the program and says why, and the page goes on. As long as the
 // unit that gets the bytes takes only a certain number, nothing is wrong with such a list.
@@ -750,7 +864,7 @@ console.log('ok   Raspberry Pi Pico and Pico 2: restarts without end, 3 GHz, the
 // A program that prints more than fits into the serial port waits for the interrupt that says there is room again. Arduino leaves the limit for it at 0, which means: when none is left.
 for (const id of Object.keys(faces)) {
   const { board } = new Bench(id, BENCHES[id].demos[0]).run(300);
-  const UART1 = 0x60010000; // the program doesn't use it
+  const UART1 = board.unit.UART1.block.base; // the program doesn't use it
   const write = (offset, value) => board.debug({ action: 'write', address: UART1 + offset, value });
   const hasRoom = () => (Number(board.debug({ action: 'read', address: UART1 + 8 }).words[0]) & 2) !== 0;
   write(0x14, 100); // at least 200,000 bits a second
@@ -761,12 +875,12 @@ for (const id of Object.keys(faces)) {
   board.run(board.nanos / 1e9 + 0.01, Infinity);
   assert.equal(hasRoom(), true, `${id}: its program would wait for ever`);
 }
-console.log('ok   ESP32-C3 and S3: a program that prints more than fits into the serial port goes on');
+console.log('ok   ESP32, C3, C6 and S3: a program that prints more than fits into the serial port goes on');
 
-// USB Serial/JTAG (HWCDC) multi-packet TX on ESP32-C3 and ESP32-S3: host IN tokens must wake IN_TOKEN_REC_IN_EP1,
+// USB Serial/JTAG (HWCDC) multi-packet TX on ESP32-C3, ESP32-C6 and ESP32-S3: host IN tokens must wake IN_TOKEN_REC_IN_EP1,
 // a full 64-byte packet must leave SERIAL_IN_EP_DATA_FREE=0 across a trailing WR_DONE RMW, and >64-byte writes
 // (64, 100, 256 bytes and back-to-back bursts) must drain cleanly via SERIAL_IN_EMPTY wakeups with zero dropped bytes.
-for (const id of ['xiao-esp32-c3', 'xiao-esp32-s3']) {
+for (const id of ['xiao-esp32-c3', 'xiao-esp32-c6', 'xiao-esp32-s3']) {
   const bench = new Bench(id, BENCHES[id].demos[0]).run(300);
   const { board } = bench;
   const usb = board.unit.USB_DEVICE;
@@ -863,7 +977,7 @@ for (const id of ['xiao-esp32-c3', 'xiao-esp32-s3']) {
   assert.ok(polls >= 1 && polls <= 3, `${id}: tight poll should hurry on repeated read (polls=${polls})`);
   board.serialOut.length = 0;
 }
-console.log('ok   ESP32-C3 and S3: USB Serial/JTAG IN tokens, 64-byte auto-flush and multi-packet TX without dropped bytes');
+console.log('ok   ESP32-C3, C6 and S3: USB Serial/JTAG IN tokens, 64-byte auto-flush and multi-packet TX without dropped bytes');
 
 // A servo gets a pulse 50 times a second, and the length of the pulse is the angle. A new angle counts from the next pulse on, so there is always exactly one in each period.
 {

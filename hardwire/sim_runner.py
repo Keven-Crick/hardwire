@@ -318,6 +318,8 @@ RUNNERS = {"browser": InPage, "qemu": Qemu, "renode": Renode}
 NOT_IN_PAGE = (" Wi-Fi and ESP-NOW work inside the page, without the Internet. A program joins a network, or opens one, once the user has typed the same name and password into the panel "
                "Virtual Wi-Fi on the Virtual Screen, so use test values and tell the user which. Bluetooth stops the program. Camera, displays on an RGB bus, touch pins, SD card on SDMMC and USB as "
                "a device are missing, and a program that waits for one of them hangs or restarts.")     # an ESP32
+NOT_IN_PAGE_C6 = (" Wi-Fi, Bluetooth, Thread and Zigbee are not simulated here: a program that switches on a radio stops with a message. I2S, MCPWM, LP core, SD card on SDMMC and USB as "
+                  "a device are also missing, and a program that waits for one of them hangs or restarts.")     # ESP32-C6
 
 
 class Sims:
@@ -342,7 +344,9 @@ class Sims:
 
     def about(self, board):
         runner = RUNNERS[board["sim"]["runner"]]
-        return runner.about + (NOT_IN_PAGE if runner is InPage and "esp_chip_id" in board["image"] else "")
+        if runner is InPage and "esp_chip_id" in board["image"]:
+            return runner.about + (NOT_IN_PAGE_C6 if board["image"]["esp_chip_id"] == 13 else NOT_IN_PAGE)
+        return runner.about
 
     def available(self, board):
         runner = board["sim"]["runner"]

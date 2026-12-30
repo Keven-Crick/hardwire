@@ -2,12 +2,14 @@
 // The file of the chip includes this one. Copyright (c) 2026 Keven Crick, MIT
 #pragma once
 
+#ifndef UART0
 #define UART0 0x60000000
 #define GPIO 0x60004000
 #define IO_MUX 0x60009000
 #define RMT 0x60016000
 #define SYSTIMER 0x60023000
 #define SPI2 0x60024000
+#endif
 
 // ---- A steady beat ---------------------------------------------------------------------------
 
@@ -106,10 +108,14 @@ static void show(int y, int rows, const uint16_t *pixels) {
 
 static void display(int sck, int mosi, int cs, int dc) {
   dc_pin = dc;
+#ifdef PCR
+  spi_dma_clocks();
+#else
   REG(CLOCKS) |= 1 << 6; // clocks on, resets off: SPI2 and DMA
   REG(CLOCKS + 8) &= ~(1 << 6);
   REG(CLOCKS + 4) |= 1 << 6;
   REG(CLOCKS + 12) &= ~(1 << 6);
+#endif
   REG(SPI2 + 0xe8) = 7;                    // from the 80 MHz clock
   REG(SPI2 + 0x0c) = 1 << 12 | 1;          // halved
   REG(SPI2 + 0xe0) = 0;                    // master
@@ -155,8 +161,12 @@ static void on_pixels(void) {
 }
 
 static void pixels_start(int pin) {
+#ifdef PCR
+  rmt_clocks();
+#else
   REG(CLOCKS) |= 1 << 9;
   REG(CLOCKS + 8) &= ~(1 << 9);
+#endif
   REG(RMT + RMT_SETUP) = 1 << 26 | 1 << 24 | 1; // 80 MHz, and the program writes to its memory
   REG(RMT + RMT_LIMIT) = 96;                    // interrupt when half of the memory is free
   REG(RMT + RMT_LISTEN) = 1 << 8 | 1;

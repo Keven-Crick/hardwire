@@ -23,7 +23,7 @@ const SMALL = {
 export const PANELS = {
   st7735: SMALL,
   'st7735-large': SMALL,
-  st7789: { ram: [240, 320], inverted: true, swaps: 0xb0, id: 0x858552, sizes: { '170x320': { at: [35, 0] }, '135x240': { at: [52, 40] } } },
+  st7789: { ram: [240, 320], inverted: true, swaps: 0xb0, id: 0x858552, sizes: { '170x320': { at: [35, 0] }, '172x320': { at: [34, 0] }, '135x240': { at: [52, 40] } } },
   ili9341: { ram: [240, 320], mirrored: true, bgr: true, turns: 0xb6, touch: 'xpt2046', id4: 0x9341 },
   ili9342c: { ram: [320, 240], inverted: true, bgr: true, turns: 0xb6, id: 0xe30000 },
   gc9a01: ROUND,

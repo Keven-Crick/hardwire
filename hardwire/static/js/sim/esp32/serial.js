@@ -95,8 +95,10 @@ export class Uart extends Unit {
       write: (value) => {
         this.sent = Math.max(this.sent, cpu.now) + this.byte;
         if (chip.logic && name === "UART0") {
-          const tx = chip.bench.same?.TX ?? (chip.pin.GPIO43 ? "GPIO43" : "GPIO21");
-          chip.logic.uart(tx, value & 255, this.baud, this.sent - this.byte);
+          const gpio = chip.unit.GPIO;
+          const defaultTx = chip.map.id === 13 ? 16 : chip.pin.GPIO43 ? 43 : 21;
+          const tx = chip.bench.same?.TX ?? (gpio.isOn(gpio.signals.U0TXD, defaultTx) ? chip.pinAt[defaultTx]?.name : null) ?? (chip.pin.GPIO43 ? "GPIO43" : "GPIO21");
+          if (tx && chip.pin[tx]) chip.logic.uart(tx, value & 255, this.baud, this.sent - this.byte);
         }
         chip.prints(name, value & 255);
         this.flags.seen &= ~TX_DONE;

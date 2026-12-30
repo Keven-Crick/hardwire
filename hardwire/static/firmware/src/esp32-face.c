@@ -1,13 +1,13 @@
-// A face that looks at you, 60 pictures a second. ESP32-C3 or S3, without an SDK and without a library, see esp32-c3.h, esp32-s3.h and esp32.h.
+// A face that looks at you, 60 pictures a second. ESP32-C3, C6 or S3, without an SDK and without a library, see esp32-c3.h, esp32-c6.h, esp32-s3.h and esp32.h.
 //
-//                                    C3 DevKit      S3 DevKit      Seeed XIAO, with -DXIAO
-//   TFT      ST7789 240x240   SCK    GPIO4          GPIO12         D8      RST with the reset of the board
-//            on SPI2          MOSI   GPIO6          GPIO11         D10
-//                             CS     GPIO7          GPIO10         D3
-//                             DC     GPIO5          GPIO14         D6
-//   Ring     16 x WS2812, RMT        GPIO10         GPIO21         D7
-//   Buttons  A, B (to GND)           GPIO1, GPIO3   GPIO5, GPIO6   D2, D4
-//   Knob     potentiometer           GPIO0          GPIO1          D1
+//                                    C3 DevKit      C6 DevKit      S3 DevKit      Seeed XIAO, with -DXIAO
+//   TFT      ST7789 240x240   SCK    GPIO4          GPIO21         GPIO12         D8      RST with the reset of the board
+//            on SPI2          MOSI   GPIO6          GPIO19         GPIO11         D10
+//                             CS     GPIO7          GPIO18         GPIO10         D3
+//                             DC     GPIO5          GPIO7          GPIO14         D6
+//   Ring     16 x WS2812, RMT        GPIO10         GPIO10         GPIO21         D7
+//   Buttons  A, B (to GND)           GPIO1, GPIO3   GPIO2, GPIO3   GPIO5, GPIO6   D2, D4
+//   Knob     potentiometer           GPIO0          GPIO0          GPIO1          D1
 //
 // With -DPARROT, for the S3 DevKit, it also has ears and a voice, and repeats what you say:
 //   INMP441 and MAX98357A    SCK, BCLK GPIO15    WS, LRC GPIO16    DIN of the amplifier GPIO17    SD of the microphone GPIO18, its L/R to GND
@@ -22,6 +22,13 @@
 enum { SCK = 7, MOSI = 9, CS = 4, DC = 43, RING = 44, KEY_A = 3, KEY_B = 5, KNOB = 2 };
 #else
 enum { SCK = 12, MOSI = 11, CS = 10, DC = 14, RING = 21, KEY_A = 5, KEY_B = 6, KNOB = 1 };
+#endif
+#elif defined(C6)
+#include "esp32-c6.h"
+#ifdef XIAO
+enum { SCK = 19, MOSI = 18, CS = 21, DC = 16, RING = 17, KEY_A = 2, KEY_B = 22, KNOB = 1 };
+#else
+enum { SCK = 21, MOSI = 19, CS = 18, DC = 7, RING = 10, KEY_A = 2, KEY_B = 3, KNOB = 0 };
 #endif
 #else
 #include "esp32-c3.h"

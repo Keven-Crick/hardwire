@@ -7,8 +7,20 @@
 const boot = (pin) => ({ id: 'boot', type: 'button', chip: 'BOOT button', pins: { 1: pin, 2: 'GND' } });
 
 const s3Devkit = [{ id: 'light', type: 'neopixel-strip', name: 'RGB LED', count: 1, chip: 'WS2812', pins: { DIN: 'GPIO48' } }, boot('GPIO0')];
+const c6Devkit = [{ id: 'light', type: 'neopixel-strip', name: 'RGB LED', count: 1, chip: 'WS2812', pins: { DIN: 'GPIO8' } }, boot('GPIO9')];
 
 export const OWN = {
+  'esp32-c6': c6Devkit,
+  'esp32-c6-devkitc-1': c6Devkit,
+  'xiao-esp32-c6': [{ id: 'light', type: 'led', name: 'User LED', color: 'yellow', chip: 'LED', pins: { A: 'VCC', C: 'LED' } }, boot('BOOT')], // on when its pin is low
+  'waveshare-c6-lcd-1-47': [
+    {
+      id: 'screen', type: 'st7789', chip: 'ST7789', size: '172x320', shape: [172, 320],
+      pins: { SCK: 'GPIO7', MOSI: 'GPIO6', MISO: 'GPIO5', CS: 'GPIO14', DC: 'GPIO15', RST: 'GPIO21', BL: 'GPIO22' },
+    },
+    { id: 'light', type: 'neopixel-strip', name: 'RGB LED', count: 1, chip: 'WS2812', pins: { DIN: 'GPIO8' } },
+    boot('GPIO9'),
+  ],
   'esp32-s3': s3Devkit,
   'esp32-s3-devkitc-1': s3Devkit,
   'xiao-esp32-s3': [{ id: 'light', type: 'led', name: 'User LED', color: 'yellow', chip: 'LED', pins: { A: 'VCC', C: 'LED' } }, boot('BOOT')], // on when its pin is low
