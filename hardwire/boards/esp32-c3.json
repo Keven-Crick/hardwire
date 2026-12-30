@@ -15,7 +15,7 @@
     "runner": "browser",
     "parts": {
       "tft": "ST7789 240x240, SPI: SCK GPIO4, MOSI GPIO6, CS GPIO7, DC GPIO2, RST tied high",
-      "oled": "SSD1306 128x64, I2C 0x3C: SDA GPIO8, SCL GPIO9",
+      "oled": "SSD1306 128x64, I2C 0x3C: SDA GPIO8, SCL GPIO9", "tof": "VL53L0X ToF distance sensor, I2C 0x29: SDA GPIO8, SCL GPIO9",
       "ring": "16 WS2812 LEDs: data GPIO10",
       "A": "button from GPIO1 to ground, needs a pull-up",
       "B": "button from GPIO3 to ground, needs a pull-up",

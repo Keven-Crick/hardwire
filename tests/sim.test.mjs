@@ -1,3 +1,4 @@
+import { Vl53l0x } from '../hardwire/static/js/sim/sensors.js';
 // Runs the demo images on the emulators, with the parts wired up as in their plans, and checks what those parts saw.
 //   node tests/sim.test.mjs
 // The last checks break an image and take out a wire. If a display still worked then, it would not be coming from the
@@ -1715,6 +1716,106 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   const dark = runProbe({}, true);
   assert.equal(dark.ram[15] & 0xf8, 0x20, 'unpowered SEN66 NACKs 0x6B');
   console.log('ok   Custom I2C sim: full SEN66 (0x6B identity + 9-value 0x0300) and SEN0466 (0x74 0x86 CO + 0x87 temp), live sliders, and NACK controls');
+}
+
+// VL53L0X time-of-flight sensor: IDs, paged NVM strobe, single-shot/continuous/timed ranging, out-of-range, noise, offset, and 0x8A address change.
+{
+  const board = { nanos: 0, drive() {}, pull() {}, i2c() {} };
+  const tof = new Vl53l0x({ id: 'tof', type: 'vl53l0x', address: '0x29' });
+  tof.attach(board, {});
+  const wr = (reg, ...bytes) => { tof.start(false); tof.write(reg); for (const b of bytes) tof.write(b); };
+  const rd = (reg, n = 1) => {
+    tof.start(false); tof.write(reg);
+    tof.start(true);
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(tof.read());
+
+    return n === 1 ? out[0] : out;
+  };
+
+  // 1. Model & revision IDs
+  assert.deepEqual([rd(0xc0), rd(0xc1), rd(0xc2)], [0xee, 0xaa, 0x10]);
+
+  // 2. Page 0x01 stop_variable & ref peak rate; page-1 0x00 write does not trigger SYSRANGE_START
+  wr(0xff, 0x01);
+  assert.equal(rd(0x91), 0x3c);
+  assert.deepEqual(rd(0xb6, 2), [0x0a, 0x00]);
+  wr(0x00, 0x01);
+  wr(0xff, 0x00);
+  assert.equal(rd(0x13), 0x00);
+
+  // 3. Page 0x07 NVM strobe (0x6B SPAD info: 6 non-aperture SPADs)
+  wr(0xff, 0x07);
+  wr(0x94, 0x6b);
+  wr(0x83, 0x00);
+  assert.equal(rd(0x83), 0x01);
+  assert.deepEqual(rd(0x90, 4), [0x00, 0x00, 0x06, 0x00]);
+  wr(0xff, 0x00);
+
+  // 4. Single-shot ranging across multiple distances (deterministic with noise=0)
+  tof.set({ distance: 150, offset: 0, noise: 0 });
+  wr(0x00, 0x01);
+  assert.equal(rd(0x00) & 1, 0);
+  assert.equal(rd(0x13) & 0x07, 0x04);
+  const b1 = rd(0x14, 12);
+  assert.equal((b1[0] & 0x78) >> 3, 11);
+  assert.equal((b1[10] << 8) | b1[11], 150);
+
+  // Offset applied and clamped
+  tof.set({ distance: 400, offset: -12, noise: 0 });
+  wr(0x00, 0x01);
+  const b2 = rd(0x1e, 2);
+  assert.equal((b2[0] << 8) | b2[1], 388);
+
+  // Out of range (>1200 mm and <30 mm) -> 8190 + status 4 (Phase Fail)
+  for (const d of [1300, 20]) {
+    tof.set({ distance: d, offset: 0, noise: 0 });
+    wr(0x00, 0x01);
+    const oor = rd(0x14, 12);
+    assert.equal((oor[0] & 0x78) >> 3, 6);
+    assert.equal((oor[10] << 8) | oor[11], 8190);
+  }
+
+  // Noise spreads readings around target distance
+  tof.set({ distance: 500, offset: 0, noise: 5 });
+  const samples = new Set();
+  for (let i = 0; i < 20; i++) {
+    wr(0x00, 0x01);
+    const r = rd(0x1e, 2);
+    const mm = (r[0] << 8) | r[1];
+    assert.ok(mm >= 30 && mm <= 1200);
+    samples.add(mm);
+  }
+  assert.ok(samples.size > 1, 'gaussian noise produces varied readings');
+
+  // 5. Continuous timed mode & ClearInterruptMask handshake
+  tof.set({ distance: 320, offset: 0, noise: 0 });
+  const periodTicks = 50 * 984; // 50 ms
+  wr(0x04, (periodTicks >>> 24) & 0xff, (periodTicks >>> 16) & 0xff, (periodTicks >>> 8) & 0xff, periodTicks & 0xff);
+  wr(0x00, 0x04);
+  assert.equal(rd(0x13) & 0x07, 0x04);
+  wr(0x0b, 0x01);
+  wr(0x0b, 0x00);
+  assert.equal(rd(0x13) & 0x07, 0x00, 'interrupt clears immediately for ClearInterruptMask');
+  board.nanos += 60e6; // 60 ms later
+  assert.equal(rd(0x13) & 0x07, 0x04, 'next timed sample arrives after inter-measurement period');
+  const b3 = rd(0x1e, 2);
+  assert.equal((b3[0] << 8) | b3[1], 320);
+
+  // 6. Runtime I2C address change (0x8A) and reset restore
+  wr(0x8a, 0x30);
+  assert.equal(tof.address, 0x30);
+  wr(0xbf, 0x00);
+  assert.equal(rd(0xc0), 0x00);
+  wr(0xbf, 0x01);
+  assert.equal(rd(0xc0), 0xee);
+  assert.equal(tof.address, 0x29);
+
+  // 7. ESP32-C3 virtual bench includes tof on GPIO8/GPIO9 alongside oled
+  const c3Tof = BENCHES['esp32-c3'].parts.find((p) => p.id === 'tof');
+  assert.ok(c3Tof && c3Tof.type === 'vl53l0x' && c3Tof.address === '0x29');
+  assert.deepEqual(c3Tof.pins, { SDA: 'GPIO8', SCL: 'GPIO9' });
+  console.log('ok   VL53L0X: IDs, paged NVM strobe, single-shot/continuous/timed ranging, out-of-range, noise, offset, and 0x8A address change');
 }
 
 // The voltages and currents of a wiring plan. It ends the process, so it has to be the last.
