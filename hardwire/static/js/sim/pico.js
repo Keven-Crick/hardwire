@@ -182,6 +182,12 @@ export class Pico extends Board {
   startI2c(unit, ports) {
     let port = null;
     let done = null;
+    let i2cPc;
+    const write = unit.writeUint32.bind(unit);
+    unit.writeUint32 = (offset, value) => {
+      if (this.logic && offset === 0x10) i2cPc = this.pc;
+      return write(offset, value);
+    };
     const alarm = this.alarm(() => done());
     const after = (bits, next) => {
       done = next;
@@ -191,7 +197,7 @@ export class Pico extends Board {
       if (!this.logic) return;
       const index = this.mcu.i2c.indexOf(unit);
       const end = parity => this.pins.find(p => p.chip.functionSelect === I2C && this.number(p.name) % 4 === index * 2 + parity)?.name;
-      this.logic.i2c(end(0), end(1), this.nanos, (unit.sclLowPeriod + unit.sclHighPeriod) * 1e9 / this.mcu.clkSys, value, ack);
+      this.logic.i2c(end(0), end(1), this.nanos, (unit.sclLowPeriod + unit.sclHighPeriod) * 1e9 / this.mcu.clkSys, value, ack, i2cPc);
     };
     unit.onStart = () => {
       trace('start');
@@ -293,6 +299,11 @@ export class Pico extends Board {
   }
 
   // ---- Time --------------------------------------------------------------------------------
+
+  get pc() {
+    if (this.chip.units.inUnits) return undefined;
+    return this.chip instanceof Rp2 ? this.chip.core.get(this.chip.asking, 15) >>> 0 : this.mcu.core[this.mcu.currentCore ?? 0].pc >>> 0;
+  }
 
   get nanos() {
     return this.clock.nanos;

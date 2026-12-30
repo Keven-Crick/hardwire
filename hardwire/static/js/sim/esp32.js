@@ -285,6 +285,10 @@ export class Esp32 extends Board {
 
   // ---- Time --------------------------------------------------------------------------------
 
+  get pc() {
+    return this.moment === null ? this.cpu.core.get(this.cpu.asking, this.map.debug.pc) >>> 0 : undefined;
+  }
+
   get nanos() {
     return this.moment ?? this.cpu.now;
   }

@@ -39,6 +39,10 @@ PLACES = re.compile(r"^Backtrace:(.+)$|^MEPC\s*:\s*(0x[0-9a-f]{8})(?:\s+RA\s*:\s
 RETURNS = (3, 5)                                    # groups of PLACES that say where a function returns to: just behind the call
 ADDR2LINE = {"xtensa": ["xtensa-esp-elf-addr2line", "xtensa-esp32-elf-addr2line", "xtensa-esp32s3-elf-addr2line", "xtensa-lx106-elf-addr2line"], "riscv32": ["riscv32-esp-elf-addr2line", "riscv-none-elf-addr2line"],
              "arm": ["arm-none-eabi-addr2line"], "avr": ["avr-addr2line"]}
+HEX_PC = re.compile(r"^0x[0-9a-fA-F]{1,8}$")
+ADDR_LINE = re.compile(r"^(0x[0-9a-fA-F]+):\s*(.*)$")
+ELF_ARCH = {40: "arm", 83: "avr", 94: "xtensa", 243: "riscv32"}
+MAX_RESOLVE_PCS = 64
 
 
 def explain(text, arch, elf):
@@ -76,3 +80,137 @@ def from_stack(text, elf):
         return [] if out.returncode else [line.strip() for line in out.stdout.splitlines()[1:]]     # the first line explains the list
     finally:
         os.unlink(name)
+
+
+def _elf_arch(elf):
+    try:
+        head = elf.read_bytes()[:20]
+    except OSError:
+        return None
+    if len(head) < 20 or head[:4] != b"\x7fELF":
+        return None
+    return ELF_ARCH.get(int.from_bytes(head[18:20], "little"))
+
+
+def _safe_file(raw_path, root):
+    """Return (display_path, inside_project). Never leak absolute or host paths."""
+    cleaned = raw_path.strip()
+    if not cleaned or cleaned in ("?", "??"):
+        return "", False
+    posix = cleaned.replace("\\", "/")
+    if root is not None:
+        try:
+            cand = pathlib.Path(cleaned)
+            if not cand.is_absolute():
+                cand = root / cand
+            resolved = cand.resolve(strict=False)
+            if resolved.is_relative_to(root):
+                rel = resolved.relative_to(root).as_posix()
+                if rel and rel != "." and not rel.startswith(".."):
+                    return rel, True
+        except (OSError, ValueError):
+            pass
+    base = posix.rsplit("/", 1)[-1]
+    if not base or base in (".", "..") or ":" in base:
+        return "", False
+    return base, False
+
+
+def _parse_frame(text, root):
+    cleaned = re.sub(r" \(discriminator \d+\)", "", text.strip())
+    if cleaned.startswith("(inlined by)"):
+        cleaned = cleaned[len("(inlined by)"):].strip()
+    func, sep, loc = cleaned.rpartition(" at ")
+    func = func.strip()
+    if not sep or not func or func == "??":
+        return None
+    raw_path, colon, line = loc.rpartition(":")
+    if not colon or not line.isdigit() or int(line) <= 0:
+        return None
+    display, inside = _safe_file(raw_path, root)
+    if not display:
+        return None
+    return "%s at %s:%s" % (func, display, line), inside
+
+
+def resolve_pcs(pcs, arch, elf, root=None, limit=MAX_RESOLVE_PCS):
+    """Resolve up to limit unique hex PCs against elf in one batched addr2line call -> {pc: 'func at file:line'}."""
+    if not elf:
+        return {}
+    elf_path = pathlib.Path(elf)
+    if not elf_path.is_file():
+        return {}
+    unique, by_val = [], {}
+    for raw in pcs:
+        if not isinstance(raw, str) or not HEX_PC.fullmatch(raw):
+            continue
+        val = int(raw, 16)
+        if val not in by_val:
+            if len(unique) >= limit:
+                continue
+            by_val[val] = [raw]
+            unique.append(raw)
+        elif raw not in by_val[val]:
+            by_val[val].append(raw)
+    if not unique:
+        return {}
+    arch = arch or _elf_arch(elf_path)
+    tool = probe.locate(*ADDR2LINE.get(arch, []))
+    if not tool:
+        return {}
+    try:
+        ran = subprocess.run([tool, "-pfiaC", "-e", str(elf_path), *unique], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if ran.returncode:
+        return {}
+    root_path = pathlib.Path(root).resolve() if root else None
+    groups, current = [], None
+    for line in ran.stdout.splitlines():
+        if m := ADDR_LINE.match(line.strip()):
+            current = (int(m[1], 16), [m[2]])
+            groups.append(current)
+        elif current is not None and line.lstrip().startswith("(inlined by)"):
+            current[1].append(line.strip())
+    resolved = {}
+    for addr_int, frames in groups:
+        parsed = [p for f in frames if (p := _parse_frame(f, root_path))]
+        if not parsed:
+            continue
+        chosen = parsed[0][0] if parsed[0][1] else next((w for w, inside in parsed if inside), parsed[0][0])
+        for key in by_val.get(addr_int, ()):
+            resolved[key] = chosen
+    return resolved
+
+
+def annotate_logic(result, arch, elf, root=None):
+    """Attach concise source locations to Logic Analyzer events and signals when an ELF is available."""
+    if not isinstance(result, dict) or not elf:
+        return result
+    pcs = []
+    first_err = result.get("first_error")
+    if isinstance(first_err, dict) and isinstance(first_err.get("pc"), str):
+        pcs.append(first_err["pc"])
+    events = result.get("events") if isinstance(result.get("events"), list) else []
+    for ev in events:
+        if isinstance(ev, dict) and isinstance(ev.get("pc"), str) and (ev.get("ack") == "NACK" or ev.get("type") == "FRAMING_ERROR"):
+            pcs.append(ev["pc"])
+    for ev in events:
+        if isinstance(ev, dict) and isinstance(ev.get("pc"), str):
+            pcs.append(ev["pc"])
+    signals = result.get("signals") if isinstance(result.get("signals"), dict) else {}
+    for sig in signals.values():
+        if isinstance(sig, dict) and isinstance(sig.get("pc"), str):
+            pcs.append(sig["pc"])
+    resolved = resolve_pcs(pcs, arch, elf, root)
+    if not resolved:
+        return result
+    if isinstance(first_err, dict) and first_err.get("pc") in resolved:
+        first_err["where"] = resolved[first_err["pc"]]
+    for ev in events:
+        if isinstance(ev, dict) and ev.get("pc") in resolved:
+            ev["where"] = resolved[ev["pc"]]
+    for sig in signals.values():
+        if isinstance(sig, dict) and sig.get("pc") in resolved:
+            sig["where"] = resolved[sig["pc"]]
+    return result

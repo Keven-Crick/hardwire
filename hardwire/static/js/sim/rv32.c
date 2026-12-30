@@ -514,6 +514,7 @@ again:
     }                                                 \
     u32 before = IMM & 0xffff;                        \
     clock.left = left - before;                       \
+    c->pc = pc_of(o);                                 \
     store_other(n, at, R(o->rd), size);               \
     left = clock.left + before;                       \
     if (unlikely(clock.fault)) goto failed;           \
@@ -561,6 +562,7 @@ again:
       case AMO: {
         u32 before = IMM & 0xffff, what = o[-1].imm;
         clock.left = left - before;
+        c->pc = pc_of(o);
         u32 value = atomic(n, A, what & 31, R(what >> 8));
         left = clock.left + before;
         if (unlikely(clock.fault)) goto failed;

@@ -985,7 +985,10 @@ static COLD void store_hard(u32 n, u32 at, u32 value, u32 size, u32 is_strict) {
 // LDM and STM where the quick way doesn't work.
 static COLD void many_hard(u32 n, const Op *by, u32 at, u32 mask, u32 stores) {
   Core *c = &cores[n];
-  if (stores) chip.touched = 1;
+  if (stores) {
+    if (!trying) c->pc = pc_of(by, by->b);
+    chip.touched = 1;
+  }
   for (; mask && !clock.fault; mask &= mask - 1, at += 4) {
     u32 *r = &c->r[__builtin_ctz(mask)];
     if (stores) store_hard(n, at, *r, 4, 1);
@@ -1131,6 +1134,7 @@ again:
       NEXT;                                                    \
     }                                                          \
     clock.left = left - WHEN;                                  \
+    if (!trying) c->pc = pc_of(o, INDEX);                      \
     store_hard(n, at, value, size, IMM & STRICT);              \
     left = clock.left + WHEN;                                  \
     if (unlikely(clock.fault)) goto failed;                    \
@@ -1332,6 +1336,7 @@ again:
         if (careful && trying) GIVE_UP
         clock.left = left - WHEN;
         if (unlikely((wrong = A) & (size - 1))) clock.fault = NOT_ALIGNED;
+        if (!trying) c->pc = pc_of(o, INDEX);
         const u32 failed = clock.fault ? 0 : store_exclusive(n, wrong, B, size);
         left = clock.left + WHEN;
         if (unlikely(clock.fault)) goto failed;
@@ -1421,6 +1426,7 @@ again:
           goto failed;
         }
         clock.left = left;
+        c->pc = pc_of(o, o->b);
         page_coprocessor(n, IMM);
         left = clock.left;
         chip.touched = 1;

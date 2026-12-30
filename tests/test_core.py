@@ -37,7 +37,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hardwire import acp, adapters, bench, boards, chat, contract, enricher, outside, probe, programs, tool_router, updates, verbs      # noqa: E402
+from hardwire import acp, adapters, bench, boards, chat, contract, crashes, enricher, outside, probe, programs, tool_router, updates, verbs      # noqa: E402
 from hardwire.contract import Refused   # noqa: E402
 from hardwire.server import App         # noqa: E402
 from hardwire.store import Store        # noqa: E402
@@ -189,7 +189,7 @@ class Page:
         elif op == "serial_read":
             result = {"data": base64.b64encode(self.serial[args["since"]:]).decode(), "next": len(self.serial)}
         elif op == "logic":
-            result = {"channels": args["channels"], "decode": args["decode"], "end_ns": args["window_ms"] * 1000000}
+            result = json.loads(json.dumps(self.logic_result)) if getattr(self, "logic_result", None) is not None else {"channels": args["channels"], "decode": args["decode"], "end_ns": args["window_ms"] * 1000000}
         elif op == "screenshot":
             result = {"png": base64.b64encode(b"\x89PNG\r\n\x1a\n picture").decode(), "w": 8, "h": 8}
         self.send("sim_reply", id=m["id"], result=result)
@@ -272,6 +272,67 @@ class Hardwire(unittest.TestCase):
         session = self.chat("sim:uno")
         args = {"channels": ["A4", "A5"], "decode": "i2c", "window_ms": 20}
         self.assertEqual(self.page.run("logic", args, session), {"channels": args["channels"], "decode": "i2c", "end_ns": 20000000})
+
+    def test_logic_causal_elf_resolution(self):
+        session = self.chat("sim:esp32-c3")
+        raw = self.app.store.add_artifact(b"\xe9" + b"\0" * 63, "raw.bin", "esp32-c3", "bin", "0x0")
+        with_elf = self.app.store.add_artifact(b"\xe9" + b"\1" * 63, "app.bin", "esp32-c3", "bin", "0x0", elf=elf(RISCV, (0x40380000, 0x40380000, b"\x13\0\0\0"), entry=0x40380000))
+        sample = {
+            "channels": ["GPIO6", "GPIO7"], "decode": "i2c", "start_ns": 0, "end_ns": 10000000,
+            "signals": {"GPIO6": {"edges": 4, "level": 1, "pc": "0x403801b6"}, "GPIO7": {"edges": 4, "level": 1}},
+            "events": [
+                {"type": "ADDRESS", "address": 0x55, "direction": "WRITE", "ack": "NACK", "t_ns": 1000, "end_ns": 2000, "pc": "0x4038013a"},
+                {"type": "ADDRESS", "address": 0x3c, "direction": "WRITE", "ack": "ACK", "t_ns": 3000, "end_ns": 4000, "pc": "0x40380188"},
+                {"type": "DATA", "byte": 0x00, "ack": "ACK", "t_ns": 4100, "end_ns": 5100, "pc": "0xdeadbeef"},
+            ],
+            "first_error": {"type": "ADDRESS", "address": 0x55, "direction": "WRITE", "ack": "NACK", "t_ns": 1000, "end_ns": 2000, "pc": "0x4038013a"},
+            "errors": 1, "total": 3, "omitted": 0, "wrapped": False, "reconstructed": [],
+        }
+        self.page.logic_result = sample
+        sim = self.app.sims.get(self.app.chat(session), boards.get("esp32-c3"))
+
+        # Negative control 1: artifact without ELF degrades cleanly with zero fake where.
+        sim.artifact = raw
+        no_elf = self.page.run("logic", {"channels": ["GPIO6", "GPIO7"], "decode": "i2c", "window_ms": 10}, session)
+        self.assertNotIn("where", no_elf["first_error"])
+        self.assertTrue(all("where" not in e for e in no_elf["events"]))
+        self.assertEqual(self.page.do("POST", f"/api/artifacts/{raw['id']}/resolve", {"pcs": ["0x4038013a"], "board": "esp32-c3", "session": session}), {"where": {}})
+
+        # Positive path: one batched addr2line call resolves project-relative paths, strips external paths to basename, and ignores ??/invalid PCs.
+        sim.artifact = with_elf
+        proj_main = str((self.project / "src" / "main.c").resolve())
+        outside = str((self.tmp / "sdk" / "i2c_ll.h").resolve())
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            lines = [
+                f"0x4038013a: probe_missing_sensor at {proj_main}:40 (discriminator 1)",
+                f"0x40380188: i2c_ll_start at {outside}:632",
+                f" (inlined by) probe_oled_sensor at {proj_main}:53",
+                f"0xdeadbeef: ?? ??:0",
+                f"0x403801b6: external_helper at {outside}:99",
+            ]
+            return types.SimpleNamespace(returncode=0, stdout="\n".join(lines) + "\n")
+
+        with mock.patch.object(crashes.probe, "locate", return_value="/fake/addr2line"), mock.patch.object(crashes.subprocess, "run", side_effect=fake_run):
+            got = self.page.run("logic", {"channels": ["GPIO6", "GPIO7"], "decode": "i2c", "window_ms": 10}, session)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(got["first_error"]["where"], "probe_missing_sensor at src/main.c:40")
+            self.assertEqual(got["events"][0]["where"], "probe_missing_sensor at src/main.c:40")
+            self.assertEqual(got["events"][1]["where"], "probe_oled_sensor at src/main.c:53")
+            self.assertNotIn("where", got["events"][2])
+            self.assertEqual(got["signals"]["GPIO6"]["where"], "external_helper at i2c_ll.h:99")
+            for text in (got["first_error"]["where"], got["events"][1]["where"], got["signals"]["GPIO6"]["where"]):
+                self.assertNotIn(str(self.tmp), text)
+                self.assertNotIn("..", text)
+            api_res = self.page.do("POST", f"/api/artifacts/{with_elf['id']}/resolve", {"pcs": ["0x4038013a", "0xdeadbeef"], "board": "esp32-c3", "session": session})
+            self.assertEqual(api_res, {"where": {"0x4038013a": "probe_missing_sensor at src/main.c:40"}})
+
+        # Negative control 2: missing addr2line tool degrades cleanly with no fake where.
+        with mock.patch.object(crashes.probe, "locate", return_value=None):
+            missing_tool = self.page.run("logic", {"channels": ["GPIO6", "GPIO7"], "decode": "i2c", "window_ms": 10}, session)
+            self.assertNotIn("where", missing_tool["first_error"])
 
     def test_a_turn(self):
         """The user asks, the model looks up the board, flashes it, reads its output, takes a picture and answers. Then Hardwire restarts and the chat goes on."""

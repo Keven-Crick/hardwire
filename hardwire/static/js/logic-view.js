@@ -1,16 +1,30 @@
 // A capture is immutable. Scrolling, measuring and exporting never interrupt the board.
+import { api } from './api.js';
 import { h, openDialog } from './dom.js';
 import { probes, summary, vcd } from './sim/logic.js';
 
 const colors = ['#65ecc0', '#8dc5ff', '#ffc174', '#f897cb', '#b6a3ff', '#e5e889', '#87e4f3', '#ff9376'];
 const hex = n => '0x' + n.toString(16).toUpperCase().padStart(2, '0');
 const time = ns => Math.abs(ns) < 1000 ? `${Math.round(ns)} ns` : `${+(ns / 1000).toFixed(3)} µs`;
+const isError = e => e.ack === 'NACK' || e.type === 'FRAMING_ERROR';
+const shortWhere = w => w ? w.replace(/^.*\s+at\s+/, '') : '';
 const label = e => {
-  if (e.type === 'SPI') return hex(e.mosi) + (e.miso === undefined ? '' : ' / ' + hex(e.miso));
-  if (e.type === 'ADDRESS') return `${hex(e.address)} ${e.direction} ${e.ack}`;
-  if (e.type === 'DATA') return `${hex(e.byte)} ${e.ack}`;
-  if (e.type === 'DUMMY') return `DUMMY ×${e.dummy_bits}`;
-  return e.type === 'UART' ? hex(e.byte) : e.type;
+  let text;
+  if (e.type === 'SPI') text = hex(e.mosi) + (e.miso === undefined ? '' : ' / ' + hex(e.miso));
+  else if (e.type === 'ADDRESS') text = `${hex(e.address)} ${e.direction} ${e.ack}`;
+  else if (e.type === 'DATA') text = `${hex(e.byte)} ${e.ack}`;
+  else if (e.type === 'DUMMY') text = `DUMMY ×${e.dummy_bits}`;
+  else text = e.type === 'UART' ? hex(e.byte) : e.type;
+  return isError(e) && e.where ? `${text} · ${shortWhere(e.where)}` : text;
+};
+const collectPcs = res => {
+  const seen = new Set();
+  const add = pc => { if (typeof pc === 'string' && /^0x[0-9a-fA-F]{1,8}$/.test(pc) && seen.size < 64) seen.add(pc); };
+  add(res.first_error?.pc);
+  for (const e of res.events) if (isError(e)) add(e.pc);
+  for (const e of res.events) add(e.pc);
+  for (const s of Object.values(res.signals)) add(s.pc);
+  return [...seen];
 };
 
 export function openLogic(board) {
@@ -20,6 +34,7 @@ export function openLogic(board) {
     const ctx = canvas.getContext('2d');
     const status = h('output', 'Capture the next window of board time.');
     const delta = h('output');
+    const eventsBar = h('div.logic-events', { hidden: true });
     const input = (title, value, type = 'text') => h('input', { title, 'aria-label': title, type, value });
     const channels = input('Ordered pins, comma separated', '');
     const duration = input('Window (ms)', '50', 'number');
@@ -51,8 +66,19 @@ export function openLogic(board) {
         trace = await board.op_logic(options, true);
         if (!dialog.open) return;
         result = summary(trace, options, 65536);
+        const artifact = board.source?.url?.match(/^\/api\/artifacts\/([^/?#]+)$/)?.[1];
+        const pcs = collectPcs(result);
+        if (artifact && pcs.length) {
+          const { where = {} } = await api.resolveArtifact(artifact, pcs, board.id, board.session).catch(() => ({}));
+          if (!dialog.open) return;
+          if (result.first_error?.pc && where[result.first_error.pc]) result.first_error.where = where[result.first_error.pc];
+          for (const e of result.events) if (e.pc && where[e.pc]) e.where = where[e.pc];
+          for (const s of Object.values(result.signals)) if (s.pc && where[s.pc]) s.where = where[s.pc];
+        }
         save.disabled = false;
-        status.textContent = [`${result.decode.toUpperCase()} · ${trace.times.length - 1} edges`, `${result.total} events`, result.warning, result.wrapped && 'Oldest overwritten', ...result.reconstructed.map(l => `${l.bus} modeled: ${l.pins.join(',')}`)].filter(Boolean).join(' · ');
+        const firstSource = result.first_error?.where ? `Error at ${shortWhere(result.first_error.where)}` : null;
+        status.textContent = [`${result.decode.toUpperCase()} · ${trace.times.length - 1} edges`, `${result.total} events`, firstSource, result.warning, result.wrapped && 'Oldest overwritten', ...result.reconstructed.map(l => `${l.bus} modeled: ${l.pins.join(',')}`)].filter(Boolean).join(' · ');
+        renderBadges();
         canvas.style.height = `${78 + trace.channels.length * 56}px`;
         cursors = [];
         delta.textContent = '';
@@ -65,6 +91,30 @@ export function openLogic(board) {
     const gutter = 128;
     const width = () => Math.max(1, canvas.clientWidth - gutter);
     const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+    function focusEvent(e) {
+      if (!result) return;
+      const evSpan = Math.max(1, (e.end_ns ?? e.t_ns) - e.t_ns);
+      const total = Math.max(1, result.end_ns - result.start_ns);
+      span = clamp(Math.max(evSpan * 12, total / 32), 1, total);
+      left = e.t_ns - span * 0.25;
+      paint();
+    }
+    function renderBadges() {
+      eventsBar.replaceChildren();
+      const ordered = [...result.events.filter(e => isError(e) && (e.where || e.pc)), ...result.events.filter(e => !isError(e) && (e.where || e.pc))];
+      const grouped = new Map();
+      for (const e of ordered) {
+        const base = label(e).split(' · ')[0], loc = e.where ? shortWhere(e.where) : e.pc, key = `${base}\0${loc}`;
+        const entry = grouped.get(key);
+        if (entry) entry.count++;
+        else if (grouped.size < 24) grouped.set(key, { e, base, loc, count: 1 });
+      }
+      const badges = [...grouped.values()].map(({ e, base, loc, count }) =>
+        h(isError(e) ? 'button.logic-badge.err' : 'button.logic-badge', { type: 'button', title: [e.where, e.pc].filter(Boolean).join(' · '), onclick: () => focusEvent(e) },
+          h('span', count > 1 ? `${base} ×${count}` : base), h('code', loc)));
+      eventsBar.hidden = !badges.length;
+      if (badges.length) eventsBar.append(...badges);
+    }
     function fit() {
       if (!result) return;
       left = result.start_ns;
@@ -151,7 +201,7 @@ export function openLogic(board) {
       }
       drag = null;
     };
-    dialog.append(h('div.logic-tools', protocol, mode, baud, channels, duration, 'ms', arm, save), canvas,
+    dialog.append(h('div.logic-tools', protocol, mode, baud, channels, duration, 'ms', arm, save), canvas, eventsBar,
       h('div.logic-tools', button('−', () => zoom(2)), button('+', () => zoom(0.5)), button('Fit', fit), delta, status),
       h('footer', 'Wheel to zoom · Drag to pan · Click twice to measure · Pins: ' + board.bench.pins.join(' ')));
     const observer = new ResizeObserver(paint);

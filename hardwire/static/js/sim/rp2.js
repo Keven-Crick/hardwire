@@ -85,6 +85,8 @@ class Units {
   // Lets happen what is due up to this time, in its order. So DMA has its turn between two cycles of PIO, and fills a FIFO in time.
   advance(to) {
     const { clock, machines } = this;
+    this.inUnits = true;
+    try {
     for (;;) {
       const alarm = clock.nextAlarm?.nanos <= to ? clock.nextAlarm : null;
       if (machines.next <= (alarm ? alarm.nanos : to)) {
@@ -97,6 +99,9 @@ class Units {
       alarm.callback.fire();
     }
     clock.nanosCounter = to;
+    } finally {
+      this.inUnits = false;
+    }
   }
 
   // When something happens next if the program leaves the units alone. What PIO does can concern the program at any moment, but stopping it for every cycle

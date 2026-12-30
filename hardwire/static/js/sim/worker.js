@@ -163,7 +163,8 @@ function finishLogic(error) {
     if (error) throw new Error(error);
     const trace = capture.finish();
     const result = waveform ? trace : summary(trace, options);
-    postMessage({ t: 'logic', life, id, result }, waveform ? [trace.times.buffer, trace.masks.buffer] : []);
+    const transfer = waveform ? [trace.times.buffer, trace.masks.buffer, ...(trace.pcs ? [trace.pcs.buffer] : [])] : [];
+    postMessage({ t: 'logic', life, id, result }, transfer);
   } catch (e) {
     postMessage({ t: 'logic', life, id, error: e.message });
   } finally {

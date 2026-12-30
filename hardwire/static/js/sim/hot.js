@@ -47,7 +47,7 @@ const text = (name) => list([...new TextEncoder().encode(name)].map((byte) => [b
 // Functions of the core that ours can call. Name: [parameters, result].
 const HELPERS = {
   load_for: [['i32', 'i32', 'i32'], 'i32'], // core, address, bytes
-  store_for: [['i32', 'i32', 'i32', 'i32']], // core, address, value, bytes
+  store_for: [['i32', 'i32', 'i32', 'i32', 'i32']], // core, address, value, bytes, Op
   enter_for: [['i32', 'i32', 'i32'], 'i32'], // core, registers, Op -> the registers of the function that begins
   return_for: [['i32', 'i32', 'i32'], 'i32'], // core, registers, Op -> what comes next
   call_for: [['i32', 'i32', 'i32', 'i32', 'i32'], 'i32'], // core, what comes next, address behind the call, the window there, depth -> what comes next
@@ -252,7 +252,7 @@ class Writer {
       this.get('core').get('t');
       value();
       if (type === 'f32') this.do('i32.reinterpret_f32');
-      this.i(size).call('store_for');
+      this.i(size).i(op.address).call('store_for');
     });
     return this.end();
   }

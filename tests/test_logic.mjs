@@ -76,7 +76,7 @@ const uno = rig('uno');
 const oled = uno.take(3, 'i2c');
 assert.deepEqual(oled.channels, ['A4', 'A5']);
 assert.deepEqual(oled.events.slice(0, 2).map(e => e.type), ['START', 'ADDRESS']);
-assert.deepEqual(oled.events[1], {type:'ADDRESS', t_ns:454500, end_ns:474500, address:0x3c, direction:'WRITE', ack:'ACK', hz:400000});
+assert.deepEqual(oled.events[1], {type:'ADDRESS', t_ns:454500, end_ns:474500, address:0x3c, direction:'WRITE', ack:'ACK', hz:400000, pc:'0x00000584'});
 assert.deepEqual(oled.events.slice(2, 28).map(e => e.byte), [0,0xae,0xd5,0x80,0xa8,0x3f,0xd3,0,0x40,0x8d,0x14,0x20,0,0xa1,0xc8,0xda,0x12,0x81,0xcf,0xd9,0xf1,0xdb,0x40,0xa4,0xa6,0xaf]);
 assert.ok(oled.events.slice(2,28).every(e => e.ack === 'ACK'));
 assert.equal(oled.events[28].type, 'STOP');
@@ -91,6 +91,7 @@ uno.run(97);
 const pwm = uno.take(50, 'pwm', ['D9']);
 assert.ok(Math.abs(pwm.signals.D9.hz - 976.5625) < 0.01);
 assert.ok(Math.abs(pwm.signals.D9.duty_pct - 25) < 0.05);
+assert.equal(pwm.signals.D9.pc, undefined);
 sample('uno-pwm', pwm);
 
 const weather = rig('pico',3).take(50,'i2c');
@@ -103,6 +104,7 @@ assert.deepEqual(bme.slice(5,31).map(e => e.byte),[112,107,67,103,24,252,125,142
 assert.ok(bme.slice(5,30).every(e => e.ack === 'ACK'));
 assert.equal(bme[30].ack,'NACK');
 assert.equal(bme[31].type,'STOP');
+assert.match(bme[1].pc, /^0x1000[0-9a-f]{4}$/);
 sample('pico-bme280',weather);
 const pico = rig('pico');
 pico.run(129.27);
@@ -116,6 +118,7 @@ const trace = analyzer.finish();
 const commands = {trace,...summary(trace,{decode:'spi'})};
 assert.deepEqual(commands.events.slice(0,16).map(e=>e.mosi), [0x3a,0x55,0x36,0,0x21,0x2a,0,0,0,239,0x2b,0,0,0,239,0x2c]);
 assert.equal(commands.events[0].hz,62500000);
+assert.match(commands.events[0].pc, /^0x1000[0-9a-f]{4}$/);
 sample('pico-tft',commands);
 // All that a chip prints from its first microsecond on, with the baud rate that its boot ROM works out for itself from the crystal.
 for (const id of ['esp32','esp32-c3','esp32-s3']) {
@@ -129,7 +132,7 @@ for (const [id, pair] of [['esp32',[95,111]],['esp32-c3',[0,66]],['esp32-s3',[15
   const frame = rig(id).take(400,'spi');
   assert.ok(frame.total > 3000 && frame.wrapped);
   assert.deepEqual(frame.events.slice(0,16).map(e=>e.mosi),Array(8).fill(pair).flat());
-  assert.ok(frame.events.every(e=>e.hz === 40000000));
+  assert.ok(frame.events.every(e=>e.hz === 40000000 && /^0x[0-9a-f]{8}$/.test(e.pc)));
   sample(id+'-tft',frame);
 }
 
@@ -137,12 +140,14 @@ reject('hardware NACK without SSD1306', () => {
   const missing = rig('uno',0,'oled').take(1,'i2c',['A4','A5']);
   assert.equal(missing.first_error.address,0x3c);
   assert.equal(missing.first_error.ack,'NACK');
+  assert.equal(missing.first_error.pc,'0x00000584');
   sample('uno-missing',missing);
 });
 reject('bit-banged NACK without BME280', () => {
   const missing = rig('pico',3,'air').take(50,'i2c',['GP4','GP5']);
   assert.equal(missing.first_error.address,0x76);
   assert.equal(missing.first_error.ack,'NACK');
+  assert.match(missing.first_error.pc, /^0x1000[0-9a-f]{4}$/);
 });
 reject('overwritten DMA history',()=>{
   assert.equal(tft.wrapped,true);
@@ -268,5 +273,14 @@ reject('old GPIO edges evicted',()=>{
   assert.ok(wrapped.times[0] > eight.start);
   assert.equal(uno.board.pin.D0.edges.length,watched);
 });
-assert.ok(negatives>=35);
+reject('synthetic ring without pc emits no fake pc', () => {
+  const line = new Ring(32, 0, 1);
+  line.push(200, 0, NaN);
+  line.push(1200, 1, 0xffffffff);
+  const res = summary(line.trace(['D1'], 12000), { decode: 'uart', baud: 1000000 });
+  assert.equal(res.trace?.pcs, undefined);
+  assert.equal(res.signals.D1.pc, undefined);
+  assert.ok(res.events.every(e => e.pc === undefined));
+});
+assert.ok(negatives>=71);
 console.log('PASS', negatives, 'negative controls');

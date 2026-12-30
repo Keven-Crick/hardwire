@@ -1096,7 +1096,8 @@ EXPORT u32 load_for(Core *c, u32 at, u32 size) {
   if (clock.fault) SR(EXCVADDR) = at;
   return value;
 }
-EXPORT void store_for(Core *c, u32 at, u32 value, u32 size) {
+EXPORT void store_for(Core *c, u32 at, u32 value, u32 size, const Op *o) {
+  c->pc = where[o - ops];
   store_slowly(at, value, size);
   if (clock.fault) SR(EXCVADDR) = at;
 }
@@ -1262,6 +1263,7 @@ again:
       *(type *)to = (type)(value);                   \
       NEXT;                                          \
     }                                                \
+    c->pc = HERE;                                    \
     TIMED(IMM & 0xffff, store_slowly(at, value, size)); \
     if (unlikely(clock.fault)) {                     \
       SR(EXCVADDR) = at;                             \
@@ -1358,6 +1360,7 @@ again:
       case S32I: STORE(u32, 4)
       case S32C1I: { // stores only if SCOMPARE1 is there, and tells what was
         u32 at = A + (u32)(IMM >> 16), was;
+        c->pc = HERE;
         TIMED(IMM & 0xffff, was = load_slowly(at, 4); if (!clock.fault && was == SR(SCOMPARE1)) store_slowly(at, R(o->rd), 4));
         if (unlikely(clock.fault)) {
           SR(EXCVADDR) = at;

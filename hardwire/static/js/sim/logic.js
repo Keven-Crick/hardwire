@@ -2,6 +2,13 @@
 // keep their reconstructed signals separate until readout (DMA can run ahead of GPIO).
 // Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT
 const CAP = 65536;
+const NO_PC = 0xffffffff;
+const validPc = pc => Number.isInteger(pc) && pc >= 0 && pc < NO_PC ? pc >>> 0 : NO_PC;
+const hexPc = pc => pc !== undefined && pc !== NO_PC ? `0x${(pc >>> 0).toString(16).padStart(8, '0')}` : undefined;
+const withPc = (event, pc) => {
+  const s = hexPc(pc);
+  return s ? { ...event, pc: s } : event;
+};
 const integer = (n, lo, hi, what) => {
   if (!Number.isInteger(n) || n < lo || n > hi) throw new Error(`${what}: expected ${lo} to ${hi}`);
 };
@@ -11,27 +18,36 @@ export class Ring {
     integer(size, 2, 262144, 'capacity');
     this.times = new Float64Array(size);
     this.masks = new Uint8Array(size);
+    this.pcs = new Uint32Array(size).fill(NO_PC);
+    this.hasPc = false;
     this.size = size;
     this.count = 0;
     this.push(at, mask);
   }
-  push(time, mask) {
+  push(time, mask, pc = NO_PC) {
     if (mask === this.mask) return;
     const i = this.count++ % this.size;
     this.times[i] = this.last = Math.max(this.last ?? 0, Math.round(time));
     this.masks[i] = this.mask = mask;
+    const p = validPc(pc);
+    this.pcs[i] = p;
+    if (p !== NO_PC) this.hasPc = true;
   }
   get first() { return Math.max(0, this.count - this.size); }
   time(i) { return this.times[i % this.size]; }
   value(i) { return this.masks[i % this.size]; }
+  pc(i) { return this.pcs[i % this.size]; }
   trace(channels, end_ns) {
     const n = this.count - this.first;
     const times = new Float64Array(n), masks = new Uint8Array(n);
+    const pcs = this.hasPc ? new Uint32Array(n) : undefined;
     for (let i = 0; i < n; i++) {
-      times[i] = this.time(i + this.first);
-      masks[i] = this.value(i + this.first);
+      const at = i + this.first;
+      times[i] = this.time(at);
+      masks[i] = this.value(at);
+      if (pcs) pcs[i] = this.pc(at);
     }
-    return { channels, times, masks, end_ns, wrapped: this.first > 0 };
+    return { channels, times, masks, ...(pcs && { pcs }), end_ns, wrapped: this.first > 0 };
   }
 }
 
@@ -70,11 +86,12 @@ class Words {
     this.out = new Uint32Array(this.size);
     this.in = new Uint32Array(this.size);
     this.dummy = new Uint8Array(this.size);
+    this.pcs = new Uint32Array(this.size).fill(NO_PC);
     this.count = 0;
     this.end = 0;
   }
   // value: null for clocks without data. Both data lines rest low meanwhile.
-  put(at, period, mode, value, reply, bits) {
+  put(at, period, mode, value, reply, bits, pc = NO_PC) {
     const i = this.count++ % this.size;
     this.times[i] = Math.max(this.end, at);
     this.period[i] = period;
@@ -83,6 +100,7 @@ class Words {
     this.in[i] = value === null ? 0 : reply;
     this.dummy[i] = value === null;
     this.bits[i] = bits;
+    this.pcs[i] = validPc(pc);
     this.end = this.times[i] + bits * period;
   }
   expand(ring, clock, out, input) {
@@ -91,17 +109,17 @@ class Words {
     this.boundaries = [];
     this.dummies = [];
     for (let n = first; n < this.count; n++) {
-      const i = n % this.size, mode = this.mode[i], period = this.period[i];
+      const i = n % this.size, mode = this.mode[i], period = this.period[i], pc = this.pcs[i];
       let at = this.times[i];
       this.boundaries.push({ at: Math.round(at + period * 0.25), mode });
       if (this.dummy[i]) this.dummies.push({ at, end: at + this.bits[i] * period, clocks: this.bits[i] });
       const idle = mode & 2 ? clock : 0;
-      ring.push(at, (ring.mask & ~clock) | idle);
+      ring.push(at, (ring.mask & ~clock) | idle, pc);
       for (let j = this.bits[i] - 1; j >= 0; j--, at += period) {
         const mask = idle | ((this.out[i] >>> j) & 1 ? out : 0) | ((this.in[i] >>> j) & 1 ? input : 0);
-        if (!(mode & 1)) ring.push(at, mask);
-        ring.push(at + period * 0.25, mask ^ clock);
-        ring.push(at + period * 0.75, mask);
+        if (!(mode & 1)) ring.push(at, mask, pc);
+        ring.push(at + period * 0.25, mask ^ clock, pc);
+        ring.push(at + period * 0.75, mask, pc);
       }
     }
   }
@@ -128,7 +146,7 @@ export class Logic {
     this.off = channels.map((n, i) => {
       const pin = board.pin[n], bit = 1 << i;
       const edge = (level, at) => {
-        if (at <= this.end) this.raw.push(at, level ? this.raw.mask | bit : this.raw.mask & ~bit);
+        if (at <= this.end) this.raw.push(at, level ? this.raw.mask | bit : this.raw.mask & ~bit, this.pc());
       };
       // Record before a part's synchronous reply on another wire at the same ns.
       pin.edges.unshift(edge);
@@ -154,13 +172,17 @@ export class Logic {
     }
     return this.lanes.get(key);
   }
+  pc(given) {
+    return validPc(given ?? this.board.pc);
+  }
   // Hardware I2C: ACK comes from actual address resolution, or the master's read command.
-  i2c(sda, scl, at, period, value, ack) {
+  i2c(sda, scl, at, period, value, ack, pc) {
     const d = this.bits.get(sda) || 0, c = this.bits.get(scl) || 0;
     if (!(d | c) || at > this.end || !(period >= 4 && Number.isFinite(period))) return;
     const r = this.lane('i2c', [d, c], at, d | c)?.edges;
     if (!r) return;
-    const put = (fraction, mask) => r.push(at + period * fraction, mask);
+    const who = this.pc(pc);
+    const put = (fraction, mask) => r.push(at + period * fraction, mask, who);
     if (value === 'start') {
       put(0.1, d); put(0.3, d | c); put(0.5, c); put(0.8, 0);
     } else if (value === 'stop') {
@@ -172,30 +194,31 @@ export class Logic {
       }
     }
   }
-  uart(name, byte, baud, now = this.board.nanos) {
+  uart(name, byte, baud, now = this.board.nanos, pc) {
     const bit = this.bits.get(name);
     if (!bit || !(baud >= 50 && baud <= 1e7) || now > this.end) return;
     const lane = this.lane('uart', [bit], now, bit);
     if (!lane) return;
     this.baud = baud;
+    const who = this.pc(pc);
     const at = Math.max(lane.next ?? 0, now), period = 1e9 / baud;
-    for (let i = 0; i < 10; i++) lane.edges.push(at + period * i, ((byte << 1 | 512) >> i) & 1 ? bit : 0);
+    for (let i = 0; i < 10; i++) lane.edges.push(at + period * i, ((byte << 1 | 512) >> i) & 1 ? bit : 0, who);
     lane.next = at + 10 * period;
   }
   // value: a word, a block of bytes, or null for clocks without data. isStill: the clock stops for as long.
-  spi(sck, mosi, miso, hz, mode, value, reply = 0, bits = 8, at = this.board.nanos, isStill = false) {
+  spi(sck, mosi, miso, hz, mode, value, reply = 0, bits = 8, at = this.board.nanos, isStill = false, pc) {
     const pins = [sck, mosi, miso].map(n => this.bits.get(n) || 0);
     if (!pins.some(Boolean) || !(hz > 0 && hz <= 250e6) || !(at <= this.end) || !Number.isInteger(bits) || bits < 1 || bits > (value === null ? 256 : 32)) return;
     const lane = this.lane('spi', pins, at, mode & 2 ? pins[0] : 0);
     if (!lane) return;
     const words = lane.words ??= new Words(this.raw.size);
-    const period = 1e9 / hz;
+    const period = 1e9 / hz, who = this.pc(pc);
     if (isStill) words.end = Math.max(words.end, at) + bits * period;
-    else if (value === null || typeof value === 'number') words.put(at, period, mode, value, reply, bits);
+    else if (value === null || typeof value === 'number') words.put(at, period, mode, value, reply, bits, who);
     else {
       at = Math.max(at, words.end);
       const count = Math.min(value.length, Math.ceil((this.end - at) / (8 * period)));
-      for (let i = Math.max(0, count - Math.ceil(this.raw.size / 16) - 1); i < count; i++) words.put(at + i * 8 * period, period, mode, value[i], 0, 8);
+      for (let i = Math.max(0, count - Math.ceil(this.raw.size / 16) - 1); i < count; i++) words.put(at + i * 8 * period, period, mode, value[i], 0, 8, who);
     }
   }
   finish() {
@@ -217,8 +240,10 @@ export class Logic {
     const apply = lane => {
       const { edges: r } = lane;
       const bits = lane.mask;
-      mask = (mask & ~bits) | (r.value(lane.i++) & bits);
+      const idx = lane.i++;
+      mask = (mask & ~bits) | (r.value(idx) & bits);
       if (lane.kind) all[0].mask &= ~bits;
+      return r.pc(idx);
     };
     for (const lane of all) while (lane.i < lane.edges.count && lane.edges.time(lane.i) <= start) apply(lane);
     const merged = new Ring(this.raw.size, start, mask);
@@ -230,8 +255,8 @@ export class Logic {
         if (t < at) { next = lane; at = t; }
       }
       if (at > end) break;
-      apply(next);
-      merged.push(at, mask);
+      const pc = apply(next);
+      merged.push(at, mask, pc);
     }
     const trace = merged.trace(this.channels, end);
     trace.wrapped ||= wrapped;
@@ -247,25 +272,26 @@ export class Logic {
   }
 }
 
-function i2c({ times, masks }, emit) {
-  let active = false, address = false, value = 0, bits = 0, first;
+function i2c({ times, masks, pcs }, emit) {
+  let active = false, address = false, value = 0, bits = 0, first, firstPc = NO_PC;
   for (let i = 1; i < times.length; i++) {
     const m = masks[i], prev = masks[i - 1], t_ns = times[i];
     if ((prev & m & 2) && ((prev ^ m) & 1)) {
       if (m & 1) {
-        if (active) emit({ t_ns, type: 'STOP' });
+        if (active) emit(withPc({ t_ns, type: 'STOP' }, pcs?.[i]));
         active = false;
       } else {
-        emit({ t_ns, type: active ? 'RESTART' : 'START' });
+        emit(withPc({ t_ns, type: active ? 'RESTART' : 'START' }, pcs?.[i]));
         active = address = true;
         value = bits = 0;
       }
     } else if (active && (m & 2) && !(prev & 2)) {
-      if (!bits) first = t_ns;
+      if (!bits) { first = t_ns; firstPc = pcs ? pcs[i] : NO_PC; }
       if (++bits <= 8) value = (value << 1) | (m & 1);
       else {
         const data = address ? { type: 'ADDRESS', address: value >> 1, direction: value & 1 ? 'READ' : 'WRITE' } : { type: 'DATA', byte: value };
-        if (t_ns > first) emit({ t_ns: first, end_ns: t_ns, ...data, ack: m & 1 ? 'NACK' : 'ACK', hz: Math.round(8e9 / (t_ns - first)) });
+        const pc = pcs && pcs[i] !== NO_PC ? pcs[i] : firstPc;
+        if (t_ns > first) emit(withPc({ t_ns: first, end_ns: t_ns, ...data, ack: m & 1 ? 'NACK' : 'ACK', hz: Math.round(8e9 / (t_ns - first)) }, pc));
         address = false;
         bits = value = 0;
       }
@@ -274,10 +300,10 @@ function i2c({ times, masks }, emit) {
   return active ? 'Incomplete transaction' : null;
 }
 
-function spi({ times, masks, channels, sync, dummies = [] }, emit, mode) {
+function spi({ times, masks, pcs, channels, sync, dummies = [] }, emit, mode) {
   if (sync && sync.mode !== mode) return 'Wrong SPI mode';
   const idle = mode >> 1, sample = idle ^ (mode & 1) ^ 1;
-  let selected = false, bits = 0, mosi = 0, miso = 0, first, frame = 0, warning, clocks = 0, next = 0;
+  let selected = false, bits = 0, mosi = 0, miso = 0, first, firstPc = NO_PC, frame = 0, warning, clocks = 0, next = 0;
   for (let i = 1; i < times.length; i++) {
     const m = masks[i], diff = m ^ masks[i - 1];
     if (!selected && sync?.at === times[i] && !(m & 4) && (diff & 1)) {
@@ -295,9 +321,10 @@ function spi({ times, masks, channels, sync, dummies = [] }, emit, mode) {
       if (dummies[next]?.at < times[i]) { // a clock without data
         if (bits) warning = 'Partial SPI byte';
         mosi = miso = bits = 0;
-        if (!clocks++) first = times[i];
+        if (!clocks++) { first = times[i]; firstPc = pcs ? pcs[i] : NO_PC; }
         if (clocks === dummies[next].clocks) {
-          emit({ type: 'DUMMY', frame, t_ns: first, end_ns: times[i], dummy_bits: clocks, ...(clocks > 1 && { hz: Math.round((clocks - 1) * 1e9 / (times[i] - first)) }) });
+          const pc = firstPc !== NO_PC ? firstPc : pcs?.[i];
+          emit(withPc({ type: 'DUMMY', frame, t_ns: first, end_ns: times[i], dummy_bits: clocks, ...(clocks > 1 && { hz: Math.round((clocks - 1) * 1e9 / (times[i] - first)) }) }, pc));
           clocks = 0;
         }
         continue;
@@ -308,12 +335,13 @@ function spi({ times, masks, channels, sync, dummies = [] }, emit, mode) {
         warning = 'Data changed on sample edge; check SPI mode';
         continue;
       }
-      if (!bits) first = times[i];
+      if (!bits) { first = times[i]; firstPc = pcs ? pcs[i] : NO_PC; }
       mosi = mosi * 2 + ((m >> 1) & 1);
       miso = miso * 2 + ((m >> 3) & 1);
       if (++bits === 8) {
         const dt = times[i] - first;
-        if (dt > 0) emit({ type: 'SPI', frame, t_ns: first, end_ns: times[i], mosi, ...(channels.length >= 4 && { miso }), hz: Math.round(7e9 / dt) });
+        const pc = firstPc !== NO_PC ? firstPc : pcs?.[i];
+        if (dt > 0) emit(withPc({ type: 'SPI', frame, t_ns: first, end_ns: times[i], mosi, ...(channels.length >= 4 && { miso }), hz: Math.round(7e9 / dt) }, pc));
         mosi = miso = bits = 0;
       }
     }
@@ -321,12 +349,12 @@ function spi({ times, masks, channels, sync, dummies = [] }, emit, mode) {
   return warning ?? (selected ? 'Open CS frame' : !frame ? 'No CS assertion' : null);
 }
 
-function uart({ masks, times, end_ns }, emit, baud) {
+function uart({ masks, times, pcs, end_ns }, emit, baud) {
   if (!baud) return 'Set baud for GPIO UART';
   const bit = 1e9 / baud;
   for (let i = 1; i < masks.length; i++) {
     if (!(masks[i - 1] & 1) || masks[i] & 1) continue;
-    const t_ns = times[i];
+    const t_ns = times[i], pc = pcs ? pcs[i] : NO_PC;
     const sample = n => {
       while (times[i + 1] <= t_ns + bit * n) i++;
       return masks[i] & 1;
@@ -336,16 +364,17 @@ function uart({ masks, times, end_ns }, emit, baud) {
     let byte = 0;
     for (let j = 0; j < 8; j++) byte |= sample(j + 1.5) << j;
     const good = sample(9.5);
-    emit({ t_ns, end_ns: Math.round(t_ns + bit * 9.5), type: good ? 'UART' : 'FRAMING_ERROR', byte, baud });
+    emit(withPc({ t_ns, end_ns: Math.round(t_ns + bit * 9.5), type: good ? 'UART' : 'FRAMING_ERROR', byte, baud }, pc));
   }
 }
 
 // Mean over complete rise-to-rise intervals only. No invented period on a DC line.
-function measure({ masks, times }, bit) {
-  let first, last, fall, high = 0, edges = 0, cycles = 0;
+function measure({ masks, times, pcs }, bit) {
+  let first, last, fall, high = 0, edges = 0, cycles = 0, lastPc = NO_PC;
   for (let i = 1; i < masks.length; i++) {
     if (!((masks[i] ^ masks[i - 1]) & bit)) continue;
     edges++;
+    if (pcs && pcs[i] !== NO_PC) lastPc = pcs[i];
     if (!(masks[i] & bit)) fall = times[i];
     else {
       if (last !== undefined) { high += fall - last; cycles++; }
@@ -353,8 +382,8 @@ function measure({ masks, times }, bit) {
       last = times[i];
     }
   }
-  const span = last - first;
-  return { edges, level: +(!!(masks.at(-1) & bit)), ...(span > 0 && { hz: +(cycles * 1e9 / span).toFixed(3), duty_pct: +(100 * high / span).toFixed(3) }) };
+  const span = last - first, pc = hexPc(lastPc);
+  return { edges, level: +(!!(masks.at(-1) & bit)), ...(span > 0 && { hz: +(cycles * 1e9 / span).toFixed(3), duty_pct: +(100 * high / span).toFixed(3) }), ...(pc && { pc }) };
 }
 
 export function summary(trace, { decode = 'pwm', mode = 0, baud = trace.baud } = {}, limit = 64) {

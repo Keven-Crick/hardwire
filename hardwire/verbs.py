@@ -250,7 +250,10 @@ def pins(call):
 
 def logic(call):
     sim = virtual(call, device_of(call), "Use the Logic panel on a virtual board that runs in the page.")
-    return sim.do("logic", **{k: v for k, v in call.args.items() if k != "device"})
+    result = sim.do("logic", **{k: v for k, v in call.args.items() if k != "device"})
+    elf = sim.artifact and call.app.store.elf(sim.artifact["id"])
+    root = call.chat and call.chat.row["cwd"]
+    return crashes.annotate_logic(result, sim.board.get("arch"), elf, root)
 
 
 def screenshot(call):

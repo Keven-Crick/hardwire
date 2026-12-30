@@ -24,7 +24,7 @@ import traceback
 import urllib.parse
 import urllib.request
 
-from . import __version__, adapters, bench, boards, chat, contract, probe, schema, skills, verbs, websocket, wiring
+from . import __version__, adapters, bench, boards, chat, contract, crashes, probe, schema, skills, verbs, websocket, wiring
 from .agents import Agents
 from .contract import File, Refused, is_far
 from .media import MAX_FILE, PICTURES, picture, write_private
@@ -702,6 +702,18 @@ def image(r):
     return File(r.app.store.image(row["id"]), name=row["name"])
 
 
+def resolve_artifact(r):
+    row = r.app.store.artifact(r.params["id"])
+    elf = r.app.store.elf(row["id"])
+    if elf is None:
+        return {"where": {}}
+    board = r.body.get("board")
+    arch = boards.get(board)["arch"] if board and board in boards.all() else next((b["arch"] for b in boards.all().values() if b["chip"] == row["chip"]), None)
+    session = r.body.get("session")
+    root = r.app.chats[session].row["cwd"] if session and session in r.app.chats else None
+    return {"where": crashes.resolve_pcs(r.body["pcs"], arch, elf, root)}
+
+
 def change_settings(r):
     with r.app.lock:                                # or two changes at the same time could undo each other
         before = r.app.settings()
@@ -781,6 +793,7 @@ ROUTES = {
     "GET /api/boards/{id}": lambda r: boards.get(r.params["id"]),
     "POST /api/artifacts": take_image,
     "GET /api/artifacts/{id}": image,
+    "POST /api/artifacts/{id}/resolve": resolve_artifact,
     "PUT /api/settings": change_settings,
     "GET /api/update": lambda r: r.app.updates.look(),
     "POST /api/update": update,

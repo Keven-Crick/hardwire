@@ -54,8 +54,9 @@ const CHIPS = {
 // What avr8js doesn't do right. In fast PWM, an output goes high when the count starts over, and low when the count gets to its value. With the value 0 both fall together, and
 // avr8js left the output high. With the highest value it has to stay high. And the third output lacks its interrupt, and that fast PWM begins with high.
 class Timer extends AVRTimer {
-  constructor(cpu, config) {
+  constructor(cpu, config, board) {
     super(cpu, config);
+    this.board = board;
     const { count } = this;
     this.count = (reschedule, external) => {
       const before = this.tcnt;
@@ -79,7 +80,10 @@ class Timer extends AVRTimer {
   }
 
   updateCompPin(how, name, isStart = false) {
-    if (isStart || this.timerMode !== FAST_PWM || how <= TOGGLES || this[`ocr${name}`] !== this.TOP) super.updateCompPin(how, name, isStart);
+    if (isStart || this.timerMode !== FAST_PWM || how <= TOGGLES || this[`ocr${name}`] !== this.TOP) {
+      if (this.board) this.board.fromTimer = true;
+      try { super.updateCompPin(how, name, isStart); } finally { if (this.board) this.board.fromTimer = false; }
+    }
   }
 }
 
@@ -142,6 +146,7 @@ class Watchdog extends AVRWatchdog {
 
 export class Avr extends Board {
   hz = HZ;
+  fromTimer = false;
   incoming = [];
   i2cPorts = []; // see buses.js
   spiPorts = [];
@@ -179,7 +184,7 @@ export class Avr extends Board {
 
     this.ports = Object.fromEntries(Object.keys(this.registers.blocks).filter((name) => /^PORT.$/.test(name)).map((name) => [`P${name[4]}`, this.port(name[4])]));
     this.pwm = {}; // pin of the chip -> [register, bits] that connect a timer to it
-    chip.timers.forEach((outputs, n) => new Timer(cpu, this.timer(n, outputs, chip.counts[n])));
+    chip.timers.forEach((outputs, n) => new Timer(cpu, this.timer(n, outputs, chip.counts[n]), this));
     const [at, vector] = [(...of) => this.at(...of), (...names) => this.vector(...names)];
     new AVREEPROM(cpu, this.eeprom(this.flash.subarray(bench.flash)), {
       ...eepromConfig, eepromReadyInterrupt: vector('EE_READY'), EECR: at('EEPROM', 'EECR'), EEDR: at('EEPROM', 'EEDR'), EEARL: at('EEPROM', 'EEAR'), EEARH: at('EEPROM', 'EEAR') + 1,
@@ -359,8 +364,14 @@ export class Avr extends Board {
   // Each byte takes nine clock periods, as it would on the wire.
   startI2c(twi) {
     let port = null;
+    let twiPc;
+    const twcrWrite = this.cpu.writeHooks[this.twi.TWCR];
+    this.cpu.writeHooks[this.twi.TWCR] = (value, ...more) => {
+      if (this.logic) twiPc = (this.cpu.pc * 2) >>> 0;
+      return twcrWrite(value, ...more);
+    };
     const after = (bits, done) => this.cpu.addClockEvent(done, (bits * HZ) / twi.sclFrequency);
-    const trace = (value, ack) => this.logic?.i2c(...this.chip.i2c.map(pin => this.pinFor(pin)), this.nanos, 1e9 / twi.sclFrequency, value, ack);
+    const trace = (value, ack) => this.logic?.i2c(...this.chip.i2c.map(pin => this.pinFor(pin)), this.nanos, 1e9 / twi.sclFrequency, value, ack, twiPc);
     twi.eventHandler = {
       start: () => {
         trace('start');
@@ -426,6 +437,10 @@ export class Avr extends Board {
   }
 
   // ---- Time --------------------------------------------------------------------------------
+
+  get pc() {
+    return this.fromTimer ? undefined : (this.cpu.pc * 2) >>> 0;
+  }
 
   get nanos() {
     return this.cpu.cycles * NS;
