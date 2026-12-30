@@ -5,7 +5,7 @@ members = ["hardwire-supervisor", "src-tauri"]
 default-members = ["hardwire-supervisor"]
 
 [workspace.package]
-version = "1.1.8"
+version = "1.1.10"
 edition = "2024"
 authors = ["Keven Crick"]
 license = "MIT"

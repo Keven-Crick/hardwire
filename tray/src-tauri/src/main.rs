@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tauri_plugin_autostart::ManagerExt;
 use tray::View;
 
-/// How the system starts it at login. Then the window stays away.
+/// At login the window stays out of the way if the tray can bring it back.
 const AT_LOGIN: &str = "--at-login";
 
 fn main() {
@@ -49,9 +49,7 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Hardwire's tray can't start")
         .run(move |app, event| match event {
-            RunEvent::Ready if !at_login || app.tray_by_id(tray::ID).is_none() => {
-                popover::show(app)
-            }
+            RunEvent::Ready if !tray::sync_taskbar(app) || !at_login => popover::show(app),
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => popover::show(app),
             RunEvent::Exit => app.state::<Supervisor>().shut_down(),

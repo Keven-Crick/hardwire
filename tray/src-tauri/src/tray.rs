@@ -108,17 +108,90 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app);
-    // Without a session bus Linux has nowhere to put the icon. The window still works.
     #[cfg(target_os = "linux")]
     if let Err(why) = icon {
         eprintln!("Hardwire is running without a tray icon: {why}");
-        if let Some(window) = app.get_webview_window(popover::LABEL) {
-            window.set_skip_taskbar(false)?;
-        }
     }
     #[cfg(not(target_os = "linux"))]
     icon?;
     Ok(())
+}
+
+/// Only leave the window out of the taskbar if the icon can bring it back.
+/// Linux can create an icon nobody displays. The watcher can come and go.
+pub fn sync_taskbar(app: &AppHandle) -> bool {
+    let available = app.tray_by_id(ID).is_some();
+    #[cfg(target_os = "linux")]
+    let available = available && has_tray_host();
+    #[cfg(target_os = "linux")]
+    if let Some(window) = app.get_webview_window(popover::LABEL) {
+        let _ = window.set_skip_taskbar(available);
+    }
+    available
+}
+
+#[cfg(target_os = "linux")]
+fn has_tray_host() -> bool {
+    use std::ffi::{c_char, c_int, c_void};
+    use std::ptr::null_mut;
+
+    type Ptr = *mut c_void;
+    type Str = *const c_char;
+    const G_BUS_TYPE_SESSION: c_int = 2;
+    #[link(name = "gio-2.0")]
+    #[link(name = "gobject-2.0")]
+    #[link(name = "glib-2.0")]
+    unsafe extern "C" {
+        fn g_bus_get_sync(bus: c_int, cancel: Ptr, error: *mut Ptr) -> Ptr;
+        fn g_dbus_connection_call_sync(
+            bus: Ptr,
+            name: Str,
+            path: Str,
+            interface: Str,
+            method: Str,
+            args: Ptr,
+            reply_type: Str,
+            flags: c_int,
+            timeout_ms: c_int,
+            cancel: Ptr,
+            error: *mut Ptr,
+        ) -> Ptr;
+        fn g_variant_new(format: Str, ...) -> Ptr;
+        fn g_variant_get(value: Ptr, format: Str, ...);
+        fn g_variant_unref(value: Ptr);
+        fn g_object_unref(object: Ptr);
+    }
+
+    // SAFETY: GIO takes the floating (s) argument and checks the reply is a (b)
+    // before we read its gboolean. Null error outputs leave cleanup to GIO.
+    unsafe {
+        let bus = g_bus_get_sync(G_BUS_TYPE_SESSION, null_mut(), null_mut());
+        if bus.is_null() {
+            return false;
+        }
+        let dbus = c"org.freedesktop.DBus".as_ptr();
+        let reply = g_dbus_connection_call_sync(
+            bus,
+            dbus,
+            c"/org/freedesktop/DBus".as_ptr(),
+            dbus,
+            c"NameHasOwner".as_ptr(),
+            g_variant_new(c"(s)".as_ptr(), c"org.kde.StatusNotifierWatcher".as_ptr()),
+            c"(b)".as_ptr(),
+            0,
+            250,
+            null_mut(),
+            null_mut(),
+        );
+        g_object_unref(bus);
+        if reply.is_null() {
+            return false;
+        }
+        let mut owned: c_int = 0;
+        g_variant_get(reply, c"(b)".as_ptr(), &raw mut owned);
+        g_variant_unref(reply);
+        owned != 0
+    }
 }
 
 /// What a Mac takes the keys of the window from. The menu that Tauri would make has a Quit that ends the app without asking Hardwire. This one

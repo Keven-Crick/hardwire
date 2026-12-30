@@ -106,7 +106,7 @@ A Hardwire that doesn't know the last two starts itself again. On macOS and Linu
 - On macOS and Linux it learns your `PATH` when it starts. If you put Node.js or `arduino-cli` into a new folder later, quit it and start it again. On Windows, Hardwire looks again by itself.
 - Only one Hardwire can use a data folder. If you have started one in a terminal, the tray says so and doesn't touch it.
 - If the tray itself is killed, Linux and Windows end Hardwire with it. On a Mac it goes on, and has to be ended by hand.
-- GNOME has no place for such icons without an extension. Ubuntu brings one, Fedora doesn't. There, start the app once more, and its window appears. If Linux has no session bus at all, the window stays open instead. Use Quit to close it.
+- GNOME has no place for such icons without an extension. Ubuntu brings one, Fedora doesn't. On Linux desktops without a tray host (`StatusNotifierWatcher`), the window stays open and appears in the taskbar. Use Quit to close it.
 - On Wayland the system decides where a window appears. So this one isn't at the icon there.
 
 ## Licence
