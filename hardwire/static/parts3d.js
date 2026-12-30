@@ -2316,6 +2316,22 @@ function waveshareLarge(m) {
 }
 
 // Sold in a case, like a watch without its strap. No pin comes out of it.
+function es3c35p(m) {
+  const x = m.w / 2, y = m.d / 2;
+  m.covered = true;
+  m.floor = 4;
+  m.top = m.floor + THICK;
+  m.pcb('#171921', { radius: 3, silk: (ink) => {
+    ink.text('ES3C35P', x, 4, 1.7, { weight: 700 });
+    ink.text('MIC', 12, 98, 1.2);
+  } }).usb('c', x, m.d, 'near', true);
+  m.rod(8.5, 98, 0.75, 0.08, plastic('#060709'));
+  m.plate(x, y, 53.4, 84, 2.8, 0.8, tin());
+  m.plate(x, y, m.w, 85, 1.6, 0.6, GLASS(), { up: m.top + 2.8 });
+  m.top += 4.4;
+  m.screen(x, y, 49.3, 73.95, m.top, { sharp: false });
+}
+
 function largeAmoled(m) {
   const [x, y] = [m.w / 2, m.d / 2];
   m.covered = true;
@@ -3166,6 +3182,7 @@ const ART = {
   'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic,
   'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, cyd, 'lilygo-t-display-s3': tdisplay,
   'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
+  'hosyond-es3c35p': es3c35p,
   'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,
   ssd1306: oled, sh1106, st7735, 'st7735-large': st7735Large, st7789, ili9341: (m) => touchscreen(m, { glass: [50, 69.2, 41], picture: [43.2, 57.6, 38.1] }), gc9a01, 'gc9a01-touch': roundTouch, ssd1680: epaper, ssd1681: epaper, inmp441: microphone, 'pdm-mic': pdmMicrophone, max98357a: amplifier, speaker, lcd1602: lcd, lcd2004: lcd, 'lcd1602-i2c': lcd, 'lcd2004-i2c': lcd, '7seg-1': sevenSegments, '7seg-4': sevenSegments, tm1637: clockDisplay,
   bme280, 'bme280-6pin': bme280,

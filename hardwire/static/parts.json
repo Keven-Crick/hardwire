@@ -597,6 +597,11 @@
       "notes": {"5V": "USB VBUS, not powered by the battery", "GPIO19": "USB D-", "GPIO20": "USB D+", "GPIO7": "May be wired to the touch interrupt", "GPIO0": "BOOT button"},
       "about": ["The two double rows on the back have pins 1.27 mm apart. Leave GPIO19 and GPIO20 for USB and GPIO38 to GPIO41 for the SD card.", "From pin 1, J8 (I2C) has SCL, SDA, 3V3, GND and J10 (UART) has RX, TX, 3V3, GND. J1 pin 4 only supplies 5V with USB connected."]
     },
+    "hosyond-es3c35p": {
+      "kind": "board", "name": "Hosyond ES3C35P", "chip": "ESP32-S3", "mm": [54.5, 101.5], "usb": "USB-C",
+      "holes": [[3, 3, 3], [51.5, 3, 3], [3, 98.5, 3], [51.5, 98.5, 3]], "rows": [], "logic": 3.3,
+      "about": ["3.5 inch IPS touch display. No external pin order assumed. Check mounting holes and connector position on your board before making a case."]
+    },
     "waveshare-s3-amoled-2-41": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 44.72, 30.78, "right"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41", "chip": "ESP32-S3", "mm": [44.72, 61.56], "solder": "headers",
       "rows": [

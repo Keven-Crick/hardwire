@@ -129,6 +129,22 @@
       "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.43", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.43"]
     },
     {
+      "id": "hosyond-es3c35p", "name": "Hosyond ES3C35P", "aliases": ["es3c35p", "hosyond 3.5"],
+      "flash_kb": 16384, "psram_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=dio,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "screen": {"driver": "ST77922", "w": 320, "h": 480, "bus": "qspi", "touch": "ST77922"},
+      "pins": {
+        "screen CS": "10", "screen SCK": "12", "screen D0 to D3": "11, 13, 14, 9",
+        "screen backlight": "41 (active high)", "touch RST": "48 (active low)",
+        "I2C SDA": "38", "I2C SCL": "39"
+      },
+      "traps": [
+        "Use the panel init table for this board. QSPI uses 0x02 for commands and 0x32 for pixels. The display ID can read all ones.",
+        "Touch at 0x55 and the ES8311 at 0x18 share I2C. Leave 0x28 free too. Keep GPIO35 to 37 for octal PSRAM and GPIO19 and 20 for USB.",
+        "The Desk shows the board, but does not emulate its display or touch controller."
+      ]
+    },
+    {
       "id": "waveshare-s3-amoled-2-41",
       "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41",
       "aliases": ["esp32-s3-touch-amoled-2.41", "s3 amoled 2.41", "waveshare amoled 2.41"],
