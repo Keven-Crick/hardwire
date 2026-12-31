@@ -1335,7 +1335,7 @@
     "relay": {
       "kind": "output", "name": "Relay module", "called": "^(?=.*(?:module|board|channel))(?!.*(?:solid|ssr|\\bdin\\b|reed|(?:[2-9]|1\\d|two|four|eight)[ -]?(?:ch|relay|way))).*\\brelays?\\b", "mm": [26, 50],
       "holes": [[2.4, 2.4, 2.8], [23.6, 2.4, 2.8], [2.4, 47.6, 2.8], [23.6, 47.6, 2.8]],
-      "rows": [[10.46, 47.6, "right", "VCC GND IN"], [7.92, 5, "right", "NO COM NC", 5.08]],
+      "rows": [[10.46, 47.6, "right", "VCC GND IN"], [7.92, 5, "right", "NO COM NC", 5.08, "screws"]],
       "pins": {"VCC": "power", "GND": "ground", "IN": "in", "NO": "contact", "COM": "contact", "NC": "contact"}, "also": {"SIG": "IN", "S": "IN"},
       "takes": [4.5, 5.5], "ma": 75, "needs": ["VCC", "GND", "IN"], "closes": [["COM", "NO"], ["COM", "NC"]],
       "settings": {"active": ["low", "high"]},
@@ -1363,7 +1363,7 @@
       "notes": {"LV": "The lower voltage, such as 3.3 V", "HV": "The higher voltage, such as 5 V"}
     },
     "supply": {
-      "kind": "power", "name": "Power supply", "mm": [34, 24], "outside": true, "lead": 6.2, "rows": [[14.46, 22.6, "right", "+ -", 5.08]],
+      "kind": "power", "name": "Power supply", "mm": [34, 24], "outside": true, "lead": 6.2, "rows": [[14.46, 22.6, "right", "+ -", 5.08, "screws"]],
       "pins": {"+": "supply", "-": "ground"}, "also": {"GND": "-", "VCC": "+"}, "needs": ["+", "-"], "gives": {"+": [5, 2000]},
       "settings": {"volts": {"default": 5}},
       "about": ["It stays outside of the printed case. Its cable goes through a notch between base and lid, so lay it in before you close the case. A battery belongs inside: call it one in the plan, and keep a place free for it."]
