@@ -2817,6 +2817,12 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   wr(bme, 0xf5, 0x2c);
   assert.equal(rd(bmp, 0xf5), rd(bme, 0xf5));
 
+  // Several registers in one transfer are pairs of number and value, on both. Reading goes on to the next one
+  for (const chip of [bmp, bme]) {
+    wr(chip, 0xf5, 0xa0, 0xf4, 0x27);
+    assert.deepEqual(rd(chip, 0xf4, 2), [0x27, 0xa0]);
+  }
+
   // Soft reset
   wr(bmp, 0xe0, 0xb6);
   assert.equal(rd(bmp, 0xf4), 0);

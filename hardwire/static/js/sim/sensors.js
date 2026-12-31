@@ -81,6 +81,13 @@ export class Bme280 extends Sensor {
     this.values.set([0x80, 0, 0, 0x80, 0, 0, 0x80, 0], 0xf7);
   }
 
+  // Several registers in one transfer come as pairs of number and value. Only reading goes on to the next one.
+  write(byte) {
+    const isNumber = this.head;
+    super.write(byte);
+    this.head = !isNumber;
+  }
+
   // The calibration, the chip id, the status and the data are read only, and the register for the reset always reads as 0.
   // Two bits of the control register say whether it sleeps, measures once, or goes on measuring.
   put(register, byte) {
