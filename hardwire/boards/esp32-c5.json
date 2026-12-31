@@ -19,9 +19,10 @@
     "GPIO16 to 22 belong to the flash. On modules with PSRAM (names ending in R4 or R8) GPIO15 is taken too.",
     "GPIO2, 3, 7, 25, 26, 27 and 28 are read when the chip starts. GPIO28 low at that moment means boot loader, and over USB that only works with GPIO27 high.",
     "Early samples with a chip revision before 1.0 don't run what today's Arduino core and ESP-IDF build. probe with a device shows the revision.",
+    "A program that uses PSRAM can hang after a reset if it was built with ESP-IDF before v5.5.2 or an Arduino core before 3.3.6. Then only switching the power off and on helps, such as unplugging the board. Update, build and flash again, and it no longer happens.",
     "On the virtual C5 nothing arrives that you send over serial. After ESP.restart() the program crashes there before setup() and stays dead, until you use reset."
   ],
-  "sources": ["https://documentation.espressif.com/esp32-c5_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32", "https://github.com/espressif/esp-idf"],
+  "sources": ["https://documentation.espressif.com/esp32-c5_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32", "https://github.com/espressif/esp-idf", "https://github.com/espressif/esp-idf/releases/tag/v5.5.2"],
   "boards": [
     {
       "id": "esp32-c5-devkitc-1", "name": "ESP32-C5-DevKitC-1", "aliases": ["esp32-c5 devkit"], "flash_kb": 8192, "psram_kb": 8192,

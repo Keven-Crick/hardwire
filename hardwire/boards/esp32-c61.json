@@ -17,9 +17,10 @@
   "traps": [
     "Build with ESP-IDF. Arduino's core knows the chip but has no libraries for it, so a sketch doesn't build with arduino-cli.",
     "GPIO15 to 21 belong to the flash. On modules with PSRAM GPIO14 is taken too.",
-    "GPIO3, 4, 7, 8 and 9 are read when the chip starts. GPIO9 low at that moment means boot loader, and that only works with GPIO8 high."
+    "GPIO3, 4, 7, 8 and 9 are read when the chip starts. GPIO9 low at that moment means boot loader, and that only works with GPIO8 high.",
+    "A program that uses PSRAM can hang after a reset if it was built with ESP-IDF before v5.5.2. Then only switching the power off and on helps, such as unplugging the board. Update, build and flash again, and it no longer happens."
   ],
-  "sources": ["https://documentation.espressif.com/esp32-c61_datasheet_en.pdf", "https://github.com/espressif/esp-idf", "https://docs.espressif.com/projects/arduino-esp32/en/latest/getting_started.html"],
+  "sources": ["https://documentation.espressif.com/esp32-c61_datasheet_en.pdf", "https://github.com/espressif/esp-idf", "https://github.com/espressif/esp-idf/releases/tag/v5.5.2", "https://docs.espressif.com/projects/arduino-esp32/en/latest/getting_started.html"],
   "boards": [
     {
       "id": "esp32-c61-devkitc-1", "name": "ESP32-C61-DevKitC-1", "aliases": ["esp32-c61 devkit"], "flash_kb": 8192, "psram_kb": 2048,
