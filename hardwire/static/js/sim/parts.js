@@ -12,7 +12,7 @@ import { I2cSwitches } from './i2c-switches.js';
 import { CardputerKeyboard, Tca8418Keyboard } from './keyboard.js';
 import { Oled, OLEDS } from './oled.js';
 import { Panel, PANELS } from './panels.js';
-import { Ads1115, Bme280, Hcsr04, Mpu6050, Vl53l0x } from './sensors.js';
+import { Ads1115, Bme280, Hcsr04, Mpu6050, Sht40, Vl53l0x } from './sensors.js';
 import { Amplifier, I2sMicrophone, PdmMicrophone } from './sound.js';
 
 // ---- HD44780: character display, 16x2 or 20x4 ----------------------------------------------
@@ -673,6 +673,7 @@ const TYPES = {
   'soil-moisture': Analog,
   bme280: Bme280,
   'bme280-6pin': Bme280,
+  sht40: Sht40,
   mpu6050: Mpu6050,
   ads1115: Ads1115,
   vl53l0x: Vl53l0x,

@@ -1,4 +1,4 @@
-import { Hcsr04, Mpu6050, Vl53l0x } from '../hardwire/static/js/sim/sensors.js';
+import { Hcsr04, Mpu6050, Sht40, Vl53l0x, sht4xCrc } from '../hardwire/static/js/sim/sensors.js';
 // Runs the demo images on the emulators, with the parts wired up as in their plans, and checks what those parts saw.
 //   node tests/sim.test.mjs
 // The last checks break an image and take out a wire. If a display still worked then, it would not be coming from the
@@ -2561,6 +2561,168 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     Math.random = originalRandom;
   }
   console.log('ok   HC-SR04: trigger pulse, echo delay and width, 38 ms timeout out of range, offset, temperature, busy echo, and noise scale');
+}
+
+// SHT40 temperature and humidity sensor: commands, measurement delays and NACK while busy, CRC, serial number, soft reset, heater, read once, noise, and power.
+{
+  const fake = () => {
+    const b = { nanos: 0, alarms: [] };
+    b.pull = () => {};
+    b.i2c = () => {};
+    b.later = (ns, fn) => b.alarms.push({ at: b.nanos + ns, fn });
+    b.to = (ns) => {
+      for (;;) {
+        b.alarms.sort((x, y) => x.at - y.at);
+        if (!b.alarms.length || b.alarms[0].at > ns) break;
+        const a = b.alarms.shift();
+        b.nanos = a.at;
+        a.fn();
+      }
+      b.nanos = ns;
+    };
+    return b;
+  };
+  const b = fake();
+  const sht = new Sht40({ id: 'sht', type: 'sht40', address: '0x44' });
+  sht.attach(b, { SDA: 'SDA', SCL: 'SCL' });
+  const cmd = (c) => { sht.start(false); sht.write(c); sht.stop?.(); };
+  const read = (n = 6) => {
+    if (sht.address === null) return null; // NACK
+    sht.start(true);
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(sht.read());
+    sht.stop();
+    return out;
+  };
+  const crcOk = (r) => r !== null && sht4xCrc(r[0], r[1]) === r[2] && sht4xCrc(r[3], r[4]) === r[5];
+  const decode = (r) => {
+    const t = (r[0] << 8) | r[1], h = (r[3] << 8) | r[4];
+    return [-45 + (175 * t) / 65535, Math.max(0, Math.min(100, -6 + (125 * h) / 65535))];
+  };
+  const measure = (c, ms) => {
+    cmd(c);
+    b.to(b.nanos + ms * 1e6);
+    return read();
+  };
+
+  assert.equal(sht4xCrc(0xbe, 0xef), 0x92, 'CRC of the datasheet example');
+  assert.equal(sht.address, 0x44);
+  assert.equal(new Sht40({ id: 'x', type: 'sht40' }).address, 0x44, 'default address');
+  assert.equal(new Sht40({ id: 'x', type: 'sht40', address: '0x45' }).address, 0x45);
+
+  // Serial number 0x89: two words with CRC
+  sht.set({ temperature: 22.5, humidity: 45, noise: 0 });
+  let r = measure(0x89, 0);
+  assert.ok(crcOk(r));
+  assert.equal(((r[0] << 24) | (r[1] << 16) | (r[3] << 8) | r[4]) >>> 0, 0x53485434);
+  assert.deepEqual((sht.start(true), [sht.read(), sht.read()]), [0xff, 0xff], 'the answer can be read only once');
+  sht.stop();
+
+  // Measurement delays: NACK while busy, answer after the longest duration of the datasheet
+  for (const [c, ms] of [[0xfd, 8.3], [0xf6, 4.5], [0xe0, 1.6]]) {
+    cmd(c);
+    assert.equal(sht.address, null, 'busy right after the command');
+    b.to(b.nanos + (ms - 0.01) * 1e6);
+    assert.equal(read(), null, 'still busy just before ' + ms + ' ms');
+    b.to(b.nanos + 0.02 * 1e6);
+    assert.equal(sht.address, 0x44);
+    r = read();
+    assert.ok(crcOk(r), 'CRC of command ' + c.toString(16));
+    const [t, h] = decode(r);
+    assert.ok(Math.abs(t - 22.5) < 0.003 && Math.abs(h - 45) < 0.002, JSON.stringify([t, h]));
+  }
+
+  // Set values across the range, with noise off
+  for (const [t, h] of [[-40, 0], [0, 20], [25, 50], [37.2, 63.5], [85, 100], [125, 99]]) {
+    sht.set({ temperature: t, humidity: h, noise: 0 });
+    const [rt, rh] = decode(measure(0xfd, 9));
+    assert.ok(Math.abs(rt - t) < 0.003, t + ' -> ' + rt);
+    assert.ok(Math.abs(rh - h) < 0.002, h + ' -> ' + rh);
+  }
+
+  // Humidity is cropped to 0 ... 100 %RH
+  sht.set({ temperature: 25, humidity: 100, noise: 0 });
+  assert.ok(decode(measure(0xfd, 9))[1] <= 100);
+
+  // Heater commands: accepted, answer after the heater time and a high repeatability measurement
+  sht.set({ temperature: 25, humidity: 50, noise: 0 });
+  for (const [c, ms] of [[0x39, 1008.3], [0x32, 108.3], [0x2f, 1008.3], [0x24, 108.3], [0x1e, 1008.3], [0x15, 108.3]]) {
+    cmd(c);
+    b.to(b.nanos + (ms - 0.1) * 1e6);
+    assert.equal(read(), null, 'heater command ' + c.toString(16) + ' still busy');
+    b.to(b.nanos + 0.2 * 1e6);
+    r = read();
+    assert.ok(crcOk(r));
+    assert.ok(Math.abs(decode(r)[0] - 25) < 0.003);
+  }
+
+  // Soft reset: busy for at most 1 ms, and forgets an answer
+  measure(0xfd, 9);
+  cmd(0x94);
+  assert.equal(sht.address, null);
+  b.to(b.nanos + 1.01 * 1e6);
+  assert.equal(sht.address, 0x44);
+  sht.start(true);
+  assert.equal(sht.read(), 0xff, 'soft reset forgets the answer');
+  sht.stop();
+  // Soft reset during a measurement aborts it
+  cmd(0xfd);
+  cmd(0x94);
+  b.to(b.nanos + 20 * 1e6);
+  sht.start(true);
+  assert.equal(sht.read(), 0xff, 'a measurement aborted by soft reset gives no answer');
+  sht.stop();
+
+  // Without power it doesn't answer, and forgets what it was doing
+  cmd(0xfd);
+  sht.power(false);
+  assert.equal(sht.address, null);
+  sht.power(true);
+  b.to(b.nanos + 20 * 1e6);
+  assert.equal(sht.address, 0x44);
+  sht.start(true);
+  assert.equal(sht.read(), 0xff, 'no answer from before the power went');
+  sht.stop();
+
+  // Noise: a third of the datasheet repeatability, by repeatability mode; scale 2 doubles it, 0 turns it off
+  const originalRandom = Math.random;
+  let seed = 4040;
+  Math.random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  try {
+    const spread = (c, n = 4000) => {
+      const ts = [], hs = [];
+      for (let i = 0; i < n; i++) {
+        const [t, h] = decode(measure(c, 1200));
+        ts.push(t);
+        hs.push(h);
+      }
+      const sd = (v) => { const m = v.reduce((x, y) => x + y, 0) / v.length; return [m, Math.sqrt(v.reduce((x, y) => x + (y - m) ** 2, 0) / v.length)]; };
+      return { t: sd(ts), h: sd(hs) };
+    };
+    sht.set({ temperature: 25, humidity: 50, noise: 1 });
+    for (const [c, st, sh] of [[0xfd, 0.04 / 3, 0.08 / 3], [0xf6, 0.07 / 3, 0.15 / 3], [0xe0, 0.1 / 3, 0.25 / 3]]) {
+      const s = spread(c);
+      assert.ok(Math.abs(s.t[0] - 25) < 0.005 && Math.abs(s.h[0] - 50) < 0.01, JSON.stringify(s));
+      assert.ok(Math.abs(s.t[1] - st) < 0.1 * st, 'temperature noise ' + JSON.stringify(s.t));
+      assert.ok(Math.abs(s.h[1] - sh) < 0.1 * sh, 'humidity noise ' + JSON.stringify(s.h));
+    }
+    sht.set({ noise: 2 });
+    let s = spread(0xfd);
+    assert.ok(Math.abs(s.t[1] - 2 * 0.04 / 3) < 0.1 * 2 * 0.04 / 3 && Math.abs(s.h[1] - 2 * 0.08 / 3) < 0.1 * 2 * 0.08 / 3, JSON.stringify(s));
+    sht.set({ noise: 0 });
+    s = spread(0xfd, 20);
+    assert.ok(s.t[1] < 1e-9);
+    assert.ok(s.h[1] < 1e-9);
+    const controls = PART_TYPES.sht40.inputs;
+    assert.deepEqual([controls.temperature.start, controls.humidity.start, controls.noise.start], [22.5, 45, 1]);
+    assert.deepEqual(new Sht40({ id: 'x', type: 'sht40' }).now, { temperature: 22.5, humidity: 45, noise: 1 });
+  } finally {
+    Math.random = originalRandom;
+  }
+  console.log('ok   SHT40: commands, delays and NACK while busy, CRC, serial number, soft reset, heater, read once, noise scale, and power');
 }
 
 // The voltages and currents of a wiring plan. It ends the process, so it has to be the last.

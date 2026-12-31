@@ -544,6 +544,144 @@ export class Vl53l0x extends Sensor {
   }
 }
 
+// ---- SHT40: temperature and humidity ---------------------------------------------------------------
+//
+// Sensirion SHT4x, I2C address 0x44 (0x45 and 0x46 on some variants). The program writes one command byte, waits, and reads the answer.
+// 0xFD, 0xF6 and 0xE0 measure temperature and humidity with high, medium or low repeatability. The six heater commands (0x39, 0x32, 0x2F,
+// 0x24, 0x1E, 0x15) heat for 1 s or 0.1 s and then measure with high repeatability. Each answer is six bytes: temperature, CRC, humidity, CRC.
+// 0x89 reads the serial number, also six bytes. 0x94 is a soft reset.
+// While it measures or heats, or after a soft reset, it answers a read with a NACK, as the datasheet says. It doesn't stretch the clock.
+// The answer can be read only once. After that, a read gives 0xFF bytes.
+// T = -45 + 175 x S / 65535 degrees C, RH = -6 + 125 x S / 65535 %RH. The humidity is cropped to 0 ... 100 %RH, as the datasheet advises.
+// CRC-8: polynomial 0x31, start 0xFF, CRC(0xBEEF) = 0x92.
+
+const SHT4X_SERIAL = 0x53485434; // a fixed serial number, "SHT4" in ASCII. Every real one has its own
+// Longest durations of datasheet v7.3, table 5, in ms: low 1.6, medium 4.5, high 8.3. Soft reset: at most 1 ms.
+const SHT4X_MEASURE_MS = { 0xfd: 8.3, 0xf6: 4.5, 0xe0: 1.6 };
+// Heater commands: heater-on time (long pulse 1 s, short pulse 0.1 s, typical) and then a high repeatability measurement.
+const SHT4X_HEATER_MS = { 0x39: 1000, 0x32: 100, 0x2f: 1000, 0x24: 100, 0x1e: 1000, 0x15: 100 };
+const SHT4X_RESET_MS = 0.5; // typical; the datasheet gives 1 ms at most, and Adafruit waits 1 ms
+// Repeatability of datasheet v7.3, tables 1 and 2: three times the standard deviation of consecutive readings. So sigma is a third of it.
+const SHT4X_NOISE = {
+  high: { t: 0.04 / 3, rh: 0.08 / 3 },
+  medium: { t: 0.07 / 3, rh: 0.15 / 3 },
+  low: { t: 0.1 / 3, rh: 0.25 / 3 },
+};
+
+export function sht4xCrc(hi, lo) {
+  let crc = 0xff;
+  for (const byte of [hi, lo]) {
+    crc ^= byte;
+    for (let i = 0; i < 8; i++) crc = crc & 0x80 ? ((crc << 1) ^ 0x31) & 0xff : (crc << 1) & 0xff;
+  }
+  return crc;
+}
+
+const sht4xWord = (value) => {
+  const [hi, lo] = [(value >> 8) & 0xff, value & 0xff];
+  return [hi, lo, sht4xCrc(hi, lo)];
+};
+const sht4xTicks = (value) => Math.max(0, Math.min(65535, Math.round(value)));
+
+export class Sht40 extends Sensor {
+  now = { temperature: 22.5, humidity: 45, noise: 1 };
+
+  constructor(spec) {
+    super({ ...spec, address: spec.address ?? 0x44 });
+    this.reset();
+  }
+
+  // Its own address, so that it can stay away from the bus while it is busy. Without power it doesn't answer either.
+  get address() {
+    return this.isOn && !this.busy ? this.itsAddress : null;
+  }
+
+  set address(value) {}
+
+  reset() {
+    this.isOn = true;
+    this.busy = false;
+    this.answer = null;
+    this.at = 0;
+    this.beat = (this.beat ?? 0) + 1;
+  }
+
+  power(isOn) {
+    this.reset();
+    this.isOn = isOn;
+  }
+
+  // Becomes busy for ms, then calls done. A reset or a loss of power before that cancels it.
+  wait(ms, done) {
+    this.busy = true;
+    this.answer = null;
+    const { beat } = this;
+    const finish = () => {
+      if (beat !== this.beat) return;
+      done();
+      this.busy = false;
+    };
+    if (this.board?.later) this.board.later(ms * 1e6, finish);
+    else finish();
+  }
+
+  measure(repeatability) {
+    const { now } = this;
+    const scale = Math.max(0, Number(now.noise ?? 1));
+    const sigma = SHT4X_NOISE[repeatability];
+    const jitter = (s) => (scale > 0 ? gaussian() * scale * s : 0);
+    const t = Number(now.temperature ?? 22.5) + jitter(sigma.t);
+    const rh = Math.max(0, Math.min(100, Number(now.humidity ?? 45) + jitter(sigma.rh)));
+    this.answer = [...sht4xWord(sht4xTicks(((t + 45) * 65535) / 175)), ...sht4xWord(sht4xTicks(((rh + 6) * 65535) / 125))];
+  }
+
+  write(byte) {
+    switch (byte) {
+      case 0xfd:
+      case 0xf6:
+      case 0xe0:
+        this.wait(SHT4X_MEASURE_MS[byte], () => this.measure(byte === 0xfd ? 'high' : byte === 0xf6 ? 'medium' : 'low'));
+        break;
+      case 0x39:
+      case 0x32:
+      case 0x2f:
+      case 0x24:
+      case 0x1e:
+      case 0x15:
+        // The heater warms the sensor, but how much depends on the board and the air flow, so the readings stay at the set values.
+        this.wait(SHT4X_HEATER_MS[byte] + SHT4X_MEASURE_MS[0xfd], () => this.measure('high'));
+        break;
+      case 0x89: {
+        const s = SHT4X_SERIAL;
+        this.answer = [...sht4xWord(s >>> 16), ...sht4xWord(s & 0xffff)];
+        this.at = 0;
+        break;
+      }
+      case 0x94:
+        this.beat++;
+        this.wait(SHT4X_RESET_MS, () => {});
+        break;
+    }
+  }
+
+  start(isRead) {
+    if (!isRead) return;
+    this.at = 0;
+    this.sending = this.answer;
+    this.answer = null; // read only once
+  }
+
+  read() {
+    const byte = this.sending ? (this.sending[this.at] ?? 0xff) : 0xff;
+    this.at++;
+    return byte;
+  }
+
+  stop() {
+    this.sending = null;
+  }
+}
+
 // ---- HC-SR04: ultrasonic distance sensor ---------------------------------------------------------
 //
 // Four pins: VCC (5 V), TRIG, ECHO, GND. A high pulse of at least 10 us on TRIG starts a measurement.
