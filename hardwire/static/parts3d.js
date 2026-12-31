@@ -915,7 +915,7 @@ export class Model {
     return this.sockets();
   }
 
-  // Bare legs, bent outwards if the part lies on the desk, because they come out below it
+  // Bare legs, bent outwards if the part lies on the desk, because they come out below it. Of more than two in a row, those in between come out towards you, else their ends would lie on each other
   legs(material = tin()) {
     for (const s of this.spots) {
       if (this.plugged) {
@@ -929,8 +929,10 @@ export class Model {
         continue;
       }
       const [dx, dy] = [s.x - this.w / 2, s.y - this.d / 2];
-      const sideways = this.w / 2 - Math.abs(dx) < this.d / 2 - Math.abs(dy) || Math.abs(dy) < 0.2;
-      const [ex, ey] = sideways ? [Math.sign(dx || 1) * (Math.max(this.w / 2, Math.abs(dx)) + 3.5), dy] : [dx, Math.sign(dy) * (this.d / 2 + 3.5)];
+      const way = Math.sign(dx || 1);
+      const isLast = !this.spots.some((o) => Math.abs(o.y - s.y) < 0.2 && (o.x - s.x) * way > 0.2);
+      const sideways = isLast && (this.w / 2 - Math.abs(dx) < this.d / 2 - Math.abs(dy) || Math.abs(dy) < 0.2);
+      const [ex, ey] = sideways ? [way * (Math.max(this.w / 2, Math.abs(dx)) + 3.5), dy] : [dx, Math.sign(dy || 1) * (this.d / 2 + 3.5)];
       const end = { x: this.w / 2 + ex, y: this.d / 2 + ey };
       this.box((s.x + end.x) / 2, (s.y + end.y) / 2, Math.abs(end.x - s.x) + 0.55, Math.abs(end.y - s.y) + 0.55, 0.5, material, { up: 0.2, round: 0.12 });
       this.box(end.x, end.y, 0.55, 0.55, 4, material, { up: 0.2, round: 0.12 });

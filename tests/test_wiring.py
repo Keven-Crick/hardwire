@@ -409,18 +409,28 @@ class Checks(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_page_sees_the_same_pins_and_nets(self):
-        """netlist.js draws what wiring.py checks, so both have to agree on where a pin is and what it is joined to."""
+        """netlist.js draws what wiring.py checks, so both have to agree on where a pin is and what it is joined to. And no two pins lie on each other in 3D, else nobody can see the wires there."""
         rows = [{"id": "x", "type": kind, **({"size": size} if size else {}), **({"count": 16} if "count" in t.get("settings", {}) else {})}
                 for kind, t in wiring.TYPES.items() if not t.get("own") for size in t.get("settings", {}).get("size", [None])]
         rows += [{**own, "id": "x"} for own in (SENSOR, OWN, PORTS, CHIP, {**CHIP, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30, 12]})]
+        whole = [wiring.complete(plan([{key: value for key, value in row.items() if key not in ("on", "turn")}], []))[0]["parts"][0] for row in rows]       # with all their settings, as the 3D view gets them
         # JavaScript would put pins that are numbers first and in order, if it could
         odd = {**CHIP, "id": "odd", "type": "board", "mm": [10.16, 10], "on": "bb:20t.e", "turn": 90, "pins": ["IN in", "4 in", "3 out", "GND ground", "2 in", "1 in"]}
         plans = [wiring.read(ROOT / "examples" / "desk-station" / "wiring.json")[0], wiring.complete(plan([BREAD, UNO, CHIP, odd], TIMER + ["mcu:D3 odd:4", "mcu:D4 odd:3", "mcu:D5 odd:2", "mcu:D6 odd:1", "mcu:GND odd:GND"]))[0],
                  wiring.complete(plan([BREAD, PICO, {**AMP, "on": "bb"}, SPEAKER], SOUND))[0]]              # its screw terminals stay out of the breadboard
-        script = """import { Circuit, places, sizeOf } from %s; const { rows, plans } = JSON.parse(process.argv[1]);
-            console.log(JSON.stringify({ sizes: rows.map((r) => sizeOf(r)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(new Circuit({ parts: [r], wires: [] }).parts.get(r.id).roles)),
-              nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % json.dumps((ROOT / "hardwire" / "static" / "netlist.js").as_uri())
-        page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "plans": plans})], capture_output=True, text=True, check=True).stdout)
+        script = """import { Circuit, places, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
+            const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
+            globalThis.document = { createElement: () => ({ getContext: () => ink }) };
+            const { Model } = await import(%s);
+            const long = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.up ?? 0) - (b.up ?? 0)); // the sockets of some boards lie above each other
+            const close = whole.flatMap((r) => {
+              const [{ pins }, there] = [new Model(r), new Map(places(r).filter((p) => p.x !== undefined).map((p) => [p.pin, p]))];
+              return pins.flatMap((a, i) => pins.slice(i + 1).filter((b) => there.has(a.pin) && there.has(b.pin) && long(a, b) < Math.min(2.54, long(there.get(a.pin), there.get(b.pin))) - 0.05).map((b) => `${a.pin} and ${b.pin} of ${r.type}`));
+            });
+            console.log(JSON.stringify({ close, sizes: rows.map((r) => sizeOf(r)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(new Circuit({ parts: [r], wires: [] }).parts.get(r.id).roles)),
+              nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % tuple(json.dumps((ROOT / "hardwire" / "static" / name).as_uri()) for name in ("netlist.js", "parts3d.js"))
+        page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "whole": whole, "plans": plans})], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(page["close"], [])
         for row, size, places, roles in zip(rows, page["sizes"], page["places"], page["roles"]):
             part = wiring.Part(row, 0)
             self.assertEqual(part.size or size, size, row)
