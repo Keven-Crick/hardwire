@@ -51,6 +51,7 @@ TWO = ["mcu:GND oled:GND", "mcu:A4 oled:SDA", "mcu:A5 oled:SCL", "mcu:3V3 air:VC
 STRIP = {"id": "strip", "type": "neopixel-strip", "count": 4}
 TANK, PUMP = [{"id": "rel", "type": "relay"}, {"id": "psu", "type": "supply"}], {"id": "pump", "type": "module", "name": "Pump", "takes": [3, 6], "ma": 300, "pins": ["+ power", "- ground"]}
 CHARGER, CELL = {"id": "chg", "type": "tp4056"}, {"id": "cell", "type": "supply", "volts": 3.7}
+MINI_C3, DIODE = {"id": "mcu", "type": "esp32-c3-supermini"}, {"id": "d", "type": "module", "name": "Schottky diode", "pins": ["A contact", "K contact"]}
 CHARGED = ["chg:OUT+ mcu:VSYS", "chg:OUT- mcu:GND", "cell:+ chg:BAT+", "cell:- chg:BAT-"]
 FILL = ["mcu:VBUS rel:VCC", "mcu:GND rel:GND", "mcu:GP15 rel:IN", "psu:+ rel:COM"]
 CHIP = {"id": "timer", "type": "chip", "name": "NE555", "ma": 6, "on": "bb:9b.f", "turn": 270, "pins": ["1 ground", "2 in", "3 out", "4 in", "5 none", "6 in", "7 out", "8 power"]}
@@ -96,6 +97,9 @@ FAULTS = {
                                         ([PICO, *TANK, PUMP], FILL + ["rel:NO pump:+", "pump:- psu:-"])),                                       # what it switches has a circuit of its own
     "a battery that goes around the protection of its charger": (([PICO, CHARGER, CELL], CHARGED[:3] + ["cell:- mcu:GND"], "wires.3", "- of cell belongs to BAT- of chg, not to ground"), ([PICO, CHARGER, CELL], CHARGED)),
     "a charger whose protection is bridged": (([PICO, CHARGER, CELL], CHARGED + ["cell:- mcu:GND"], "wires.3", "BAT- and OUT- of chg are joined"), ([PICO, CHARGER, CELL], CHARGED)),
+    "a battery at the 5 V that come from USB": (([MINI_C3, CHARGER], ["chg:OUT+ mcu:5V", "chg:OUT- mcu:GND"], "wires.0", "still works with 3.4 V, a Schottky diode"), ([MINI_C3, CHARGER, DIODE], ["chg:OUT+ d:A", "d:K mcu:5V", "chg:OUT- mcu:GND"])),
+    "a battery beside the pin for it": (([PICO, CHARGER], ["chg:OUT+ mcu:VBUS", "chg:OUT- mcu:GND"], "wires.0", "Wire OUT+ of chg to VSYS of mcu instead"), ([PICO, CHARGER], CHARGED[:2])),
+    "12 V on a pin that gives 5 V": (([MINI_C3, {**CELL, "volts": 12}], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "(5 V). Put a converter to 5 V in between"), ([UNO, {**CELL, "volts": 12}], ["cell:+ mcu:VIN", "cell:- mcu:GND"])),
     "SDA and SCL swapped": (([PICO, OLED], I2C[:2] + ["mcu:GP5 oled:SDA", "mcu:GP4 oled:SCL"], "wires.3", "are swapped"), ([PICO, OLED], I2C)),
     "two equal addresses": (([PICO, OLED, {**OLED, "id": "two"}], I2C + [w.replace("oled", "two") for w in I2C], "parts.2", "address 0x3C"),
                             ([PICO, OLED, {**OLED, "id": "two", "address": "0x3D"}], I2C + [w.replace("oled", "two") for w in I2C])),

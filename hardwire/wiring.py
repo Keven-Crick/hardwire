@@ -505,13 +505,32 @@ class Circuit:
         if la and lb and la[0] != lb[0]:
             low, high = sorted((la, lb))
             self.shorts.append(problem(field, ("a short circuit: %s (%g V) meets %s, which is ground. This can destroy the board" % (name(high[1]), high[0], name(low[1])))
-                                       if low[0] == 0 else "joins two different voltages: %s (%g V) and %s (%g V)" % (name(high[1]), high[0], name(low[1]), low[0])))
+                                       if low[0] == 0 else "joins two different voltages: %s (%g V) and %s (%g V)%s" % (name(high[1]), high[0], name(low[1]), low[0], self.way_out(low, high))))
             return
         if la and lb and la[0] and la[1][0] != lb[1][0]:
             self.shorts.append(problem(field, "joins two supplies: %s and %s. Never have both switched on" % (name(la[1]), name(lb[1])), "warning"))
         self.nets.join(a, b)
         if la or lb:
             self.levels[self.nets.root(a)] = la or lb
+
+    def way_out(self, *sources):
+        """What to do instead of joining two sources, each as (volts, pin), if one of them is a board: a sentence, or nothing"""
+        boards = [source for source in sources if self.parts[source[1][0]].kind == "board"]
+        if len(boards) != 1:
+            return ""
+        (own, pin), (volts, other) = boards[0], next(source for source in sources if source is not boards[0])
+        id, board = pin[0], self.parts[pin[0]].type
+        takes, left = board.get("takes"), volts - 0.3              # behind a diode
+        fits = [p for p, (low, high) in takes.items() if low <= volts <= high and high > 4] if isinstance(takes, dict) else []       # up to 3.6 V it is for the clock of the chip only
+        if fits:
+            return ". Wire %s to %s instead" % (name(other), name((id, fits[0])))
+        convert = "Put a converter to %g V in between" % own
+        if volts > own:
+            return ". " + convert
+        if left < 3.3:                                              # no battery that a board could run on
+            return ""
+        diode = " or, if the regulator of %s still works with %.2g V, a Schottky diode: a module with the pins A and K, both contact" % (id, left)
+        return ". With USB plugged in, its %g V would flow back into %s. %s%s" % (own, other[0], convert, diode if board.get("logic", 5) < left else "")
 
     def islands(self, home):
         """The nets that meet the board, whose ground is home, only at the contacts of a relay. They are a circuit of their own, and need no common ground with it."""
