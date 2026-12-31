@@ -36,7 +36,8 @@ class Listener {
   }
 }
 
-// MAX98357A: takes sound from I2S. GAIN and SD work as on the usual module: open is the normal loudness, and both channels mixed.
+// MAX98357A: takes sound from I2S. GAIN and SD work as on the usual module: open is the normal loudness, and both channels mixed. OFF is for a board
+// whose amplifier is silent while this pin is high. A pin that nobody drives leaves it off.
 export class Amplifier {
   #listener = new Listener();
   #blocks = []; // that the page hasn't got yet
@@ -44,10 +45,11 @@ export class Amplifier {
   #until = Infinity; // when it is silent, if nothing more comes
   #isNew = true;
 
-  attach(board, { LRC, BCLK, DIN, GAIN, SD }) {
-    const [gain, mode] = [board.end(GAIN), board.end(SD)];
+  attach(board, { LRC, BCLK, DIN, GAIN, SD, OFF }) {
+    const [gain, mode, off] = [GAIN, SD, OFF].map((name) => board.end(name));
+    board.pull(OFF, true);
     const play = (samples, rate) => {
-      if (mode.line === false || !(rate < FASTEST)) return;
+      if (mode.line === false || off.line === true || !(rate < FASTEST)) return;
       const louder = (gain.line === false ? 1.41 : gain.line === true ? 0.71 : 1) / full(samples);
       const sound = Float32Array.from({ length: samples.length >> 1 }, (_, i) => {
         const value = (mode.line ? samples[2 * i] : (samples[2 * i] + samples[2 * i + 1]) / 2) * louder;

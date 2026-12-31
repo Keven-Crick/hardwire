@@ -11,7 +11,7 @@ import { touchPanel } from './touch.js';
 // turns the glass around, 0x20 left and right, 0x40 top and bottom. swaps: the command whose second byte can say that the low byte of a pixel comes
 // first. corner: the radius of its corners in pixels. id: the answer to 0x04, id4 to 0xd3.
 // glows: no backlight, each pixel makes its own light. blocks: it only keeps whole blocks of 2x2 pixels, see keep(). flips: the lowest two bits of MADCTL
-// turn the glass around, too. touch: the chip of its touch panel.
+// turn the glass around, too. touch: the chip of its touch panel. bits: what COLMOD says, where that is not as usual.
 const ROUND = { ram: [240, 240], mirrored: true, inverted: true, bgr: true, turns: 0xb6, corner: 120, id: 0x009a01 };
 const SMALL = {
   id: 0x7c89f0,
@@ -37,6 +37,7 @@ export const PANELS = {
       '466x466': { ram: [472, 466], at: [6, 0], corner: 233 },
     },
   },
+  st77922: { ram: [320, 480], inverted: true, bits: { 1: 16, 2: 18, 3: 24 } },
 };
 
 // All that the table says about one display. glass: what is different on this board, in the same words.
@@ -181,7 +182,7 @@ export class Panel {
     const n = args.length;
     if ((op === 0x2a || op === 0x2b) && n === 4) this.window(op === 0x2a ? 'x' : 'y');
     else if (op === 0x36 && n === 1) this.direct(byte);
-    else if (op === 0x3a && n === 1) this.format = FORMATS[BITS[byte & 7] ?? 16];
+    else if (op === 0x3a && n === 1) this.format = FORMATS[(this.bits ?? BITS)[byte & 7] ?? 16];
     else if (op === 0x33 && n === 6) this.scroll = [(args[0] << 8) | args[1], (args[2] << 8) | args[3], this.scroll[2]];
     else if (op === 0x37 && n === 2) this.scroll[2] = (args[0] << 8) | args[1];
     else if (op === 0x51 && n === 1) this.level = byte;

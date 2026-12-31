@@ -979,8 +979,33 @@ for (const id of ['xiao-esp32-c3', 'xiao-esp32-c6', 'xiao-esp32-s3']) {
   while ((load(EP1_CONF) & 2) === 0 && polls < 5) polls++;
   assert.ok(polls >= 1 && polls <= 3, `${id}: tight poll should hurry on repeated read (polls=${polls})`);
   board.serialOut.length = 0;
+
+  // 5. More than 64 bytes from the computer. A driver takes at most 64 per interrupt, so the rest needs interrupts of its own.
+  const sent = makeLine('RX', 150);
+  const take = () => {
+    store(INT_CLR, 4);
+    let packet = '';
+    while (packet.length < 64 && load(EP1_CONF) & 4) packet += String.fromCharCode(load(EP1));
+    return packet;
+  };
+  const packets = [];
+  store(INT_CLR, 4);
+  usb.receive(Buffer.from(sent));
+  while (load(INT_RAW) & 4 && packets.length < 9) {
+    packets.push(take());
+    stepUs(50);
+  }
+  assert.deepEqual(packets, [sent.slice(0, 64), sent.slice(64, 128), sent.slice(128)], `${id}: 150 bytes from the computer`);
+  // A restart while the second packet is on its way: the rest never comes, neither by itself nor in front of the next message.
+  usb.receive(Buffer.from(sent));
+  take();
+  usb.reset();
+  stepUs(50);
+  assert.equal(load(INT_RAW) & 4, 0, `${id}: a packet from before the restart`);
+  usb.receive(Buffer.from('new'));
+  assert.equal(take(), 'new', `${id}: the first message after the restart`);
 }
-console.log('ok   ESP32-C3, C6 and S3: USB Serial/JTAG IN tokens, 64-byte auto-flush and multi-packet TX without dropped bytes');
+console.log('ok   ESP32-C3, C6 and S3: USB Serial/JTAG IN tokens, 64-byte auto-flush, and more than 64 bytes both ways without dropped bytes');
 
 // A servo gets a pulse 50 times a second, and the length of the pulse is the angle. A new angle counts from the next pulse on, so there is always exactly one in each period.
 {
@@ -1047,6 +1072,36 @@ console.log('ok   ESP32-C3, C6 and S3: USB Serial/JTAG IN tokens, 64-byte auto-f
   expander.put(1, 0xff);
   assert.equal(board.end('@power').line, true);
   console.log('ok   RM690B0: 2x2 blocks at column 16, FT6336 touch and TCA9554 screen power');
+}
+
+// Its COLMOD counts differently, and its touch panel is on the same chip, with registers of 16 bits. As on the real board, that one answers only once a program
+// has set GPIO48 high, and the loudspeaker is silent until GPIO1 is low.
+{
+  const id = 'hosyond-es3c35p';
+  const { board, parts: { screen, codec, speaker } } = new Bench(id, BENCHES['esp32-s3'].demos[0], { parts: OWN[id] });
+  const link = screen.headed(() => false);
+  const send = (fast, op, ...bytes) => (link.select(), link.block(Uint8Array.from([fast ? 0x32 : 2, 0, op, 0, ...bytes])));
+  send(0, 0x3a, 1), send(0, 0x21), send(0, 0x11), send(0, 0x29), send(0, 0x2a, 0, 10, 0, 11), send(0, 0x2b, 1, 0, 1, 0);
+  send(1, 0x2c, 0xf8, 0, 0, 0x1f);
+  screen.backlight = undefined;
+  const { image, w, h } = screen.look(board.nanos);
+  const at = 4 * (w * 256 + 10);
+  assert.deepEqual([w, h, ...image.slice(at, at + 3), ...image.slice(at + 4, at + 7)], [320, 480, 255, 0, 0, 0, 0, 255]);
+  const { fingers } = screen;
+  const read = (register, n) => (fingers.start(false), fingers.write(register >> 8), fingers.write(register & 0xff), fingers.start(true), Array.from({ length: n }, () => fingers.read()));
+  assert.equal(fingers.address, null);
+  board.drive('GPIO48', true);
+  assert.deepEqual([fingers.address, codec.address, ...read(5, 5), ...read(0x10, 1)], [0x55, 0x18, 1, 64, 1, 224, 5, 0]);
+  screen.set([0.9, 0.9]);
+  assert.deepEqual([...read(0x10, 1), ...read(0x14, 4)], [8, 0x81, 32, 1, 176]);
+  board.drive('GPIO48', false);
+  assert.equal(fingers.address, null);
+  const { port } = board.ports.i2s.find(({ port }) => port.play);
+  const heard = () => (port.play(new Int16Array(480).fill(9000), 24000), speaker.look(board.nanos)?.sound.length ?? 0);
+  const silent = heard();
+  board.drive('GPIO1', false);
+  assert.deepEqual([silent, heard()], [0, 240]);
+  console.log('ok   Hosyond ES3C35P: 16-bit pixels at COLMOD 1, touch at 0x55 once GPIO48 is high, a codec at 0x18, sound once GPIO1 is low');
 }
 
 // The round glass starts six columns into memory. Touch coordinates start at the glass.

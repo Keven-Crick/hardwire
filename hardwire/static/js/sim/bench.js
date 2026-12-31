@@ -40,6 +40,7 @@ export const PART_TYPES = {
   gc9107: { kind: 'screen', name: 'TFT' },
   rm690b0: { kind: 'screen', name: 'AMOLED' },
   co5300: { kind: 'screen', name: 'AMOLED' },
+  st77922: { kind: 'screen', name: 'TFT' },
   ssd1680: { kind: 'screen', name: 'E-paper', stays: true },
   ssd1681: { kind: 'screen', name: 'E-paper', stays: true },
   lcd1602: { kind: 'screen', name: 'Character LCD' },
@@ -635,6 +636,14 @@ export const BENCHES = {
     psram: { size: 8 * MB, lines: 8 },
     print: '1.75',
     top: ['5V', 'GND', '3V3', 'RX', 'TX', '17', '18', '16'], // 8-pin header H2
+    bottom: [],
+  },
+  'hosyond-es3c35p': {
+    ...s3Complete,
+    name: 'Hosyond ES3C35P',
+    psram: { size: 8 * MB, lines: 8 },
+    print: 'ES3C35P',
+    top: ['3V3', 'GND', '46', '45', '', '3V3', 'GND', '39', '38', '', '5V', 'GND', 'TX', 'RX'], // its sockets IO, I2C and UART, each from contact 1 on
     bottom: [],
   },
   'waveshare-s3-amoled-1-8': {

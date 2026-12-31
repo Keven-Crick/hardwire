@@ -179,7 +179,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 
 ### 带板载屏幕的虚拟开发板
 
-其中十二款板载屏幕开发板可直接在浏览器页面中开箱即用，自带屏幕与板载外设连线（无需编写 `wiring.json`）：
+其中十三款板载屏幕开发板可直接在浏览器页面中开箱即用，自带屏幕与板载外设连线（无需编写 `wiring.json`）：
 
 | 开发板 | 虚拟设备 ID | 板载屏幕 | 板载可交互部件 |
 |---|---|---|---|
@@ -195,6 +195,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 | **Waveshare ESP32-S3-Touch-AMOLED-1.43** | `sim:waveshare-s3-amoled-1-43` | CO5300 466x466 圆形（QSPI） | FT3168 触摸屏、BOOT 按键 |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.41** | `sim:waveshare-s3-amoled-2-41` | RM690B0 450x600（QSPI） | FT6336 触摸屏、TCA9554 屏幕供电、BOOT 按键 |
 | **Waveshare ESP32-C6-LCD-1.47** | `sim:waveshare-c6-lcd-1-47` | ST7789 172x320（SPI） | WS2812 RGB LED、BOOT 按键 |
+| **Hosyond ES3C35P** | `sim:hosyond-es3c35p` | ST77922 320x480（QSPI） | ST77922 自带触摸屏（0x55，轮询读取）、扬声器、麦克风、WS2812 RGB LED、BOOT 按键（0x18 上的 ES8311 仅应答；不仿真触摸中断、TE、电池与 SD） |
 
 **实体硬件验证情况：** 上表中的“支持”表示 Hardwire 具备操作该开发板的能力。下面列出我们实际通电跑过的硬件：
 

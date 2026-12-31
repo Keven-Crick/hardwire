@@ -169,6 +169,22 @@ export const OWN = {
     boot('GPIO0'),
   ],
 
+  // Display and touch panel are one chip. Its sound chip answers on I2C, and here two parts of their own take the sound.
+  'hosyond-es3c35p': [
+    { id: 'codec', type: 'i2c-switches', chip: 'ES8311', address: '0x18', starts: { 0xfd: 0x83, 0xfe: 0x11, 0xff: 0x01 }, pins: { SDA: 'GPIO38', SCL: 'GPIO39' } },
+    {
+      id: 'screen', type: 'st77922', chip: 'ST77922', size: '320x480', glass: { touch: 'st77922' },
+      pins: {
+        SCK: 'GPIO12', CS: 'GPIO10', D0: 'GPIO11', D1: 'GPIO13', D2: 'GPIO14', D3: 'GPIO9', BL: 'GPIO41',
+        T_SDA: 'GPIO38', T_SCL: 'GPIO39', T_RST: 'GPIO48', T_INT: 'GPIO47',
+      },
+    },
+    { id: 'speaker', type: 'max98357a', name: 'Loudspeaker', chip: 'ES8311 and amplifier', pins: { LRC: 'GPIO21', BCLK: 'GPIO18', DIN: 'GPIO15', OFF: 'GPIO1' } },
+    { id: 'mic', type: 'inmp441', name: 'Microphone', chip: 'ES8311', pins: { SCK: 'GPIO18', WS: 'GPIO21', SD: 'GPIO16', LR: 'GND' } },
+    { id: 'light', type: 'neopixel-strip', name: 'RGB LED', count: 1, chip: 'WS2812', pins: { DIN: 'GPIO40' } },
+    boot('GPIO0'),
+  ],
+
   'lilygo-t-display-s3': [
     {
       id: 'screen', type: 'st7789', chip: 'ST7789', size: '170x320', shape: [320, 170], glass: { touch: 'cst816s' },

@@ -133,6 +133,13 @@
       "id": "hosyond-es3c35p", "name": "Hosyond ES3C35P", "aliases": ["es3c35p", "hosyond 3.5"],
       "flash_kb": 16384, "psram_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=dio,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "screen": "the display of the board, 320x480, with its touch panel", "speaker": "the loudspeaker at the ES8311, over I2S", "mic": "the microphone at the ES8311, over I2S",
+          "light": "the RGB LED on the back, a WS2812 at GPIO40", "boot": "the BOOT button, from GPIO0 to ground"
+        }
+      },
       "screen": {"driver": "ST77922", "w": 320, "h": 480, "bus": "qspi", "touch": "ST77922"},
       "pins": {
         "screen CS": "10", "screen SCK": "12", "screen D0 to D3": "11, 13, 14, 9", "screen TE": "42",
@@ -147,10 +154,11 @@
       ],
       "traps": [
         "Use the panel init table for this board. QSPI uses 0x02 for commands and 0x32 for pixels. The display ID can read all ones.",
+        "COLMOD takes 1 for pixels of 16 bits, not 5 as other displays do. At MADCTL 0 the touch panel counts its pixels as the display does.",
         "Touch (0x55, and 0x28 with it) and the ES8311 (0x18) share I2C with the socket. The touch chip answers only after a program has set GPIO48 high. Until then a scan finds just 0x18. Keep GPIO35 to 37 for octal PSRAM and GPIO19 and 20 for USB.",
         "No SPI pins are left for other parts: the screen has GPIO9 to 14 and the SD slot GPIO2 to 7. Connect sensors to the I2C socket.",
         "GPIO8 has half of the battery's voltage.",
-        "The Desk shows the board, but does not emulate its display or touch controller."
+        "The virtual one has the screen, its touch panel (only at 0x55, without interrupt), loudspeaker, microphone and RGB LED. The ES8311 only answers on I2C, its settings change nothing. TE, battery and SD slot are missing."
       ],
       "sources": ["https://www.lcdwiki.com/3.5inch_ESP32-S3_Display", "https://www.lcdwiki.com/res/ES3C35P/ESP32-S3%E5%8E%9F%E7%90%86%E5%9B%BE.pdf", "https://www.lcdwiki.com/res/ES3C35P/3.5inch_IPS_ESP32-S3_Specification_V1.0.pdf"]
     },

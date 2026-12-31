@@ -214,7 +214,7 @@ Waveshare.
 
 ### Virtual boards with built-in screens
 
-Twelve of those boards run right in the browser page with their built-in display and onboard controls wired up out of the box (no `wiring.json` needed):
+Thirteen of those boards run right in the browser page with their built-in display and onboard controls wired up out of the box (no `wiring.json` needed):
 
 | Board | Virtual device | Built-in display | Onboard interactive parts |
 |---|---|---|---|
@@ -230,6 +230,7 @@ Twelve of those boards run right in the browser page with their built-in display
 | **Waveshare ESP32-S3-Touch-AMOLED-1.43** | `sim:waveshare-s3-amoled-1-43` | CO5300 466x466 round (QSPI) | FT3168 touch panel, BOOT button |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.41** | `sim:waveshare-s3-amoled-2-41` | RM690B0 450x600 (QSPI) | FT6336 touch panel, TCA9554 display power, BOOT button |
 | **Waveshare ESP32-C6-LCD-1.47** | `sim:waveshare-c6-lcd-1-47` | ST7789 172x320 (SPI) | WS2812 RGB LED, BOOT button |
+| **Hosyond ES3C35P** | `sim:hosyond-es3c35p` | ST77922 320x480 (QSPI) | Touch panel of the ST77922 (0x55, by polling), loudspeaker, microphone, WS2812 RGB LED, BOOT button (the ES8311 at 0x18 only answers; touch interrupt, TE, battery and SD not simulated) |
 
 **Real hardware:** “yes” above means Hardwire has a way to work with the board. Here's what has actually run:
 

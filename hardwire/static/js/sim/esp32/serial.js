@@ -217,6 +217,7 @@ const PACKET = 64;
 // The serial port that the chip has on its own USB pins. A computer is always plugged in.
 export class UsbSerial extends Unit {
   fifo = []; // received
+  coming = []; // what the computer still has to send
   held = 0; // bytes written that the computer hasn't fetched
   isSending = false;
   hasRead = false;
@@ -237,6 +238,7 @@ export class UsbSerial extends Unit {
       this.flags.raise(FETCHED | POLLED);
     });
     this.ticks = cpu.alarm(() => this.tick());
+    this.arrival = cpu.alarm(() => this.next());
     this.on('EP1', {
       write: (value) => {
         if (this.isSending) return;
@@ -247,7 +249,10 @@ export class UsbSerial extends Unit {
       read: () => {
         this.hasRead = true;
         this.asked = -Infinity;
-        return this.fifo.shift() ?? 0;
+        if (!this.fifo.length) return 0;
+        const byte = this.fifo.shift();
+        if (!this.fifo.length && this.coming.length) cpu.set(this.arrival, cpu.now + 20_000);
+        return byte;
       },
     });
     const [done, room, some] = ['WR_DONE', 'SERIAL_IN_EP_DATA_FREE', 'SERIAL_OUT_EP_DATA_AVAIL'].map((field) => this.field(field));
@@ -305,15 +310,24 @@ export class UsbSerial extends Unit {
     return this.hasRead || !!(this.flags.wanted & RECEIVED);
   }
 
+  // It comes in packets, each with an interrupt of its own. The computer keeps the next one until the program has read the one before.
   receive(bytes) {
-    this.fifo.push(...bytes);
+    this.coming.push(...bytes);
+    this.next();
+  }
+
+  next() {
+    if (this.fifo.length || !this.coming.length) return;
+    this.fifo.push(...this.coming.splice(0, PACKET));
     this.flags.raise(RECEIVED);
   }
 
   reset() {
+    this.coming.length = 0;
     Object.assign(this, { held: 0, isSending: false, hasRead: false, frame: this.now, polled: this.now, asked: -Infinity });
     this.fifo.length = 0;
     this.cpu.set(this.fetched, Infinity);
+    this.cpu.set(this.arrival, Infinity);
     this.cpu.set(this.ticks, Infinity);
     super.reset();
     this.flags.raise(FETCHED);

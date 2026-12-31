@@ -282,5 +282,51 @@ class Cst9217 extends I2cChip {
   }
 }
 
+// ---- ST77922: a part of the display's own chip, with 16-bit registers on I2C 0x55 ---------------
+
+// As the firmware that comes with the Hosyond ES3C35P reads it. That one waits for INT, but nobody has measured when it moves, so here it doesn't: a program has to ask.
+class St77922 {
+  finger = null;
+  head = 0; // how many bytes of the register's number are still to come
+  at = 0;
+
+  constructor([w, h]) {
+    this.values = new Uint8Array(0x100);
+    this.values.set([3], 0); // version
+    this.values.set([1, w >> 8, w & 0xff, h >> 8, h & 0xff], 4);
+    this.values.set([5], 9); // most fingers
+  }
+
+  attach(board, { T_SDA, T_SCL, T_INT, T_RST }) {
+    for (const end of [T_SDA, T_SCL, T_INT]) board.pull(end, true);
+    board.pull(T_RST, false); // the real board leaves it in reset until a program sets T_RST high, and in reset it doesn't answer
+    const tell = (level) => (this.address = level ? 0x55 : null);
+    board.watch(T_RST, tell);
+    tell(board.level(T_RST) === true);
+    board.i2c(T_SDA, T_SCL, this);
+  }
+
+  set(finger) {
+    this.finger = finger;
+    const [x, y] = finger ?? [0, 0];
+    this.values[0x10] = finger ? 8 : 0;
+    this.values.set(finger ? [0x80 | (x >> 8), x & 0xff, y >> 8, y & 0xff, 20, 60, 0] : Array(7).fill(0), 0x14);
+  }
+
+  start(isRead) {
+    if (!isRead) this.head = 2;
+  }
+
+  write(byte) {
+    if (!this.head) return;
+    this.at = this.head-- === 2 ? byte << 8 : this.at | byte;
+  }
+
+  read() {
+    return this.values[this.at++] ?? 0;
+  }
+}
+
 // size: columns and rows of the glass
-export const touchPanel = (chip, size) => (chip === 'xpt2046' ? new Xpt2046(size) : chip === 'cst9217' ? new Cst9217(size) : new Capacitive(chip));
+const OTHERS = { xpt2046: Xpt2046, cst9217: Cst9217, st77922: St77922 };
+export const touchPanel = (chip, size) => (OTHERS[chip] ? new OTHERS[chip](size) : new Capacitive(chip));
