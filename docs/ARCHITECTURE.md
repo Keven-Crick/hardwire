@@ -116,6 +116,7 @@ Everything is in `~/.hardwire` (or `HARDWIRE_HOME`), readable only by the user.
 | `boards/`, `registers/` | the user's own board and register files |
 | `history/` | what our own agent needs to go on with a chat |
 | `build/`, `logs/` | work of the build programs, and the full output of the last 100 |
+| `board-locks.json` | which files other programs lock while they use a board, see [Boards](#boards). Always in `~/.hardwire` |
 | `rp2040-bootrom.bin` | the boot ROM of the RP2040, from the first time that a virtual Pico needed it |
 
 Both databases use WAL: readers never wait, writes take turns and are short. Files are never stored in a database.
@@ -329,6 +330,19 @@ USB ids answer "which board is this?" only sometimes:
 doesn't settle it, the user or the agent says which board it is, and Hardwire remembers.
 
 **A new flash tool** is one function in `adapters.py` that returns the argument list.
+
+**One program at a time works with a board.** As long as Hardwire does, it holds a lock for that USB socket, so another Hardwire of
+the same user leaves the board alone. If other programs use the boards of this computer too, `~/.hardwire/board-locks.json` says
+which files they lock. Every Hardwire of this user reads it, whatever folder it keeps its data in. It then locks those files as well,
+and if one of them is taken it says so and doesn't touch the board.
+
+```json
+{"*": ["/var/lock/board-{serial}.lock"], "10c4:ea60": ["/var/lock/esp32.lock", "/var/lock/{port}.lock"]}
+```
+
+In front is the USB serial number of a board, or its USB id, or `*` for all others. `{serial}` is that number in small letters and
+without colons, and `{port}` the name of the port, such as `ttyUSB0`. A program that has locked a board itself and then starts
+Hardwire puts the names of these files into `HARDWIRE_LOCKED`, separated as in `PATH`, or Hardwire would take it for somebody else.
 
 **Before a flash** the image is read once. Its length, SHA-256 and chip are checked, and exactly those bytes go to the tool.
 

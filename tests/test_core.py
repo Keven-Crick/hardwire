@@ -233,6 +233,7 @@ class Hardwire(unittest.TestCase):
         self.enterContext(mock.patch.object(probe, "scan", lambda: self.plugged))      # the boards that are plugged in
         self.plugged = []
         self.enterContext(mock.patch.object(probe, "LOCKS", self.tmp))                 # two test runs on one computer have the same boards
+        self.enterContext(mock.patch.object(probe, "OTHERS", self.tmp / "board-locks.json"))       # and none waits for a program that uses the real ones
         self.enterContext(mock.patch.object(enricher, "fetch", self.fetch))            # no test asks a shop or GitHub
         self.newest = "v1.0.0"
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))       # the links that Hardwire prints
@@ -2082,7 +2083,8 @@ while c := sys.stdin.read(1):
     @unittest.skipIf(os.name == "nt", "needs a serial port without a board")
     def test_debug_on_a_real_board(self):
         """OpenOCD stays as long as the chip is stopped, because only the one that has stopped it can let the program go on unharmed. Every other verb lets it go on first.
-        A running chip is stopped just for the moment in which its memory is read. All that time no other Hardwire on this computer can use the board, and this one can't while another does."""
+        A running chip is stopped just for the moment in which its memory is read. All that time no other Hardwire on this computer can use the board, and this one can't while another does.
+        The same goes for any other program, if the user has said how that locks the board."""
         bin, did = self.tmp / "bin", self.tmp / "did"
         bin.mkdir()
         did.touch()
@@ -2153,6 +2155,24 @@ sys.stdin.read()""", str(self.tmp)], cwd=ROOT, stdin=subprocess.PIPE, stdout=sub
             answer = self.page.run(verb, {"device": device, **how})
             self.assertEqual((answer.get("code"), answer.get("message")), ("busy", taken))
         other.communicate()
+
+        rules, theirs = self.tmp / "board-locks.json", self.tmp / "bench-s1.lock"
+        rules.write_text(json.dumps({"*": [str(self.tmp / "bench-{serial}.lock")], "cafe:0001": [str(self.tmp / "another board.lock")]}))
+        with probe.lock(theirs):                    # each time a file is opened it needs a lock of its own, so this is like another program
+            for verb, how in (("debug", {"action": "halt"}), ("monitor", {"seconds": 0.1})):
+                answer = self.page.run(verb, {"device": device, **how})
+                self.assertEqual((answer.get("code"), str(theirs) in answer.get("message", "")), ("busy", True), answer)
+            with mock.patch.dict(os.environ, {"HARDWIRE_LOCKED": os.pathsep.join(["/another", str(theirs)])}):         # it has started this Hardwire
+                self.assertEqual(debug(**read)[0], words)
+        self.assertEqual(debug("halt")[0], {"halted": True})
+        with self.assertRaises(Refused):
+            probe.lock(theirs, "The chip is stopped.")
+        self.assertEqual(debug("resume")[0], {"halted": False})
+        for wrong in ("{", '{"*": "/one.lock"}', '{"*": ["one.lock"]}', '{"*": ["/{board}.lock"]}'):
+            rules.write_text(wrong)
+            self.assertEqual(self.page.run("debug", {"device": device, "action": "halt"}).get("code"), "unreadable", wrong)
+        rules.unlink()
+        probe.lock(theirs).close()
         self.page.run("probe", {"device": device, "board": "xiao-esp32-c3"})      # on RISC-V OpenOCD lists all registers too, but only reads those that somebody names
         self.assertEqual(debug("registers")[0], {"registers": {"ra": "0x42000001", "pc": "0x42000002", "dpc": "0x42000003"}, "halted": True})
         debug("resume")

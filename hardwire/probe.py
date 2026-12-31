@@ -10,6 +10,7 @@ import contextlib
 import functools
 import glob
 import hashlib
+import json
 import os
 import pathlib
 import platform
@@ -29,6 +30,7 @@ from .store import lock
 
 SAME_BOARD = 15                                     # seconds in which a board may come back in another mode and is still itself
 LOCKS = pathlib.Path(tempfile.gettempdir())         # where every Hardwire of this user finds the locks of the boards, whatever folder it keeps its data in
+OTHERS = pathlib.Path("~/.hardwire/board-locks.json")       # and which locks other programs have for them, see shared()
 
 # Arduino's own builds are one file each. This puts it where locate() finds it, for this user only, so nobody has to be administrator.
 BUILDS = {("linux", "x86_64"): "Linux_64bit", ("linux", "aarch64"): "Linux_ARM64", ("linux", "armv7l"): "Linux_ARMv7", ("linux", "armv6l"): "Linux_ARMv6",
@@ -261,13 +263,33 @@ def alone(place):
     return lock(LOCKS / re.sub(r"[^\w.-]", "_", "hardwire-%d-usb-%s.lock" % (user, place)), "Another Hardwire on this computer is using that board right now.")
 
 
+def shared(row, serial):
+    """-> the files with which other programs lock this board, if the user has said so in OTHERS: {"*": ["/var/lock/board-{serial}.lock"]}. In place of * there can be the USB serial number or the USB id
+    of a board. What the program that has started Hardwire has locked itself is not among them."""
+    def plain(text):
+        return re.sub(r"\W", "", text).lower()
+    known = {"serial": plain(serial), "port": os.path.basename(row["port"] or "")}
+    missing = ["{%s}" % name for name, value in known.items() if not value]     # not every board has a number, and some have no port right now
+    try:
+        rules = {plain(key) or "*": files for key, files in json.loads(OTHERS.expanduser().read_text(encoding="utf-8")).items()}
+        files = next((rules[key] for key in (known["serial"], row["vid"] + row["pid"], "*") if key in rules), [])
+        files = [file.format(**known) for file in files if not any(name in file for name in missing)]
+        if not all(map(os.path.isabs, files)):
+            raise ValueError("%s is not a list of full paths" % files)
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, TypeError, AttributeError, LookupError) as e:      # not to know who uses it is not the same as nobody
+        raise Refused("unreadable", "Hardwire leaves that board alone, because it can't read in %s who else uses it: %s" % (OTHERS, e), 409)
+    return [file for file in files if file not in os.environ.get("HARDWIRE_LOCKED", "").split(os.pathsep)]
+
+
 class Devices:
     def __init__(self, app):
         self.app, self.lock, self.rows = app, threading.RLock(), {}
         self.left, self.places, self.serials = {}, {}, {}       # by id: (row, when it left); USB socket; USB serial number
         self.busy, self.ports, self.debuggers = {}, {}, {}      # by id: (verb at work, its thread); open Port; adapters.Debugger, while debug has stopped the chip
         self.known, self.running = app.store.get("boards", {}), app.store.get("running", {})       # by id: board; image flashed last
-        self.held = {}                                          # by id: what alone() gave us
+        self.held = {}                                          # by id: the locks of a board that we use
         self.stop = threading.Event()
         self.found_tools, self.tools_turn = None, threading.Lock()
 
@@ -406,10 +428,17 @@ class Devices:
             self.look()
 
     def _take(self, id):
-        """An error if another Hardwire is using this board. Else none can until _leave()."""
-        with self.lock:
-            if id not in self.held:
-                self.held[id] = alone(self.places[id])
+        """An error if another Hardwire is using this board, or another program that locks it. Else none can until _leave()."""
+        with self.lock, contextlib.ExitStack() as locks:
+            if id in self.held:
+                return
+            locks.enter_context(alone(self.places[id]))
+            for file in shared(self.rows[id], self.serials[id]):
+                try:
+                    locks.enter_context(lock(file, "Another program on this computer is using that board right now. It has locked %s." % file))
+                except OSError as e:
+                    raise Refused("not_possible", "Hardwire leaves that board alone, because it can't lock it as other programs do: %s" % e, 409)
+            self.held[id] = locks.pop_all()
 
     def _leave(self, id):
         """A verb at work still needs the board, and so does OpenOCD as long as debug has stopped the chip."""
