@@ -21,11 +21,14 @@ const CORNER = 10; // from the corner of a bed whose size nobody knows
 // Countersunk screws. The diameter of the hole for the screw itself, for its head, for its thread in plain plastic, and for an insert that is pressed in with a soldering
 // iron. They are 0.2 mm wider than they should be, because a printer makes them smaller. And how deep that last hole has to be.
 const SCREWS = { M3: [3.6, 6.4, 2.6, 4.2, 6], 'M2.5': [3, 5.4, 2.2, 4.2, 5], M2: [2.5, 4.6, 1.7, 3.4, 4] };
+const INSERTS = { M3: 4.6, 'M2.5': 4.6, M2: 3.6 }; // how wide the inserts are outside that those holes are for. Kits differ, and in a hole that is too wide one turns or falls out
+const melts = (wide) => 0.87 * wide + 0.2; // the hole for one that is this wide: the smooth ring at its end just goes in, and its knurls sink into the plastic
 const LENGTHS = [6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 30, 35, 40, 45, 50, 55, 60];
 const LEVER = 12; // how far a screw can be from the walls at its corner of the case. Beyond that the lid can gape there
 const PLAY = 0.1; // between a board that the screws go through and the posts above it. Its display has as much to the lid, so whoever presses on that doesn't press only on the glass
 const POCKET = 2.4; // how much further in the wall reaches at a USB socket. It holds the sleeve of the plug, so the cable doesn't pull at the solder
-const WEB = 1; // what stays of it around the socket itself
+const WEB = 1; // what stays of it around the socket itself, if the sleeve still gets near enough to that
+const NEAR = 0.35; // that is: a USB-C plug is 6.65 long and its socket 6.2 deep, give or take 0.1 and 0.2, so one that stops further out may lose contact
 const REACH = 12; // how far behind the wall a socket can be, or a button. Beyond that nothing gets there
 const GIVE = 0.9; // of what is around a plug: few are as wide as the standard allows, and the opening for one also goes through a post, up to 0.8 mm from the screw
 const SKIN = 0.8; // what stays between a pocket and the outside
@@ -210,7 +213,9 @@ export function fit(parts, wants = {}) {
   const stout = Math.max(fence, ...bays.map((bay) => bay.wall ?? 0)); // the thickest fence
   const apart = Math.max(APART, 2 * usual + stout);
   const [shaft, head, tapped, melted] = SCREWS[thread].map((wide) => wide / 2);
-  const [grip, need] = [inserts ? melted : tapped, SCREWS[thread][4]];
+  const own = inserts === true ? 0 : +inserts; // how wide the user's inserts are, if the plan says so
+  const [grip, need] = [own ? melts(own) / 2 : inserts ? melted : tapped, SCREWS[thread][4]];
+  if (own && own < Number(thread.slice(1)) + 0.5) lost.push({ check: 'screws', field: 'enclosure.inserts', message: `An insert for ${thread} is wider than ${mm(own)} mm. This is how wide it is outside, not its thread` });
   const post = Math.max(2 * grip + 3.4, 2 * head + 1.2); // the side of what a screw goes into
   const all = parts.map((part) => new Place(part));
   const board = all.find(({ part }) => part.kind === 'board');
@@ -525,7 +530,7 @@ export function fit(parts, wants = {}) {
   const made = {
     places: new Map(all.map((p) => [p.part.id, p])), seam, inside,
     size: [W + 2 * wall, L + 2 * wall, top], room: [W, L],
-    screws: { at: screws, thread, long, insert: inserts ? need - 1 : 0, shaft: shaft - 0.3, head: head - 0.2, sunk, from: upper, hold, end: upper + depth, good: [0, deepest].map((by) => lengths.filter((l) => l + by >= hold)).find((some) => some.length) },
+    screws: { at: screws, thread, long, insert: inserts ? need - 1 : 0, wide: own || (inserts ? INSERTS[thread] : 0), shaft: shaft - 0.3, head: head - 0.2, sunk, from: upper, hold, end: upper + depth, good: [0, deepest].map((by) => lengths.filter((l) => l + by >= hold)).find((some) => some.length) },
     exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn, rooms, gates, lost, mounting: bolted ? 'board-holes' : 'corners', why: refused?.why,
   };
   // If the plan leaves it open, they go through the board only if nothing speaks against it
@@ -653,7 +658,7 @@ export function fit(parts, wants = {}) {
   }
   for (const { cut, own, sleeve, away, deep, floor } of openings) {
     if (deep) {
-      cut(away > POCKET + 0.6 ? sleeve : own, -POCKET - 0.5, WEB - POCKET);
+      cut(away > POCKET - WEB + NEAR ? sleeve : own, -POCKET - 0.5, WEB - POCKET);
       cut(sleeve, WEB - POCKET, wall + 1);
     } else cut(away > 0.6 && sleeve ? sleeve : own, -0.5, floor ? wall - floor : wall + 1);
   }
@@ -665,8 +670,12 @@ export function fit(parts, wants = {}) {
       const pane = (by) => (f.r ? circle(x, y, f.r + 0.2 + by, 96) : rect(x - w / 2 - 0.2 - by, y - d / 2 - 0.2 - by, x + w / 2 + 0.2 + by, y + d / 2 + 0.2 + by, 0.4 + by, 32));
       if (framed) lid.add([pane(wider + 1.2)], (u, v) => between(glass, inside)(glass + beside(u, v) - 1.2), joined, [closed(pane(1.2))]);
       lid.cut([pane(0)], seam, top + 1).cut([pane(wider)], (u, v) => between(top - wider, top)(top - wider + beside(u, v)), top + 1, [closed(pane(0))]);
-    } else if (f.r) lid.cut([circle(x, y, f.r)], seam, top + 1);
-    else if (f.kind === 'mic') {
+    } else if (f.r) {
+      // A microphone on the board itself lies far below the lid. A tube leads to it, or it would hear mostly what is in the case
+      const low = p.z + f.z + 0.3;
+      if (f.kind === 'mic' && low < inside) lid.add([circle(x, y, f.r + fence)], low, joined);
+      lid.cut([circle(x, y, f.r)], seam, top + 1);
+    } else if (f.kind === 'mic') {
       for (let i = 0; i < 7; i++) lid.cut([circle(x + (i && 2.3 * Math.cos((i * Math.PI) / 3)), y + (i && 2.3 * Math.sin((i * Math.PI) / 3)), 0.7, 20)], seam, top + 1);
     } else lid.cut(grille(x, y, w, d), seam, top + 1);
   }

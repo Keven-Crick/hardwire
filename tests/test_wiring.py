@@ -952,8 +952,8 @@ class Verb(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_screws_through_the_holes_of_a_board(self):
-        """A handheld that is hardly larger than its board: the four screws go through the holes of that and hold it. Where they can't, the case has a post in each corner and says why, and whoever insists on
-        them hears what to change."""
+        """A handheld that is hardly larger than its board: the four screws go through the holes of that and hold it, in inserts as wide as the user's. Its microphone hears, and a USB plug goes all the way in.
+        Where the screws can't go there, the case has a post in each corner and says why, and whoever insists on them hears what to change."""
         tools = ROOT / "hardwire" / "skills" / "print3d-enclosure"
         spec = importlib.util.spec_from_file_location("stl", tools / "stl.py")
         stl = importlib.util.module_from_spec(spec)
@@ -962,18 +962,22 @@ class Verb(unittest.TestCase):
         look = lambda kind, **case: ask(plan={**plan([{"id": "mcu", "type": kind}], []), "enclosure": case}, enclosure_export="case.3mf")[1]["enclosure"]
         remote = "hosyond-es3c35p"
         bays = [{"id": "battery", "w": 34, "d": 54, "h": 10}, {"id": "speaker", "w": 20, "d": 30, "h": 11.5, "vent": True}]
-        about = look(remote, bays=bays, pockets=[{"id": "magnet", "diameter": 14.1, "depth": 3}])
-        self.assertEqual((about["size"], about["mounting"], about["issues"], about["screws"]), ([60.3, 109.8, 24.5], "board-holes", [], {"count": 4, "thread": "M3", "length": 22, "insert": 5, "sunk": 0}))
+        about = look(remote, bays=bays, pockets=[{"id": "magnet", "diameter": 14.1, "depth": 3}], inserts=4)
+        self.assertEqual((about["size"], about["mounting"], about["issues"], about["screws"]), ([60.3, 109.8, 24.5], "board-holes", [], {"count": 4, "thread": "M3", "length": 22, "insert": 5, "insert_width": 4, "sunk": 0}))
         self.assertEqual({check: state for check, state in about["checks"].items() if state != "ok"}, {"bed": "unknown"})
         halves, (right, near, up), (wide, deep) = dict(stl.parts(about["file"])), about["places"]["mcu"], wiring.TYPES[remote]["mm"]
-        for x, y, _ in wiring.TYPES[remote]["holes"]:       # where the maker has drilled them
-            for half, way, hole, post in (("base", 1, [], [0.7, up]), ("lid", -1, [0, 0.8], [0, 7.3])):      # plastic from there to there: in the middle of the screw, and 2.5 mm beside that. The board lies between the two posts
-                (left, low, _), (w, d, _) = stl.box(halves[half])
-                at = lambda by: (left + w / 2 + way * (right + x - wide / 2 + by), low + d / 2 - near - (y - deep / 2))         # in the file y points away from you, and the lid lies on its face
-                self.assertEqual([crossings(halves[half], 2, *at(by)) for by in (0, 2.5)], [hole, post], (half, x, y))
+        for half, way, by, hole, post in (("base", 1, 2.5, [], [0.7, up]), ("lid", -1, 1.95, [0, 0.8], [0, 7.3])):      # plastic from there to there: in the middle of a screw, and so far beside that. The board lies between the two posts
+            (left, low, _), (w, d, _) = stl.box(halves[half])
+            at = lambda x, y: (left + w / 2 + way * (right + x - wide / 2), low + d / 2 - near - (y - deep / 2))        # a place on the board. In the file y points away from you, and the lid lies on its face
+            for x, y, _ in wiring.TYPES[remote]["holes"]:   # where the maker has drilled them
+                self.assertEqual([crossings(halves[half], 2, *at(x + beside, y)) for beside in (0, by)], [hole, post], (half, x, y))
+            if half == "base":      # beside the USB socket nothing stops the plug, so on the way through the case there is only the far wall
+                self.assertEqual(crossings(halves[half], 1, at(wide / 2 + 5.6, 0)[0], up - 2), [round(low + d - 2.4, 2), round(low + d, 2)])
+            else:
+                self.assertEqual(crossings(halves[half], 2, *at(44.7, 3.9)), [])       # the hole of its microphone
 
         issues = look(remote, mounting="board-holes", screw_length=16)["issues"]                     # they would come out at the front
-        self.assertEqual([(p["check"], p["field"], p["accepted"]) for p in issues], [("screws", "enclosure.screw_length", [12, 14])])
+        self.assertEqual([(p["check"], p["field"], p["accepted"]) for p in issues], [("screws", "enclosure.screw_length", [14])])
         about = look(remote, mounting="corners")
         self.assertEqual((about["size"][0], about["mounting"], about.get("mounting_reason"), about["issues"]), (75.3, "corners", None, []))
         for kind, why, field, accepted, insisted in (("pico", "M3 doesn\u2019t go through the holes of mcu: they are 2.1 mm wide, and it needs 3.1", "enclosure.screws", ["M2"], "board-holes"),

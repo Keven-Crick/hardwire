@@ -30,7 +30,7 @@ export function caseFor({ plan, bench, base, lid, format }) {
       ...(turn && { turned: 360 - turn }), // but that is how it lies in the file
       ...(screws && {
         places: Object.fromEntries([...[...made.places].map(([id, p]) => [id, at(p.x, p.y, p.z)]), ...[...named].map(([id, boxes]) => [id, middle(boxes)])]),
-        screws: { count: screws.at.length, thread: screws.thread, length: screws.long, insert: screws.insert, sunk: mm(screws.sunk) },
+        screws: { count: screws.at.length, thread: screws.thread, length: screws.long, insert: screws.insert, insert_width: screws.wide, sunk: mm(screws.sunk) },
       }),
       grams: Math.ceil(gramsOf(made, bench.filament)), filament: bench.filament ?? 'PLA', ...checked(made, bench.bed_mm),
     },

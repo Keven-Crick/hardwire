@@ -1125,12 +1125,12 @@ export class Model {
     return this;
   }
 
-  // A socket at the edge of the board. (x, y) is the middle of its mouth, side is where that points. back: it is on the other side of the board
-  usb(kind, x, y, side, back = false) {
+  // A socket at the edge of the board. (x, y) is the middle of its mouth, side is where that points. back: it is on the other side of the board. sunk: how deep it sits in that
+  usb(kind, x, y, side, back = false, sunk = 0.5) {
     const [w, h, long, r, tongue] = { c: [8.94, 3.2, 7.3, 1.5, [6.6, 0.7, 5.4]], micro: [7.5, 2.7, 5.4, 0.7, [4, 0.6, 3.4]], mini: [7.7, 3.9, 8.6, 0.8, [4.6, 1, 6]], b: [12, 10.9, 16, 0.4, [5.6, 5.4, 9]], a: [13.1, 5.8, 14, 0.3, [11, 1.9, 9]], 'a-up': [5.8, 13.1, 14, 0.3, [1.9, 11, 9]] }[kind];
     const tall = ['a', 'a-up', 'b'].includes(kind);
     const turn = { near: 0, right: -90, far: 180, left: 90 }[side];
-    const off = h / 2 - (tall ? 0 : 0.5); // from the board to its middle
+    const off = h / 2 - (tall ? 0 : sunk); // from the board to its middle
     const middle = back ? this.floor - off : this.top + off;
     this.claim(new BoxGeometry(w, h, long).translate(0, 0, -long / 2), x, y, middle, turn);
     // what lies on the board takes up room in a case. What sticks out goes into the wall
@@ -2323,13 +2323,14 @@ function es3c35p(m) {
   m.top = m.floor + THICK;
   m.pcb('#171921', { radius: 3, silk: (ink) => {
     ink.text('ES3C35P', x, 4, 1.7, { weight: 700 });
-    ink.text('MIC', 12, 98, 1.2);
-  } }).usb('c', x, m.d, 'near', true);
-  m.rod(8.5, 98, 0.75, 0.08, plastic('#060709'));
+    ink.text('MIC', 41.4, 3.9, 1.2);
+  } }).usb('c', x, m.d + 0.36, 'near', true, 0);
+  m.rod(44.7, 3.9, 0.75, 0.08, plastic('#060709')); // the hole through which it hears
   m.plate(x, y, 53.4, 84, 2.8, 0.8, tin());
   m.plate(x, y, m.w, 85, 1.6, 0.6, GLASS(), { up: m.top + 2.8 });
   m.top += 4.4;
   m.screen(x, y, 49.3, 73.95, m.top, { sharp: false });
+  m.window({ kind: 'mic', x: 44.7, y: 3.9, r: 1, up: m.floor + THICK });
 }
 
 function largeAmoled(m) {

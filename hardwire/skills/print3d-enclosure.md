@@ -161,7 +161,7 @@ In mm, for a 0.4 mm nozzle and PLA. A round hole prints about 0.2 too small. Thi
 | M3 | 3.6 | 6.0 | 6.4 | 2.6, 6 deep | 4.2 |
 | M4 | 4.7 | 7.6 | 8.4 | 3.5, 8 deep | 5.9 |
 
-The hole for an insert is 1 deeper than the insert, with 1.6 of plastic around it, or 2 for M4. Straight into plastic a screw holds only a few times.
+The hole for an insert is 1 deeper than the insert, with 1.6 of plastic around it, or 2 for M4. Kits differ in how wide their inserts are outside: these holes are for 3.6 (M2) and 4.6 (M2.5 and M3). For others take 0.87 x that width + 0.2, so 3.7 for an M3 insert that is 4 wide, which would fall out of 4.2. The case of the wiring plan does that with "inserts": 4. Straight into plastic a screw holds only a few times.
 
 Room between two parts. A round hole needs 0.2 more in its diameter:
 
