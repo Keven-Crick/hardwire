@@ -980,7 +980,7 @@ class Verb(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_screws_through_the_holes_of_a_board(self):
-        """A handheld that is hardly larger than its board: the four screws go through the holes of that and hold it, in inserts as wide as the user's. Its microphone hears, and a USB plug goes all the way in.
+        """A handheld that is hardly larger than its board: the four screws go through the holes of that and hold it, in inserts as wide as the user's. Its whole picture can be seen, its microphone hears, and a USB plug goes all the way in.
         Where the screws can't go there, the case has a post in each corner and says why, and whoever insists on them hears what to change."""
         tools = ROOT / "hardwire" / "skills" / "print3d-enclosure"
         spec = importlib.util.spec_from_file_location("stl", tools / "stl.py")
@@ -1003,6 +1003,7 @@ class Verb(unittest.TestCase):
                 self.assertEqual(crossings(halves[half], 1, at(wide / 2 + 5.6, 0)[0], up - 2), [round(low + d - 2.4, 2), round(low + d, 2)])
             else:
                 self.assertEqual(crossings(halves[half], 2, *at(44.7, 3.9)), [])       # the hole of its microphone
+                self.assertEqual([crossings(halves[half], 2, *at(wide / 2, y)) for y in (11.4, 84.8)], [[], []])     # the first and the last row of its picture, where the maker's drawing has them
 
         about = look(remote, bays=bays, inserts=4, screw_head="cap", screw_length=16)                 # it counts from below the head, which lies so deep that enough of the thread is in the insert
         self.assertEqual((about["size"], about["issues"], about["screws"]["head"], about["screws"]["sunk"], about["checks"]["overhang"]), ([60.3, 109.8, 24.5], [], "cap", 1, "ok"))
@@ -1020,7 +1021,7 @@ class Verb(unittest.TestCase):
         self.assertEqual((about["size"][0], about["mounting"], about.get("mounting_reason"), about["issues"]), (75.3, "corners", None, []))
         self.assertEqual(look(remote, wall=1.6)["size"][0], 59.2)                                    # walls of 1.85: thinner ones have no room for the rim
         for kind, why, field, accepted, insisted in (("pico", "M3 doesn\u2019t go through the holes of mcu: they are 2.1 mm wide, and it needs 3.1", "enclosure.screws", ["M2"], "board-holes"),
-                                                     ("cyd", "The display of mcu and the screw at the far right are in each other\u2019s way", "enclosure.mounting", None, "board-holes"),
+                                                     ("cyd", "The parts on mcu and the screw at the far left are in each other\u2019s way", "enclosure.mounting", None, "board-holes"),
                                                      ("uno", "mcu doesn\u2019t have four screw holes that form a rectangle at its corners", "enclosure.mounting", ["auto", "corners"], "corners")):
             with self.subTest(kind):
                 about = look(kind)

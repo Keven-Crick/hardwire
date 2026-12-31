@@ -2270,8 +2270,8 @@ const CHIP = () => paint(EPOXY, 0.58);
 function cyd(m) {
   [m.floor, m.top] = [5, 6.6];
   m.pcb('#dfa51c', { radius: 3, labels: false });
-  m.box(44, 25, 69.2, 49.6, 3.2, paint('#c9ccd1', 0.34, 0.7), { round: 0.3 }).box(43.6, 25, 66.4, 46.8, 0.4, paint('#07080a', 0.16), { up: m.top + 3.1, round: 0.1 });
-  m.screen(41, 24.5, 57.6, 43.2, m.top + 3.5, { sharp: false });
+  m.box(42.95, 25, 69.2, 49.6, 3.2, paint('#c9ccd1', 0.34, 0.7), { round: 0.3 }).box(42.55, 25, 66.4, 46.8, 0.4, paint('#07080a', 0.16), { up: m.top + 3.1, round: 0.1 });
+  m.screen(40.15, 25, 57.6, 43.2, m.top + 3.5, { sharp: false });
   m.box(3.9, 24.7, 7.8, 19.2, 0.1, plastic('#141518'), { round: 0 }).aerial(3.9, 24.7, 7.8, 19.2).box(4, 39.2, 2.6, 4, 0.9, plastic('#c9793a')); // the aerial, and the light sensor
   m.decal(3.9, 24.7, 7.6, 19, m.top + 0.1, (ink) => ink.text('ESP32-WROOM-32', 3.8, 9.5, 1.5, { turn: -90, color: '#8d9198' }));
   m.ports(true).box(47.5, 42.8, 15, 14, 1.9, steel(), { up: m.floor - 1.9 }).box(49, 50.4, 11, 3, 0.8, plastic(), { up: m.floor - 1.5 });
@@ -2289,7 +2289,7 @@ function cyd(m) {
 function tdisplay(m) {
   if (!m.plugged && !m.boxed) [m.floor, m.top] = [3.8, 5.4];
   m.pcb('#121417', { radius: 1, labels: false, silk: (ink) => ink.text('LILYGO', 12.75, 2.7, 2.3, { weight: 700 }) });
-  m.box(12.75, 29.9, 25.5, 49.8, 1.5, paint('#08090b', 0.16), { round: 0.2 }).screen(12.75, 28.2, 22.7, 42.7, m.top + 1.55, { sharp: false });
+  m.box(12.75, 29.2, 25.5, 49.8, 1.5, paint('#08090b', 0.16), { round: 0.2 }).screen(12.75, 27.24, 22.7, 42.7, m.top + 1.55, { sharp: false });
   m.ports().aerial(12.75, 3.3, 15.5, 6.6).push(3.95, 58.4, '#e8e9ea', 3.4).push(21.9, 58.4, '#e8e9ea', 3.4).box(-0.2, 50.5, 1.2, 3.4, 1.2, plastic('#2a2c30'), { up: m.floor - 1.7 });
   const [battery, cable] = m.plugged ? [2.4, 2.4] : [3.5, 2.8]; // a breadboard has no room for them: there it would stand on its sockets
   onBack(m, 12.85, 57.8, 7, 5.1, battery, SOCKET()).claim(new BoxGeometry(4.5, battery - 0.2, 2.5), 12.85, 54, m.floor - battery / 2); // with a plug in it
@@ -2322,8 +2322,8 @@ function waveshareSmall(m) {
 function waveshareWide(m) {
   [m.floor, m.top] = [9, 10.6];
   m.pcb('#15467c', { radius: 1, labels: false }).ports(true, 0);
-  m.box(48.4, 30, 106, 61, 3.8, paint('#17181b', 0.6), { round: 0.3 }).plate(48.4, 30, 114.4, 66.8, 1.5, 3.4, GLASS(), { up: m.top + 3.8 });
-  m.screen(48.4, 30, 94.4, 56.96, m.top + 5.3, { sharp: false });
+  m.box(48.96, 30, 106, 61, 3.8, paint('#17181b', 0.6), { round: 0.3 }).plate(48.96, 30, 114.4, 66.8, 1.5, 3.4, GLASS(), { up: m.top + 3.8 });
+  m.screen(48.96, 30, 94.4, 56.96, m.top + 5.3, { sharp: false });
   standoffs(m, 2.6, 6);
   m.box(42.4, 30, 21.4, 17, 3, lid(), { up: m.floor - 3 }).box(51.6, 7.4, 15.3, 14, 1.9, steel(), { up: m.floor - 1.9 }).box(8.3, 15.5, 16.6, 13.2, 2.4, lid(), { up: m.floor - 2.4 }).aerial(2.6, 15.5, 5.4, 13.2);
   for (const [x, y, w, d, h] of [[80.4, 3.8, 6.1, 5, 3.3], [74.3, 55.9, 7, 6, 3.6], [11.8, 55.4, 5.4, 5.3, 3.3], [60, 29.9, 6.1, 19, 2], [25.5, 29.8, 6.2, 11.6, 2]]) onBack(m, x, y, w, d, h, SOCKET()); // SPK, BAT, RTC, the display and a camera
@@ -2350,8 +2350,8 @@ function waveshareWide(m) {
 function waveshareLarge(m) {
   [m.floor, m.top] = [7, 8.6];
   m.pcb('#15467c', { radius: 1, labels: false }).ports(true, 0);
-  m.box(82, 48, 160, 94, 4.2, paint('#17181b', 0.6), { round: 0.3 }).plate(82, 49.6, 164.3, 99.2, 1.4, 1.5, GLASS(), { up: m.top + 4.2 });
-  m.screen(80.2, 47.2, 154.58, 86.42, m.top + 5.6, { sharp: false });
+  m.box(82, 48, 160, 94, 4.2, paint('#17181b', 0.6), { round: 0.3 }).plate(82, 49, 164.3, 99.2, 1.4, 1.5, GLASS(), { up: m.top + 4.2 });
+  m.screen(80.2, 46.65, 154.58, 86.42, m.top + 5.6, { sharp: false });
   standoffs(m, 2.6, 6);
   m.box(106.2, 50.2, 22, 19, 3, lid(), { up: m.floor - 3 }).box(79.3, 87, 16.6, 15.5, 1.9, steel(), { up: m.floor - 1.9 }).box(31, 12, 13.2, 16.6, 2.4, lid(), { up: m.floor - 2.4 }).aerial(30.7, 2.6, 13.2, 5.2);
   for (const [x, y, w, d, h] of [[130.5, 4.6, 8, 7.9, 6.5], [56.4, 5.4, 7.7, 5.2, 3.3], [15.8, 3, 6.4, 4, 4.5], [81.8, 24.9, 19.9, 6, 2], [79.7, 45, 19.2, 6, 2], [126.2, 36.6, 6.8, 4.3, 2.1]]) onBack(m, x, y, w, d, h, SOCKET()); // SPK, BAT, C6-UART, a camera, the display
@@ -2375,10 +2375,10 @@ function es3c35p(m) {
     ink.text('MIC', 41.4, 3.9, 1.2);
   } }).usb('c', x, m.d + 0.36, 'near', true, 0);
   m.rod(44.7, 3.9, 0.75, 0.08, plastic('#060709')).aerial(24.05, 3.25, 14.7, 5.5); // the hole through which it hears. The aerial is on the back
-  m.plate(x, y, 53.4, 84, 2.8, 0.8, tin());
-  m.plate(x, y, m.w, 85, 1.6, 0.6, GLASS(), { up: m.top + 2.8 });
+  m.plate(x, y, 53.4, 82, 2.8, 0.8, tin());
+  m.plate(x, y, m.w, 83, 1.6, 0.6, GLASS(), { up: m.top + 2.8 });
   m.top += 4.4;
-  m.screen(x, y, 49.3, 73.95, m.top, { sharp: false });
+  m.screen(x, 48.12, 49.3, 73.95, m.top, { sharp: false }); // not in the middle of its glass: the border at the USB socket is wider
   m.window({ kind: 'mic', x: 44.7, y: 3.9, r: 1, up: m.floor + THICK });
   for (const at of [18.59, 38.29, 84.59]) onBack(m, 2.61, at, 4.21, 11.83, 3.39, SOCKET()); // IO, I2C and UART. Their plugs come from the left
   onBack(m, 5.17, 60.73, 4.21, 9.35, 3.41, SOCKET()).claim(new BoxGeometry(2.5, 3.2, 4.4), 8.52, 60.73, m.floor - 1.75); // BAT, with a plug in it
@@ -2399,7 +2399,7 @@ function largeAmoled(m) {
   m.pcb('#18406a', { outline: roundRect(new Shape(), x - 21.5, -y - 28.5, 43, 57, 2), labels: false }).usb('c', m.w, y, 'right', true, 0);
   m.plate(x, y, m.w, m.d, 4.4, 1, GLASS());
   m.top = 11.5;
-  m.screen(x, y, 37.22, 49.65, m.top, { sharp: false });
+  m.screen(x, 30.38, 37.22, 49.65, m.top, { sharp: false });
   for (const at of [18.75, 42.8]) onBack(m, 41.3, at, 5, 6.4, 3.05, SOCKET()); // I2C and UART
   onBack(m, 36.9, 50.2, 4.7, 7.4, 3.6, SOCKET()); // for a battery
   onBack(m, 39.2, 11, 3.7, 4.3, 3.05, SOCKET()); // for the coin cell of the clock
