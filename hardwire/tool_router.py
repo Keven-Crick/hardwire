@@ -349,13 +349,17 @@ class Jobs:
         lines, must = [], rule.get("required", [])
         for name, field in rule.get("properties", {}).items():
             field, kinds = schema.follow(field, self.contract), []
-            about = field.get("description", "")
+            about, most = field.get("description", ""), ""
+            if field.get("maxItems", 100) < 100:    # larger limits are out of reach for a call
+                most = ", up to %d" % field["maxItems"]
             while "items" in field:
                 kinds.append("array of")
                 field = schema.follow(field["items"], self.contract)
             kind = field.get("type", "")
             kinds.append("one of " + ", ".join(map(str, field["enum"])) if "enum" in field else kind if isinstance(kind, str) else " or ".join(kind))
-            lines.append("%s- %s (%s%s) %s" % (indent, name, "required, " if name in must else "", " ".join(kinds), about or field.get("description", "")))
+            if not most and field.get("maxLength", 1000) < 500:
+                most = ", up to %d characters" % field["maxLength"]
+            lines.append("%s- %s (%s%s%s) %s" % (indent, name, "required, " if name in must else "", " ".join(kinds), most, about or field.get("description", "")))
             lines += self.fields(field, indent + "  ")
         return lines
 

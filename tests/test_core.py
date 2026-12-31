@@ -1228,6 +1228,7 @@ os.execv(sys.argv[2], sys.argv[2:])"""
             self.assertIn(wanted, self.tool(id, "find", {"query": query})[1][0]["text"])
         for query in ("verb:build verb:flash board:unknown", "verb:build, flash", "verb:build flash a sketch"):
             self.assertRegex(self.tool(id, "find", {"query": query})[1][0]["text"], r"(?s)^build: Compile.*\n\nflash: Put a program")
+        self.assertRegex(self.tool(id, "find", {"query": "verb:lookup"})[1][0]["text"], r"(?s)\n- image_urls \(array of string, up to 3\).*\n  - name \(required, string, up to 60 characters\)")
         self.assertRegex(self.tool(id, "find", {"query": "verb:inventory_upsert"})[1][0]["text"], r"(?s)\n- parts \(required, array of object\).*\n  - category \(one of board, sensor")
         self.assertEqual(self.mcp(id, "tools/list", {}, Authorization="Bearer wrong"), 401)
         self.assertEqual(self.mcp(id, "tools/list", {}, Origin=self.app.url), 403)          # a web page

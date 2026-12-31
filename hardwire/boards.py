@@ -127,6 +127,8 @@ def card(app, b, chat=None):
     if b.get("screen"):
         s = b["screen"]
         lines += ["Screen: %s, %dx%d, %s%s" % (s["driver"], s["w"], s["h"], s["bus"], ", touch " + s["touch"] if "touch" in s else "")]
+    if papers := [url for url in b["sources"] if not url.startswith("https://github.com/")]:         # there is only the code
+        lines += ["Documents, for lookup: " + " ".join(papers)]
     lines += ["Build with:"]
     for name, how in b["build"].items():
         lines += ["- %s (%s) %s" % (name, ", ".join(how.values()), state({"arduino": "arduino-cli"}.get(name, name)))]
