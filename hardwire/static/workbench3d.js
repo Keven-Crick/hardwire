@@ -672,7 +672,7 @@ export class Desk {
       ...(lid ? [...alone('base', 'Only the base', 'Its floor lies on the bed'), ...alone('lid', 'Only the lid', 'Its face lies on the bed')] : []),
       ...(this.session ? state.slicers : []).filter(({ id }) => id !== this.slicer.id).map((slicer) => ({ label: `Open in ${slicer.name}`, detail: 'Then the button does that, too', icon: icon('open', 14), pick: () => this.toSlicer(slicer) })),
       !state.slicers.length && { heading: 'Install OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, and a button here opens the case in it' },
-      screws && { heading: `You also need 4 countersunk screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}, ${screws.wide} mm wide outside` : ''}` },
+      screws && { heading: `You also need 4 ${screws.heads === 'cap' ? 'cap head' : 'countersunk'} screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}, ${screws.wide} mm wide outside` : ''}` },
       outside.length && { heading: `Cable of ${outside.join(', ')}: lay it into its notch before you close the lid. A cable tie around it, inside, keeps it from being pulled out` },
     ].filter(Boolean), { align: 'end' });
   }

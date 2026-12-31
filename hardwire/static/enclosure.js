@@ -18,9 +18,10 @@ const WIRES = 2; // between a part in the base and one in the lid, or the circui
 const RIM = 1.8; // how far the inner half of the base's wall reaches into the lid
 const BESIDE = 8; // between base and lid on the bed of the printer. Each has room for a brim
 const CORNER = 10; // from the corner of a bed whose size nobody knows
-// Countersunk screws. The diameter of the hole for the screw itself, for its head, for its thread in plain plastic, and for an insert that is pressed in with a soldering
-// iron. They are 0.2 mm wider than they should be, because a printer makes them smaller. And how deep that last hole has to be.
+// The diameter of the hole for a screw itself, for its countersunk head, for its thread in plain plastic, and for an insert that is pressed in with a soldering iron. They are 0.2 mm wider than they should
+// be, because a printer makes them smaller. And how deep that last hole has to be.
 const SCREWS = { M3: [3.6, 6.4, 2.6, 4.2, 6], 'M2.5': [3, 5.4, 2.2, 4.2, 5], M2: [2.5, 4.6, 1.7, 3.4, 4] };
+const CAPS = { M3: 6, 'M2.5': 5, M2: 4.2 }; // the same for a head that is a cylinder. It is as high as the thread is wide
 const INSERTS = { M3: 4.6, 'M2.5': 4.6, M2: 3.6 }; // how wide the inserts are outside that those holes are for. Kits differ, and in a hole that is too wide one turns or falls out
 const melts = (wide) => 0.87 * wide + 0.2; // the hole for one that is this wide: the smooth ring at its end just goes in, and its knurls sink into the plastic
 const LENGTHS = [6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 30, 35, 40, 45, 50, 55, 60];
@@ -199,8 +200,8 @@ export function wishes(plan) {
 // parts: the shape of each, from Model in parts3d.js. bench: the user's printer, see bench.js. The rest is what wishes() found. lane: mm to keep free along the far wall, because no wall had room for the
 // cables. refused: { why the screws can't go through the board, wanted: does the plan insist on it }, if that was tried
 export function fit(parts, wants = {}) {
-  const { bench, screws: thread = 'M3', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], lane = 0 } = wants;
-  const { lid: loose, room: usual, thin } = exactness(bench);
+  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], lane = 0 } = wants;
+  const { lid: loose, room: usual, thin, nozzle } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
   const lost = []; // what the plan wants and doesn't get: [{ field, message, level }, ...]
   const take = (kind, anchors) =>
@@ -213,11 +214,15 @@ export function fit(parts, wants = {}) {
   const [pockets, cutouts] = ['pockets', 'cutouts'].map((kind) => take(kind, [...parts, ...bays]));
   const stout = Math.max(fence, ...bays.map((bay) => bay.wall ?? 0)); // the thickest fence
   const apart = Math.max(APART, 2 * usual + stout);
-  const [shaft, head, tapped, melted] = SCREWS[thread].map((wide) => wide / 2);
+  const [shaft, cone, tapped, melted] = SCREWS[thread].map((wide) => wide / 2);
+  const bore = Number(thread.slice(1)); // how wide the thread is
+  const cap = heads === 'cap';
+  const head = cap ? CAPS[thread] / 2 : cone;
+  const start = cap ? bore + 0.2 : 0; // where the length of a screw counts from: below a cap head, which lies a bit deeper than the outside. A countersunk head is a part of it
   const own = inserts === true ? 0 : +inserts; // how wide the user's inserts are, if the plan says so
   const [grip, need] = [own ? melts(own) / 2 : inserts ? melted : tapped, SCREWS[thread][4]];
-  if (own && own < Number(thread.slice(1)) + 0.5) lost.push({ check: 'screws', field: 'enclosure.inserts', message: `An insert for ${thread} is wider than ${mm(own)} mm. This is how wide it is outside, not its thread` });
-  const post = Math.max(2 * grip + 3.4, 2 * head + 1.2); // the side of what a screw goes into
+  if (own && own < bore + 0.5) lost.push({ check: 'screws', field: 'enclosure.inserts', message: `An insert for ${thread} is wider than ${mm(own)} mm. This is how wide it is outside, not its thread` });
+  const post = Math.max(2 * grip + 3.4, 2 * cone + 1.2); // the side of what a screw goes into
   const loud = bays.some(({ vent }) => vent); // is there a loudspeaker? Then its plug is in the socket of the board
   const all = parts.map((part) => new Place(loud && part.loud ? { ...part, boxes: [...part.boxes, part.loud], low: Math.min(part.low, part.loud[2]) } : part));
   const board = all.find(({ part }) => part.kind === 'board');
@@ -351,7 +356,7 @@ export function fit(parts, wants = {}) {
   }
   const main = sockets.find((s) => s.out[1] === 1);
   const clear = (s) => Math.max(s.h + 0.7, SLEEVES[s.kind]?.[1] ?? 0) / 2; // of the opening for a socket
-  if (board) board.z = Math.max(board.z, ...sockets.map((s) => FLOOR + 0.3 + clear(s) - s.z));
+  if (board) board.z = Math.max(board.z, bolted && cap ? start + 2 : 0, ...sockets.map((s) => FLOOR + 0.3 + clear(s) - s.z));
   const face = (p) => Math.max(p.part.modelHeight ?? 0, p.part.front[0].z - (p.part.front[0].sink ?? 0)); // the height of a part up to the inside of the lid
   let inside = Math.max(FLOOR + 8, ...inBase.flatMap((p) => p.boxes().map((b) => b[5] + 1)), ...shown.map((p) => FLOOR + face(p) - p.part.low + 1), ...sockets.map((s) => board.z + s.z + clear(s) + 0.8));
   for (const p of shown) {
@@ -553,14 +558,14 @@ export function fit(parts, wants = {}) {
   // Screws come from below, so none of them can be seen from the front. As much of the thread has to be in the lid as it is wide. For that a screw that is too short lies deeper in the base, as long as
   // 2 mm of plastic stay above its head.
   const depth = Math.min(12, top - 0.8 - upper);
-  const [hold, deepest] = [upper + Number(thread.slice(1)), lower - head + shaft - 2]; // how far up it has to reach, and how deep its head can lie
-  const lengths = LENGTHS.filter((l) => l <= upper + depth - 0.3);
-  const long = wished ?? ((inserts && lengths.find((l) => l >= upper + need - 2)) || lengths.at(-1)); // in plain plastic a longer one holds better
-  const sunk = between(0, deepest)(hold - long);
+  const [hold, deepest] = [upper + bore, lower - (cap ? start : head - shaft) - 2]; // how far up it has to reach, and how deep its head can lie
+  const lengths = LENGTHS.filter((l) => start + l <= upper + depth - 0.3);
+  const long = wished ?? ((inserts && lengths.find((l) => start + l >= upper + need - 2)) || lengths.at(-1)); // in plain plastic a longer one holds better
+  const sunk = between(0, deepest)(hold - start - long);
   const made = {
     places: new Map(all.map((p) => [p.part.id, p])), seam, inside,
     size: [W + 2 * wall, L + 2 * wall, top], room: [W, L],
-    screws: { at: screws, thread, long, insert: inserts ? need - 1 : 0, wide: own || (inserts ? INSERTS[thread] : 0), shaft: shaft - 0.3, head: head - 0.2, sunk, from: upper, hold, end: upper + depth, good: [0, deepest].map((by) => lengths.filter((l) => l + by >= hold)).find((some) => some.length) },
+    screws: { at: screws, thread, heads, long, start, insert: inserts ? need - 1 : 0, wide: own || (inserts ? INSERTS[thread] : 0), shaft: shaft - 0.3, head: head - 0.2, sunk, from: upper, hold, end: upper + depth, good: [0, deepest].map((by) => lengths.filter((l) => start + l + by >= hold - 0.01)).find((some) => some.length) },
     exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn, rooms, gates, lost, mounting: bolted ? 'board-holes' : 'corners', why: refused?.why,
   };
   // If the plan leaves it open, they go through the board only if nothing speaks against it
@@ -726,8 +731,15 @@ export function fit(parts, wants = {}) {
   }
 
   for (const [x, y] of screws) {
-    base.cut([circle(x, y, shaft, 40)], -1, lower + 1);
-    base.cut([circle(x, y, head, 40)], -1, (u, v) => sunk + between(0, head - shaft)(head - Math.hypot(u - x, v - y)), [closed(circle(x, y, shaft, 40))]);
+    if (cap) {
+      // Its seat is flat, but a printer can't draw a ring in the air. So the first layers above the head leave a slot across it, and the next ones a square hole: then every line there goes straight from one
+      // side to the other. The corners of the slot are 0.3 mm beyond the head, so its lines begin and end on something
+      const [seat, half] = [sunk + start, Math.sqrt((head + 0.3) ** 2 - shaft ** 2)];
+      base.cut([circle(x, y, head, 40)], -1, seat).cut([rect(x - shaft, y - half, x + shaft, y + half)], seat, seat + 0.75 * nozzle).cut([rect(x - shaft, y - shaft, x + shaft, y + shaft)], seat, lower + 1);
+    } else {
+      base.cut([circle(x, y, shaft, 40)], -1, lower + 1);
+      base.cut([circle(x, y, head, 40)], -1, (u, v) => sunk + between(0, head - shaft)(head - Math.hypot(u - x, v - y)), [closed(circle(x, y, shaft, 40))]);
+    }
     lid.cut([circle(x, y, grip)], 0, upper + depth);
   }
   if (ring) {
@@ -810,9 +822,10 @@ export function checked(made, bed = null) {
   }
 
   if (screws) {
-    const { thread, long, sunk, from, hold, end, good } = screws;
-    if (long > end - 0.3) wrong('screws', 'enclosure.screw_length', `${thread} x ${long} is too long: its hole ends after ${mm(end)} mm, and the outside of the lid is at ${mm(size[2])} mm`, 'error', good);
-    if (long + sunk < hold - 0.01) wrong('screws', 'enclosure.screw_length', `${thread} x ${long} is too short: ${mm(Math.max(0, long + sunk - from))} mm of it reach into the lid, and it needs ${mm(hold - from)}`, 'error', good);
+    const { thread, long, start, sunk, from, hold, end, good } = screws;
+    const tip = start + long; // how far it reaches, if its head lies no deeper than it has to
+    if (tip > end - 0.3) wrong('screws', 'enclosure.screw_length', `${thread} x ${long} is too long: its hole ends after ${mm(end - start)} mm, and after ${mm(size[2] - start)} mm it would come out of the lid`, 'error', good);
+    if (tip + sunk < hold - 0.01) wrong('screws', 'enclosure.screw_length', `${thread} x ${long} is too short: ${mm(Math.max(0, tip + sunk - from))} mm of it reach into the lid, and it needs ${mm(hold - from)}`, 'error', good);
   }
 
   if (bed && !onBed(made, 'both', bed).fits) {

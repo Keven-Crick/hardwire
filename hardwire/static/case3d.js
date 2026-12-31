@@ -23,7 +23,7 @@ export class Case {
     this.middle = [room[0] / 2, room[1] / 2];
     // Heights of the layers when it is open. Each gets clear of the one below.
     const far = 9 + 0.1 * Math.max(w, d);
-    const down = screws ? screws.long + 3 : 0;
+    const down = screws ? screws.start + screws.long + 3 : 0;
     const [board, front] = [down + Math.max(far, seam), down + seam + 2.4 * far];
     const above = beside ? 0 : front + far + (inside - seam);
     for (const { part } of models) {
@@ -39,7 +39,7 @@ export class Case {
       for (const [x, y] of screws.at) {
         const screw = new Mesh(bolt, metal);
         screw.castShadow = screw.receiveShadow = true;
-        screw.position.set(x, screws.sunk || 0, y);
+        screw.position.set(x, (screws.sunk || 0) + screws.start, y);
         this.#layers.push([screw, 0]);
       }
     }
@@ -139,13 +139,14 @@ export class Case {
   }
 }
 
-// A countersunk screw that stands on its head, with a socket in it for a hex key. shaft, head: radius
-function boltOf({ thread, long, shaft, head }) {
+// A screw that stands on its head, with a socket in it for a hex key. Its length begins at 0. shaft, head: radius
+function boltOf({ thread, heads, long, shaft, head }) {
   const pitch = { M3: 0.5, 'M2.5': 0.45, M2: 0.4 }[thread];
-  const [from, key] = [head - shaft + 0.2, 0.62 * shaft];
+  const [from, key] = [heads === 'cap' ? 0.2 : head - shaft + 0.2, 0.62 * shaft];
+  const low = heads === 'cap' ? -Number(thread.slice(1)) : 0; // its lowest point
   const turns = Math.floor((long - from - 0.6) / pitch);
   const ridges = Array.from({ length: turns }, (_, i) => [[shaft, from + (i + 0.5) * pitch], [0.82 * shaft, from + (i + 1) * pitch]]).flat();
-  return spun([[0, 1.2], [key, 1.2], [key, 0], [head - 0.1, 0], [head, 0.15], [0.82 * shaft, from], ...ridges, [0.6 * shaft, long - 0.1], [0, long - 0.1]], 24);
+  return spun([[0, low + 1.2], [key, low + 1.2], [key, low], [head - 0.1, low], [head, low + 0.15], ...(low ? [[head, 0], [shaft, 0]] : []), [0.82 * shaft, from], ...ridges, [0.6 * shaft, long - 0.1], [0, long - 0.1]], 24);
 }
 
 // What a graphics card needs to draw a body from solid.js: soft light on what is round, and a line along every sharp edge

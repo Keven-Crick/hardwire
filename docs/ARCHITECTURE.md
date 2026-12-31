@@ -289,6 +289,9 @@ returns a picture of it, and `enclosure_export` also saves it in the project fol
 - `auto`, the default: the case is made with `board-holes` and checked. If the board doesn't have four such holes, or something is wrong with the screws, such as a display in their way, it is
   made again with `corners`, and `mounting_reason` in the answer says why. Whoever asks for `board-holes` hears about the same problems as issues, with what to change.
 
+`screw_head` says which heads they have: `countersunk`, the default, lies in a cone, and `cap` on a flat seat. That seat closes in two steps, a slot and then a square hole, so the printer draws straight lines
+from one side to the other. `stl.py` checks the same for every flat ceiling: if there is no direction in which each line is held at both ends and at most 6 mm long, it counts as hanging in the air.
+
 For an agent, `static/enclosure_job.js` runs that code where nobody looks at it:
 
 1. in Node.js, if this computer has version 22.7 or newer. Then no page has to be open.

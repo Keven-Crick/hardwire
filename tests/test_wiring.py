@@ -487,6 +487,27 @@ class Checks(unittest.TestCase):
 
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_what_a_printer_can_span(self):
+        """A flat ceiling is fine if every line of plastic in it goes from one wall to another one, at most 6 mm away. A ledge, a ring around a hole and anything wider hang in the air."""
+        spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
+        stl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stl)
+        done = subprocess.run(["node", "--input-type=module", "-e", """
+            const { Body, circle, rect } = await import(process.argv[1]);
+            const [block, turned] = [() => new Body().add([rect(0, 0, 30, 12)], 0, 10), [[10, -5], [15, -5], [22, 17], [17, 17]]];
+            const hole = () => block().cut([circle(15, 6, 3)], -1, 3);
+            console.log(JSON.stringify(Object.entries({
+              'a slot': block().cut([rect(5, 4, 25, 9)], -1, 5), 'a tunnel at an angle': block().cut([turned], -1, 5), 'the seat of a screw': hole().cut([rect(13.2, 3.2, 16.8, 8.8)], 3, 3.3).cut([rect(13.2, 4.2, 16.8, 7.8)], 3, 11),
+              'a wide tunnel': block().cut([rect(5, -1, 12, 13)], -1, 5), 'a ledge': block().cut([rect(27, -1, 31, 13)], -1, 5), 'a ring': hole().cut([circle(15, 6, 1.8)], -1, 11),
+            }).map(([name, body]) => [name, body.mesh()])));""", (ROOT / "hardwire" / "static" / "solid.js").as_uri()], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        hanging = {}
+        for name, mesh in json.loads(done.stdout):
+            points = [(x, -y, z) for x, y, z in zip(mesh[::3], mesh[1::3], mesh[2::3])]                  # there y points towards you, and in a file away from you
+            hanging[name] = [int(line.split()[0]) for line in stl.report(stl.exact(list(zip(points[::3], points[1::3], points[2::3])))) if " hang out " in line]
+        self.assertEqual(hanging, {"a slot": [], "a tunnel at an angle": [], "the seat of a screw": [], "a wide tunnel": [84], "a ledge": [36], "a ring": [18]})
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_case_for_the_users_printer(self):
         """The .3mf file has the faces of the .stl file, as two closed objects that lie flat on the bed, beside each other. The nozzle and the filament decide how thick the walls are and how much air there
         is, and the bed how the two lie. Without any of that the case is as it always was."""
@@ -966,7 +987,7 @@ class Verb(unittest.TestCase):
         remote = "hosyond-es3c35p"
         bays = [{"id": "battery", "w": 34, "d": 54, "h": 10}, {"id": "speaker", "w": 20, "d": 30, "h": 11.5, "vent": True}]
         about = look(remote, bays=bays, pockets=[{"id": "magnet", "diameter": 14.1, "depth": 3}], inserts=4)
-        self.assertEqual((about["size"], about["mounting"], about["issues"], about["screws"]), ([60.3, 109.8, 24.5], "board-holes", [], {"count": 4, "thread": "M3", "length": 22, "insert": 5, "insert_width": 4, "sunk": 0}))
+        self.assertEqual((about["size"], about["mounting"], about["issues"], about["screws"]), ([60.3, 109.8, 24.5], "board-holes", [], {"count": 4, "thread": "M3", "head": "countersunk", "length": 22, "insert": 5, "insert_width": 4, "sunk": 0}))
         self.assertEqual({check: state for check, state in about["checks"].items() if state != "ok"}, {"bed": "unknown"})
         halves, (right, near, up), (wide, deep) = dict(stl.parts(about["file"])), about["places"]["mcu"], wiring.TYPES[remote]["mm"]
         for half, way, by, hole, post in (("base", 1, 2.5, [], [0.7, up]), ("lid", -1, 1.95, [0, 0.8], [0, 7.3])):      # plastic from there to there: in the middle of a screw, and so far beside that. The board lies between the two posts
@@ -978,6 +999,16 @@ class Verb(unittest.TestCase):
                 self.assertEqual(crossings(halves[half], 1, at(wide / 2 + 5.6, 0)[0], up - 2), [round(low + d - 2.4, 2), round(low + d, 2)])
             else:
                 self.assertEqual(crossings(halves[half], 2, *at(44.7, 3.9)), [])       # the hole of its microphone
+
+        about = look(remote, bays=bays, inserts=4, screw_head="cap", screw_length=16)                 # it counts from below the head, which lies so deep that enough of the thread is in the insert
+        self.assertEqual((about["size"], about["issues"], about["screws"]["head"], about["screws"]["sunk"], about["checks"]["overhang"]), ([60.3, 109.8, 24.5], [], "cap", 1, "ok"))
+        base, (right, near, up) = dict(stl.parts(about["file"]))["base"], about["places"]["mcu"]
+        (left, low, _), (w, d, _) = stl.box(base)
+        for x, y, _ in wiring.TYPES[remote]["holes"]:
+            x, y = left + w / 2 + right + x - wide / 2, low + d / 2 - near - y + deep / 2
+            self.assertEqual([crossings(base, 2, x + a, y + b) for a, b in ((0, 0), (2.5, 0), (0, 2.5))], [[], [4.2, up], [4.5, up]])        # the head lies flat on both sides of a slot, which closes one step higher
+        issues = look(remote, mounting="board-holes", screw_head="cap", screw_length=14)["issues"]    # a countersunk one of that length fits, because its head is a part of it
+        self.assertEqual([(p["check"], p["field"], p["accepted"]) for p in issues], [("screws", "enclosure.screw_length", [10, 12])])
 
         issues = look(remote, mounting="board-holes", screw_length=16)["issues"]                     # they would come out at the front
         self.assertEqual([(p["check"], p["field"], p["accepted"]) for p in issues], [("screws", "enclosure.screw_length", [14])])

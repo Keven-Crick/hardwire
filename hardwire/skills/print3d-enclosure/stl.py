@@ -131,6 +131,47 @@ def box(faces):
     return [low for low, _ in sides], [high - low for low, high in sides]
 
 
+def ceilings(faces, low):
+    """What is flat and looks down, not on the bed, as pieces that hang together -> [(height, area, can a printer span it), ...]"""
+    rest = {f for f in faces if f[0][2] == f[1][2] == f[2][2] > low + 0.3 and cross(*f)[2] < 0}
+    heights, beyond = {f[0][2] for f in rest}, {}
+    for a, b, c in faces if rest else ():
+        beyond.update(((p, q), r) for p, q, r in ((a, b, c), (b, c, a), (c, a, b)) if p[2] == q[2] in heights)      # edge -> the third corner of its face
+    while rest:
+        area, rim, todo = 0, [], [rest.pop()]
+        while todo:
+            a, b, c = todo.pop()
+            area += math.hypot(*cross(a, b, c)) / 2
+            for p, q in ((a, b), (b, c), (c, a)):
+                r = beyond.get((q, p), (0, 0, math.inf))        # of the face on the other side
+                if r[2] != p[2]:
+                    rim.append((p, q, r[2] < p[2]))
+                elif f := next((f for f in ((q, p, r), (p, r, q), (r, q, p)) if f in rest), None):
+                    rest.remove(f)
+                    todo.append(f)
+        yield a[2], area, spanned(rim)
+
+
+def spanned(rim, most=6):
+    """A printer draws a flat ceiling as straight lines through the air. Is there a direction in which each of them is held at both ends, and none is longer than most mm? rim: the edges of the ceiling, as
+    [(a, b, held), ...]. held: a wall goes down from there."""
+    ways = collections.Counter()
+    for a, b, _ in rim:
+        ways[round(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 90, 1)] += math.dist(a, b)
+    for way in (math.radians(edge + turn) for edge, _ in ways.most_common(3) for turn in (0, 45, 90, 135)):
+        c, s = math.cos(way), math.sin(way)
+        lines = [(a[0] * c + a[1] * s, a[1] * c - a[0] * s, b[0] * c + b[1] * s, b[1] * c - b[0] * s, held) for a, b, held in rim]     # along that direction, and across it
+        low, high = min(y for _, y, *_ in lines), max(y for _, y, *_ in lines)
+        for i in range(16):
+            at = low + (high - low) * (i + 0.5) / 16
+            ends = sorted((x + (at - y) / (v - y) * (u - x), held) for x, y, u, v, held in lines if (y > at) != (v > at))
+            if any(not (one and other) or to - start > most for (start, one), (to, other) in zip(ends[::2], ends[1::2])):
+                break
+        else:
+            return True
+    return False
+
+
 def report(faces, bed=None):
     low, size = box(faces)
     volume, flat, hanging, lowest = 0, 0, 0, math.inf
@@ -139,8 +180,11 @@ def report(faces, bed=None):
         twice = math.hypot(x, y, z)                 # its area
         volume += (a[0] * x + a[1] * y + a[2] * z) / 6
         flat += twice < 1e-6
-        if z < -0.72 * twice and min(a[2], b[2], c[2]) > low[2] + 0.3:         # leans out by more than 46 degrees, and not on the bed
+        if z < -0.72 * twice and min(a[2], b[2], c[2]) > low[2] + 0.3 and not a[2] == b[2] == c[2]:        # leans out by more than 46 degrees, and not on the bed
             hanging, lowest = hanging + twice / 2, min(lowest, a[2], b[2], c[2])
+    for z, area, held in ceilings(faces, low[2]):
+        if not held:
+            hanging, lowest = hanging + area, min(lowest, z)
     faces = [f for f in faces if len(set(f)) == 3]
     # On a closed surface every edge has a partner: the triangle next to it goes along it the other way.
     number = {p: i for i, p in enumerate({p for f in faces for p in f})}
@@ -159,7 +203,8 @@ def report(faces, bed=None):
     if bed and (size[2] > bed[2] or not any(w <= bed[0] and d <= bed[1] for w, d in (size[:2], size[1::-1]))):
         yield "TOO LARGE: the printer has room for %s mm, and a quarter turn doesn't help. Lay the part another way, or cut it in two." % " x ".join("%g" % side for side in bed if side < math.inf)
     if hanging >= 1:
-        yield "%.0f mm2 hang out by more than 45 degrees, the lowest at z = %.2f. Flat ceilings up to 6 mm wide are fine; the rest needs a slope, support, or another side down." % (hanging, lowest)
+        yield ("%.0f mm2 hang out by more than 45 degrees, the lowest at z = %.2f. They need a slope, support, or another side down. "
+               "Flat ceilings up to 6 mm wide between two walls are fine and don't count here." % (hanging, lowest))
     if flat:
         yield "Triangles without area: %d. A slicer leaves them out, so they do no harm." % flat
 
