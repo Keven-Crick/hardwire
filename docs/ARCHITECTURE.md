@@ -276,6 +276,22 @@ checks the arguments itself and says what is wrong with them.
 - **It is never installed by itself.** `npx` could do that, but it would fetch 50 MB and unpack 200 MB in the middle of a tool call, and take a new
   version whenever there is one.
 
+## The printed case
+
+`static/enclosure.js` builds a case around the parts of the wiring plan. The user sees it in the 3D view. An agent gets the same one from the verb `wiring`: `enclosure_preview` checks it and
+returns a picture of it, and `enclosure_export` also saves it in the project folder.
+
+For an agent, `static/enclosure_job.js` runs that code where nobody looks at it:
+
+1. in Node.js, if this computer has version 22.7 or newer. Then no page has to be open.
+2. else in a worker of an open page. Hardwire sends the page a message of the kind `case`, and the worker answers with the file. Any page of this Hardwire will do, the user has nothing to
+   do there, and the page doesn't stand still meanwhile.
+
+With neither of them the call is refused before anything changes. The rest is Python: `stl.py` looks whether the parts are closed, `render.py` draws them, and what came from a page is only kept
+if it is a plain case.
+
+A worker can't import JSON in Firefox and Safari. So the page gets `parts.json` and `bench.json` as scripts, under the names `parts.json.js` and `bench.json.js`.
+
 ## Sculta
 
 [Sculta](https://github.com/wrong-nebula/sculta) makes 3D parts from a short text, such as a case for a board, and checks whether their surfaces are closed.
@@ -481,6 +497,7 @@ It has not been run on macOS or Windows. A row that doesn't name 1.1 is from an 
 | Your own STL part | On Linux, the wiring and case tests measured binary and ASCII files and checked the fit. Chromium with software rendering showed a 28 × 28 × 15.5 mm dial on the desk and in the translucent, solid and exploded views. A damaged file left the built-in drawing in place. No physical print. |
 | Wires in a case | in Chromium on Linux (x86-64, without a graphics card): 21 builds with 398 wires, in the closed and in the exploded case. None goes through a part, a wall or the lid. A case with a wall between its two parts shows its wires as dashed lines. With 1.1, six of these builds again, on ARM | Firefox and WebKit; whether a real wire is soft enough for the way in the picture |
 | The 3D view on a slow computer | new in 1.1, in Chromium on Linux, without a graphics card and with only two cores of the processor: the picture has half the pixels along each side while you turn it, and all of them when it rests | a laptop with a small graphics chip, a phone |
+| The printed case for an agent | new, on Linux (x86-64): a case for the Hosyond ES3C35P with room for a battery and a pocket for a magnet. Hardwire found no Node.js and asked its open page, in Chromium, Firefox 162 and WebKit 27.2. All three made the same file as Node.js 22, byte for byte. Node.js 22.7 and 24 could make a case too, 22.6 and 20.19 could not. Stopping it, and closing the page meanwhile | printing one; Safari itself; macOS and Windows |
 | A part of any shape | new in 1.1, on Linux (x86-64): a stand for a XIAO ESP32-S3 and an OLED, which leans back and has a front that snaps on, drawn with build123d 0.13 and 0.15. Both its parts are closed, no part of it is where a board, the display or the plug is, and it stood around their models in the 3D view in Chromium. lib3mf 2.5.0 reads the .3mf file of `pack3mf.py` in strict mode without a warning, and Bambu Studio 2.9.2 and OrcaSlicer 2.5.3 sliced it without supports. The examples of the skill with build123d, with OpenSCAD 2021.01 and 2026.12.29, and with plain Python. `stl.py` read .3mf files of build123d, OpenSCAD, Bambu Studio and OrcaSlicer. On ARM the three scripts gave the same files, byte for byte | printing one; an agent that does all of it from one message; macOS and Windows |
 | KiCad | new in 1.1. The command line of KiCad 8.0.8 and 9.0.8 read 21 schematics with 284 parts, 15 of our 16 examples among them, and found the same nets as Hardwire. In Chromium on Linux: the schematic and the netlist saved from the build guide | a circuit board made from one, the netlist in KiCad itself |
 | The parts you own | GPT-6.2 Sol, from one message with an order as PDF, an Excel list, a mail, a photographed receipt, a photo of six boards (5 MB) and a sentence: 32 kinds of parts, every number right, in 60 and 62 seconds. Then it built something for the desk from them, and as a new agent something for the kitchen, both on the virtual XIAO ESP32-C3. Five other files, with a note and a photo of an Arduino kit: 33 entries in 56 seconds, all 27 numbers on the papers right, and then a gadget for a plant from these parts. A scan of four orders: 39 seconds, all right. Without an agent: order papers in nine layouts; on a tenth, a very narrow one, the numbers are right but the names garbled. The smaller copy of a photo in Chromium, Firefox and WebKitGTK | another model with these files; photos in the format of an iPhone (HEIC) |

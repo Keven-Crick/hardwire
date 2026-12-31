@@ -152,6 +152,11 @@ const receive = {
     socket.send(reply);
   },
 
+  // An agent wants the printed case, and this computer has no Node.js that could make it. The worker sends it to Hardwire by itself.
+  case(job) {
+    new Worker(new URL('../enclosure_worker.js', import.meta.url), { type: 'module' }).postMessage(job);
+  },
+
   error({ error }) {
     notify(error.message, 'error');
   },

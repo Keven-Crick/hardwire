@@ -1356,6 +1356,8 @@ os.execv(sys.argv[2], sys.argv[2:])"""
             with self.subTest(path=path, head=head):
                 self.assertEqual(ask(method, path, **head)[0], status)
         self.assertEqual(self.app.http.server_address[0], "127.0.0.1")
+        for name in ("parts.json", "bench.json"):                                              # as a script. Without it no page starts
+            self.assertEqual(json.loads(ask("GET", "/static/%s.js" % name)[2].removeprefix(b"export default ")), json.loads((ROOT / "hardwire" / "static" / name).read_bytes()))
 
         id, inside, outside = self.chat(), self.project / "a b.png", self.tmp / "out.png"      # an answer can show files of its folder, and nothing else
         for path in (inside, outside):

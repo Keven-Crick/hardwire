@@ -1,6 +1,6 @@
 // What the user has on the desk, as entered under My Bench in the settings: { printer, bed_mm, nozzle_mm, filament, tools, region }, each of them optional. Here is what it
 // means for a printed case. bench.py tells the agents the same.
-import CHOICES from './bench.json' with { type: 'json' };
+import CHOICES from './bench.json.js';
 
 export const { printers: PRINTERS, filaments: FILAMENTS, tools: TOOLS, regions: REGIONS } = CHOICES;
 export const NOZZLES = CHOICES.nozzles.map(([mm]) => mm);

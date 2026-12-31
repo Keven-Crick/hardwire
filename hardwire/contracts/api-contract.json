@@ -6,7 +6,7 @@
     "start": "The terminal prints http://127.0.0.1:<port>/?token=<token>. The link works once: it sets the cookie hardwire_<port> (HttpOnly, SameSite=Strict) and redirects to /. The terminal then prints a fresh link for another browser.",
     "every_request": "Host must be 127.0.0.1:<port> or localhost:<port>. The cookie is required for everything except the link itself. An Origin header, when present, must match Host; for POST, PUT, PATCH, DELETE and /ws it must be present.",
     "csp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:<port> ws://localhost:<port>; base-uri 'none'; form-action 'none'; frame-ancestors 'none'. No inline script or style attributes; element.style from script is fine.",
-    "static": "/ is hardwire/static/index.html. /static/<path> is hardwire/static/<path>.",
+    "static": "/ is hardwire/static/index.html. /static/<path> is hardwire/static/<path>, and x.json.js is x.json as a script.",
     "agents": "Agent programs use POST /mcp with a bearer token of their own chat. It opens the tools below and nothing else. There a request with an Origin header is refused, because it comes from a web page."
   },
 

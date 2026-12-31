@@ -1,7 +1,7 @@
 // What a wiring plan means: where every pin is, what is connected to what, what a wire carries, and where things lie on the
 // desk. Nothing in here draws, so the virtual boards, the 3D view and the build guide share it and can't disagree.
 // wiring.py reads pins and breadboards by the same rules. It also completes a plan and finds its mistakes.
-import PARTS from './parts.json' with { type: 'json' };
+import PARTS from './parts.json.js';
 
 const PITCH = 2.54;
 const COLUMN = 'abcde  fghij'; // one column of a breadboard, with its gap

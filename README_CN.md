@@ -142,7 +142,7 @@ npm install -g @agentclientprotocol/claude-agent-acp   # 用于 Claude
 
 - **切片软件（用于 3D 打印外壳）：** 一键在 OrcaSlicer、Bambu Studio、PrusaSlicer、Cura 或 SuperSlicer 中打开外壳模型，壁厚和公差会根据你在 *My Bench* 中填写的打印机、喷嘴与耗材自动计算。目前尚未做过实物打印验证，打印前请先用卡尺复核器件尺寸。
 - **[REA](https://github.com/morluto/rea)（用于固件逆向分析）：** 可查看分区、寄存器、符号表，搭配 Ghidra 等反编译器还能输出可读代码。通过 `npm i -g rea-agents` 安装。它的工具能读取当前用户有权限读取的任意文件，可在 Settings 中随时关闭。
-- **需要支架、壁挂件或自定义外壳时**，可以试试 [Sculta](https://github.com/wrong-nebula/sculta)。下载体积很小，且 `sculta-mcp` 即使在没有终端的环境里也能运行。如果有终端，智能体还可以通过 uv 调用 [build123d](https://github.com/gumyr/build123d) 或使用 [OpenSCAD](https://openscad.org)。只需要普通贴合盒体时，直接在 3D 视图打开 Enclosure 即可，无需安装额外软件。
+- **需要支架、壁挂件或自定义外壳时**，可以试试 [Sculta](https://github.com/wrong-nebula/sculta)。下载体积很小，且 `sculta-mcp` 即使在没有终端的环境里也能运行。如果有终端，智能体还可以通过 uv 调用 [build123d](https://github.com/gumyr/build123d) 或使用 [OpenSCAD](https://openscad.org)。只需要普通贴合盒体时，直接在 3D 视图打开 Enclosure 即可，也可以交给智能体：它能查看、检查并保存外壳。无需安装额外软件。
 - **手头已有元器件的 3D 模型？** 把二进制或 ASCII 格式的 `.stl` 文件放到项目目录中，并在 `wiring.json` 对应器件下加上 `"model": "part.stl"`（单位毫米，Z 轴朝上）。3D 视图会按真实尺寸显示，Enclosure 也会为它留出空间。可以使用 Adafruit（MIT）、M5Stack（MIT）、Waveshare（Apache-2.0）或社区开源的 STEP/STL 库。使用前请核对文件许可证，打印前务必用卡尺确认关键尺寸。
 - **需要仿真未内置的 I2C 传感器，或估算电池续航？** 在 `wiring.json` 的 `module` 项上添加 `address` 和 `"sim": "sim/my-sensor.js"`，即可在任意虚拟开发板上运行项目本地的 ES 模块（支持多字节命令、CRC/帧格式应答和实时滑块）；还可以补充可选的 `avg_ma`、`sleep_ma`、`duty` 以及顶层 `"battery": {"mah": 2000}` 来计算平均电流和估算续航。（安全提示：自制的一氧化碳传感器不能替代经过认证的一氧化碳报警器。）
 

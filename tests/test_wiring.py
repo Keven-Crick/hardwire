@@ -32,7 +32,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hardwire import bench, contract, drawings, facts, skills, tool_router, wiring  # noqa: E402
+from hardwire import bench, contract, drawings, facts, schema, skills, tool_router, wiring  # noqa: E402
 from hardwire.contract import Refused  # noqa: E402
 
 PICO, UNO = {"id": "mcu", "type": "pico"}, {"id": "mcu", "type": "uno"}
@@ -138,12 +138,12 @@ def look(parts, wires):
     return wiring.check(done) if done else found
 
 
-def agent(test, folder, **desk):
-    """-> f(arguments): what an agent gets for them from the verb, in a chat with this project folder -> (pictures, answer). desk: what the user has entered under My Bench"""
+def agent(test, folder, pages=(), **desk):
+    """-> f(arguments): what an agent gets for them from the verb, in a chat with this project folder -> (pictures, answer). pages: those that are open. desk: what the user has entered under My Bench"""
     home, whole = pathlib.Path(test.enterContext(tempfile.TemporaryDirectory())), contract.load()[0]
     (home / "logs").mkdir()
-    app = types.SimpleNamespace(folder=home, settings=lambda: {"bench": desk}, send=lambda message: None, outside={}, media=types.SimpleNamespace(find=None), agents=types.SimpleNamespace(get=lambda id: {"kind": "cli"}))
-    chat = types.SimpleNamespace(id="s1", row={"cwd": str(folder), "target": None, "agent": "codex"}, turn=1, lock=threading.Lock(), stopping=False, heard=lambda job: None, has_read=lambda job, turn: True)
+    app = types.SimpleNamespace(folder=home, pages=pages, settings=lambda: {"bench": desk}, send=lambda message: None, outside={}, media=types.SimpleNamespace(find=None), agents=types.SimpleNamespace(get=lambda id: {"kind": "cli"}))
+    chat = types.SimpleNamespace(id="s1", pages={}, row={"cwd": str(folder), "target": None, "agent": "codex"}, turn=1, lock=threading.Lock(), stopping=False, heard=lambda job: None, has_read=lambda job, turn: True)
     app.jobs = tool_router.Jobs(app, {**whole, "verbs": {name: whole["verbs"][name] for name in ("wiring", "wait")}}, wiring.VERBS)
 
     def run(**arguments):
@@ -944,6 +944,64 @@ class Verb(unittest.TestCase):
             with self.subTest(name), self.assertRaises(Refused):
                 ask(enclosure_export=name)
         self.assertEqual(((self.folder / "mine.stl").read_bytes(), [*outside.iterdir()], [p.name for p in self.folder.parent.glob("*.3mf")]), (BINARY, [], []))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_page_makes_a_case_where_there_is_no_node(self):
+        """An open page makes it with the same code, so an agent gets the same answer and the same file, to the last byte. Its worker runs in Node.js here"""
+        test, whole, pages = self, contract.load()[0], set()
+        script = """import { readFileSync, writeFileSync } from 'node:fs';
+            const [worker, folder, out] = process.argv.slice(1);
+            const file = (url) => new Response(readFileSync(`${folder}/${new URL(url, 'http://x').searchParams.get('path')}`));
+            const fetch = async (url, { body } = {}) => (body ? writeFileSync(out, new Uint8Array(await body.arrayBuffer())) : file(url));
+            Object.assign(globalThis, { onmessage: null, close() {}, fetch });
+            await import(worker);
+            await globalThis.onmessage({ data: JSON.parse(readFileSync(0, 'utf8')) });"""
+
+        class Page:
+            def send(self, message):
+                test.assertEqual(schema.problems(message, whole["ws"]["from_server"]["case"], whole), [])
+                out = test.folder.parent / "answer"
+                subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "enclosure_worker.js").as_uri(), str(test.folder), str(out)], input=json.dumps(message), text=True, check=True)
+                wiring.ROUTES["POST /api/wiring/case/{id}"](types.SimpleNamespace(params={"id": message["id"]}, data=self.says(out.read_bytes())))
+
+            def says(self, answer):
+                return answer
+        ask, node = agent(self, self.folder, pages, filament="PETG"), agent(self, self.folder, filament="PETG")
+        pages.add(Page())
+
+        def page(**arguments):
+            with mock.patch.object(wiring, "nodejs", lambda: None):
+                return ask(**arguments)[1]
+
+        def both(name, **change):
+            """First the page and then Node.js -> what there is to say about the case"""
+            mine = page(enclosure_export=name, **change)["enclosure"]
+            data = pathlib.Path(mine["file"]).read_bytes()
+            self.assertEqual((mine, data), (node(enclosure_export=name)[1]["enclosure"], pathlib.Path(mine["file"]).read_bytes()))
+            return mine
+        about = both("case.3mf", plan=plan([{"id": "mcu", "type": "xiao-esp32-s3"}], []), enclosure={"pockets": [{"id": "magnet", "diameter": 8, "depth": 3}]})
+        self.assertEqual((about["filament"], about["checks"]["closed"], set(about["places"])), ("PETG", "ok", {"mcu", "magnet"}))
+        both("whole.stl")
+        both("mine.3mf", enclosure={"pockets": None, "base": "whole.stl", "parts": {"mcu": [0, 0, 3.6]}})        # one that an agent has drawn
+
+        def refused(code, **arguments):
+            files = lambda: {path: path.read_bytes() for path in self.folder.iterdir()}
+            before = files()
+            with self.assertRaises(Refused) as caught:
+                page(**arguments)
+            self.assertEqual((caught.exception.error["code"], files()), (code, before))
+        for code, says in (("wrong_file", lambda answer: answer.replace(b"3D/3dmodel.model", b"3D/something.gcd")), ("case_failed", lambda answer: b'{"error": "No part of this plan goes into a case"}\n')):
+            with self.subTest(code), mock.patch.object(Page, "says", lambda self, answer: says(answer)):
+                refused(code, enclosure_export="new.3mf")
+        with mock.patch.object(Page, "send", lambda self, message: pages.clear()):          # the user closes it
+            refused("no_page", enclosure_export="new.3mf")
+        refused("no_page", title="Not saved", enclosure_preview=True)                        # none is open
+        self.assertEqual(wiring.ASKED, {})
+
+    def test_only_a_new_node_makes_a_case(self):
+        for said, is_new in (("v20.19.0", False), ("v22.6.0", False), ("v22.7.0", True), ("v24.0.0", True), ("", False)):
+            with self.subTest(said), mock.patch.object(wiring.probe, "locate", lambda name: name), mock.patch.object(wiring.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=said)):
+                self.assertEqual(wiring.nodejs(), "node" if is_new else None)
 
     def test_serves_models_from_the_project_folder_only(self):
         (self.folder / "case.glb").write_bytes(b"glTF")

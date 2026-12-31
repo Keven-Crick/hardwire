@@ -9,15 +9,20 @@ from __future__ import annotations
 
 import base64
 import collections
+import contextlib
+import functools
 import json
 import math
 import pathlib
+import queue
 import re
+import secrets
+import subprocess
 import sys
 import tempfile
 import threading
 
-from . import adapters, bench, probe, stl_mesh
+from . import adapters, bench, probe, programs, stl_mesh
 from .contract import File, Refused
 from .media import write_private
 from .schema import follow, problems as misfits
@@ -43,6 +48,9 @@ LARGEST_MODEL = 50_000_000                          # bytes
 SIMS = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8"}
 LARGEST_SIM = 1_000_000                             # bytes
 CASE = HERE / "static" / "enclosure_cli.mjs"        # makes the printed case without a page
+NODE = 22, 7                                        # the oldest Node.js that can. Before that it doesn't take our .js files for modules
+PATIENCE = 120                                      # seconds that a page has for it. One takes a second or two of work, and on a busy computer much longer
+ASKED = {}                                          # {id: the queue that waits for what a page makes}
 PRINTING = HERE / "skills" / "print3d-enclosure"    # its scripts check it and draw it
 SIGNED = b"Hardwire case, "                         # how an .stl file of it begins, see printFile() in enclosure.js
 BATTERY_EFFICIENCY = 0.85
@@ -1184,19 +1192,82 @@ def case_file(folder, wanted):
     return path
 
 
-def printed_case(call, plan, node):
-    """The case without the page, made by the same code -> {enclosure: what there is to say about it, png: a picture, if an agent wants to look at it}, or None if the user has stopped it"""
+def nodejs():
+    """A Node.js that is new enough, or None"""
+    path = probe.locate("node")
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        said = path and subprocess.run([path, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, env=programs.environment()).stdout
+        if said and tuple(map(int, re.findall(r"\d+", said)[:2])) >= NODE:
+            return path
+    return None
+
+
+def case_maker(call):
+    """Who makes the case for an agent: Node.js, or an open page where there is none. Both run the same code -> f(call, plan, files, made), which puts it into the file made -> what there is to say about it"""
+    if node := nodejs():
+        return functools.partial(case_in_node, node)
+    pages = [*call.app.pages, *call.chat.pages]     # any will do. Best is the one that has opened this chat last, because the user looks at it
+    if not pages:
+        raise Refused("no_page", "The Hardwire page makes the case, and none is open. Ask the user to open it, then do this again. With Node.js %d.%d or newer on this computer it works without the page." % NODE, 409,
+                      get="https://nodejs.org")
+    return functools.partial(case_in_page, pages[-1])
+
+
+def case_in_node(node, call, plan, files, made):
+    job, report = made.with_name("job.json"), made.with_name("report.json")
+    job.write_text(json.dumps({"plan": plan, "bench": call.app.settings()["bench"], "files": {key: str(path) for key, path in files.items()}, "out": str(made), "report": str(report)}), encoding="utf-8")
+    adapters.run(call, [node, "--no-warnings", str(CASE), str(job)], "case_failed")
+    return json.loads(report.read_text(encoding="utf-8"))
+
+
+def case_in_page(page, call, plan, files, made):
+    id, box = secrets.token_hex(8), queue.SimpleQueue()
+    ASKED[id] = box
+    call.on_stop(lambda: box.put(({"error": "It was stopped."}, b"")))
+    try:
+        page.send({"t": "case", "id": id, "session": call.chat.id, "plan": plan, "bench": call.app.settings()["bench"], "files": {key: plan["enclosure"][key] for key in files}, "format": made.suffix[1:]})
+        for _ in range(PATIENCE):
+            with contextlib.suppress(queue.Empty):
+                head, data = box.get(timeout=1)
+                break
+            if page not in call.app.pages:
+                raise Refused("no_page", "The page was closed before the case was ready. Do this again once it is open.", 409)
+        else:
+            raise Refused("no_answer", "The page has not made the case within %d seconds. A browser slows down pages in the background: bring it to the front." % PATIENCE, 409)
+    finally:
+        call.on_stop(None)
+        del ASKED[id]
+    if "error" in head:
+        raise Refused("case_failed", head["error"], 409)
+    if made.suffix == ".3mf":
+        bench.check(data)                           # what comes from a page is a plain case, or it isn't kept
+    elif not data.startswith(SIGNED):
+        raise Refused("wrong_file", "This is not an .stl file of a case.")
+    made.write_bytes(data)
+    return head["about"]
+
+
+def case_made(request):
+    """The answer of a page: one line of JSON, and after it the file"""
+    box = ASKED.get(request.params["id"])
+    if box is None:
+        raise Refused("not_found", "Nobody waits for this case any more.", 404)
+    head, _, data = request.data.partition(b"\n")
+    box.put((json.loads(head), data))
+
+
+def printed_case(call, plan, make):
+    """make: see case_maker() -> {enclosure: what there is to say about the case, png: a picture, if an agent wants to look at it}, or None if the user has stopped it"""
     wanted, own, which = call.args.get("enclosure_export"), plan.get("enclosure", {}), ""
-    files = {key: str(own_file(call.folder, own[key], (".stl",), LARGEST_MODEL, "3D model")) for key in ("base", "lid") if key in own}
+    files = {key: own_file(call.folder, own[key], (".stl",), LARGEST_MODEL, "3D model") for key in ("base", "lid") if key in own}
     call.tell(stoppable=True)                       # until something gets written
     with tempfile.TemporaryDirectory() as lent:
-        made, drawn, job, report = [pathlib.Path(lent) / name for name in ("case" + (pathlib.Path(wanted).suffix if wanted else ".3mf"), "case.png", "job.json", "report.json")]
-        job.write_text(json.dumps({"plan": plan, "bench": call.app.settings()["bench"], "files": files, "out": str(made), "report": str(report)}), encoding="utf-8")
-        adapters.run(call, [node, "--no-warnings", str(CASE), str(job)], "case_failed")
+        made, drawn = [pathlib.Path(lent) / name for name in ("case" + (pathlib.Path(wanted).suffix if wanted else ".3mf"), "case.png")]
+        about = make(call, plan, files, made)
         told = adapters.run(call, [sys.executable, str(PRINTING / "stl.py"), str(made)], "case_failed")
         if call.args.get("enclosure_preview"):
             adapters.run(call, [sys.executable, str(PRINTING / "render.py"), str(made), "--out=%s" % drawn], "case_failed")
-        about, data, picture = json.loads(report.read_text(encoding="utf-8")), made.read_bytes(), drawn.read_bytes() if drawn.exists() else None
+        data, picture = made.read_bytes(), drawn.read_bytes() if drawn.exists() else None
     about["checks"].update(closed="ok", overhang="ok")
     for line in told:
         if line.startswith(str(made)):              # here begins what it says about the next part
@@ -1225,25 +1296,23 @@ def wiring(call):
         return explain(call.args["about"])
     if not call.folder:
         raise Refused("no_folder", "The wiring plan is a file in a project folder. Open a chat first.")
-    path, node = pathlib.Path(call.folder) / FILE, None
+    path, make = pathlib.Path(call.folder) / FILE, None
     if call.args.keys() & {"enclosure_preview", "enclosure_export"}:        # what can't work is refused before anything changes
-        node = probe.locate("node")
-        if not node:
-            raise Refused("tool_missing", "Only the page can make the case on this computer, because it has no Node.js. The user finds it below the 3D view, at Enclosure.", 409, get="https://nodejs.org (version 22 or newer)")
+        make = case_maker(call)
         if "enclosure_export" in call.args:
             case_file(call.folder, call.args["enclosure_export"])
     if not call.args.keys() & {"plan", "add", "remove", "title", "enclosure", "battery"}:
         data, plan, found = look(path)
-        if node and not plan:
+        if make and not plan:
             raise Refused("not_possible", "There is no plan yet to make a case for." if data is None and not found else "The plan has mistakes. Fix them first.", 409, problems=found or None)
-        result = {**({} if node else {"wiring": json.loads(text(plan)) if plan else data}), "problems": found}
+        result = {**({} if make else {"wiring": json.loads(text(plan)) if plan else data}), "problems": found}
     else:
         with LOCK:
             plan = save(path, call.args)
         result = {"parts": parts(plan), "wires": len(plan["wires"]), "problems": check(plan)}
     boxes = {p["id"]: p["model_mm"] for p in plan["parts"] if "model_mm" in p} if plan else {}
     budget = power(plan) if plan else None
-    return {"path": str(path), **result, **({"model_mm": boxes} if boxes else {}), **({"power": budget} if budget else {}), **(node and printed_case(call, plan, node) or {})}
+    return {"path": str(path), **result, **({"model_mm": boxes} if boxes else {}), **({"power": budget} if budget else {}), **(make and printed_case(call, plan, make) or {})}
 
 
 def served(request, kinds, largest, what):
@@ -1253,5 +1322,6 @@ def served(request, kinds, largest, what):
 
 
 VERBS = {"wiring": wiring}
-ROUTES = {"GET /api/wiring/file": lambda request: served(request, MODELS, LARGEST_MODEL, "3D model"),
+ROUTES = {"POST /api/wiring/case/{id}": case_made,
+          "GET /api/wiring/file": lambda request: served(request, MODELS, LARGEST_MODEL, "3D model"),
           "GET /api/wiring/sim": lambda request: served(request, SIMS, LARGEST_SIM, "simulator file")}

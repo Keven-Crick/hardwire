@@ -594,7 +594,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = (STATIC / name.replace("\0", "").lstrip("/\\")).resolve()        # //host/share would be another computer
         if not path.is_relative_to(STATIC.resolve()) or not path.is_file() or path.suffix not in TYPES:
             raise Refused("not_found", "There is no file %s." % name, 404)
-        self.reply(200, path.read_bytes(), TYPES[path.suffix])
+        is_json = path.name.endswith(".json.js")    # the .json file as a script. A page could import the file itself, but in Firefox and Safari a worker can't
+        self.reply(200, b"export default " + path.with_suffix("").read_bytes() if is_json else path.read_bytes(), TYPES[path.suffix])
 
     def file(self, f):
         data = f.source if isinstance(f.source, bytes) else f.source.read_bytes()
