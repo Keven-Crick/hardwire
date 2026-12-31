@@ -1,0 +1,58 @@
+/* The work mat: a sheet of paper, and above it a bar that isn't printed. js/dom.js makes the controls. */
+
+@media screen {
+  html,
+  body {
+    height: auto;
+    overflow: visible; /* this page scrolls, the one of the app doesn't */
+  }
+}
+
+.mat-bar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 14px;
+  background: var(--bg);
+
+  h1 {
+    font-size: var(--fs-5);
+    font-weight: 600;
+  }
+  p {
+    flex: 1 1 200px;
+    color: var(--muted);
+    font-size: var(--fs-2);
+  }
+}
+
+.mat {
+  max-width: calc(100% - 28px);
+  height: auto;
+  margin: 8px auto 28px;
+  background: #fff;
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Paper: black on white, one page. tokens.css makes the body as high as that and cuts off the rest ---- */
+
+@media print {
+  :root {
+    color-scheme: light;
+  }
+  html,
+  body {
+    background: #fff;
+  }
+  .mat-bar {
+    display: none;
+  }
+  .mat {
+    max-width: none;
+    margin: 0;
+  }
+}

@@ -260,7 +260,8 @@ class Parts {
       this.adder.hidden = !this.adder.hidden;
       if (!this.adder.hidden) this.adder.querySelector('input').focus();
     };
-    this.element = h('div.explorer-view', h('div.explorer-search', this.search, button('Add a part', add, { name: 'plus' })), this.scroller);
+    const mat = h('a.icon-button', { href: '/static/workmat.html', target: '_blank', rel: 'noopener', title: 'Work mat to print', 'aria-label': 'Work mat to print' }, icon('table'));
+    this.element = h('div.explorer-view', h('div.explorer-search', this.search, button('Add a part', add, { name: 'plus' }), mat), this.scroller);
     this.ends = new IntersectionObserver(([entry]) => entry.isIntersecting && this.more(), { root: this.scroller, rootMargin: '600px' });
     this.watchEnd = () => (this.ends.unobserve(end), this.ends.observe(end)); // says at once whether the end is in view
   }

@@ -37,6 +37,7 @@ drawers. The build guide marks the parts that you have, and what is missing beco
 
 It reads PDF, Excel, Numbers, Word, CSV, web pages, mails and text, also without an agent: drop a file on the Explorer and tick what is right. Photos and scans
 need an agent that can see. You can search your parts (`oled i2c`, `box 3`), print them, or save them as CSV, Markdown or a web page.
+For photos, the grid button there opens a work mat to print on A4 or US Letter: lay loose parts on it, and their rough size is in the picture.
 
 Try it with the pile of files in [examples/what-i-own](examples/what-i-own).
 
