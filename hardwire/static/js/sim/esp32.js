@@ -120,7 +120,7 @@ export class Esp32 extends Board {
     for (const [address, size] of at) this.cpu.hook(this.cpu.index(address), { read: stop, write: stop }, size / 4);
   }
 
-  // Registers in which the software of the radio waits until one of its parts is calibrated: [address, bits that are set then, bits that are not, bits that start it].
+  // Registers in which software waits until a part of the chip is calibrated, or has stopped: [address, bits that are set then, bits that are not, bits that start it].
   // Here that takes no time.
   calibrated(all) {
     const { cpu, cpu: { regs } } = this;

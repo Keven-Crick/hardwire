@@ -299,9 +299,11 @@ export class Gpio extends Unit {
     this.check();
   }
 
-  // The levels of some pins at the start say what the chip does then.
+  // The levels of some pins at the start say what the chip does then. noFlash: why it can't get at its flash with them, or null.
   latch() {
-    this.cpu.regs[this.at('STRAP')] = this.strapped = Object.entries(this.boot).reduce((sum, [n, bit]) => sum | (this.lines[n] ? bit : 0), 0);
+    const strapped = Object.entries(this.boot).reduce((sum, [n, bit]) => sum | (this.lines[n] ? bit : 0), 0);
+    this.cpu.regs[this.at('STRAP')] = this.strapped = strapped;
+    this.noFlash = this.barred?.find(([bits, levels]) => (strapped & bits) === levels)?.[2] ?? null;
   }
 }
 

@@ -161,6 +161,11 @@ export class FlashPort extends Unit {
     this.on('CMD', {
       write: (value) => {
         regs[CMD] = 0;
+        const { noFlash } = chip.unit.GPIO;
+        if (noFlash) {
+          chip.fault = noFlash; // by now the boot ROM has printed how it starts
+          return this.cpu.stop();
+        }
         for (const [order, run] of orders) if (order.of(value)) return run(regs[ADDR] & 0xffffff, Math.min(ROOM, regs[ADDR] >>> 24 || ROOM));
       },
     });

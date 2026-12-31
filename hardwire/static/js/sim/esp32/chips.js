@@ -222,7 +222,7 @@ export const CHIPS = {
       }],
     },
     wifi: { head: 28, hasFrame: 0x1000024, isWhole: true, reset: ['DPORT', 'CORE_RST_EN'], about: ({ match, loud, channel, now }) => [match | (loud + 96), 0, 0xa6 | (channel << 16), now] }, // isWhole: its registers have whole addresses
-    ready: [[0x3ff4e04c, 0x1000000, 0xc0000000], [0x3ff4e050, 0, 0x7000000], [0x3ff4e0c4, 0, 0x100], [0x3ff4e168, 0, 0x80000000], [0x3ff4607c, 0x80000000, 0, 3]],
+    ready: [[0x3ff4e04c, 0x1000000, 0xc0000000], [0x3ff4e050, 0, 0x7000000], [0x3ff4e0c4, 0, 0x100], [0x3ff4e168, 0, 0x80000000], [0x3ff4607c, 0x80000000, 0, 3], [0x3ff58040, 0x80000000, 0, 0x10000000]], // the last one belongs to SDIO, which the boot ROM stops before it waits for a download
     analog: { 0x762: 0x80 }, // the clock of the radio is calibrated
     sources: { WIFI: 0 },
     radio: { does: 'Bluetooth', at: [[0x3ff71000, 0xd0], [0x3ff710d4, 0x22c], [0x3ff71304, 0x1cfc]] },
@@ -260,6 +260,10 @@ export const CHIPS = {
       },
       pulledUp: [0, 1, 3, 5, 6, 7, 8, 9, 10, 11, 14, 15],
       boot: { 5: 1, 15: 2, 4: 4, 2: 8, 0: 0x10, 12: 0x20 },
+      barred: [ // with these the chip can't get at its flash: [bits of STRAP, what they are then, why]
+        [0x20, 0x20, 'GPIO12 was high when the chip started. That sets the voltage for its flash to 1.8 V, but the flash of this board needs 3.3 V, so a real one can’t start the program either. Take away what holds GPIO12 high, then reset the board.'],
+        [0x1c, 8, 'GPIO0 was low and GPIO2 high when the chip started. It then looks for a program in a second flash on GPIO12 to 15, which this board doesn’t have, so a real one can’t start the program either. Let go of GPIO0, then reset the board.'],
+      ],
     },
   },
 
@@ -302,8 +306,8 @@ export const CHIPS = {
         [-0.644403418269478, -0.0644334888647536, 0.0001297891447611, -0.000000070769718, 0.000000000013515],
       ],
     },
-    // The address 02:00:00:53:00:01, revision 0.2, and how each attenuation of the ADC reads 850 millivolts.
-    efuse: { RD_MAC_SPI_SYS_0: 0x00530001, RD_MAC_SPI_SYS_1: 0x0200, RD_MAC_SPI_SYS_3: 2 << 18, RD_MAC_SPI_SYS_5: 0x3c000000, RD_SYS_PART1_DATA4: 1, RD_SYS_PART1_DATA6: 0xdd00bc00, RD_SYS_PART1_DATA7: 0x141450f8 },
+    // The address 02:00:00:53:00:01, revision 0.2, and how each attenuation of the ADC reads 850 millivolts. The first one is not set in a new chip. It says that no download comes over USB OTG: that unit is missing here, and the boot ROM would crash on it.
+    efuse: { RD_REPEAT_DATA3: 1 << 31, RD_MAC_SPI_SYS_0: 0x00530001, RD_MAC_SPI_SYS_1: 0x0200, RD_MAC_SPI_SYS_3: 2 << 18, RD_MAC_SPI_SYS_5: 0x3c000000, RD_SYS_PART1_DATA4: 1, RD_SYS_PART1_DATA6: 0xdd00bc00, RD_SYS_PART1_DATA7: 0x141450f8 },
     pins: {
       signals: {
         own: 256, U0TXD: 12, U0RXD: 12, U1TXD: 15, U1RXD: 15, U2TXD: 18, U2RXD: 18, I2C0_SCL: 89, I2C0_SDA: 90, I2C1_SCL: 91, I2C1_SDA: 92,

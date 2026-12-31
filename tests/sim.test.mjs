@@ -322,6 +322,37 @@ for (const [id, { rom, knob, word, code, again, bluetooth, hash }] of Object.ent
   console.log('ok   ESP32-C6: dual/USB serial, XIAO D0..D10, Waveshare LCD 1.47 parts, and fail-closed image controls');
 }
 
+// What some pins are at when the chip starts decides what it does then. A wire of the plan or the BOOT button can hold them so that the program never starts: the boot ROM waits for a download, or the
+// flash is out of reach. Letting go is not enough, because only the next start looks at them again.
+for (const [id, wires, says, fault] of [
+  ['esp32-devkitc', ['GPIO0 GND'], 'boot:0x3 (DOWNLOAD_BOOT(UART0/UART1/SDIO_REI_REO_V2))\nwaiting for download'],
+  ['esp32-devkitc', ['GPIO0 GND', 'GPIO2 3V3'], 'boot:0xb (HSPI_FLASH_BOOT)', /^GPIO0 was low and GPIO2 high/],
+  ['esp32-devkitc', ['GPIO12 3V3'], 'boot:0x33 (SPI_FAST_FLASH_BOOT)', /^GPIO12 was high/],
+  ['esp32-s3-devkitc-1', [], 'boot:0x0 (DOWNLOAD(USB/UART0))\nwaiting for download'], // no wire: by its BOOT button
+  ['esp32-c3-devkitm-1', ['GPIO9 GND', 'GPIO8 3V3'], 'boot:0x4 (DOWNLOAD(USB/UART0/1))\nwaiting for download'],
+  ['esp32-c6-devkitc-1', [], 'boot:0x0 (USB_BOOT)\nwait usb download'], // the ROM calls it that while GPIO8 is low too
+]) {
+  const [demo] = BENCHES[id].demos;
+  const plan = planOf(demo);
+  const ends = wires.map((wire) => wire.split(' '));
+  plan.wires.push(...ends.map(([pin, rail]) => ({ from: `mcu:${pin}`, to: `mcu:${rail}` })));
+  const bench = new Bench(id, demo, { parts: [...(OWN[id] ?? []), ...partsOf(plan, id).parts] });
+  const { board } = bench;
+  if (!wires.length) bench.set('boot', true);
+  const held = bench.run(300).log.text(Infinity);
+  assert.ok(held.trimEnd().endsWith(says), `${id}, ${wires}: ${held}`);
+  if (fault) assert.match(board.fault, fault);
+  else assert.equal(board.fault, null);
+
+  for (const [pin] of ends) board.pull(pin, null);
+  bench.set('boot', false);
+  assert.equal(bench.run(50).log.text(Infinity), held, `${id}, ${wires}: it goes on without a reset`);
+  board.fault = null;
+  board.power(1); // a press on reset
+  assert.match(bench.run(400).log.text(Infinity).slice(held.length), /POWERON[^]*moods: calm/, `${id}, ${wires}: after a reset`);
+}
+console.log('ok   ESP32, S3, C3 and C6: pins that keep the chip from its program at the start, by a wire or the BOOT button, until it is reset without them');
+
 // Busy code of an S3 becomes functions in WebAssembly. They have to do the same as the interpreter, so the picture is the same without them. It also is with room for only
 // three: when that is full, all of them are forgotten, and the code that is busy then gets new ones.
 {
