@@ -474,6 +474,36 @@
       "sources": ["https://heltec.org/project/wifi-lora-32-v3/", "https://resource.heltec.cn/download/WiFi_LoRa_32_V3", "https://github.com/meshtastic/firmware/tree/master/variants/esp32s3/heltec_v3"]
     },
     {
+      "id": "heltec-lora32-v4", "name": "Heltec WiFi LoRa 32 V4", "aliases": ["heltec v4", "heltec v4.3", "heltec lora 32 v4", "htit-wb32laf"], "flash_kb": 16384, "psram_kb": 2048, "usb": [{"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:heltec_wifi_lora_32_V4:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=enabled", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "heltec_wifi_lora_32_V4"}},
+      "sim": null,
+      "screen": {"driver": "SSD1306", "w": 128, "h": 64, "bus": "i2c"},
+      "pins": {
+        "LED": "35", "button": "0", "screen SDA": "17", "screen SCL": "18", "screen reset": "21", "power for the screen (on when low)": "36", "I2C SDA": "3", "I2C SCL": "4", "SPI MOSI": "10 (LoRa)", "SPI MISO": "11 (LoRa)", "SPI SCK": "9 (LoRa)", "SPI CS": "8 (LoRa)",
+        "LoRa reset": "12", "LoRa busy": "13", "LoRa DIO1": "14", "power for the LoRa amplifier (on when high)": "7", "LoRa amplifier (on when high)": "2", "LoRa amplifier (sends when high)": "5 (46 on V4.2)", "battery voltage": "1", "measure the battery (on when high)": "37",
+        "power for the GNSS socket (on when low)": "34", "to the GNSS module": "38", "from the GNSS module": "39", "GNSS wake-up": "40", "GNSS pulse per second": "41", "GNSS reset": "42"
+      },
+      "facts": [
+        "LoRa radio (SX1262) with an amplifier, for 863 to 928 MHz. Screen, battery charger, sockets for a solar panel and a GNSS module. The chip is an ESP32-S3R2. The low-power version for 433 to 510 MHz is another model.",
+        "Its USB connector goes straight to the chip, not through a CP2102 as on the V3. In an Arduino sketch for this board, Serial is the USB port.",
+        "The screen's chip is an SSD1315. Libraries for the SSD1306 work with it."
+      ],
+      "traps": [
+        "Connect the LoRa antenna before the radio sends. Without it the amplifier can break. It is made for 863 to 928 MHz and adds to the power you set, up to 28 dBm. That is more than many countries allow.",
+        "Heltec's factory program starts sending on 868 MHz by itself soon after the board gets power. In the US that is not a free band. Hold PRG while you plug it in: then it waits for your program and sends nothing.",
+        "Set GPIO7 and GPIO2 high before the radio starts: they switch its amplifier on. On V4.3, set GPIO5 high to send and low to receive. On V4.2 that is GPIO46. With GPIO7 high, GPIO2 as an input reads high on V4.3 and low on V4.2.",
+        "In RadioLib: SX1262 radio = new Module(8, 14, 12, 13). Before begin(), radio.tcxoVoltage = RadioLibTCXOVoltage_t::Voltage1V8 (up to version 7 an argument of begin()). After it, radio.setRfSwitchPins(RADIOLIB_NC, 5), on V4.2 with 46.",
+        "Give RadioLib's begin() your frequency. Without one it takes 434 MHz, which this board is not made for.",
+        "In PlatformIO, add build_flags = -DARDUINO_USB_CDC_ON_BOOT=1 to platformio.ini. Without it, Serial prints to GPIO43 and 44 instead of the USB port.",
+        "The screen stays dark until GPIO36 is low. Heltec's datasheet says high, but its schematic and its own examples say low. Then set GPIO21 low for 20 ms and high again, and start its bus with Wire.begin(17, 18). Its address is 0x3C.",
+        "GPIO1 shows the battery's voltage divided by 4.9, but only while GPIO37 is high.",
+        "V4.3 is also sold with the chip ESP32-S3R8, as V4 R8. That is another board, and this card is wrong for it: it has 8 MB of PSRAM, power for the screen on GPIO40 and the LED on GPIO46.",
+        "The antenna for Wi-Fi and Bluetooth is on the plastic frame of the screen. The version without a screen needs one on its 2.4G connector.",
+        "If flashing doesn't start, hold PRG, press RST once and let go of PRG."
+      ],
+      "sources": ["https://heltec.org/project/wifi-lora-32-v4/", "https://resource.heltec.cn/download/WiFi_LoRa_32_V4/Schematic/HTIT-WB32LAF_V4.3.pdf", "https://resource.heltec.cn/download/WiFi_LoRa_32_V4/datasheet/WiFi_LoRa_32_V4.3.1_Datasheet.pdf", "https://github.com/meshtastic/firmware/tree/develop/variants/esp32s3/heltec_v4", "https://github.com/meshtastic/firmware/blob/develop/src/mesh/LoRaFEMInterface.cpp"]
+    },
+    {
       "id": "feather-esp32-s3", "name": "Adafruit Feather ESP32-S3", "aliases": ["adafruit 5477", "feather s3"], "psram_kb": 2048,
       "usb": [{"id": "239a:811b", "is": "app"}, {"id": "239a:811c", "is": "app"}, {"id": "239a:011b", "is": "bootloader"}, {"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:adafruit_feather_esp32s3:USBMode=hwcdc,UploadMode=default", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "adafruit_feather_esp32s3"}},

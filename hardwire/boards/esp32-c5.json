@@ -45,7 +45,8 @@
         "The LED is on when GPIO27 is low.",
         "The board has no antenna of its own. Without the small one that comes with it, Wi-Fi and Bluetooth hardly work.",
         "The names printed on the board (D0 to D10) are not GPIO numbers. In Arduino code write D4, not 4.",
-        "To measure the battery, set GPIO26 high first. GPIO6 then has half of its voltage."
+        "To measure the battery, set GPIO26 high first. GPIO6 then has half of its voltage.",
+        "Programs for the XIAO ESP32-C6 set GPIO14 to choose its antenna. Leave that out here: this board has no such switch, and GPIO14 belongs to its USB port."
       ],
       "sources": ["https://wiki.seeedstudio.com/xiao_esp32c5_getting_started/", "https://files.seeedstudio.com/wiki/XIAO_ESP32C5/res/Seeed_Studio_XIAO_ESP32C5.zip"]
     }
