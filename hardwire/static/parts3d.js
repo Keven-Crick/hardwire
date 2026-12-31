@@ -3334,6 +3334,16 @@ function terminal(m, spots, [x, y, w, d, h], way, up = m.top) {
   });
 }
 
+// HC-SR04: a blue board with two 16 mm ultrasonic transducers, T (transmitter) and R (receiver), and a 4-pin header at the front edge.
+function hcsr04(m) {
+  m.pcb('#1d4fa3', { chip: [22.5, 12.5, 5] }).header();
+  const silver = paint('#c9ccd1', 0.35, 0.8), mesh = paint('#8d9198', 0.6, 0.5);
+  for (const [x, mark] of [[11.6, 'T'], [33.4, 'R']]) {
+    m.rod(x, 8.6, 8, 12, silver, { up: m.top }).rod(x, 8.6, 7.2, 0.3, mesh, { up: m.top + 12 });
+    m.decal(x, 8.6, 6, 6, m.top + 12.31, (ink) => ink.text(mark, 3, 3.2, 3.2, { color: '#3a3d42' }));
+  }
+}
+
 const ART = {
   uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-33-ble': nano33, 'nano-33-iot': nano33, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32,
   'esp32-s3-devkitc-1': (m) => devkit(m, { module: 'ESP32-S3-WROOM-1', down: 34, keys: ['BOOT', 'RST'] }),
@@ -3360,6 +3370,7 @@ const ART = {
   mpu6050: (m) => breakout(m, '#143f8a', 'MPU6050', 4, () => m.lamp(3.4, 8, '#5fe08a', always).grains([7, 7.4, 1], [14.4, 7.4, 1], [6.6, 11.6], [14.6, 12])),
   ads1115: (m) => breakout(m, '#143f8a', 'ADS1115', 3, () => m.grains([9.4, 9, 1], [18.6, 9, 1], [9.4, 12.4], [18.6, 12.4])),
   vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1])),
+  hcsr04: hcsr04,
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
   'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'level-shifter': shifter, supply, tp4056, breadboard, 'breadboard-mini': breadboard,
   module: plain, chip: dip, board: plain,

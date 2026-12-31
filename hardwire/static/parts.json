@@ -1168,6 +1168,14 @@
       "about": ["Measures distance from 30 mm to 1200 mm with an infrared time-of-flight laser.", "Virtual sensor: offset defaults to 0 mm. Real units vary by several mm (two boards differed by 13 mm at 200 mm), so set offset to match your board. Noise scale defaults to 1× the measured distance-dependent noise (0 disables noise, 2 doubles it).", "Default I2C address is 0x29; firmware can change it at runtime via register 0x8A while XSHUT holds other units in reset."],
       "notes": {"GPIO1": "Interrupt output when a new range sample is ready", "XSHUT": "Active-low shutdown/reset. Drive LOW to hold in reset, release to INPUT for normal operation"}
     },
+    "hcsr04": {
+      "kind": "sensor", "name": "HC-SR04 ultrasonic distance sensor", "chip": "HC-SR04", "called": "hc[ -]?sr-?04|ultrasonic (distance )?sensor", "mm": [45, 20], "holes": [[2.2, 2.2, 2], [42.8, 2.2, 2], [2.2, 17.8, 2], [42.8, 17.8, 2]], "solder": "headers",
+      "rows": [[18.69, 18.4, "right", "VCC TRIG ECHO GND"]],
+      "pins": {"VCC": "power", "TRIG": "in", "ECHO": "out", "GND": "ground"},
+      "takes": [4.5, 5.5], "ma": 15, "logic": 5,
+      "about": ["Measures distance from 20 mm to 4000 mm with 40 kHz ultrasound. A high pulse of at least 10 us on TRIG starts a measurement; ECHO then goes high for the time the sound needs to go to the target and back, about 5.8 us per mm at 20 degrees C. Wait at least 60 ms between measurements.", "ECHO is a 5 V output. On a 3.3 V board such as an ESP32 or Pico, put a divider in between, for example 1k from ECHO to the pin and 2k from the pin to GND.", "Virtual sensor: offset defaults to 0 mm. One measured unit read between 1 mm short and 7 mm long from 50 to 1000 mm. Noise scale defaults to 1x the noise measured on that unit from 50 to 1000 mm, extrapolated beyond it (0 disables noise, 2 doubles it). Air temperature defaults to 20 degrees C, where sound travels 343 m/s."],
+      "notes": {"VCC": "5 V", "TRIG": "Input: a high pulse of at least 10 us starts a measurement", "ECHO": "5 V output: high for the round-trip time of the sound"}
+    },
     "inmp441": {
       "kind": "sensor", "name": "I2S microphone", "chip": "INMP441", "called": "inmp441", "mm": [14, 14], "solder": "headers",
       "rows": [[4.46, 3.19, "right", "SCK WS LR"], [4.46, 10.81, "right", "SD VDD GND"]], "labels": {"LR": "L/R"},

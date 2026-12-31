@@ -1,4 +1,4 @@
-import { Mpu6050, Vl53l0x } from '../hardwire/static/js/sim/sensors.js';
+import { Hcsr04, Mpu6050, Vl53l0x } from '../hardwire/static/js/sim/sensors.js';
 // Runs the demo images on the emulators, with the parts wired up as in their plans, and checks what those parts saw.
 //   node tests/sim.test.mjs
 // The last checks break an image and take out a wire. If a display still worked then, it would not be coming from the
@@ -10,7 +10,7 @@ import { partsOf } from '../hardwire/static/js/plan.js';
 import { SerialLog } from '../hardwire/static/js/serial-log.js';
 import { Signals } from '../hardwire/static/js/signals.js';
 import { Avr } from '../hardwire/static/js/sim/avr.js';
-import { BENCHES, ROLES } from '../hardwire/static/js/sim/bench.js';
+import { BENCHES, PART_TYPES, ROLES } from '../hardwire/static/js/sim/bench.js';
 import { Meter } from '../hardwire/static/js/sim/board.js';
 import { Ch32 } from '../hardwire/static/js/sim/ch32.js';
 import { Esp32 } from '../hardwire/static/js/sim/esp32.js';
@@ -2333,6 +2333,132 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   assert.equal(direct.look(board.nanos).mode, 'fwd');
   assert.equal(deadM.look(board.nanos).mode, 'coast');
   console.log('ok   ESP32-C3 SuperMini + TP4056 + DRV8833 + N20 DC motors: truth table, fast/slow-decay 20 kHz PWM, nSLEEP, order-independent nets, and dead negative control');
+}
+
+
+// HC-SR04 ultrasonic sensor: trigger pulse, echo delay and width, timeout, range, offset, noise, temperature, and busy echo.
+{
+  // A board that only keeps time, the TRIG edges and the ECHO level.
+  const fake = () => {
+    const b = { nanos: 0, alarms: [], echo: [], trig: null };
+    b.watch = (end, fn) => (b.trig = fn);
+    b.drive = (end, level) => b.echo.push([b.nanos, level]);
+    b.later = (ns, fn) => b.alarms.push({ at: b.nanos + ns, fn });
+    b.to = (ns) => {
+      for (;;) {
+        b.alarms.sort((x, y) => x.at - y.at);
+        if (!b.alarms.length || b.alarms[0].at > ns) break;
+        const a = b.alarms.shift();
+        b.nanos = a.at;
+        a.fn();
+      }
+      b.nanos = ns;
+    };
+    b.pulse = (us) => {
+      b.trig(true, b.nanos);
+      b.nanos += us * 1000;
+      b.trig(false, b.nanos);
+      return b.nanos; // end of the trigger pulse
+    };
+    return b;
+  };
+  // One ping: [delay from end of trigger to ECHO high, ECHO high time] in us, or null if ECHO stayed low.
+  const ping = (sensor, b, us = 10) => {
+    b.echo.length = 0;
+    const end = b.pulse(us);
+    b.to(b.nanos + 45e6);
+    const rise = b.echo.find(([, level]) => level === true);
+    const fall = b.echo.find(([at, level]) => level === false && rise && at > rise[0]);
+    b.to(b.nanos + 60e6);
+    return rise ? [(rise[0] - end) / 1000, (fall[0] - rise[0]) / 1000] : null;
+  };
+  const b = fake();
+  const sonar = new Hcsr04();
+  sonar.attach(b, { TRIG: 'TRIG', ECHO: 'ECHO' });
+  assert.deepEqual(b.echo, [[0, false]], 'ECHO starts low');
+  const usPerMm = 2000 / 343; // round trip, 20 degrees C
+
+  sonar.set({ distance: 250, offset: 0, noise: 0 });
+  let [delay, high] = ping(sonar, b);
+  assert.ok(Math.abs(delay - 450) < 0.01, 'ECHO rises about 450 us after the trigger');
+  assert.ok(Math.abs(high - 250 * usPerMm) < 0.01, '250 mm gives ' + high + ' us');
+  assert.ok(Math.abs(high - 1457.7) < 0.1);
+
+  for (const d of [20, 100, 1000, 4000]) {
+    sonar.set({ distance: d });
+    [, high] = ping(sonar, b);
+    assert.ok(Math.abs(high - d * usPerMm) < 0.01, d + ' mm');
+  }
+  for (const d of [0, 19, 4001, 5000]) {
+    sonar.set({ distance: d });
+    [, high] = ping(sonar, b);
+    assert.ok(Math.abs(high - 38000) < 0.01, d + ' mm is out of range: ECHO high for 38 ms, got ' + high);
+  }
+
+  // A trigger shorter than 10 us does nothing.
+  sonar.set({ distance: 250 });
+  assert.equal(ping(sonar, b, 5), null);
+  assert.ok(ping(sonar, b, 10));
+
+  // Offset shifts the distance.
+  sonar.set({ distance: 400, offset: -12 });
+  [, high] = ping(sonar, b);
+  assert.ok(Math.abs(high - 388 * usPerMm) < 0.01);
+
+  // Temperature changes the speed of sound: colder air is slower, so the echo is longer.
+  sonar.set({ distance: 1000, offset: 0, temperature: 0 });
+  [, high] = ping(sonar, b);
+  assert.ok(Math.abs(high - 2e6 / (343 - 0.606 * 20)) < 0.01);
+  sonar.set({ temperature: 20 });
+
+  // A trigger while ECHO is still high is ignored.
+  b.echo.length = 0;
+  b.pulse(10);
+  b.to(b.nanos + 1e6);
+  b.pulse(10);
+  b.to(b.nanos + 45e6);
+  assert.equal(b.echo.filter(([, level]) => level === true).length, 1, 'no second echo while busy');
+  b.to(b.nanos + 60e6);
+
+  // Noise fitted to one unit: sigma = 0.47 + 0.0000023 x d^2 mm at scale 1, doubled at 2, off at 0.
+  const originalRandom = Math.random;
+  let seed = 4040;
+  Math.random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  try {
+    const spread = (n = 3000) => {
+      const v = [];
+      for (let i = 0; i < n; i++) v.push(ping(sonar, b)[1] / usPerMm);
+      const mean = v.reduce((x, y) => x + y, 0) / n;
+      return { mean, sd: Math.sqrt(v.reduce((x, y) => x + (y - mean) ** 2, 0) / n) };
+    };
+    sonar.set({ distance: 500, offset: 0, noise: 1, temperature: 20 });
+    let s = spread();
+    // Distance, measured mean, measured standard deviation. At 1000 mm the noise leaves out short echoes from side reflections.
+    for (const [d, realMean, realSd] of [[50, 57.00, 0], [100, 106.48, 1.31], [200, 199.62, 0.49], [400, 404.08, 0.57], [500, null, null], [800, 798.82, 1.79], [1000, 1006.02, 2.88]]) {
+      sonar.set({ distance: d, offset: 0, noise: 1, temperature: 20 });
+      const one = spread(1000);
+      const expected = 0.47 + 2.3e-6 * d * d;
+      assert.ok(Math.abs(one.mean - d) < 0.35, JSON.stringify(one));
+      assert.ok(Math.abs(one.sd - expected) < 0.12 * expected, d + ' mm: ' + JSON.stringify(one));
+      if (realSd !== null) assert.ok(Math.abs(one.sd - realSd) < 1.0, d + ' mm against the real sensor: ' + JSON.stringify(one));
+      sonar.set({ offset: 4 });
+      assert.ok(Math.abs(spread(500).mean - (d + 4)) < 0.8, 'offset at ' + d + ' mm');
+    }
+    sonar.set({ distance: 500, offset: 0, noise: 2, temperature: 20 });
+    s = spread();
+    assert.ok(Math.abs(s.sd - 2 * (0.47 + 2.3e-6 * 500 * 500)) < 0.15, JSON.stringify(s));
+    sonar.set({ noise: 0 });
+    for (let i = 0; i < 5; i++) assert.ok(Math.abs(ping(sonar, b)[1] / usPerMm - 500) < 0.001);
+    const controls = PART_TYPES.hcsr04.inputs;
+    assert.deepEqual([controls.distance.start, controls.offset.start, controls.noise.start, controls.temperature.start], [250, 0, 1, 20]);
+    assert.deepEqual(new Hcsr04().now, { distance: 250, offset: 0, noise: 1, temperature: 20 });
+  } finally {
+    Math.random = originalRandom;
+  }
+  console.log('ok   HC-SR04: trigger pulse, echo delay and width, 38 ms timeout out of range, offset, temperature, busy echo, and noise scale');
 }
 
 // The voltages and currents of a wiring plan. It ends the process, so it has to be the last.

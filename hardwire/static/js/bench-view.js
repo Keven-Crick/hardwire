@@ -543,7 +543,7 @@ const VIEWS = {
   'neopixel-ring': pixels, 'neopixel-strip': pixels, 'neopixel-matrix': pixels,
   led, 'rgb-led': led, relay, sg90, drv8833, 'dc-motor': dcMotor, buzzer, button, switch: button, 'cardputer-keyboard': keyboard, 'tca8418-keyboard': keyboard,
   potentiometer: slider, 'light-sensor': slider, tmp36: slider, 'soil-moisture': slider,
-  bme280: sensor, 'bme280-6pin': sensor, mpu6050: sensor, ads1115: sensor, vl53l0x: sensor,
+  bme280: sensor, 'bme280-6pin': sensor, mpu6050: sensor, ads1115: sensor, vl53l0x: sensor, hcsr04: sensor,
   module: sensor, chip: sensor,
   max98357a: speaker, inmp441: ear, 'pdm-mic': ear,
 };
