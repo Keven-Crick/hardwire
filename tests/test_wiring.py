@@ -443,10 +443,14 @@ class Checks(unittest.TestCase):
         builds["with a relay and a power supply"] = [PICO, {"id": "vent", "type": "relay"}, {"id": "psu", "type": "supply", "volts": 12}]
         builds["with a relay for a motor and a battery"] = [PICO, {"id": "vent", "type": "relay"}, {"id": "fan", "type": "dc-motor"}, {"id": "bat", "type": "supply", "volts": 7.4}]
         builds["with a pump and a strip outside"] = [PICO, {**PUMP, "mm": [45, 30, 25]}, {**STRIP, "count": 30}]
+        CHARGER = {"id": "chg", "type": "tp4056"}
+        builds["with a charger and its battery"] = [{"id": "mcu", "type": "esp32-c3-supermini"}, CHARGER]
+        builds["with a charger, a display and a cable, but no place for a battery"] = [PICO, CHARGER, OLED, {"id": "basil", "type": "soil-moisture"}]
         wires = {"with a relay for a motor and a battery": ["bat:+ vent:COM", "vent:NO fan:+", "fan:- bat:-"]}
-        cables = {"with two cables": ["basil", "mint"], "with a relay and a power supply": ["vent", "psu"], "with a relay for a motor and a battery": ["fan"], "with a pump and a strip outside": ["pump", "strip"]}
+        cables = {"with two cables": ["basil", "mint"], "with a relay and a power supply": ["vent", "psu"], "with a relay for a motor and a battery": ["fan"], "with a pump and a strip outside": ["pump", "strip"],
+                  "with a charger, a display and a cable, but no place for a battery": ["basil"]}
         wishes = {"with a battery and small screws": {"space": [30, 40, 6], "screws": "M2", "ring": True}, "with thick walls and no inserts": {"wall": 4, "room": 0.6, "inserts": False}, "with small screws through a board that is turned": {"screws": "M2", "inserts": False},
-                  "with a pump and a strip outside": {"outside": [{"part": "pump", "cable": 5}, {"part": "strip"}]}}
+                  "with a pump and a strip outside": {"outside": [{"part": "pump", "cable": 5}, {"part": "strip"}]}, "with a charger and its battery": {"bays": [{"id": "battery", "w": 34.5, "d": 56, "h": 10.3}]}}
         plans = {name: wiring.complete({**plan(parts, wires.get(name, [])), "title": name, "enclosure": wishes.get(name, {})})[0] for name, parts in builds.items()}
         script = """import { readFileSync, writeFileSync } from 'node:fs';
             const [parts3d, enclosure, folder] = process.argv.slice(1);
@@ -470,7 +474,7 @@ class Checks(unittest.TestCase):
               out[name] = {
                 mounting,
                 size: made.size, off: again ? Math.max(...apart(made).map((n, i) => Math.abs(n - apart(again)[i])), ...again.size.map((n, i) => (i < 2 ? 0 : Math.abs(n - made.size[i])))) : 0, clash: all.flatMap(([a, x0, y0, x1, y1, z0, z1], i) => all.slice(i + 1).filter(([b, u0, v0, u1, v1, s0, s1]) => a !== b && x0 < u1 && u0 < x1 && y0 < v1 && v0 < y1 && z0 < s1 && s0 < z1).map(([b]) => `${a} in ${b}`)),
-                wrong: issues.filter(({ level }) => level === 'error').map(({ message }) => message), exits: [...made.exits.keys()], inside: [...made.places.keys()], missing: made.missing, outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d || z0 < 2).map(([id]) => id),
+                wrong: issues.filter(({ level }) => level === 'error').map(({ message }) => message), exits: [...made.exits.keys()], inside: [...made.places.keys()], missing: made.missing, sockets: made.gates.filter(({ kind }) => kind === 'c').map(({ at, height }) => [at[0], height]), outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d || z0 < 2).map(([id]) => id),
               };
             }
             console.log(JSON.stringify(out));"""
@@ -484,14 +488,21 @@ class Checks(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             for name, made in json.loads(done.stdout).items():
                 with self.subTest(name):
-                    size, state, *more = stl.report(stl.triangles((pathlib.Path(folder) / (name + ".stl")).read_bytes()))
+                    faces = stl.triangles((pathlib.Path(folder) / (name + ".stl")).read_bytes())
+                    size, state, *more = stl.report(faces)
                     self.assertEqual((state[:7], more, made["clash"], made["outside"], made["wrong"]), ("Closed.", [], [], [], []))
                     self.assertEqual(made["mounting"], "board-holes" if name in ("hosyond-es3c35p", "with small screws through a board that is turned") else "corners")
                     self.assertLess(made["off"], 0.05)
                     if name in ("binary", "text"):
                         self.assertTrue(all(room > side for room, side in zip(made["size"], [42.25, 32, 21])), made)
-                    self.assertEqual((made["exits"], made["missing"]), (cables.get(name, []), ["bat"] if "motor and a battery" in name else []))         # a hole for every cable, and a word about what has no place
+                    self.assertEqual((made["exits"], made["missing"]), (cables.get(name, []), ["bat"] if "motor and a battery" in name else ["chg"] if "no place" in name else []))         # a hole for every cable, and a word about what has no place
                     self.assertLessEqual({*made["exits"]} & {*made["inside"]}, {"vent"})                    # only the relay is in the case and has a cable that leaves it
+                    if name == "with a charger and its battery":                                       # a USB-C plug gets into both sockets
+                        self.assertEqual(len(made["sockets"]), 2)
+                        for x, up in made["sockets"]:
+                            self.assertEqual([crossings(faces, 1, 2.4 + x + beside, up - 1) for beside in (-4, 0, 4)], [[], [], []])        # nothing is in the way of its metal tip, from one socket to the other
+                            sleeve = [at for beside, below in ((-5.6, 2), (0, 3), (5.6, 2)) for at in crossings(faces, 1, 2.4 + x + beside, up - below)]
+                            self.assertEqual([at for at in sleeve if not 3.6 < -at < made["size"][1] - 3.6], [])                   # nor of what you hold it by, on the way through either wall
                     wide, _, high = map(float, re.search(r", ([\d.]+) x ([\d.]+) x ([\d.]+) mm, from \(0\.00, -[\d.]+, 0\.00\)$", size).groups())
                     self.assertTrue(wide > 2 * made["size"][0] + 7.9 and high < made["size"][2], size)      # base and lid side by side, both on the bed
                     self.assertGreater(float(state.split()[1]), 3)                                       # cubic centimetres
