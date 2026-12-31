@@ -81,11 +81,13 @@ export class Bme280 extends Sensor {
     this.values.set([0x80, 0, 0, 0x80, 0, 0, 0x80, 0], 0xf7);
   }
 
+  // The calibration, the chip id, the status and the data are read only, and the register for the reset always reads as 0.
   // Two bits of the control register say whether it sleeps, measures once, or goes on measuring.
   put(register, byte) {
-    super.put(register, byte);
     if (register === 0xe0 && byte === 0xb6) this.reset();
-    else if (register === 0xf4 && byte & 3) {
+    if (register !== 0xf2 && register !== 0xf4 && register !== 0xf5) return;
+    super.put(register, byte);
+    if (register === 0xf4 && byte & 3) {
       this.measure();
       if ((byte & 3) !== 3) this.values[0xf4] = byte & 0xfc;
     }
@@ -127,9 +129,8 @@ export class Bmp280 extends Bme280 {
     this.values[0xfe] = 0;
   }
 
-  // Whatever else a program writes to is reserved or read only.
   put(register, byte) {
-    if (register === 0xf4 || register === 0xf5 || (register === 0xe0 && byte === 0xb6)) super.put(register, byte);
+    if (register !== 0xf2) super.put(register, byte);
   }
 
   measure() {
