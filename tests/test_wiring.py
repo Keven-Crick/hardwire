@@ -50,6 +50,8 @@ SWITCHED = ["mcu:VBUS s:COM", "s:1 far:VCC", "mcu:GND far:GND", "mcu:GP3 far:TRI
 TWO = ["mcu:GND oled:GND", "mcu:A4 oled:SDA", "mcu:A5 oled:SCL", "mcu:3V3 air:VCC", "mcu:GND air:GND", "oled:SDA air:SDA", "oled:SCL air:SCL"]
 STRIP = {"id": "strip", "type": "neopixel-strip", "count": 4}
 TANK, PUMP = [{"id": "rel", "type": "relay"}, {"id": "psu", "type": "supply"}], {"id": "pump", "type": "module", "name": "Pump", "takes": [3, 6], "ma": 300, "pins": ["+ power", "- ground"]}
+CHARGER, CELL = {"id": "chg", "type": "tp4056"}, {"id": "cell", "type": "supply", "volts": 3.7}
+CHARGED = ["chg:OUT+ mcu:VSYS", "chg:OUT- mcu:GND", "cell:+ chg:BAT+", "cell:- chg:BAT-"]
 FILL = ["mcu:VBUS rel:VCC", "mcu:GND rel:GND", "mcu:GP15 rel:IN", "psu:+ rel:COM"]
 CHIP = {"id": "timer", "type": "chip", "name": "NE555", "ma": 6, "on": "bb:9b.f", "turn": 270, "pins": ["1 ground", "2 in", "3 out", "4 in", "5 none", "6 in", "7 out", "8 power"]}
 PORTS = {"id": "mcu", "type": "board", "name": "Board with ports", "logic": 3.3, "gives": {"VDD": 3.3}, "pins": ["P0.13 io", "P0.26 io", "P0.27 io", "P0.26 io", "P1.2 io", "OUT.A io", "P0.a io", "VDD supply", "GND.1 ground", "GND.2 ground"]}
@@ -92,6 +94,8 @@ FAULTS = {
     "no common ground": (([PICO, OLED], I2C[:1] + I2C[2:], "parts.1", "no common ground"), ([PICO, OLED], I2C)),
     "no common ground behind a relay": (([PICO, *TANK, {**SENSOR, "logic": 3.3}], FILL + ["rel:NO far:VCC", "far:GND psu:-", "far:ECHO mcu:GP2"], "wires.5", "no common ground"),
                                         ([PICO, *TANK, PUMP], FILL + ["rel:NO pump:+", "pump:- psu:-"])),                                       # what it switches has a circuit of its own
+    "a battery that goes around the protection of its charger": (([PICO, CHARGER, CELL], CHARGED[:3] + ["cell:- mcu:GND"], "wires.3", "- of cell belongs to BAT- of chg, not to ground"), ([PICO, CHARGER, CELL], CHARGED)),
+    "a charger whose protection is bridged": (([PICO, CHARGER, CELL], CHARGED + ["cell:- mcu:GND"], "wires.3", "BAT- and OUT- of chg are joined"), ([PICO, CHARGER, CELL], CHARGED)),
     "SDA and SCL swapped": (([PICO, OLED], I2C[:2] + ["mcu:GP5 oled:SDA", "mcu:GP4 oled:SCL"], "wires.3", "are swapped"), ([PICO, OLED], I2C)),
     "two equal addresses": (([PICO, OLED, {**OLED, "id": "two"}], I2C + [w.replace("oled", "two") for w in I2C], "parts.2", "address 0x3C"),
                             ([PICO, OLED, {**OLED, "id": "two", "address": "0x3D"}], I2C + [w.replace("oled", "two") for w in I2C])),
@@ -200,6 +204,7 @@ class Checks(unittest.TestCase):
                              ([PICO, R, {**R, "id": "r1"}, {**R2, "value": "3.3k"}], ["mcu:VBUS r:1", "r:2 r1:1", "r1:2 mcu:GP4", "mcu:GP4 r2:1", "r2:2 mcu:GND"])):     # 3.1 V from a divider of three
             self.assertEqual([p for p in look(parts, wires) if "room for" not in p["message"]], [])
         self.assertEqual(look([PORTS, OLED, BUTTON], ["mcu:VDD oled:VCC", "mcu:GND oled:GND", "mcu:P0.26 oled:SDA", "mcu:P0.27 oled:SCL", "mcu:P0.13 b:1", "mcu:GND b:2"]), [])     # P0.13 isn't the 13th pin called P0
+        self.assertNotIn("belongs to", str(look([PICO, CHARGER, CELL, {**CELL, "id": "sun"}], CHARGED + ["sun:+ chg:OUT+", "sun:- mcu:GND"])))      # another source beside a charger is no battery of its own
         for board_type in ("waveshare-s3-amoled-1-43", "waveshare-s3-amoled-2-41"):
             bat = {"id": "bat", "type": "supply", "volts": 3.7}
             load5 = {"id": "load", "type": "module", "name": "5V load", "takes": [4.75, 5.25], "ma": 50, "pins": ["VCC power", "GND ground"]}

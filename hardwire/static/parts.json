@@ -22,7 +22,7 @@
     "i2c, spi, uart": "pins of the chip's own controllers. Without the list, any io pin will do. Pins in one entry can be mixed. Pins that the chip can only move together need one entry for each set",
     "analog": "pins that can measure a voltage",
     "careful": "a pin that works, but with a catch. The check warns about it",
-    "closes": "contacts that a press or a flip joins",
+    "closes": "contacts that a press or a flip joins, or the protection of a battery",
     "columns, hole": "a breadboard: number of columns, and where hole 1t.a is. Column 3 is 3t.a to 3t.e and 3b.f to 3b.j. rails: y of tp, tn, bp and bn, with 25 holes each: tp.1 to tp.25",
     "links": "pins that carry the same signal at different voltages",
     "settings": "what a plan can set. A list: only these values, the first is the default. An object: anything that fits the schema. volts sets the voltage that a supply gives",
@@ -1377,7 +1377,7 @@
       ],
       "pins": {"IN+": "power", "IN-": "ground", "BAT+": "contact", "BAT-": "contact", "OUT+": "supply", "OUT-": "ground"},
       "also": {"B+": "BAT+", "B-": "BAT-", "VCC": "OUT+", "GND": "OUT-", "+": "OUT+", "-": "OUT-", "VIN": "IN+", "5V": "IN+"},
-      "takes": {"IN+": [4.5, 5.5]}, "gives": {"OUT+": [3.7, 2500]}, "needs": ["OUT+", "OUT-"],
+      "takes": {"IN+": [4.5, 5.5]}, "gives": {"OUT+": [3.7, 2500]}, "needs": ["OUT+", "OUT-"], "closes": [["BAT-", "OUT-"]],
       "settings": {"volts": {"default": 3.7}},
       "notes": {"IN+": "Optional 5 V input pad (same as USB-C)", "IN-": "Input ground", "BAT+": "Single-cell 3.7 V LiPo positive", "BAT-": "Single-cell 3.7 V LiPo negative (keep separate from OUT-)", "OUT+": "Protected battery output positive (3.0 to 4.2 V, up to 2.5 A discharge)", "OUT-": "Protected battery output ground"},
       "about": ["1S LiPo charger breakout with DW01A + FS8205A protection (1 A default charge current, up to about 2.5 A protected discharge, red CHRG LED while charging, blue STDBY LED when full).", "Keep BAT- separate from OUT- so the protection MOSFETs stay in circuit. Do not draw heavy motor current while charging without a load-sharing path.", "In a printed case it lies at the wall across from the USB socket of the board, with an opening for its own. Its battery needs a place too: keep one free with bays."]

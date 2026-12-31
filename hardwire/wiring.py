@@ -628,6 +628,12 @@ def plugged(c):
             yield problem(part.field + ".on", "%s of %s share a strip of the breadboard, which joins them. %s" % (pins, part.id, words), accepted=fits)
 
 
+def protection(c, part):
+    """The pin of a charger that the - of this battery belongs to, because its + is at a contact of that charger, or None. From there the charger can cut the battery off from ground."""
+    ends = [c.nets.root((part.id, pin)) for pin, role in part.roles.items() if role == "supply"]
+    return next(((id, a) for end in ends for id, pin in c.net.get(end, ()) if c.role((id, pin)) == "contact" for a, b in c.parts[id].type.get("closes", ()) if c.parts[id].roles[b] == "ground"), None)
+
+
 def connected(c):
     """Ground, power and the other pins that a part can't do without"""
     board = next((p for p in c.parts.values() if p.kind == "board"), None)
@@ -650,7 +656,11 @@ def connected(c):
             continue
         for pin in needs:
             role, n = part.roles[pin], (part.id, pin)
-            if role == "ground" and home and c.closed.root(c.nets.root(n)) != c.closed.root(c.nets.root(home)):
+            guard = protection(c, part) if role == "ground" else None
+            if guard:
+                if c.nets.root(n) != c.nets.root(guard):
+                    yield problem(c.field.get(n, part.field), "%s belongs to %s, not to ground. Only from there can %s cut the battery off when it is empty or in a short circuit" % (name(n), name(guard), guard[0]))
+            elif role == "ground" and home and c.closed.root(c.nets.root(n)) != c.closed.root(c.nets.root(home)):
                 if c.nets.root(n) in told or c.nets.root(n) in islands:         # the same missing wire, or one that nobody misses
                     continue
                 told.add(c.nets.root(n))
@@ -659,6 +669,9 @@ def connected(c):
                 yield problem(part.field, "%s has no power. Wire its %s to a supply" % (part.id, pin))
             elif pin not in wired and role != "ground":
                 yield problem(part.field, "%s isn't connected" % name(n), "warning")
+        for a, b in part.type.get("closes", ()):
+            if part.roles[b] == "ground" and (part.id, a) in c.field and c.nets.root((part.id, a)) == c.nets.root((part.id, b)):
+                yield problem(c.field[part.id, a], "%s are joined, so %s can't cut the battery off when it is empty or in a short circuit. Wire - of the battery to %s only" % (name((part.id, a), (part.id, b)), part.id, a))
         for n, role in (((part.id, pin), role) for pin, role in part.roles.items() if c.level((part.id, pin))):
             if n[1] in part.type.get("floats", ()):
                 yield problem(c.field[n], "%s is wired to %s, but it is an output with a voltage of its own. Wire it to the loudspeaker only" % (name(n), name(c.level(n)[1])))
