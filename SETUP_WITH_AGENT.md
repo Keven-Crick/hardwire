@@ -24,20 +24,31 @@ Hardwire is a page on the user's own computer where an AI agent works with micro
 
 ## 1. Install Hardwire
 
-macOS and Linux:
+If `uv --version` works, one line is enough on macOS, Linux and Windows:
 
 ```sh
-curl -LsSf https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.sh | sh
+uv tool install https://github.com/Keven-Crick/hardwire/archive/refs/heads/main.tar.gz
+```
+
+If it doesn't, use the install script, which gets [uv](https://docs.astral.sh/uv/) first. Download it into a temporary folder, so that it can't replace a file of the user, read it, and run it.
+
+macOS and Linux. If there is no `curl`, use `wget` with the same address:
+
+```sh
+cd "$(mktemp -d)"
+curl -LsSfO https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.sh
+sh install.sh
 ```
 
 Windows, in PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.ps1 | iex"
+cd $env:TEMP
+Invoke-WebRequest https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.ps1 -OutFile install.ps1 -UseBasicParsing
+powershell -ExecutionPolicy ByPass -File install.ps1
 ```
 
-This installs [uv](https://docs.astral.sh/uv/) if it is missing, and Hardwire with it. Both go into the user's home folder. If the shell doesn't
-find `hardwire` afterwards, use `~/.local/bin/hardwire`, or open a new shell.
+Everything goes into the user's home folder. If the shell doesn't find `hardwire` afterwards, use `~/.local/bin/hardwire`, or run `uv tool update-shell` and open a new shell.
 
 ## 2. See what is there
 
@@ -100,8 +111,8 @@ npm i -g rea-agents
 
 **For a custom case:** offer [Sculta](https://github.com/wrong-nebula/sculta) first. Ask before installing or downloading anything. Its installer puts `sculta` and `sculta-mcp` in `~/.local/bin` or `%LOCALAPPDATA%\sculta\bin`. The second works even without a terminal.
 
-- Linux or macOS: `curl -fsSL https://raw.githubusercontent.com/wrong-nebula/sculta/main/scripts/install.sh | sh`
-- Windows PowerShell: `irm https://raw.githubusercontent.com/wrong-nebula/sculta/main/scripts/install.ps1 | iex`
+- Linux or macOS: `curl -fsSLo sculta-install.sh https://raw.githubusercontent.com/wrong-nebula/sculta/main/scripts/install.sh`, then `sh sculta-install.sh`
+- Windows PowerShell: `Invoke-WebRequest https://raw.githubusercontent.com/wrong-nebula/sculta/main/scripts/install.ps1 -OutFile sculta-install.ps1 -UseBasicParsing`, then `powershell -ExecutionPolicy ByPass -File sculta-install.ps1`
 - Just the command line with Node 18+: `npx -y sculta-3d eval part.sculta -o part.stl`
 
 Or use build123d through uv or an installed OpenSCAD. The fitted box in the 3D view needs none of these.

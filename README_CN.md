@@ -7,18 +7,21 @@
 
 本项目没有任何虚拟货币或代币。任何借用本项目名称或链接到此处的代币均与我们无关。
 
+[安装](#安装) · [因果逻辑分析仪](#因果逻辑分析仪) · [准备工作](#准备工作) · [开发板](#开发板) · [更多功能](#更多功能) · [项目示例](examples/README.md) · [工作原理](docs/ARCHITECTURE.md)
+
 <img src="docs/hardwire.png" width="100%" alt="Hardwire 本地运行界面：左侧是对话区，智能体仅凭一句话规划、编写并自检了一个植物缺水提醒器；右侧是完整的 3D 电路视图，包含 Seeed XIAO ESP32-S3、电容式土壤湿度传感器、圆形彩屏、蜂鸣器、按键、面包板和 17 根导线。">
 
-- **用手头现有的元器件来做。** 把订单、收据、电子表格和桌面照片直接扔进对话，它就知道你抽屉里有什么。
+- **用手头现有的元器件来做。** 把订单、收据、电子表格和桌面照片直接扔进对话，它就知道你抽屉里有什么。你不清楚的尺寸，它也会[自己去查](#用手头现有的元器件来做)。
 - **没有开发板也能开始。** 虚拟 Arduino、Pico 和 ESP32 开发板运行与实体板完全相同的固件镜像，自带屏幕、旋钮、传感器和声音。其中三种 ESP32 还支持页面内虚拟 Wi-Fi，不需要无线射频也不联网。
-- **动手前先测电路。** 虚拟开发板运行时，3D 视图会显示导线电压和流经 LED 的毫安数，过流时会及时发出警告。内置逻辑分析仪可以直接读取引脚上的 I2C、SPI、串口和 PWM 信号。
-- **一路做到成品。** 自动生成可打印的组装指南、KiCad 原理图、缺件采购清单，以及贴合器件尺寸的外壳，一键在切片软件中打开。
-- **腾不出手时，直接开口说。** 点击输入框里的电话按钮就能和智能体通话，可以免提，也可以按住空格键说话。填写了 OpenAI、xAI、Google 或 Qwen 的密钥后，由实时语音接听，并把工作交给你的智能体（任意一个都可以）。如果智能体是本机运行的模型，需要先在设置里选择实时语音。没有密钥时，由 Chrome 自带的语音识别和朗读功能完成。电话按钮上会写明由谁来听。
+- **因果逻辑分析仪。** 读取虚拟开发板引脚上的 I2C、SPI、串口和 PWM 信号。当某个器件没有应答时，它会从导线上的故障一路追溯到[你自己代码中发起调用的那一行](#因果逻辑分析仪)。
+- **动手前先测电路。** 虚拟开发板运行时，3D 视图会显示导线电压和流经 LED 的毫安数，过流时会及时发出警告。[真实电路里的那些坑](#真实电路里的那些坑)这里也有：让芯片无法启动的引脚、缺失的上拉电阻、把供电电压拉低的电机。
+- **一路做到成品。** 自动生成可打印的组装指南、KiCad 原理图、缺件采购清单，以及贴合器件尺寸的外壳，一键在切片软件中打开。智能体还可以[自行检查外壳](#由智能体检查的外壳)。
+- **腾不出手时，直接开口说。** 点击输入框里的电话按钮就能开始说话。[任意语音都能搭配任意智能体](#语音通话)，使用 Chrome 自带的语音则不需要密钥。
+- **工作途中也能改主意。** 再发一条消息，智能体就会[把它接进来](#工作途中改变方向)，不用从头再来。正在写入开发板的内容总会先写完。
+- **在你自己的智能体里使用。** Claude Code、Codex、Cursor、Grok Build 和 VS Code 都可以[通过 MCP](#通过-mcp-在你自己的智能体中使用) 使用它的工具，开不开页面都行。
 - **随时手动接管。** 每一步过程都清晰可见，页面上的按钮可以手动完成与智能体相同的操作。
 
 **Hardwire 目前处于 Alpha 阶段。** [状态表](docs/ARCHITECTURE.md#status)严格区分了实体开发板实测与模拟器运行结果。部分功能可能仍会出现问题，欢迎反馈以便我们逐一修复：[提交 Issue](https://github.com/Keven-Crick/hardwire/issues)，或在 X 上 @ 我 [@keven_ink](https://x.com/keven_ink)（最好附上截图）。
-
-[安装](#安装) · [准备工作](#准备工作) · [开发板](#开发板) · [项目示例](examples/README.md) · [工作原理](docs/ARCHITECTURE.md)
 
 ## 用手头现有的元器件来做
 
@@ -29,6 +32,10 @@
 从那之后，每一个新建的智能体会话都知道你拥有哪些元器件、该去哪里查找。只要说一句“用我现有的东西给厨房做点好玩的”，它就会优先按你抽屉里的零件来规划。组装指南会标出你已有的器件，缺少的部分自动汇总为采购清单。
 
 它支持直接读取 PDF、Excel、Numbers、Word、CSV、网页、邮件和纯文本，即使不开智能体也能用：把文件拖到硬件浏览器上勾选确认即可。照片和扫描件则需要具备视觉能力的智能体。你可以搜索库存（如 `oled i2c`、`box 3`）、打印清单，或导出为 CSV、Markdown 或网页。
+
+**到底有多大？** 在请你动手测量之前，智能体会先自己去查：商品页面、数据手册，以及商品图片里的尺寸图。每个尺寸都会随器件一起保存，并注明来源；如果两个来源互相矛盾，两个都会保留。遇到不允许程序访问的商城，它会直接告诉你。
+
+如果哪里都查不到，可以点击硬件浏览器里的网格按钮，打印一张 A4 或 US Letter 大小的工作垫。把零件放在上面拍照，照片里就能看出它的大致尺寸。
 
 可以用 [examples/what-i-own](examples/what-i-own) 里的一堆示例文件亲自试试。
 
@@ -58,20 +65,27 @@
 
 这四个完整程序及其连线方案都放在 [examples/thirsty-plant](examples/thirsty-plant)。
 
+## 因果逻辑分析仪
+
+屏幕一直是黑的，程序却没有任何报错。点击虚拟开发板上方的 *Logic*，就能看到导线上发生了什么，以及背后是你代码里的哪一行：
+
+![虚拟 XIAO ESP32-S3 的 Logic 面板，显示一条 I2C 总线的两根导线。传感器应答之后，地址 0x3D 被反复呼叫，每次都标为红色：“0x3D WRITE NACK，src/telemetry.cpp:28”。下方列表的第一项是“0x3D WRITE NACK，12 次，src/telemetry.cpp:28 via i2c_ll.h:640”，最后一行写着“Error from src/telemetry.cpp:28 via i2c_ll.h:640”。](docs/causal-logic.png)
+
+这是一个由 Hardwire 编译、并烧录到虚拟 XIAO ESP32-S3 上的真实程序。传感器有应答，随后程序连续十二次呼叫 `0x3D`，却没有任何器件应答。直接操作总线的是 `i2c_ll.h` 的第 640 行，它深藏在乐鑫的驱动里。于是 Hardwire 沿着调用关系往回追，一直找到项目里引出这次调用的那一行：`src/telemetry.cpp:28`，内容是 `oled.display();`。而在连线方案中，这块屏幕的地址是 `0x3C`。
+
+- **能读取什么：** 最多 8 个引脚、最长 2 秒的 I2C、SPI、串口或 PWM 信号，也支持同时测量多路 20 kHz PWM。可以缩放波形、点击两处测量时差，并将结果导出为 `.vcd` 文件，供专业波形查看器使用。
+- **从导线到源码：** 只要程序编译时保留了 `.elf` 文件，程序自己在总线上的操作（例如收到 NACK 的那次呼叫）都能对应到函数名和源码行号，支持 Uno、Nano 与 Mega，ESP32、S3、C3 与 C6，以及 Pico 与 Pico 2。CH32X035 目前只支持由程序直接翻转的引脚，因为它的硬件 I2C、SPI 和串口单元尚未纳入分析仪。
+- **追溯到你自己的代码行：** 上述开发板中，除 Uno、Nano、Mega 和 Pico 2 的 RISC-V 内核外都支持。如果是中断或库自身的任务触发的，Hardwire 会说明找不到属于你的代码行，而不是随便猜一个。器件为什么没有应答，则留给你或你的智能体去查明。
+- **智能体同样可以使用，** 例如查看传感器是否应答，以及是哪一行代码发起了写入。传入 `vcd: true` 或项目内的相对 `.vcd` 路径，还能把原始边沿保存到项目目录。
+
+它监听的是虚拟开发板，而不是真实引脚。从 I2C NACK 跳转到对应源码行这一灵感来自 [@ullnorse](https://x.com/ullnorse) 的 [jumperwire.dev](https://jumperwire.dev)，在此致谢！
+
 ## 安装
 
-macOS 和 Linux：
+如果已经装有 [uv](https://docs.astral.sh/uv/getting-started/installation/)，在 macOS、Linux 和 Windows 上都只需一行命令：
 
 ```sh
-curl -LsSf https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.sh | sh
-```
-
-如果系统没有预装 `curl`（例如刚装好的 Ubuntu）：`wget -qO- https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.sh | sh`
-
-Windows（在 PowerShell 中运行）：
-
-```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.ps1 | iex"
+uv tool install https://github.com/Keven-Crick/hardwire/archive/refs/heads/main.tar.gz
 ```
 
 打开一个新的终端并启动，程序会自动在浏览器中打开：
@@ -80,15 +94,45 @@ powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Kev
 hardwire
 ```
 
+如果终端找不到这个命令，运行一次 `uv tool update-shell`，再打开一个新的终端。
+
+**还没有 uv？** 那就下载安装脚本，需要的话先看一遍内容，然后运行它。脚本会先装好 uv，uv 也会带上版本足够新的 Python。
+
+macOS 和 Linux：
+
+```sh
+curl -LsSfO https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.sh
+sh install.sh
+```
+
+如果系统没有预装 `curl`（例如刚装好的 Ubuntu），可以用 `wget https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.sh` 下载。
+
+Windows（在 PowerShell 中运行）：
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/Keven-Crick/hardwire/main/install.ps1 -OutFile install.ps1 -UseBasicParsing
+powershell -ExecutionPolicy ByPass -File install.ps1
+```
+
 所有文件都会安装到你的用户主目录中，无需 `sudo`。有新版本时，可以直接点击页面上的更新按钮，或在终端执行 `hardwire update`。卸载命令为 `uv tool uninstall hardwire`，你的对话记录和设置会保留在 `~/.hardwire`。
 
-如果本机已有 Python 3.11 或更新版本，也可以不经安装直接从仓库副本运行：`python3 -m hardwire`。在 Windows 上使用 USB 串口时需额外安装 `python -m pip install pyserial`。
+### 或者直接从仓库副本运行
+
+只要有 Python 3.11 或更新版本，就什么都不用安装：
+
+```sh
+git clone https://github.com/Keven-Crick/hardwire.git
+cd hardwire
+python3 -m hardwire
+```
+
+在 Windows 上请把 `python3` 换成 `python`；使用 USB 串口还需要运行 `python -m pip install pyserial`。
 
 ### 在 Linux 上使用系统托盘应用
 
-如果更习惯点图标启动，可以从[最新 Release](https://github.com/Keven-Crick/hardwire/releases/latest) 下载 `.AppImage`：PC 选择 `amd64`，ARM 设备选择 `aarch64`。用 `chmod +x` 赋予可执行权限后直接打开。托盘图标负责安装 Hardwire、启动服务、打开浏览器页面以及保持版本更新。
+如果更习惯点图标启动，可以从[最新 Release](https://github.com/Keven-Crick/hardwire/releases/latest) 下载 `.AppImage`：PC 选择 `amd64`，ARM 设备选择 `aarch64`。要校验下载的文件，把同一页面上的 `SHA256SUMS` 也下载下来，然后运行 `sha256sum -c --ignore-missing SHA256SUMS`。用 `chmod +x` 赋予可执行权限后直接打开。托盘图标负责安装 Hardwire、启动服务、打开浏览器页面以及保持版本更新。
 
-该托盘应用仅支持 Linux。macOS 和 Windows 请使用上面的命令行方式。源码位于 [tray/](tray)。
+该托盘应用仅支持 Linux。macOS 和 Windows 请使用其他安装方式。源码位于 [tray/](tray)。
 
 ### 或者直接让智能体帮你装好
 
@@ -102,6 +146,16 @@ Read https://raw.githubusercontent.com/Keven-Crick/hardwire/main/SETUP_WITH_AGEN
 ### 在树莓派或其他无头主机上运行
 
 从你自己的电脑用 `ssh -L 8765:127.0.0.1:8765 user@pi` 登录，在远端运行 `hardwire --no-open`，然后把终端打印出的链接粘贴到你本地电脑的浏览器中打开。两侧端口必须一致，因为 Hardwire 会校验 `Host` 请求头，只响应自身监听的地址。如果 8765 已被占用，两侧同时换成另一个端口即可：`ssh -L 8770:127.0.0.1:8770 user@pi` 和 `hardwire --no-open --port 8770`。
+
+### 通过 MCP 在你自己的智能体中使用
+
+你已经在用 Claude Code、Codex、Cursor、Grok Build 或 VS Code？`hardwire mcp` 可以把 Hardwire 的工具交给那里的智能体：
+
+```sh
+claude mcp add hardwire -- hardwire mcp
+```
+
+它可以编译、烧录、读取串口并调试你的开发板，规划连线，还能拿到连线、3D 模型和元器件的图片来查看。不需要打开页面；如果页面开着，上面会显示智能体正在做什么。开发板接在另一台电脑上时：`claude mcp add bench -- ssh bench hardwire mcp`。各个程序的配置方法，以及使用令牌的 HTTP 方式，请见 [docs/MCP.md](docs/MCP.md)（英文）。
 
 ### 可以让它做什么
 
@@ -167,7 +221,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 |---|---|---|
 | Arduino Uno、Nano、Mega | 支持 | 浏览器页面内运行，支持屏幕、按键、LED 和传感器 |
 | Raspberry Pi Pico、Pico 2、Pico W、Pico 2 W；XIAO RP2040 与 RP2350、Waveshare RP2040-Zero、Adafruit Feather RP2040 | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器、扬声器和麦克风；无 Wi-Fi 与蓝牙 |
-| ESP32-S3、C3（含 ESP32-C3 SuperMini） | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器、VL53L0X 激光测距传感器、DRV8833 电机驱动、N20 直流电机、扬声器、麦克风和[页面内虚拟 Wi-Fi](#虚拟-wi-fi-与逻辑分析仪及-kicad)；无蓝牙 |
+| ESP32-S3、C3（含 ESP32-C3 SuperMini） | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器、VL53L0X 激光测距传感器、DRV8833 电机驱动、N20 直流电机、扬声器、麦克风和[页面内虚拟 Wi-Fi](#无需射频的虚拟-wi-fi)；无蓝牙 |
 | ESP32-C6（DevKitC-1、XIAO ESP32-C6、Waveshare C6 LCD 1.47） | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器、原生 USB 串口、MNA 模拟电路和逻辑分析仪；不支持 Wi-Fi、蓝牙、Thread、Zigbee、I2S 与 MCPWM |
 | ESP32 | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器和页面内虚拟 Wi-Fi；无音频与蓝牙 |
 | XIAO CH32X035 | 支持 | 浏览器页面内运行，支持屏幕、按键、LED 和传感器；无 USB，因此串口位于 D6 和 D7 |
@@ -198,11 +252,11 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 | **Waveshare ESP32-C6-LCD-1.47** | `sim:waveshare-c6-lcd-1-47` | ST7789 172x320（SPI） | WS2812 RGB LED、BOOT 按键 |
 | **Hosyond ES3C35P** | `sim:hosyond-es3c35p` | ST77922 320x480（QSPI） | ST77922 自带触摸屏（0x55，轮询读取）、扬声器、麦克风、WS2812 RGB LED、BOOT 按键（0x18 上的 ES8311 仅应答；不仿真触摸中断、TE、电池与 SD） |
 
-**实体硬件验证情况：** 上表中的“支持”表示 Hardwire 具备操作该开发板的能力。下面列出我们实际通电跑过的硬件：
+**实体硬件验证情况：** 上表中的“支持”表示 Hardwire 具备操作该开发板的能力。下面列出我们实际通电跑过的硬件，共六块开发板、五种型号，涵盖 ESP32 系列芯片的两种处理器架构：Xtensa 和 RISC-V。
 
 | 验证级别 | 开发板 | 实测内容 |
 |---|---|---|
-| 使用 Hardwire 实机验证 | Waveshare ESP32-S3-Touch-AMOLED-1.8、AITRIP ESP32-WROOM-32、Seeed Studio XIAO ESP32-S3、Hosyond ES3C35P 与一块 ESP32-C3 开发板 | 完整 Flash 备份读取、烧录、串口监视、复位、崩溃代码行定位、崩溃程序修复（Waveshare 与 AITRIP）、从虚拟 I2C NACK 诊断到实体板烧录的闭环验证（Waveshare），使用 `debug` 暂停、单步执行并读取内存（XIAO、Hosyond 与 ESP32-C3），以及逐字节一致地完整恢复原有固件。 |
+| 使用 Hardwire 实机验证 | Waveshare ESP32-S3-Touch-AMOLED-1.8、AITRIP ESP32-WROOM-32、Seeed Studio XIAO ESP32-S3（两块）、Hosyond ES3C35P 与一块 ESP32-C3 开发板 | 完整 Flash 备份读取、烧录、串口监视、复位、崩溃代码行定位、崩溃程序修复（Waveshare 与 AITRIP）、从虚拟 I2C NACK 诊断到实体板烧录的闭环验证（Waveshare），使用 `debug` 暂停、单步执行并读取内存（XIAO、Hosyond 与 ESP32-C3），以及逐字节一致地完整恢复原有固件。 |
 | 虚拟环境 | 例如 Uno 和 Pico 示例 | 在模拟器中运行通过。这无法替代对真实 USB 线缆或实体传感器的测试。 |
 
 具体配置与限制请参阅[测试详情](docs/ARCHITECTURE.md#status)，也欢迎在 [Issues](https://github.com/Keven-Crick/hardwire/issues) 告诉我你的开发板跑得怎么样。
@@ -211,13 +265,44 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 
 **想添加其他芯片或开发板？** 只需新增一个 JSON 文件，详见[开发板定义](docs/ARCHITECTURE.md#boards)。
 
-## 虚拟 Wi-Fi 与逻辑分析仪及 KiCad
+## 更多功能
 
-**无需无线射频的虚拟 Wi-Fi。** 在 ESP32、ESP32-S3 或 ESP32-C3 上，打开虚拟屏幕右下角的 *Virtual Wi-Fi / Web Page*，填入程序里的网络名称和密码并点击 *Apply*。开发板会重启并接入一个仅存在于页面内的虚拟网络，获得 IP 地址、DNS 和时间。点击 *GET :80* 可以直接预览你的固件托管的网页。如果固件自己开启热点，则选择 *SoftAP*。同时也支持 ESP-NOW，内置一个会把收到的数据原样回传的虚拟节点。页面内没有外网连接，测试时随便起个 SSID 和密码即可。
+### 真实电路里的那些坑
 
-**因果逻辑分析仪。** 点击虚拟开发板上方的 *Logic*，可录制最多 8 个引脚、最长 2 秒的信号，并解码 I2C、SPI、串口或 PWM（支持 ESP32/C3/S3/C6 上稳定的多通道 20 kHz LEDC PWM 测量以及 ESP32-S3 上的 MCPWM，并自动识别 DRV8833 的 PWM 引脚）。支持缩放波形、两点点击测时差，以及导出 `.vcd` 文件交给专业波形查看器分析。只要程序编译时保留了 `.elf` 文件，在 AVR、ESP32/C3/S3/C6 和 Pico/Pico 2 上的总线事件与 NACK（以及 CH32X035 上由 CPU 驱动的 GPIO 跳变，该芯片暂未实现硬件 I2C/SPI/UART 通道重建）都能直接反查到触发它的固件函数名和源码行号（从 I2C NACK 跳转到对应源码行这一灵感来自 [@ullnorse](https://x.com/ullnorse) 的 [jumperwire.dev](https://jumperwire.dev)，在此致谢）。你的智能体同样可以调用逻辑分析仪，例如排查传感器是否应答以及是哪一行代码发起了写入，或者传入 `vcd: true`（或项目内的相对 `.vcd` 路径），将原始时间戳边沿直接保存为项目目录中的 `.vcd` 文件。
+如果虚拟开发板上什么都一帆风顺，它就帮不了你应对桌上那块真板。所以它也会踩同样的坑：
 
-**KiCad 导出。** 在组装指南（Build Guide）中点击 *Export KiCad*，可以把你的连线方案保存为 KiCad 8 或 9 原理图，或导出网表。这是设计自制 PCB 的起点，而非可直接投板的成品，动手前请先阅读 [docs/KICAD.md](docs/KICAD.md) 中的核对要点。
+- **让芯片无法启动的引脚。** 如果按键或传感器在 ESP32 启动时把 GPIO0 拉低，芯片会停在等待下载的状态，而不会运行你的程序。经典款 ESP32 在 GPIO12 为高电平时读不到 Flash，Hardwire 会指出是哪个引脚的问题。
+- **缺失的上拉电阻。** 这里的 I2C 总线同样需要上拉。Hardwire 会区分三种情况：完全没有上拉、只有芯片内部的弱上拉，或者导线被某个器件拉低，并告诉你该加多大的电阻。
+- **供电不足时的电机。** 电机启动时电压会下降，可能导致开发板重启。下降多少只是估算，并且会明确标注为估算值。你的直流电机究竟需要多大电流没人知道，这时它只会说明供电电压下降了。
+- **电池续航**只有在连线方案写明每个部件的电流时才会计算。缺少数据时，Hardwire 会说明缺了什么，而不是编造一个数字。
+
+### 语音通话
+
+点击输入框里的电话按钮就能和智能体通话，可以免提，也可以按住空格键说话。填写了 OpenAI、xAI、Google 或 Qwen 的密钥后，由实时语音接听，它会把工作交给你的智能体，再把结果告诉你。没有密钥时，由 Chrome 自带的语音识别来听，并用它的语音朗读回答。你一开口打断，它就会停下来。
+
+谁来说话、谁来干活，在设置里是两个独立的选择，因此任意语音都能搭配 14 个智能体中的任意一个。只有一个例外：实时语音还会收到对话的最后一部分，所以本机运行的模型默认只使用它自己的语音或浏览器的语音，直到你在设置里另选一个。按下电话按钮之前，按钮上就写明由谁来听。
+
+**已经试过的**（在 Linux 上，由合成语音来说话）：使用真实密钥的 Grok Voice、Gemini Live 和 OpenAI 的 `gpt-realtime-2.1-mini`，以及不用密钥的 Chrome。**还没试过的：** 真实麦克风与真实扬声器放在一起（语音可能会听到自己）、OpenAI 通话实际使用的更大的 `gpt-realtime-2.1`、使用真实密钥的 Qwen，以及其他浏览器。
+
+### 工作途中改变方向
+
+智能体工作时按下回车，它会在下一步接收你的消息，并带着已经完成的工作继续下去。这适用于 API 密钥、本机模型、Claude 和 Codex；其他智能体会在本轮结束时收到。
+
+如果等不及，点击 *Send now* 或按 Ctrl+Enter（Mac 上为 Cmd+Enter），会停止当前操作并立即发送你的消息。还在等待的消息可以撤回。正在写入开发板的内容绝不会被中途打断。
+
+### 由智能体检查的外壳
+
+3D 视图下方的 *Enclosure* 会围绕你的元器件生成外壳。智能体也能自己完成，还可以为连线方案里没有的东西留出位置：电池、扬声器、磁铁、开发板边缘的按键，以及背面的开孔。它会从各个方向和剖面查看外壳，并拿到一份问题清单：互相干涉的部件、插不进去的插头、与孔不匹配的螺丝、尺寸不够的打印平台。修正之后，再把 `.3mf` 或 `.stl` 文件保存到你的项目里。
+
+外壳由打开着的 Hardwire 页面生成；装有 Node.js 22.7 或更新版本时，不打开页面也可以。以上功能目前只在 Linux 上运行过，而且还没有实际打印过外壳，所以请先量好你的零件。
+
+### 无需射频的虚拟 Wi-Fi
+
+在 ESP32、ESP32-S3 或 ESP32-C3 上，打开虚拟屏幕右下角的 *Virtual Wi-Fi / Web Page*，填入程序里的网络名称和密码并点击 *Apply*。开发板会重启并接入一个仅存在于页面内的虚拟网络，获得 IP 地址、DNS 和时间。点击 *GET :80* 可以直接预览你的固件托管的网页。如果固件自己开启热点，则选择 *SoftAP*。同时也支持 ESP-NOW，内置一个会把收到的数据原样回传的虚拟节点。页面内没有外网连接，测试时随便起个 SSID 和密码即可。
+
+### KiCad
+
+在组装指南（Build Guide）中点击 *Export KiCad*，可以把你的连线方案保存为 KiCad 8 或 9 原理图，或导出网表。这是设计自制 PCB 的起点，而非可直接投板的成品，动手前请先阅读 [docs/KICAD.md](docs/KICAD.md) 中的核对要点。
 
 ## 本地优先与安全
 
