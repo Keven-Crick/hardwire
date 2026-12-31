@@ -142,7 +142,7 @@ def agent(test, folder, pages=(), **desk):
     """-> f(arguments): what an agent gets for them from the verb, in a chat with this project folder -> (pictures, answer). pages: those that are open. desk: what the user has entered under My Bench"""
     home, whole = pathlib.Path(test.enterContext(tempfile.TemporaryDirectory())), contract.load()[0]
     (home / "logs").mkdir()
-    app = types.SimpleNamespace(folder=home, pages=pages, settings=lambda: {"bench": desk}, send=lambda message: None, outside={}, media=types.SimpleNamespace(find=None), agents=types.SimpleNamespace(get=lambda id: {"kind": "cli"}))
+    app = types.SimpleNamespace(folder=home, pages=pages, settings=lambda: {"bench": desk}, send=lambda message: None, outside={}, media=types.SimpleNamespace(find=None), agents=types.SimpleNamespace(rows={}))
     chat = types.SimpleNamespace(id="s1", pages={}, row={"cwd": str(folder), "target": None, "agent": "codex"}, turn=1, lock=threading.Lock(), stopping=False, heard=lambda job: None, has_read=lambda job, turn: True)
     app.jobs = tool_router.Jobs(app, {**whole, "verbs": {name: whole["verbs"][name] for name in ("wiring", "wait")}}, wiring.VERBS)
 
