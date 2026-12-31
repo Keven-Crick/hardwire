@@ -19,13 +19,15 @@ import stat
 import sys
 import tempfile
 import time
+import urllib.parse
 
-from . import adapters, boards, crashes, enricher, inventory, programs
+from . import adapters, boards, crashes, documents, enricher, inventory, programs
 from .contract import Refused, is_far
 from .media import picture
 from .probe import slicers
 
 MOST_LINES = 200
+MOST_TEXT = 8000                                    # characters of a file on the web that isn't a PDF, in one answer
 MOST_PICTURES, PICTURE = 8, 4 << 20                 # what comes back of all that a script draws, and the most bytes of each
 COLOUR = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -626,31 +628,41 @@ def lookup(call):
             code, why = e.error["code"], str(e)
         problems.append({"field": field, "code": code, "message": why})
         return None
-    secure = lambda url: re.sub(r"^http:", "https:", url, flags=re.I)
+    files = {}
     if page := a.get("url") or "asin" in a and "https://www.amazon.com/dp/" + a["asin"]:
-        if said := attempt("url" if "url" in a else "asin", "Opening " + page, enricher.about, secure(page)):
-            found["product"], some = said
-            sizes += some
-            links += [("page", said[0]["url"]), *((d["what"], d["url"]) for d in said[0].get("documents", []) if d["what"] in ("datasheet", "drawing", "cad"))][:5]
+        if said := attempt("url" if "url" in a else "asin", "Opening " + page, enricher.about, enricher.direct(page)):
+            product, some = said
+            if product:
+                found["product"] = product
+                sizes += some
+                links += [("page", product["url"]), *((d["what"], d["url"]) for d in product.get("documents", []) if d["what"] in ("datasheet", "drawing", "cad"))][:5]
+                if repository := enricher.REPOSITORY.fullmatch(product["url"]):
+                    own = attempt("url", "Looking through its files", enricher.in_repository, repository, a.get("query", "")) or []
+                    found["product"] = {**product, "documents": [*own, *product.get("documents", [])]}
+            else:
+                files["document"] = some
     if "datasheet_url" in a:
-        if said := attempt("datasheet_url", "Opening " + a["datasheet_url"], enricher.datasheet, secure(a["datasheet_url"])):
-            found["datasheet"], some, drawn = read_datasheet(call, *said, a.get("query", ""))
+        files["datasheet"] = attempt("datasheet_url", "Opening " + a["datasheet_url"], enricher.datasheet, enricher.direct(a["datasheet_url"]))
+    for field, file in files.items():
+        if file:
+            found[field], some, drawn = read_document(call, *file, a.get("query", ""))
             sizes += some
-            links.append(("datasheet", said[1]))
-            shown += [(id, said[1]) for id in drawn]
-    elif "query" in a:
-        if said := attempt("query", "Searching for " + a["query"], enricher.candidates, a["query"]):
+            links.append((field, file[1]))
+            shown += [(id, file[1]) for id in drawn]
+    asked = "" if page or files else a.get("query", "")            # with an address it is what to find there, and no shop hears of it
+    if asked:
+        if said := attempt("query", "Searching for " + asked, enricher.candidates, asked):
             found["candidates"], silent = said
             problems += [{"field": "query", "message": s, "level": "warning"} for s in silent]
             found |= {} if said[0] else {"note": "Nothing fits. Try only the part number, or fewer words."}
-            if mine := [r["id"] for r in parts.same_thing(enricher.only_part(a["query"]))[:3]]:
+            if mine := [r["id"] for r in parts.same_thing(enricher.only_part(asked))[:3]]:
                 found["yours"] = [{k: p[k] for k in ("id", "name", "specs", "datasheet_url") if p[k]} for p in parts.search(ids=mine)["parts"]]
-    ours, asked = {}, "" if "datasheet_url" in a else a.get("query", "")
+    ours = {}
     for b, more in [*enricher.known_boards(found.get("product", {}).get("title", "")), *((b, []) for b, _ in enricher.known_boards(asked))]:       # what it has asked for, the agent knows itself
         ours.setdefault(b["id"], {"name": b["name"], **({"title_also_says": more} if more else {}), "card": "board:" + b["id"], "documents": boards.papers(b)})
     if ours:
         found = {"boards": list(ours.values())[:2], **{k: v for k, v in found.items() if k != "note"}}
-    urls, before = [secure(url) for url in a.get("image_urls", ())], len(problems)
+    urls, before = [enricher.direct(url) for url in a.get("image_urls", ())], len(problems)
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         ids = pool.map(lambda i: attempt("image_urls.%d" % i, "Opening " + urls[i], enricher.picture_from, urls[i], media, 1600, True), range(len(urls)))
         shown += [(id, url) for id, url in zip(ids, urls) if id]
@@ -668,18 +680,29 @@ def lookup(call):
     return found | {k: v for k, v in (("sizes", sizes), ("conflicts", enricher.conflicts(facts)), ("pictures", [id for id, _ in shown]), ("picture_urls", [url for _, url in shown]), ("problems", problems)) if v}
 
 
-def read_datasheet(call, data, url, wanted):
-    """-> (what it says, its sizes, pictures of its pages if it has no text). The file stays, because an agent may want to see a page itself"""
-    kind = "unverified_pdf"                         # sellers write PDFs too, and keep those of the makers. Only who reads it can tell whose it is
-    file, sheet = call.app.media.add(data, "datasheet.pdf"), {"url": url, "kind": kind}
-    sheet |= {"file": "/api/attachments/" + file["id"], "path": str(file["path"])}
+def read_document(call, data, url, wanted):
+    """-> (what a PDF or another file says, its sizes, pictures of its pages if it has no text). It stays, because an agent may want to see a page itself, or to read on"""
+    is_pdf, ending = data[:1024].lstrip().startswith(b"%PDF"), os.path.splitext(urllib.parse.urlsplit(url).path)[1]
+    name, kind = ("datasheet.pdf", "unverified_pdf") if is_pdf else ("file" + (ending or ".txt"), "seller_listing")           # sellers write PDFs too, and keep those of the makers. Only who reads it can tell whose it is
+    with contextlib.suppress(ValueError, RecursionError):
+        if data.lstrip()[:1] in (b"[", b"{"):       # what an API says is often a single line, and words are found by lines
+            data = json.dumps(json.loads(data), indent=1, ensure_ascii=False).encode()
     call.say("Reading " + url)
+    file = call.app.media.add(data, name)
+    said = {"url": url, **({"kind": kind} if is_pdf else {}), "file": "/api/attachments/" + file["id"], "path": str(file["path"])}
     try:
-        read = inventory.read_apart(call, data, "datasheet.pdf")
+        read = inventory.read_apart(call, data, name)
     except Refused as e:                            # damaged, or so large that it takes too long
-        return {**sheet, "note": str(e)}, [], []
-    text, note = read["text"][:2 << 20], {"note": read["note"]} if read["note"] else {}          # a book has less
-    return {**sheet, "characters": len(text), "passages": enricher.passages(text, wanted), **note}, enricher.sizes(text.splitlines(), kind, url)[:enricher.MOST_SIZES], \
+        return {**said, "note": str(e)}, [], []
+    text, note = read["text"][:2 << 20], read["note"]           # a book has less
+    if is_pdf and enricher.is_diagram(text):        # agents took the number beside a name for its pin
+        note = "This is a circuit diagram. In its text, a name and the number beside it often don't belong together, so take no pins from here. A source file of the maker has them."
+    places = enricher.passages(text, wanted) if is_pdf or wanted and len(text) > MOST_TEXT else []
+    if text and not places and not is_pdf:
+        start, rest = documents.piece(text, 0, MOST_TEXT)
+        places = [{"from": 0, "text": start, **({"next": rest} if rest else {})}]
+        note = "These words are not in it, so this is how it begins." if wanted and rest else note
+    return {**said, **({"note": note} if note else {}), "characters": len(text), "passages": places}, enricher.sizes(text.splitlines(), kind, url)[:enricher.MOST_SIZES], \
         [call.app.media.add(base64.b64decode(p))["id"] for p in read["pictures"]]
 
 

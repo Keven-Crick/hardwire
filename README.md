@@ -382,8 +382,9 @@ make up a name and a password for the test.
   rights.
 - **What you put into the chat goes to your agent's provider,** receipts and photos too, and free tiers may train on it. With a model on your own computer it stays
   there. A file that you drop on the Hardware Explorer is read on your own computer, too.
-- **You control the look-ups.** Part names go to a few shops, Wikipedia and GitHub for pictures, sizes, datasheets and CAD models, and product pages, datasheets and pictures
-  are opened by their address. Once a day Hardwire also asks GitHub for its latest version. You can turn off both in Settings. It installs nothing until you press the button.
+- **You control the look-ups.** Part names go to a few shops, Wikipedia and GitHub for pictures, sizes, datasheets and CAD models, and product pages, datasheets, pictures
+  and files on GitHub are opened by their address. Once a day Hardwire also asks GitHub for its latest version. You can turn off both in Settings. It installs nothing until you
+  press the button.
 - **The microphone** of your computer is on only while you have switched it on, or during a call. Before you press the telephone, it names who will hear you: a provider, a server of your
   own, or your browser, and Chrome and Edge send speech to their maker. A live voice also gets the last part of the chat. If your agent is a model on your own computer, a provider gets
   that only if you have chosen its voice in Settings.

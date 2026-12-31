@@ -60,8 +60,8 @@ def all():
 def get(id):
     if id not in all():
         near = difflib.get_close_matches(id.lower(), all(), 5, 0.4)
-        only = " The accepted ones only have a similar name. A variant of one of them, such as Pro, Plus or Sense, is another board, and its pins can differ: then use lookup."
-        raise Refused("not_found", "There is no board %r." % id + only * bool(near), 404, problems=[{"field": "board", "message": "is not a known board", "accepted": near or sorted(all())}])
+        only = " The accepted ones only have a similar name: a variant, such as Pro, Plus or Sense, is another board, and its pins can differ."
+        raise Refused("not_found", "Hardwire doesn't know the board %r. Its pins are in the documents and source files of its maker, and lookup finds those." % id + only * bool(near), 404, problems=[{"field": "board", "message": "is not a known board", "accepted": near or sorted(all())}])
     return all()[id]
 
 

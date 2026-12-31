@@ -1,7 +1,7 @@
 """Looks up a part on the web: a picture, a datasheet, its buses, and for the verb lookup also its size.
 
 By itself it asks only the shops below, Wikipedia and Wikimedia Commons, and tells them only the name of the part. If an agent searches
-with lookup, GitHub gets the name too, because many CAD models are there. A product page, a datasheet or a picture is opened if the user,
+with lookup, GitHub gets the name too, because many CAD models are there. A product page, a datasheet, a picture or a source file is opened if the user,
 an invoice or an agent gave its address. The user can turn all of this off; then only a picture is fetched whose own address somebody
 gives.
 
@@ -385,10 +385,18 @@ OTHERS_BELOW = re.compile(r"^(?:related|recommended|similar|featured|new product
 OURS_BELOW = re.compile(r"(?:(?:key|main|products?|technical|hardware) )?(?:features?|specifications?|specs|details|description|overview|documents?|parameters?|dimensions?)\b", re.I)
 BORING = re.compile(r"(?:qty|quantity|(?:unit )?price.*|discount|customer reviews?|best sellers? rank|asin|date first available|upc|ean|\w*hs ?codes?|\w*hts|taric|eccn|coo|rohs.*|warranty.*|type|parameter)\W*", re.I)
 DOCUMENTS = [(what, re.compile(says, re.I)) for what, says in (           # which kind of document a link leads to, the most useful first
-    ("datasheet", r"data[ _-]?sheet|datenblatt"), ("drawing", r"dimension|outline|(?<![a-z])drawing|mechanical[ _-](?:data|info|spec)"),
+    ("datasheet", r"data[ _-]?sheet|datenblatt"), ("drawing", r"dimension|outline|(?<![a-z])drawing|mechanical(?:/|[ _-](?:data|info|spec))"),
     ("cad", r"\.(?:step|stp|stl|dxf|3mf|f3d|igs|iges|kicad_mod|kicad_pcb)\b|(?<![a-z])(?:kicad|eagle|cad\b|3d[ _-]?(?:model|file|cad)|step[ _-]?file|footprint)"),
-    ("schematic", r"schematic"), ("pdf", r"\.pdf\b"), ("page", r"//(?:docs|wiki|learn)\.|\bwiki\b|\bdocument(?:ation|s)\b|\bresources\b|\bdownloads?\b|\bspec(?:s|ifications?)\b"),
+    ("schematic", r"schematic|(?<![a-z])sch(?![a-z])"), ("pdf", r"\.pdf\b"), ("page", r"//(?:docs|wiki|learn)\.|\bwiki\b|\bdocument(?:ation|s)\b|\bresources\b|\bdownloads?\b|\bspec(?:s|ifications?)\b"),
 )]
+SEEN = re.compile(r"\.(?:pdf|png|jpe?g|svg|dxf)$", re.I)
+HARDWARE = [(what, re.compile(says, re.I), ending) for what, says, ending in (           # which file of a repository says how the hardware is built
+    ("pins", r"(?<![a-z])pins?(?:out|map|mux)?(?![a-z])[^/]*$|(?:^|/)(?:(?:utilities|board|hardware|variant|(?:user_|board_)?config|user_setup)\.h|bsp/[^/]*\.h)$", re.compile(r"\.(?:h|hpp|c|cpp|ino|py|md|txt|csv|xlsx|json|dtsi?|pdf|png|jpe?g|svg)$", re.I)),
+    ("drawing", r"dimension|outline|drawing|mechanical", SEEN), ("schematic", r"schematic|(?<![a-z])sch(?![a-z])", re.compile(r"\.(?:pdf|png|jpe?g|svg|sch|kicad_sch)$", re.I)),
+    ("cad", r"", re.compile(r"\.(?:step|stp|stl|3mf|f3d|iges|igs|kicad_mod|kicad_pcb)$", re.I)), ("datasheet", r"data[ _-]?sheet", SEEN), ("pdf", r"", re.compile(r"\.pdf$", re.I)),
+    ("file", r"", re.compile(r"\.(?:h|hpp|c|cc|cpp|ino|py|rs|md|txt|csv|ya?ml|toml|ini|dtsi?|overlay)$", re.I)))]          # any other, but only if it has a word that an agent looks for
+BORROWED = re.compile(r"(?:^|/)(?:libs?|libraries|managed_components|node_modules|third_?party)/", re.I)         # what somebody else has written
+REPOSITORY = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?:/tree/([\w.-]+)(?:/([^?#]*))?)?/?(?:[?#].*)?", re.I)            # name, branch, folder
 OFFICIAL = re.compile(r"certificat|rohs|\breach\b|\bfcc\b|conformity|[_-](?:ce|ukca|telec|eudoc|ukdoc)\b|privacy|warranty|\bterms\b|\biso\b|safety", re.I)       # papers without any size
 DRAWN = re.compile(r"dimension|outline|(?<![a-z])size|drawing|mechanical|measure|fab[ _-]?print|\d ?mm\b", re.I)
 NO_PHOTO = re.compile(r"logo|icon|sprite|badge|payment|avatar|placeholder|banner|hqdefault|shipping|rohs|compare|\.svg\b|\.gif\b|^data:", re.I)
@@ -608,6 +616,25 @@ def at_amazon(url):
     return "https://%s/dp/%s" % (u.hostname, number[1].upper()) if number else None
 
 
+class NoPage(Refused):
+    """At this address is a file, such as a PDF or a source file"""
+
+    def __init__(self, data, url):
+        super().__init__("not_a_page", "%s is a file and no page." % url[:200])
+        self.file = data, url
+
+
+def direct(url):
+    """The address to ask instead of the one that an agent gives: encrypted, and for GitHub's page of a file the file itself"""
+    return re.sub(r"^(https://github\.com/[^/]+/[^/]+)/blob/", r"\1/raw/", re.sub(r"^http:", "https:", url, flags=re.I), flags=re.I)
+
+
+def is_page(data, url):
+    """Not so a source file or the answer of an API. A README can begin with a tag too, but it has no head"""
+    text = documents.decoded(data[:1 << 18]).lstrip()
+    return text[:1] == "<" and re.search(r"<(?:!doctype html|html|head|title|body|meta)\b", text, re.I) is not None and parts_of(url).hostname != "raw.githubusercontent.com"
+
+
 def page_in(data, url):
     """-> the page, unless it only asks whether one is human"""
     page = ProductPage(documents.decoded(data), url)
@@ -625,46 +652,81 @@ def opened(url):
                 page = next((page for page in map(functools.partial(shop_page, base), suggested(base, handle(url).replace("-", " "))) if handle(page.url) == handle(url)), None)
                 if page:
                     return page
-    data, url = ask(plain + "?th=1&psc=1" if plain else url)            # th and psc: exactly this variant
-    if picture(data) or data[:1024].lstrip().startswith(b"%PDF"):
-        raise Refused("not_a_page", "%s is %s." % (url[:200], "a picture. Give it in image_urls" if picture(data) else "a PDF. Give it as datasheet_url"))
+    data, url = ask(plain + "?th=1&psc=1" if plain else url, *((DATASHEET, 60) if parts_of(url).path.lower().endswith(".pdf") else ()))            # th and psc: exactly this variant
+    if picture(data):
+        raise Refused("not_a_page", "%s is a picture. Give it in image_urls." % url[:200])
+    if data.strip() and not is_page(data, url):
+        raise NoPage(data, url)
     page = page_in(data, at_amazon(url) or url)
     if not page.name and len(page.text) < 100:
         raise Refused("nothing_found", "%s has nothing on it that can be read without a browser." % url[:200], 404)
     return page
 
 
+lately = {}                         # {(what read it, address): (when, what was there)}
+
+
+def remembered(url, read):
+    """-> read(url), or what that has said within the last quarter of an hour. Agents name the product with each picture of it that they open, and a place that is asked too often lets nobody in
+    any more"""
+    when, said = lately.get((read, url), (0, None))
+    if said is None or time.monotonic() - when > 900:
+        said = read(url)
+        lately[read, url] = time.monotonic(), said
+        for old in list(lately)[:-32]:
+            lately.pop(old, None)
+    return said
+
+
 def own_page(url):
     """The product page of exactly this part -> what it says"""
-    if own := remembered(url)[2]:
+    if own := remembered(at_amazon(url) or url, on_page)[2]:
         return dict(own)                # look_up adds to it
     raise Refused("not_found", "%s doesn't look like a product page." % url[:200], 404)
 
 
 def about(url):
-    """What a page says, for an agent -> (the product, its sizes)"""
-    return remembered(url)[:2]
+    """What is there, for an agent -> (the product, its sizes) of a page, or (None, (data, address)) of a file"""
+    try:
+        return remembered(at_amazon(url) or url, on_page)[:2]
+    except NoPage as e:
+        return None, e.file
 
 
-lately = {}                         # {address: (when, what its page said)}
+def on_page(url):
+    """-> (the product, its sizes, what it says about a part of the user)"""
+    page = opened(url)
+    specs, variants, number = page.specs(), page.variants(), page.url.rpartition("/")[2]
+    rows = ["%s\t%s" % (name, v) for name, value in specs.items() for v in (value if isinstance(value, list) else [value])]
+    product = {"title": page.title, "url": page.url, "kind": "seller_listing", "variant": variants.pop(number, None), "other_variants": dict(itertools.islice(variants.items(), 12)),
+               "specs": specs, "says": page.says(), "documents": page.documents(), "images": page.gallery()}
+    return {k: v for k, v in product.items() if v}, sizes([*rows, *page.own.split("\n")], "seller_listing", page.url)[:MOST_SIZES], told_by(page)
 
 
-def remembered(url):
-    """-> (the product, its sizes, what it says about a part of the user). The same page isn't loaded again within a quarter of an hour: agents name the product with each picture of it that they
-    open, and a shop that is asked too often lets nobody in any more"""
-    url = at_amazon(url) or url
-    when, said = lately.get(url, (0, None))
-    if said is None or time.monotonic() - when > 900:
-        page = opened(url)
-        specs, variants, number = page.specs(), page.variants(), page.url.rpartition("/")[2]
-        rows = ["%s\t%s" % (name, v) for name, value in specs.items() for v in (value if isinstance(value, list) else [value])]
-        product = {"title": page.title, "url": page.url, "kind": "seller_listing", "variant": variants.pop(number, None), "other_variants": dict(itertools.islice(variants.items(), 12)),
-                   "specs": specs, "says": page.says(), "documents": page.documents(), "images": page.gallery()}
-        said = {k: v for k, v in product.items() if v}, sizes([*rows, *page.own.split("\n")], "seller_listing", page.url)[:MOST_SIZES], told_by(page)
-        lately[url] = time.monotonic(), said
-        for old in list(lately)[:-32]:
-            lately.pop(old, None)
-    return said
+def files_of(address):
+    """-> the paths of all files of a repository at GitHub"""
+    try:
+        return [f["path"] for f in json.loads(ask(address, DATASHEET)[0])["tree"] if f["type"] == "blob"]          # it has up to 7 MB
+    except (ValueError, KeyError, TypeError):           # it answers in another way now
+        raise Refused("nothing_found", "What GitHub says about the files of this project can't be read.")
+
+
+def in_repository(where, wanted=""):
+    """-> [{what, url}], up to 4 of a kind: the files of a repository, or of a folder in it, that say how the hardware is built. Those with the wanted words are first. Its page names only what is
+    at the top. where: its address, as REPOSITORY matches it"""
+    name, branch, folder = where[1], where[2] or "HEAD", urllib.parse.unquote(where[3] or "").strip("/")
+    kinds, asked, found = [what for what, _, _ in HARDWARE], words(wanted), {}
+    for path in remembered("https://api.github.com/repos/%s/git/trees/%s?recursive=1" % (name, branch), files_of):
+        file, borrowed = path.rpartition("/")[2], BORROWED.search(path) is not None
+        what = next((what for what, says, ending in HARDWARE if says.search(path) and ending.search(path)), None)
+        if not what or not path.startswith(folder and folder + "/") or borrowed and (what != "pins" or "pin" not in file.lower()):
+            continue
+        said = words(path)
+        if what != "file" or said & asked:
+            found.setdefault(file, []).append((kinds.index(what), borrowed, -len(said & asked), len(said - asked), path))           # t-deck before t-deck-pro
+    best = sorted((*min(alike), len(alike) - 1) for alike in found.values())            # each example has the same one, or each of the boards that a project is for its own
+    return [{"what": kinds[kind], "url": "https://github.com/%s/blob/%s/%s" % (name, branch, urllib.parse.quote(path)), **({"text": "%d more with this name" % more} if more else {})}
+            for kind, some in itertools.groupby(best, key=lambda f: f[0]) for *_, path, more in itertools.islice(some, 4)]
 
 
 def told_by(page):
@@ -807,12 +869,18 @@ PINS = re.compile(r"\bpin ?(?:out|s? ?(?:descriptions?|definitions?|configuratio
 
 
 def datasheet(url):
-    """-> (the PDF, its address)"""
+    """-> (the PDF or another file, its address)"""
     data, url = ask(url, DATASHEET, 60)         # seconds; some have 20 MB
-    if data[:1024].lstrip().startswith(b"%PDF"):
+    if not is_page(data, url) and not picture(data):
         return data, url
     page_in(data[:PAGE], url)
     raise Refused("not_a_pdf", "%s is no PDF. If it is a page about the datasheet, give it as url: its documents come back with it." % url[:200])
+
+
+def is_diagram(text):
+    """A circuit diagram has names of parts, such as R1 and U3, but hardly any words. On 2026-12-31, at most 6 % of those in 7 diagrams were in lower case, and at least 18 % in 30 datasheets"""
+    said = re.findall(r"[^\W\d_]+", text)
+    return len(re.findall(r"(?<![A-Za-z0-9])[RCLUQDJ]\d{1,3}(?![A-Za-z0-9])", text)) >= 20 and 10 * sum(re.fullmatch(r"[a-z]{4,}", w) is not None for w in said) < len(said)
 
 
 def only_part(query):
@@ -836,8 +904,10 @@ def candidates(query):
         return [{"title": p["title"], "url": p["fullurl"], "from": "Wikipedia"} for p in sorted(found, key=lambda p: p["index"])]
 
     def github():
-        data, _ = ask("https://api.github.com/search/repositories?" + urllib.parse.urlencode({"q": short + " kicad", "per_page": 6}))
-        return [{"title": r["full_name"], "url": r["html_url"], "from": "GitHub, a KiCad project", "says": (r["description"] or "")[:200]} for r in json.loads(data)["items"]]
+        is_board = facts.category(name) == "board"          # its maker has its pins and drawings there. Of a part, others have drawn a model
+        what, most = ((known or [short])[0], 30) if is_board else (short + " kicad", 6)
+        data, _ = ask("https://api.github.com/search/repositories?" + urllib.parse.urlencode({"q": what, "per_page": most}))
+        return [{"title": r["full_name"], "url": r["html_url"], "from": "GitHub" if is_board else "GitHub, a KiCad project", "says": (r["description"] or "")[:200]} for r in json.loads(data)["items"]]
     places = {shop_name: functools.partial(shop, shop_name, base, more) for shop_name, base, only, more in SHOPS if not only or re.search(only, name, re.I)}
     places |= {"Wikipedia": wikipedia, "GitHub": github, **({"Wikimedia Commons": lambda: ({**c, "from": "Wikimedia Commons"} for c in commons(known[0]))} if known else {})}
     found, silent = [], []
@@ -853,7 +923,8 @@ def candidates(query):
         raise Later("None of the places answered. " + silent[0])
     rated = []
     for c in found:
-        score, missing = fit(name, c["title"]), sorted(ours - words(c["title"] + " " + c.get("says", "")))
+        score, theirs = fit(name, c["title"]), words(c["title"] + " " + c.get("says", ""))
+        missing = sorted(w for w in ours - theirs if not (w.isalpha() and w[4:] and any(t.startswith(w) for t in theirs)))         # Waveshare is waveshareteam there
         if len({facts.chip(name), facts.chip(c["title"])} - {None}) < 2 and (score or 2 * len(missing) <= len(ours)):       # else it is another part
             how = 0 if known and score else 1 if score or not missing else 2
             rated.append(((how, len(missing), not (c.get("sizes") or c.get("documents")), -score), {**{k: v for k, v in c.items() if v}, "match": ("part number", "words", "unsure")[how], **({"missing": missing} if missing else {})}))
@@ -885,4 +956,4 @@ def passages(text, wanted=""):
             if len(mine) < most and all(b <= start or end <= a for start, end in chosen + mine):
                 mine.append((a, b))
         chosen += mine
-    return [{"from": starts[a], "text": "\n".join(re.sub(r" {3,}", "   ", line.strip()) for line in lines[a:b] if line.strip())[:1200]} for a, b in sorted(chosen)]
+    return [{"from": starts[a], "text": documents.piece("\n".join(re.sub(r" {3,}", "   ", line.strip()) for line in lines[a:b] if line.strip()), 0, 1200)[0]} for a, b in sorted(chosen)]

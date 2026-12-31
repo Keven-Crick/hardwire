@@ -1213,23 +1213,27 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                 self.assertEqual(answer["error"].get("fix"), fix)
         said = self.tool(id, "find", {"query": "board:LilyGO T-Display-S3 AMOLED"})[1]["error"]          # an agent took the accepted one for it, and told the user the pins of another board
         self.assertEqual(said["problems"][0]["accepted"][0], "lilygo-t-display-s3")
-        self.assertIn("is another board, and its pins can differ", said["message"])
+        self.assertRegex(said["message"], "lookup finds those.*is another board, and its pins can differ")
         shutil.copy(FIRMWARE / "uno-bench.hex", self.project / "a.hex")
         guess = {"ran": {"name": "flash", "arguments": {"path": "a.hex", "device": "sim:uno"}}}
         for tool, call, ran in (("run", {"name": "flash", "path": "a.hex"}, {}), ("run", {"name": "flash", "args": {"path": "a.hex"}}, {}), ("run", {"name": "flash", "arguments": '{"path": "a.hex"}'}, {}),
                                 ("run", {"arguments": {"name": "flash", "path": "a.hex"}}, {}), ("run", {"name": "verb:flash", "input": {"path": "a.hex"}}, {}), ("flash", {"path": "a.hex"}, {}),
-                                ("run", {"name": "flsh", "arguments": {"path": "a.hex", "board": "sim:uno"}}, guess)):
+                                ("run", {"name": "flsh", "arguments": {"path": "a.hex", "board": "sim:uno"}}, guess),
+                                ("run", {"name": "flash", "arguments": {"path": "a.hex", "device": None}}, {"ran": {"name": "flash", "arguments": {"path": "a.hex"}}})):
             with self.subTest(call=call):               # a call that is clear just runs, and a guess says what it was
                 failed, answer = self.tool(id, tool, call)
                 self.assertFalse(failed, answer)
                 done = json.loads(answer[0]["text"])
                 self.assertEqual((done["artifact"]["name"], {k: done[k] for k in done if k == "ran"}), ("a.hex", ran))
-        for query, wanted in (("flash", "flash: Put a program"), ("wait", "wait: Wait up to"), ("team-scale", "# Team"), ("Uno", "Arduino Uno (board:uno)"), ("part:max98357a", '{"max98357a"'), ("B0BPLG57RN", "lookup: Find out")):       # an exact name opens it
+        for query, wanted in (("flash", "flash: Put a program"), ("wait", "wait: Wait up to"), ("team-scale", "# Team"), ("Uno", "Arduino Uno (board:uno)"), ("part:max98357a", '{"max98357a"'), ("lookup", "lookup: Find out")):       # an exact name opens it
             self.assertTrue(self.tool(id, "find", {"q": query})[1][0]["text"].startswith(wanted), query)
         for query, wanted in (("put firmware on the board", "verb:flash"), ("which board is this", "verb:probe"), ("why does my board restart", "skill:bare-metal/crash"), ("what is in the flash of my board", "verb:dump"),
                               ("Arduino SSD1306 screenshot monitor flash", "verb:monitor"), ("github", "skill:github-leapfrog"), ("driver", "skill:github-leapfrog"), ("i2s", "part:"),
                               ("small color screen", "board:"), ("epaper", "part:ssd1680"), ("plant watering", "part:soil-moisture"), ("speakers", "part:speaker"), ("a board with a touch screen", "board:")):
             self.assertIn(wanted, "\n".join(self.tool(id, "find", {"query": query})[1][0]["text"].splitlines()[1:3]), query)
+        for query, fields in (("B0BPLG57RN speaker", {"asin": "B0BPLG57RN"}), ("display pins (https://www.waveshare.com/esp32-s3-touch-lcd-3.5.htm), please", {"url": "https://www.waveshare.com/esp32-s3-touch-lcd-3.5.htm"})):
+            self.assertIn('so call run with {"name":"lookup","arguments":%s}\n\nlookup: Find out' % json.dumps(fields, separators=(",", ":")), self.tool(id, "find", {"query": query})[1][0]["text"])
+        self.assertTrue(self.tool(id, "find", {"query": "Waveshare ESP32-S3-Touch-LCD-3.5 pinout"})[1][0]["text"].splitlines()[-1].startswith("verb:lookup "))         # else agents take this for all there is, and make up the rest
         for query, wanted in (("boards", "m5stack-cores3 (virtual, display 320x240 with touch)"), ("which boards are there", "uno (virtual)"), ("parts", "- display: ssd1306 (OLED display)"), ("part:soil,warp", '"unknown":"warp: '),
                               ("board:m5stack-cardputer", "- keyboard: 56-key 74HC138 matrix"), ("board:m5stack-cardputer", "Cardputer-Adv is another board: its keyboard chip (TCA8418)"),
                               ("board:m5stack-cardputer-adv", "- keyboard: 56-key TCA8418 I2C keyboard (0x34"), ("board:cardputer-adv", "ES8311 audio codec, BMI270 IMU")):
@@ -2553,7 +2557,7 @@ class Lookup(unittest.TestCase):
                                        "<h2>You may also like</h2><p>Case, size: 95 x 95 mm</p><h1>Acme board</h1></body></html>" % ("It does all that a board can do. " * 9)).encode()
 
     def fetch(self, url, limit, *seconds):
-        if "api.github.com/repos/" in url:          # is there a new version? Hardwire asks that at its start
+        if url.endswith("/releases/latest"):        # is there a new version? Hardwire asks that at its start
             raise enricher.Later("no connection")
         return FETCH(url, limit, *seconds)
 
@@ -2600,7 +2604,7 @@ class Lookup(unittest.TestCase):
         # The page stays known: an agent that then opens a picture of the product names it again
         self.asked.clear()
         self.pages[photo + "B.jpg"] = 200, b"\xff\xd8\xff a drawing"
-        self.assertEqual(self.look(asin="B0BPLG57RN", image_urls=[photo + "B.jpg"]), (said, self.shown((photo + "B.jpg", "image/jpeg", b"\xff\xd8\xff a drawing"))))
+        self.assertEqual(self.look(asin="B0BPLG57RN", image_urls=[photo + "B.jpg"], query="the drawing"), (said, self.shown((photo + "B.jpg", "image/jpeg", b"\xff\xd8\xff a drawing"))))
         self.assertEqual(self.asked, [photo + "B.jpg"])
         said, _ = self.look(url=self.BOARD)         # here the title comes last
         self.assertEqual([(s["name"], s["mm"]) for s in said["sizes"]], [("Dimensions", [21.0, 17.8]), ("Hole spacing", [15.0])])
@@ -2668,6 +2672,10 @@ class Lookup(unittest.TestCase):
         self.assertIn("The mounting hole is plated", place["text"])
         self.assertEqual(json.loads(more[-1]["text"])["text"], place["text"])
         self.assertEqual(self.look(datasheet_url=self.BOARD)[0]["code"], "not_a_pdf")
+        self.assertEqual(self.look(url=url, query="mounting holes")[0]["document"], self.look(datasheet_url=url, query="mounting holes")[0]["datasheet"])
+        self.assertNotIn("note", said["datasheet"])
+        self.pages[url] = 200, datasheet([(50, "LCD_CS"), (120, "GPIO4")], *([(50, "R%d" % i), (120, "10K"), (200, "GND")] for i in range(1, 21)))
+        self.assertIn("take no pins from here", self.look(url=url, query="LCD_CS")[0]["document"]["note"])
 
         sheet, id = "https://retailer.example/listing/dimensions.pdf", self.app.inventory.save([{"name": "Acme board"}])[0]["id"]      # a seller has written this one, and nobody can know that
         self.pages[sheet] = 200, datasheet([(50, "Dimensions"), (200, "21 x 18.4 mm")])
@@ -2678,6 +2686,27 @@ class Lookup(unittest.TestCase):
         said, _ = self.look(part_id=id, facts=[{"name": "Size", "value": "21 x 17.8 mm", "kind": "manufacturer_datasheet", "source": url}])        # an agent has seen that this one is the maker's
         self.assertEqual(said["saved"]["specs"], {"Dimensions": "21 x 18.4 mm (unverified_pdf) | 21 x 17.8 mm (manufacturer_datasheet)"})
         self.assertEqual([{v["kind"] for v in c["values"]} for c in said["conflicts"]], [{"unverified_pdf", "manufacturer_datasheet"}])
+
+    def test_files_on_github(self):
+        """Which pins a board has often stands only in a source file of its maker. A repository names such files, its own before those of a library, and from GitHub's page of a file comes the file."""
+        project, files, raw = "https://github.com/acme/T-Board", "https://api.github.com/repos/acme/T-Board/git/trees/HEAD", "https://raw.githubusercontent.com/acme/T-Board/3deece8/pins_config.h"
+        paths = ["README.md", "examples/Blink/pins_config.h", "examples/Radio-Pro/pins_config.h", "examples/Radio/pins_config.h", "lib/Other/Other_pins.h", "lib/Other/board.h", "schematic/T-Board 1.0.pdf", "schematic/T-Board.zip", "src/main.cpp", "src/radio.cpp"]
+        code = "#pragma once\r\n#define LCD_CS 12\r\n%s#define LED 38\r\n" % ("// Nothing about this board\r\n" * 400)
+        self.pages.update({project: (200, b"<!DOCTYPE html><html><head><title>GitHub - acme/T-Board</title></head><body><h1>T-Board</h1><p>%s</p></body></html>" % (b"This is how you start. " * 12)),
+                           files: (200, json.dumps({"tree": [{"path": "pins", "type": "tree"}, *({"path": path, "type": "blob"} for path in paths)]}).encode()),
+                           project + "/raw/HEAD/examples/Radio/pins_config.h": (302, b"", ("Location", raw)), raw: (200, code.encode())})
+        said, _ = self.look(url=project, query="pins of the radio")
+        own = [{"what": what, "url": project + "/blob/HEAD/" + path, **more} for what, path, more in (("pins", "examples/Radio/pins_config.h", {"text": "2 more with this name"}), ("pins", "lib/Other/Other_pins.h", {}), ("schematic", "schematic/T-Board%201.0.pdf", {}),
+                                                                                                            ("file", "src/radio.cpp", {}))]
+        self.assertEqual((said["product"]["documents"], self.asked), (own, [project, files + "?recursive=1"]))         # and no shop hears of it
+        self.assertIn('"path": "schematic/T-Board 1.0.pdf"', self.look(url=files + "?recursive=1")[0]["document"]["passages"][0]["text"])        # the same address, as an agent sees it
+        said = self.look(url=own[0]["url"])[0]["document"]
+        start, = said["passages"]
+        more = self.tool(self.id, "run", {"name": "inventory_import", "arguments": {"file": said["file"], "from": start["next"]}})[1]
+        self.assertEqual((said["url"], start["text"] + json.loads(more[-1]["text"])["text"]), (raw, code.strip()))
+        place, = self.look(url=own[0]["url"], query="LED")[0]["document"]["passages"]
+        self.assertEqual((code[place["from"]:].count("Nothing"), "#define LED 38" in place["text"]), (2, True))
+        self.assertIn("not in it", self.look(url=own[0]["url"], query="buzzer")[0]["document"]["note"])
 
     def test_it_stays_with_the_part(self):
         """What was found is there the next time, with where it is from. What the user has measured stands beside it, and a second look adds nothing. If the user has turned the look-up off, nothing is sent,
@@ -2713,6 +2742,12 @@ class Lookup(unittest.TestCase):
         self.assertEqual([p["id"] for p in said["yours"]], [id])
         self.assertIn("Pimoroni: shop.pimoroni.com asks to come back later (429).", [p["message"] for p in said["problems"]])
         self.assertFalse([url for url in self.asked if "dimensions" in url or "+mm" in url])          # a place hears the name of the part, and no more
+        # The maker of a board has a project with its source files, and the variant with another name comes after it
+        projects = [{"full_name": "acmeworksteam/" + name, "html_url": "https://github.com/acmeworksteam/" + name, "description": says} for name, says in (("T-Radio-S3B", "Acmeworks T-Radio S3 with a battery"), ("T-Radio-S3", None), ("T-Radio-S3-Long", None))]
+        self.pages["https://api.github.com/search/repositories"] = 200, json.dumps({"items": projects}).encode()
+        for query, first in (("Acmeworks T-Radio-S3 ESP32-S3 board LCD_CS", "T-Radio-S3"), ("Acmeworks T-Radio-S3 Long ESP32-S3 board LCD_CS", "T-Radio-S3-Long")):
+            self.assertEqual(self.look(query=query)[0]["candidates"][0]["title"], "acmeworksteam/" + first)
+        self.assertIn("https://api.github.com/search/repositories?q=t-radio-s3&per_page=30", self.asked)
         # A board that Hardwire knows is named with the documents of its maker, whether a shop has it or not. Something for a board isn't one
         for query, cards in (("Hosyond ES3C35P datasheet", ["board:hosyond-es3c35p"]), ("mechanical drawing for the Hosyond ES3C35P", ["board:hosyond-es3c35p"]), ("Hosyond ESP32-S3 Touchscreen Module, 3.5\" for Arduino", ["board:hosyond-es3c35p"]), ("Raspberry Pi Pico W", ["board:pico-w"]),
                              ("Hosyond 3.5 inch SPI TFT", []), ("case for Raspberry Pi Pico W", []), ("OLED compatible with Arduino UNO R3", []), ("ESP32-S3", [])):

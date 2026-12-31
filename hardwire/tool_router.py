@@ -326,6 +326,8 @@ class Jobs:
             return self.explain(word)
         if word in skills.skills():
             return skills.open_skill(word)
+        if page := re.search(r"https?://[^\s<>\"]+[^\s<>\".,;:!?)]|\bB0[A-Z0-9]{8}\b", query):            # or a product on Amazon. With only the card, an agent asked ten times for the same thing
+            return "find only knows what is in Hardwire. This is on the web, so call run with %s\n\n%s" % (short({"name": "lookup", "arguments": {"url" if page[0][:4] == "http" else "asin": page[0]}}), self.explain("lookup"))
         rows = [("board:" + b["id"], b["name"], " ".join([b["chip"], b["vendor"], *b.get("aliases", []), *b["facts"], *(["display touch" if "touch" in b["screen"] else "display"] if b.get("screen") else [])]))
                 for b in boards.all().values()]
         rows += [("verb:" + n, v.get("hint", ""), v["does"]) for n, v in self.contract["verbs"].items()]
@@ -338,10 +340,10 @@ class Jobs:
                 best += program.beside(query)
             except Refused as e:
                 note.append("%s could help with this, but: %s %s" % (program.name, e, e.error.get("get", "")))
-        if not best and re.search(r"\bB0[A-Z0-9]{8}\b|https?://", query):            # a product on Amazon, or a page
-            return self.explain("lookup")
         if not best and not note:
             raise Refused("not_found", "Nothing matches %r." % query, 404, problems=[{"field": "query", "message": "matches nothing", "accepted": FINDS}])
+        if best and not any(row.startswith("verb:lookup ") for row in best):          # agents took this for a search of the web, and what it lacks they made up
+            best.append("verb:lookup  None of these is exactly it? Then Hardwire doesn't have it, but this finds it on the web: pages, PDFs and source files of its maker")
         return "\n".join([*(["Open one of these with find:", *best] if best else []), *note])
 
     def explain(self, name):
@@ -421,6 +423,8 @@ def mend(args, rule, root):
             if field is None:
                 return None
         want = known[field]
+        if value is None and schema.problems(None, want, root):         # some models send every field, and null for those that they don't use
+            continue
         if isinstance(value, str) and want.get("type") in ("integer", "number") and re.fullmatch(r"-?\d+(\.\d+)?", value):
             value = float(value) if "." in value else int(value)
         if isinstance(value, str) and "enum" in want and value not in want["enum"]:

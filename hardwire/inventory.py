@@ -18,7 +18,7 @@ import threading
 import traceback
 import unicodedata
 
-from . import drawings, enricher, facts, inventory_export, programs
+from . import documents, drawings, enricher, facts, inventory_export, programs
 from .contract import File, Refused
 from .db import Database
 from .media import MAX_FILE, PICTURES
@@ -568,9 +568,8 @@ def take_in(call):
         saved = inventory.save(parts, id, a.get("again", False))
         return {"total": len(saved), "parts": saved[:most], **({"note": found["note"]} if found["note"] else {})}
     answer = {"kind": found["kind"], "total": len(parts), "parts": parts[:most]}
-    text = whole[at:at + (2000 if parts and not at else 12000)]
-    end = at + len(text)
-    more = {"text": text.strip(), "next": end if end < len(whole) else None, "note": found["note"], "added_before": inventory.file(id)}
+    text, rest = documents.piece(whole, at, 2000 if parts and not at else 12000)
+    more = {"text": text.strip(), "next": rest, "note": found["note"], "added_before": inventory.file(id)}
     if call.by == "user" or not whole.strip():              # an agent gets them as images, which is wasted on a file with text
         more["pictures"] = [call.app.media.add(base64.b64decode(p))["id"] for p in found["pictures"]]
     return answer | {k: v for k, v in more.items() if v}

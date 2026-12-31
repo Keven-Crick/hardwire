@@ -513,6 +513,15 @@ def decoded(data):
         return data.decode("cp1252", "replace")
 
 
+def piece(text, start, most):
+    """-> (a piece of a text, where the next one begins). It ends with a line, because half of a number is another number"""
+    end = start + most
+    if end >= len(text):
+        return text[start:], None
+    end = text.rfind("\n", start, end) + 1 or end
+    return text[start:end], end
+
+
 def rich_text(text):
     text = re.sub(r"\{\\(?:\*|fonttbl|colortbl|stylesheet|info)(?:[^{}]|\{[^{}]*\})*\}", "", text)
     text = re.sub(r"\\'([0-9a-fA-F]{2})", lambda m: bytes.fromhex(m[1]).decode("cp1252", "replace"), text)
