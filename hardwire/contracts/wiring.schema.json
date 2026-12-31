@@ -13,12 +13,16 @@
     "wires": {"type": "array", "maxItems": 500, "items": {"$ref": "#/$defs/wire"}, "description": "in the order in which they are plugged in"},
     "enclosure": {
       "type": "object", "additionalProperties": false,
-      "description": "What is special about the printed case. It fits itself around the parts, so it needs none of this. The page shows it and saves its .stl files. With base and parts it shows a case that you made yourself.",
+      "description": "What is special about the printed case. It fits itself around the parts, so it needs none of this. The page shows it and saves it for a slicer, and enclosure_preview and enclosure_export do that for an agent. With base and parts it is a case that you made yourself.",
       "properties": {
         "wall": {"type": "number", "minimum": 1.6, "maximum": 6, "description": "thickness of its walls in mm. Default 2.4. If the user has entered a nozzle under My Bench in the settings, it is rounded up to whole lines of that"},
         "room": {"type": "number", "minimum": 0.1, "maximum": 2, "description": "mm of air around each part. Default 0.4, or up to 0.6 for the nozzle and the filament that the user has entered"},
         "space": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number", "minimum": 1, "maximum": 200}, "description": "width, depth and height in mm of a place to keep free on its floor, such as for a battery"},
+        "bays": {"type": "array", "maxItems": 12, "items": {"$ref": "#/$defs/bay"}, "description": "more such places, each with a name, for what isn't in parts, such as [{\"id\": \"battery\", \"w\": 34, \"d\": 54, \"h\": 10}, {\"id\": \"speaker\", \"w\": 20, \"d\": 30, \"h\": 5, \"vent\": true}]. They find a place by themselves: below a board with a screen of its own, if there is room, else behind the board. One with at keeps its place, and the case grows around it. Give at to all of them or to none, because the others don't make room for it"},
+        "pockets": {"type": "array", "maxItems": 12, "items": {"$ref": "#/$defs/pocket"}, "description": "round recesses, such as for a magnet that is glued in: [{\"id\": \"magnet\", \"diameter\": 8, \"depth\": 3}]. Without at and part it takes the free place that is nearest to the middle"},
+        "cutouts": {"type": "array", "maxItems": 24, "items": {"$ref": "#/$defs/cutout"}, "description": "more openings than its parts need, such as for a button at the edge of a board, sound or light: [{\"id\": \"boot\", \"face\": \"right\", \"part\": \"mcu\", \"at\": [54.5, 30], \"w\": 5, \"h\": 4}]. Without at it is in the middle"},
         "screws": {"enum": ["M3", "M2.5", "M2"], "description": "the four countersunk screws that close it, from below. Default M3"},
+        "screw_length": {"type": "number", "minimum": 4, "maximum": 60, "description": "how long they are in mm, if you have only some. Default: what fits"},
         "inserts": {"type": "boolean", "description": "do they go into heat-set inserts, or straight into the plastic? Default true"},
         "ring": {"type": "boolean", "description": "an eye for a key ring. Default: true if the title says keychain"},
 
@@ -97,6 +101,47 @@
       }
     },
     "range": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 500}},
+    "at": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": -500, "maximum": 500}, "description": "where its middle is, in mm to the right and towards you, as seen from the front of the case, also for its back. It counts from the middle of the case or, with part, from the far left corner of that part"},
+    "bay": {
+      "type": "object", "required": ["id", "w", "d", "h"], "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id", "description": "a name that no part has"},
+        "w": {"type": "number", "minimum": 1, "maximum": 200, "description": "width in mm of what lies there. The case adds some air"},
+        "d": {"type": "number", "minimum": 1, "maximum": 200, "description": "its depth"},
+        "h": {"type": "number", "minimum": 1, "maximum": 200, "description": "its height"},
+        "wall": {"type": "number", "minimum": 1.4, "maximum": 6, "description": "thickness in mm of the fences at its corners. Default 1.4"},
+        "vent": {"type": "boolean", "description": "slots through the back of the case below it, for the sound of a loudspeaker or for air"},
+        "part": {"$ref": "#/$defs/id", "description": "a part that at counts from. It lies below that part, if they meet"},
+        "at": {"$ref": "#/$defs/at"}
+      }
+    },
+    "pocket": {
+      "type": "object", "required": ["id", "diameter", "depth"], "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id", "description": "a name that no part has"},
+        "diameter": {"type": "number", "minimum": 2, "maximum": 100, "description": "in mm, of what goes in. The case adds 0.2"},
+        "depth": {"type": "number", "minimum": 0.4, "maximum": 30, "description": "how deep it is in mm. It is open to the inside, and gets a rim if it is deeper than the floor is thick"},
+        "floor": {"type": "number", "minimum": 0.4, "maximum": 10, "description": "mm of plastic that stay between it and the outside. Default 0.8"},
+        "face": {"enum": ["base", "lid"], "description": "in the base, which is the back of a device with a screen, or in the lid? Default base"},
+        "part": {"$ref": "#/$defs/id", "description": "a part or bay that at counts from"},
+        "at": {"$ref": "#/$defs/at"}
+      }
+    },
+    "cutout": {
+      "type": "object", "required": ["id", "face"], "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id", "description": "a name that no part has"},
+        "face": {"enum": ["base", "lid", "far", "near", "left", "right"], "description": "the side of the case that it goes through, as seen from the front, or with part the side of that part. base is the back"},
+        "w": {"type": "number", "minimum": 0.6, "maximum": 200, "description": "width in mm. It needs w and h, or diameter"},
+        "h": {"type": "number", "minimum": 0.6, "maximum": 200, "description": "height in mm of one in a side, depth of one in base or lid"},
+        "diameter": {"type": "number", "minimum": 0.6, "maximum": 200, "description": "in mm, if it is round"},
+        "vent": {"type": "boolean", "description": "slots over all of it in place of one opening, for sound or air"},
+        "floor": {"type": "number", "minimum": 0.2, "maximum": 1.5, "description": "mm of plastic that stay outside. With 0.4 the light of an LED shines through. Default 0: it is open"},
+        "part": {"$ref": "#/$defs/id", "description": "a part or bay that at counts from. One in a side has to be less than 12 mm behind that wall"},
+        "at": {"$ref": "#/$defs/at"},
+        "z": {"type": "number", "minimum": -100, "maximum": 200, "description": "only in a side: height in mm of its middle above the table or, with part, above the underside of that part. Default: where base and lid meet. From there it is always open, so that it prints without support"}
+      }
+    },
     "own_pin": {
       "type": "string", "pattern": "^[A-Za-z0-9_+-][A-Za-z0-9_+./-]{0,15} (ground|power|supply|io|i2c-sda|i2c-scl|spi-sck|spi-mosi|spi-miso|spi-cs|uart-tx|uart-rx|i2s-sck|i2s-ws|in|out|analog|anode|cathode|contact|none)$",
       "description": "Name and role. The role says what a pin is for. power takes power, supply gives it. io is a pin of a board that a program controls. in and out are digital, seen from the part; so are uart-tx, which the part sends on, and uart-rx. i2s-sck and i2s-ws are the two clocks of digital sound, which several parts may share; its data is in or out. analog is a voltage that the part gives. contact is one side of a switch, resistor or socket. none has no function."

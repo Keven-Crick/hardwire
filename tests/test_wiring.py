@@ -4,6 +4,7 @@ Each fault is checked together with the same circuit done right, which has to be
 complains fails here just like one that never does.
 
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
+import base64
 import collections
 import concurrent.futures
 import contextlib
@@ -20,6 +21,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import types
 import unittest
 import xml.etree.ElementTree as ElementTree
@@ -30,7 +32,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hardwire import bench, drawings, facts, skills, wiring  # noqa: E402
+from hardwire import bench, contract, drawings, facts, skills, tool_router, wiring  # noqa: E402
 from hardwire.contract import Refused  # noqa: E402
 
 PICO, UNO = {"id": "mcu", "type": "pico"}, {"id": "mcu", "type": "uno"}
@@ -134,6 +136,36 @@ def plan(parts, wires):
 def look(parts, wires):
     done, found = wiring.complete(plan(parts, wires))
     return wiring.check(done) if done else found
+
+
+def agent(test, folder, **desk):
+    """-> f(arguments): what an agent gets for them from the verb, in a chat with this project folder -> (pictures, answer). desk: what the user has entered under My Bench"""
+    home, whole = pathlib.Path(test.enterContext(tempfile.TemporaryDirectory())), contract.load()[0]
+    (home / "logs").mkdir()
+    app = types.SimpleNamespace(folder=home, settings=lambda: {"bench": desk}, send=lambda message: None, outside={}, media=types.SimpleNamespace(find=None), agents=types.SimpleNamespace(get=lambda id: {"kind": "cli"}))
+    chat = types.SimpleNamespace(id="s1", row={"cwd": str(folder), "target": None, "agent": "codex"}, turn=1, lock=threading.Lock(), stopping=False, heard=lambda job: None, has_read=lambda job, turn: True)
+    app.jobs = tool_router.Jobs(app, {**whole, "verbs": {name: whole["verbs"][name] for name in ("wiring", "wait")}}, wiring.VERBS)
+
+    def run(**arguments):
+        call = {"name": "wiring", "arguments": arguments}
+        while call:                                 # on a slow computer it comes back before the case is ready
+            *pictures, answer = app.jobs.call(chat, "run", call)
+            answer = json.loads(answer["text"])
+            call = answer.get("next")
+        return pictures, answer
+    return run
+
+
+def crossings(faces, axis, *at):
+    """Where a straight line along an axis goes through a surface. at: its place on the other two"""
+    i, j = (k for k in range(3) if k != axis)
+    twice, found = lambda p, q, r: (q[i] - p[i]) * (r[j] - p[j]) - (q[j] - p[j]) * (r[i] - p[i]), set()
+    line = {i: at[0], j: at[1]}
+    for a, b, c in faces:
+        shares = twice(b, c, line), twice(c, a, line), twice(a, b, line)
+        if twice(a, b, c) and (min(shares) >= 0 or max(shares) <= 0):
+            found.add(round(sum(share * p[axis] for share, p in zip(shares, (a, b, c))) / sum(shares), 2) + 0.0)
+    return sorted(found)
 
 
 class Checks(unittest.TestCase):
@@ -411,7 +443,7 @@ class Checks(unittest.TestCase):
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
             globalThis.document = { createElement: () => ({ getContext: () => ink }) };
             const { Model } = await import(parts3d);
-            const { fit, given, partsInside, printFile, wishes } = await import(enclosure);
+            const { checked, fit, given, partsInside, printFile, wishes } = await import(enclosure);
             const { boxOf, surfaceIn } = await import(new URL('solid.js', enclosure));
             const apart = ({ base, lid }) => boxOf(lid).map((n, i) => n - boxOf(base)[i % 3]);
             const out = {};
@@ -425,7 +457,7 @@ class Checks(unittest.TestCase):
               const [w, d] = made.room;
               out[name] = {
                 size: made.size, off: again ? Math.max(...apart(made).map((n, i) => Math.abs(n - apart(again)[i])), ...again.size.map((n, i) => (i < 2 ? 0 : Math.abs(n - made.size[i])))) : 0, clash: all.flatMap(([a, x0, y0, x1, y1, z0, z1], i) => all.slice(i + 1).filter(([b, u0, v0, u1, v1, s0, s1]) => a !== b && x0 < u1 && u0 < x1 && y0 < v1 && v0 < y1 && z0 < s1 && s0 < z1).map(([b]) => `${a} in ${b}`)),
-                exits: [...made.exits.keys()], outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d || z0 < 2).map(([id]) => id),
+                wrong: checked(made).issues.filter(({ level }) => level === 'error').map(({ message }) => message), exits: [...made.exits.keys()], outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d || z0 < 2).map(([id]) => id),
               };
             }
             console.log(JSON.stringify(out));"""
@@ -440,7 +472,7 @@ class Checks(unittest.TestCase):
             for name, made in json.loads(done.stdout).items():
                 with self.subTest(name):
                     size, state, *more = stl.report(stl.triangles((pathlib.Path(folder) / (name + ".stl")).read_bytes()))
-                    self.assertEqual((state[:7], more, made["clash"], made["outside"]), ("Closed.", [], [], []))
+                    self.assertEqual((state[:7], more, made["clash"], made["outside"], made["wrong"]), ("Closed.", [], [], [], []))
                     self.assertLess(made["off"], 0.05)
                     if name in ("binary", "text"):
                         self.assertTrue(all(room > side for room, side in zip(made["size"], [42.25, 32, 21])), made)
@@ -696,6 +728,16 @@ class OwnShape(unittest.TestCase):
                 scale = (wide - render.LEFT - render.RIGHT) / 44.8                                          # pixels in a mm
                 self.assertAlmostEqual(views[9][render.ORANGE] / scale ** 2 / (44.8 * 34.8 - 40 * 30 - 13 * 2.4), 1, delta=0.08)      # the walls of the tray, without the opening for USB
 
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_own_case_around_a_board(self):
+        """The example with a board in it. If that lies 2.8 mm further towards you it is in the wall, and the check says so. What the slicer gets is closed either way."""
+        ask = agent(self, self.folder)
+        for y, found in ((13.3, []), (10.5, [("interference", "enclosure.parts.mcu", "base goes through mcu")])):
+            case = {"base": "base.stl", "lid": "lid.stl", "high": 20.4, "parts": {"mcu": [22.4, y, 6, 180]}}
+            pictures, answer = ask(plan=plan([{"id": "mcu", "type": "xiao-esp32-s3"}], []), enclosure=case, enclosure_preview=False)
+            self.assertEqual((pictures, [(p["check"], p["field"], p["message"].partition(".")[0]) for p in answer["enclosure"]["issues"]]), ([], found))
+            self.assertEqual((answer["enclosure"]["size"], answer["enclosure"]["checks"]["closed"]), ([44.8, 34.8, 20.4], "ok"))
+
     def test_triangles_without_area(self):
         """One that is only a point can lie anywhere, here below the part and beside it. The part keeps its size, and stands on the bed and in the picture as without it. Two that are only a line
         are no body either, so they get no picture."""
@@ -814,7 +856,9 @@ class Verb(unittest.TestCase):
         self.run_verb(plan=plan([PICO, OLED], I2C))
         before = self.file.read_bytes()
         for args, field in ((dict(add={"wires": [{"from": "mcu:GP99", "to": "oled:SDA"}]}), "add.wires.0.from"), (dict(remove=["tft"]), "remove.0"), (dict(plan={"parts": []}), "schema"), (dict(enclosure={"wall": 0.1}), "enclosure.wall"),
-                            (dict(enclosure={"base": "base.stl"}), "enclosure"), (dict(enclosure={"base": "../base.stl", "parts": {"mcu": [0, 0, 3.6]}}), "enclosure.base"), (dict(enclosure={"base": "base.stl", "parts": {"cpu": [0, 0, 3.6]}}), "enclosure.parts.cpu")):
+                            (dict(enclosure={"base": "base.stl"}), "enclosure"), (dict(enclosure={"base": "../base.stl", "parts": {"mcu": [0, 0, 3.6]}}), "enclosure.base"), (dict(enclosure={"base": "base.stl", "parts": {"cpu": [0, 0, 3.6]}}), "enclosure.parts.cpu"),
+                            (dict(enclosure={"bays": [{"id": "OLED", "w": 30, "d": 40, "h": 6}]}), "enclosure.bays.0.id"), (dict(enclosure={"pockets": [{"id": "magnet", "diameter": 8, "depth": 3, "part": "cpu"}]}), "enclosure.pockets.0.part"),
+                            (dict(enclosure={"cutouts": [{"id": "key", "face": "left", "w": 4}]}), "enclosure.cutouts.0.w"), (dict(enclosure={"cutouts": [{"id": "key", "face": "base", "diameter": 4, "z": 4}]}), "enclosure.cutouts.0.z")):
             with self.assertRaises(Refused) as caught:
                 self.run_verb(**args)
             self.assertIn(field, [p["field"] for p in caught.exception.error["problems"]])
@@ -855,6 +899,51 @@ class Verb(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(), before)
         path.write_bytes(b"")
         self.assertIsNone(wiring.read(self.file)[0])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_an_agent_makes_a_case_without_the_page(self):
+        """A handheld whose screen fills its front: a battery and a loudspeaker lie below the board, and the back has a pocket for a magnet, slots for the sound and a thin place that an LED shines through. The agent
+        looks at it, mends what the checks find, and saves it for the slicer."""
+        tools = ROOT / "hardwire" / "skills" / "print3d-enclosure"
+        spec = importlib.util.spec_from_file_location("stl", tools / "stl.py")
+        stl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stl)
+        ask, file = agent(self, self.folder, filament="PETG", bed_mm=[256, 256, 256]), self.folder.resolve() / "prints" / "remote.3mf"
+        battery, speaker = {"id": "battery", "w": 34, "d": 54, "h": 10}, {"id": "speaker", "w": 20, "d": 30, "h": 5, "vent": True}
+        case = {"screw_length": 25, "bays": [battery, {**speaker, "at": [0, 0]}], "pockets": [{"id": "magnet", "diameter": 8, "depth": 3}],
+                "cutouts": [{"id": "boot", "face": "right", "part": "mcu", "at": [54.5, 30], "w": 5, "h": 4}, {"id": "glow", "face": "base", "at": [-22, 42], "diameter": 5, "floor": 0.4}]}
+        (picture,), answer = ask(plan=plan([{"id": "mcu", "type": "hosyond-es3c35p"}], []), enclosure=case, enclosure_preview=True)
+        drawn, about = base64.b64decode(picture["data"]), answer["enclosure"]
+        self.assertEqual((picture["mimeType"], drawn[:8], struct.unpack(">2I", drawn[16:24])), ("image/png", b"\x89PNG\r\n\x1a\n", (1920, 1404)))      # ten views of each half
+        self.assertEqual([(p["check"], p["field"], p["level"], p.get("accepted")) for p in about["issues"]],
+                         [("interference", "enclosure.bays.0", "error", None), ("screws", "enclosure.screw_length", "error", [16, 18, 20])], about)        # in 22.2 mm of hole
+        self.assertEqual(about["checks"], {"interference": "error", "height": "ok", "plugs": "ok", "screws": "error", "bed": "ok", "closed": "ok", "overhang": "ok"})
+        self.assertFalse(file.parent.exists())
+
+        pictures, answer = ask(enclosure={"screw_length": 18, "bays": [battery, speaker]}, enclosure_export="prints/remote.3mf")
+        about = answer["enclosure"]
+        self.assertEqual((pictures, about["file"], about["issues"], set(about["checks"].values()), about["filament"], about["screws"]["length"]), ([], str(file), [], {"ok"}, "PETG", 18))
+        said = subprocess.run([sys.executable, "-B", tools / "stl.py", file, "--strict", "--bed=256x256x256"], capture_output=True, text=True)
+        self.assertEqual((said.returncode, said.stdout.count("\nClosed. ")), (0, 2), said)
+        base = dict(stl.parts(file))["base"]
+        (x, y, _), (w, d, _) = stl.box(base)
+        where = {id: (x + w / 2 + right, y + d / 2 - near, up) for id, (right, near, up) in about["places"].items()}        # in the file y points away from you
+        self.assertEqual({id: crossings(base, 2, *where[id][:2]) for id in ("battery", "magnet", "glow", "speaker")}, {"battery": [0, 2], "magnet": [0, 0.8], "glow": [0, 0.4], "speaker": []})       # plastic from there to there
+        self.assertEqual(about["size"], [75.3, 109.8, 23])                                           # as wide and long as without them, and the battery isn't below the USB socket, so it is no thicker than it has to be
+        self.assertEqual([len(crossings(base, 0, where["boot"][1] + by, where["boot"][2] + 0.5)) for by in (0, 6)], [2, 4])     # both sides of the left wall, and of the right one only beside the key
+
+        before = file.read_bytes()
+        ask(enclosure_export="prints/remote.3mf")                                                    # it replaces what was saved from here
+        self.assertEqual(file.read_bytes(), before)
+        outside = self.folder.parent / "outside"
+        outside.mkdir()
+        (self.folder / "mine.stl").write_bytes(BINARY)
+        with contextlib.suppress(OSError):                  # Windows may not allow it
+            (self.folder / "link").symlink_to(outside, target_is_directory=True)
+        for name in ("mine.stl", "../case.3mf", "prints/../../case.3mf", str(outside / "case.3mf"), "C:case.3mf", "case.gcode", *(["link/case.3mf"] if (self.folder / "link").is_symlink() else [])):
+            with self.subTest(name), self.assertRaises(Refused):
+                ask(enclosure_export=name)
+        self.assertEqual(((self.folder / "mine.stl").read_bytes(), [*outside.iterdir()], [p.name for p in self.folder.parent.glob("*.3mf")]), (BINARY, [], []))
 
     def test_serves_models_from_the_project_folder_only(self):
         (self.folder / "case.glb").write_bytes(b"glTF")

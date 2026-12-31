@@ -24,10 +24,16 @@ const SCREWS = { M3: [3.6, 6.4, 2.6, 4.2, 6], 'M2.5': [3, 5.4, 2.2, 4.2, 5], M2:
 const LENGTHS = [6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 30, 35, 40, 45, 50, 55, 60];
 const POCKET = 2.4; // how much further in the wall reaches at a USB socket. It holds the sleeve of the plug, so the cable doesn't pull at the solder
 const WEB = 1; // what stays of it around the socket itself
+const REACH = 12; // how far behind the wall a socket can be, or a button. Beyond that nothing gets there
+const GIVE = 0.9; // of what is around a plug: few are as wide as the standard allows, and the opening for one also goes through a post, up to 0.8 mm from the screw
+const SKIN = 0.8; // what stays between a pocket and the outside
+const SLOT = 1.7; // width of the slots for sound and air, and of what stays between them
+const DENSITY = { PLA: 1.24, PETG: 1.27, ABS: 1.04, ASA: 1.07, TPU: 1.21 }; // grams in a cubic cm
 
 // The sleeve of a plug: the widest and highest that the standard allows, with some air, and the radius of its corners
 const SLEEVES = { c: [12.9, 7.2, 2.6], micro: [11.4, 9, 2.4], mini: [12.2, 9.6, 2.4], a: [16.8, 8.8, 1.6], 'a-up': [8.8, 16.8, 1.6], b: [13.2, 12.2, 1.2], jack: [11.4, 11.4, 5.7], audio: [10.4, 10.4, 5.2] };
 const isUsb = ({ kind }) => ['c', 'micro', 'mini', 'a', 'a-up', 'b'].includes(kind);
+const NAMES = { c: 'USB-C', micro: 'Micro-USB', mini: 'Mini-USB', a: 'USB-A', 'a-up': 'USB-A', b: 'USB-B', jack: 'power', audio: 'audio', net: 'network' };
 
 const SIDES = { far: [0, -1], near: [0, 1], left: [-1, 0], right: [1, 0] };
 const TO_NEAR = { near: 0, right: 90, far: 180, left: 270 }; // degrees clockwise that bring a side to the near wall
@@ -65,6 +71,43 @@ const hull = (areas) => [0, 1, 2, 3].map((k) => Math[k < 2 ? 'min' : 'max'](...a
 const grown = ([x0, y0, x1, y1], by) => [x0 - by, y0 - by, x1 + by, y1 + by];
 const meets = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 const between = (low, high) => (n) => Math.max(low, Math.min(high, n));
+
+// How far apart two things are, seen from above. Below 0 they meet. round: the radius of one that is a circle in its box
+const distance = (a, b) => {
+  const [p, q] = [a, b].map(({ box, round = 0 }) => grown(box, -round));
+  return Math.hypot(...[0, 1].map((k) => Math.max(0, p[k] - q[k + 2], q[k] - p[k + 2]))) - (a.round ?? 0) - (b.round ?? 0);
+};
+
+// Does a surface go through a box? Each of its triangles is cut off at the six sides, and then something is left of one
+function pierced(mesh, [x0, y0, x1, y1, z0, z1]) {
+  const sides = [[0, 1, x0], [0, -1, x1], [1, 1, y0], [1, -1, y1], [2, 1, z0], [2, -1, z1]];
+  for (let i = 0; i < mesh.length; i += 9) {
+    if (sides.some(([k, way, at]) => way * (mesh[i + k] - at) <= 0 && way * (mesh[i + k + 3] - at) <= 0 && way * (mesh[i + k + 6] - at) <= 0)) continue; // all of it is beside the box
+    let points = [0, 3, 6].map((k) => mesh.slice(i + k, i + k + 3));
+    for (const [k, way, at] of sides) {
+      points = points.flatMap((p, j) => {
+        const q = points[(j + 1) % points.length];
+        const [a, b] = [way * (p[k] - at), way * (q[k] - at)]; // above 0 is inside
+        return [...(a > 0 ? [p] : []), ...(a > 0 !== b > 0 ? [p.map((n, axis) => n + (a / (a - b)) * (q[axis] - n))] : [])];
+      });
+    }
+    if (points.length) return true;
+  }
+  return false;
+}
+
+// Slots across something w wide and d deep, as long as a round shape in it is wide there: [[how far from the middle, half the length], ...]
+function slots(w, d) {
+  const [n, r] = [Math.floor((w / 2 - SLOT / 2) / (2 * SLOT)), Math.min(w, d) / 2];
+  return Array.from({ length: 2 * n + 1 }, (_, i) => {
+    const off = (i - n) * 2 * SLOT;
+    const s = Math.max(0, Math.abs(off) + SLOT / 2 - (w / 2 - r));
+    return [off, d / 2 - r + Math.sqrt(Math.max(0, r * r - s * s))];
+  }).filter(([, half]) => half > SLOT);
+}
+
+// The same as closed lines, with their middle at (x, y)
+const grille = (x, y, w, d) => slots(w, d).map(([off, half]) => rect(x + off - SLOT / 2, y - half, x + off + SLOT / 2, y + half, SLOT / 2));
 
 // Every order of n things. If there are too many, the given one and those where a single thing is moved.
 function orders(n) {
@@ -141,10 +184,19 @@ export function wishes(plan) {
 
 // parts: the shape of each, from Model in parts3d.js. bench: the user's printer, see bench.js. The rest is what wishes() found. lane: mm to keep free along the far wall, because no wall had room for the cables
 export function fit(parts, wants = {}) {
-  const { bench, screws: thread = 'M3', inserts = true, space, ring = false, cables = [], lane = 0 } = wants;
+  const { bench, screws: thread = 'M3', screw_length: wished, inserts = true, space, ring = false, cables = [], lane = 0 } = wants;
   const { lid: loose, room: usual, thin } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
-  const apart = Math.max(APART, 2 * usual + fence);
+  const lost = []; // what the plan wants and doesn't get: [{ field, message, level }, ...]
+  const [bays, pockets, cutouts] = ['bays', 'pockets', 'cutouts'].map((kind) =>
+    (wants[kind] ?? []).map((it, i) => ({ ...it, field: `enclosure.${kind}.${i}` })).filter(({ id, field, part }) => {
+      const known = !part || [...parts, ...(kind === 'bays' ? [] : (wants.bays ?? []))].some((other) => other.id === part);
+      if (!known) lost.push({ field, message: `${part} isn\u2019t in this case, so ${id} has no place to count from` });
+      return known;
+    }),
+  );
+  const stout = Math.max(fence, ...bays.map((bay) => bay.wall ?? 0)); // the thickest fence
+  const apart = Math.max(APART, 2 * usual + stout);
   const [shaft, head, tapped, melted] = SCREWS[thread].map((wide) => wide / 2);
   const [grip, need] = [inserts ? melted : tapped, SCREWS[thread][4]];
   const post = Math.max(2 * grip + 3.4, 2 * head + 1.2); // the side of what a screw goes into
@@ -153,10 +205,8 @@ export function fit(parts, wants = {}) {
   const board = all.find(({ part }) => part.kind === 'board');
   const shown = all.filter((p) => p !== board && p.part.front.length);
   const hidden = all.filter((p) => p !== board && !p.part.front.length);
-  if (space) {
-    const [w, d, h] = space;
-    hidden.push(new Place({ kind: 'space', w, d, thick: Math.min(3, h), low: 0, round: 0, boxes: [[0, 0, 0, w, d, h]], holes: [], edge: [], front: [], spots: [] }));
-  }
+  const hollow = ({ id, w, d, h, wall = 0 }, turn = 0) => new Place({ id, kind: 'space', w, d, thick: Math.min(3, h), low: 0, round: 0, boxes: [[0, 0, 0, w, d, h]], holes: [], edge: [], front: [], spots: [], fence: Math.max(fence, wall) }, turn);
+  if (space) hidden.push(hollow({ w: space[0], d: space[1], h: space[2] }));
 
   // The board: its first socket goes to the near wall. How far its edge stays away from there: `gap`
   let [deep, gap, sockets, pocket] = [0, 0, [], 0];
@@ -172,18 +222,50 @@ export function fit(parts, wants = {}) {
     gap = Math.max(pocket + 0.4, ...(pocket ? [] : mouths.map((m) => m - wall + 0.2)), board.room()[3] - pcb[3] + 0.4);
     deep = pcb[3] - board.room()[1] + gap;
   }
+  const above = board?.part.front.length ? apart + deep : 0; // a board with a screen of its own needs room in the lid, too
+  const turn = above ? (360 - board.turn) % 360 : 0; // how the finished case lies in front of you, so that a screen of the board is upright
+  const seen = (360 - turn) % 360; // turns what you see into what is here
 
-  // The room inside: the size that takes the least plastic
-  const widths = [...shown, ...hidden].map((p) => p.room()[2] - p.room()[0] + 2 * air);
+  // Bays. One that has a place in the plan keeps it, and the others lie in rows with the rest of the base. But nobody sees what is under a board with a screen of its own. As many as have room there go
+  // there, and the board lies higher, so the case gets thicker instead of longer.
+  const cells = bays.map((bay) => Object.assign(hollow(bay, all.find(({ part }) => part.id === bay.part)?.turn ?? seen), { bay })); // it turns with the part that it counts from
+  const fixed = cells.filter(({ bay }) => bay.at || bay.part);
+  const rest = cells.filter((p) => !fixed.includes(p));
+  const under = [];
+  if (above) {
+    const { w, d, holes } = board.part;
+    const [x0, y0, x1, y1] = board.area([0, 0, w, d]);
+    const foot = Math.max(3, ...holes.map(([x, y, r]) => Math.max(Math.min(x, w - x), Math.min(y, d - y)) + r + 0.9)) + air + stout; // what carries the board at its corners
+    const hangs = board.boxes().map(([a, b, c, e, low]) => [a - x0, b - y0, c - x0, e - y0, low]); // how low each piece of it reaches
+    for (let n = rest.length; n && !under.length; n--) {
+      const some = rest.slice(0, n);
+      if (some.some((p) => p.room()[2] - p.room()[0] > x1 - x0 - 2 * air)) continue;
+      const row = inRows(some, x1 - x0, air, apart, foot, air, air);
+      const spare = y1 - y0 - row.end;
+      if (spare < 0) continue;
+      // They share the room that is left over, but only as far as the board doesn't have to lie higher for it, such as where a socket hangs below it
+      const lift = (slack) => {
+        row.place(slack);
+        return Math.max(...some.flatMap((p) => hangs.filter((b) => meets(b, p.room())).map((b) => p.part.boxes[0][5] - b[4])));
+      };
+      const [[, slack]] = [1, 0.8, 0.6, 0.4, 0.2, 0].map((share) => [lift(share * spare), share * spare]).sort((a, b) => a[0] - b[0]);
+      row.place(slack);
+      under.push(...rest.splice(0, n));
+    }
+  }
+  hidden.push(...rest);
+
+  // The room inside: the size that takes the least plastic. A bay that counts from the middle of it can need more
+  const off = ({ bay }, k) => (bay?.at && !bay.part ? Math.abs(turned(bay.at, seen)[k]) : 0);
+  const [widths, depths] = [[...shown, ...hidden, ...fixed], fixed].map((some, k) => some.map((p) => p.room()[k + 2] - p.room()[k] + 2 * (air + off(p, k))));
   const cable = Math.max(2.1, ...cables.map(({ wires }) => 0.75 * (0.3 + Math.sqrt(wires / 0.75)) + 0.2)); // radius of the opening for one
   const reach = cables.length * (cable + 1.8); // half of the wall that all of them take
   const far = Math.max(air, lane);
   const least = Math.ceil(2 * Math.max(...widths, 2 * post + 6, lane && 2 * (post + reach) + 1, board ? board.room()[2] - board.room()[0] + 2 * corner : 0)) / 2;
-  const above = board?.part.front.length ? apart + deep : 0; // a board with a screen of its own needs room in the lid, too
   let best = null;
   for (let wide = least; wide <= least + 40; wide += 2) {
     const rows = [inRows(shown, wide, air, apart, corner, far, above ? null : pocket + air), inRows(hidden, wide, air, apart, corner, far, board ? null : air)];
-    const long = Math.ceil(2 * Math.max(shown.length ? rows[0].end + above : 0, hidden.length ? rows[1].end + (board ? apart + deep : 0) : 0, board ? deep + far : 0, 2 * post + 6)) / 2;
+    const long = Math.ceil(2 * Math.max(shown.length ? rows[0].end + above : 0, hidden.length ? rows[1].end + (board ? apart + deep : 0) : 0, board ? deep + far : 0, 2 * post + 6, ...depths)) / 2;
     const cost = (wide + 2 * wall) * (long + 2 * wall) * (1 + 0.12 * Math.max(0, long / wide - 2.2)) + (rows[0].loss + rows[1].loss) * wide;
     if (!best || cost < best.cost) best = { cost, wide, long, rows };
   }
@@ -195,11 +277,25 @@ export function fit(parts, wants = {}) {
     board.x = (W - x0 - x1) / 2;
     board.y = L - gap - board.area([0, 0, board.part.w, board.part.d])[3];
     for (const s of sockets) s.at = board.at(s.x, s.y);
+    const [x, y] = board.area([0, 0, board.part.w, board.part.d]);
+    for (const p of under) [p.x, p.y] = [p.x + x, p.y + y];
   }
+  // Where the plan puts something. at: from the middle of the case as you see it or, with part, from the far left corner of that part. Without at it is the middle of that part.
+  const anchor = (id) => [...all, ...cells].find((p) => p.part.id === id);
+  const spot = ({ part, at }) => {
+    if (part) return anchor(part).at(...(at ?? [anchor(part).part.w / 2, anchor(part).part.d / 2]));
+    const [dx, dy] = turned(at ?? [0, 0], seen);
+    return [W / 2 + dx, L / 2 + dy];
+  };
+  for (const p of fixed) [p.x, p.y] = spot(p.bay);
 
   // Heights. What is in the base stands clear of the floor, and a wire still fits between it and what hangs above it.
-  const inBase = board ? [board, ...hidden] : hidden;
+  const inBase = [...(board ? [board] : []), ...hidden, ...under, ...fixed];
   for (const p of inBase) p.z = FLOOR + (p.part.kind === 'space' ? 0 : Math.max(2.5, 0.6 - p.part.low));
+  for (const p of inBase.filter(({ part }) => part.kind !== 'space')) {
+    p.over = cells.find((q) => p.boxes().some((b) => meets(b, q.room()))); // a bay that it lies above
+    p.z += Math.max(0, ...p.boxes().flatMap((b) => cells.filter((q) => meets(b, q.room())).map((q) => q.boxes()[0][5] + WIRES - b[4])));
+  }
   const main = sockets.find((s) => s.out[1] === 1);
   const clear = (s) => Math.max(s.h + 0.7, SLEEVES[s.kind]?.[1] ?? 0) / 2; // of the opening for a socket
   if (board) board.z = Math.max(board.z, ...sockets.map((s) => FLOOR + 0.3 + clear(s) - s.z));
@@ -216,10 +312,9 @@ export function fit(parts, wants = {}) {
   const joined = inside + 0.5; // what hangs from the lid reaches that far into it, and stays below its bevel
   const seam = main ? board.z + main.z : inside - 5; // through the middle of the socket: then neither half of its hole has a roof to print
   for (const p of shown) p.z = inside - face(p) - 0.1;
-  const turn = above ? (360 - board.turn) % 360 : 0; // how the finished case lies in front of you, so that a screen of the board is upright
 
   // Is nothing of a part in the way here?
-  const taken = [...inBase, ...shown].flatMap((p) => p.boxes());
+  const taken = [...inBase, ...shown].filter(({ part }) => part.kind !== 'space').flatMap((p) => p.boxes());
   const free = (where, from, to) => !taken.some((b) => b[4] < to && b[5] > from && meets(where, b));
   // A piece of a wall, or of the room behind it: [x0, y0, x1, y1]. out: which way the wall looks. mid, half: its middle along the wall, and half its length. from, to: from
   // the inside of the wall, outwards
@@ -229,6 +324,73 @@ export function fit(parts, wants = {}) {
     return dx ? [a, mid - half, b, mid + half] : [mid - half, a, mid + half, b];
   };
 
+  // Everything that needs a place of its own, for checked(): { of, own, id, name, field, box: as from boxes(), round, within: a box that it has to stay in, open, shell }. own: the part that it
+  // belongs to. open: it is only a hole. shell: it is made for the parts, so it matters only to what the plan wants besides them
+  const rooms = [...inBase, ...shown].flatMap((p) => {
+    const [id, within] = [p.part.id, [0, 0, W, L, FLOOR, shown.includes(p) ? Infinity : inside]]; // caps and knobs stick out of the lid
+    return p.boxes().map((box) => ({ of: p, id, name: id ?? 'the space', field: p.bay?.field, box, within }));
+  });
+  const corners = [[0, 0, 2], [W, 0, 3], [W, L, 0], [0, L, 1]]; // and which corner of a post there is round
+  const screws = corners.map(([x, y]) => [x ? x - post / 2 : post / 2, y ? y - post / 2 : post / 2]);
+  // The openings in the lid for what has to be seen, heard or pressed. One for a picture gets wider towards the outside, at 45 degrees, so that it can be seen from the side. That begins at the glass, even
+  // if it lies deeper: then the lid has a frame there, which leans outwards from 1.2 mm beside the picture on. beside: how far a place is from the picture
+  const views = (above ? [board, ...shown] : shown).flatMap((p) =>
+    p.part.front.map((f) => {
+      const [[x, y], [w, d]] = [p.at(f.x, f.y), p.turn % 180 ? [f.d, f.w] : [f.w, f.d]];
+      const [across, down] = f.r ? [f.r, f.r] : [w / 2, d / 2];
+      const view = { p, f, x, y, w, d, wider: 0, round: f.r ?? 0, box: [x - across, y - down, x + across, y + down] };
+      if (f.kind !== 'window') return view;
+      const glass = p.z + Math.max(f.z, p.part.modelHeight ?? 0) + 0.1;
+      const beside = f.r ? (u, v) => Math.hypot(u - x, v - y) - f.r - 0.2 : (u, v) => Math.hypot(Math.max(0, Math.abs(u - x) - w / 2 + 0.2), Math.max(0, Math.abs(v - y) - d / 2 + 0.2)) - 0.4;
+      const edge = Math.min(x - across, W - x - across, y - down, L - y - down) - 0.2 + wall - BEVEL - 0.8;
+      const framed = glass < inside - 0.2;
+      const tall = rooms.filter(({ of }) => framed && of !== p).map((it) => [distance(view, it), it.box[5]]).filter(([off, high]) => high + air > glass + off - 1.4); // what the frame would touch
+      // it stays away from the outer edge, the screws and what stands beside the frame
+      const wider = Math.max(0.4, Math.min(top - glass - 0.8, edge, ...screws.map(([u, v]) => beside(u, v) - grip - 0.8), ...tall.map(([off]) => off - 1.4 - air)));
+      return { ...view, glass, beside, framed, wider };
+    }),
+  );
+  for (const corner of corners) {
+    const [x, y] = corner;
+    const [dx, dy] = turned([x - W / 2, y - L / 2], turn);
+    const name = `the screw at the ${dy < 0 ? 'far' : 'near'} ${dx < 0 ? 'left' : 'right'}`;
+    rooms.push({ of: corner, name, box: [x ? W - post : -wall, y ? L - post : -wall, x ? W + wall : post, y ? L + wall : post, 0, top] });
+  }
+  for (const { p, box, round, wider } of views) rooms.push({ of: p, name: `the opening for ${p.part.id}`, open: true, shell: true, round: round && round + wider, box: [...grown(box, wider), inside, top] });
+  for (const p of [...inBase, ...shown]) {
+    for (const [x, y, r] of p.part.holes.filter(([, , r]) => r > 0.9)) {
+      const [[u, v], by, [from, to]] = [p.at(x, y), r + 0.35, shown.includes(p) ? [p.z + p.part.thick, top] : [0, p.z]];
+      const area = [u - by, v - by, u + by, v + by];
+      if (free(area, from + 0.1, to - 0.1)) rooms.push({ of: p, name: `the peg for ${p.part.id}`, shell: true, round: by, box: [...area, from, to] });
+    }
+  }
+  taken.push(...[...hidden, ...under, ...fixed].filter(({ part }) => part.kind === 'space').flatMap((p) => p.boxes()));
+
+  // Openings that the plan wants. Those in a wall are made like the ones for sockets
+  const [holes, doors] = [[], []];
+  const vents = bays.filter(({ vent }) => vent).map(({ id, field, w, d }) => ({ name: `the slots below ${id}`, field, face: 'base', part: id, w: w - 3, h: d - 3, vent: true }));
+  for (const cutout of [...cutouts, ...vents]) {
+    const { id, name = id, field, face, part, diameter, w = diameter, h = diameter, vent, floor = 0, z } = cutout;
+    const [[x, y], own] = [spot(cutout), part && anchor(part)];
+    const [flat, way] = [face === 'base' || face === 'lid', own ? own.turn : seen];
+    const [a, b] = flat && way % 180 ? [h, w] : [w, h];
+    if (vent && !slots(a, b).length) lost.push({ field, message: `${id ?? part} is too small for slots` });
+    else if (flat) {
+      const [area, from, to] = [[x - a / 2, y - b / 2, x + a / 2, y + b / 2], ...(face === 'base' ? [0, FLOOR] : [inside, top])];
+      holes.push({ face, floor, lines: vent ? grille(x, y, a, b) : [diameter ? circle(x, y, diameter / 2) : rect(...area, Math.min(0.5, a / 3, b / 3))] });
+      rooms.push({ of: cutout, own, id, name, field, open: true, round: vent || !diameter ? 0 : diameter / 2, box: [...area, from, to], within: [0, 0, W, L, 0, top] });
+      taken.push([...area, from - 1, to + 1]); // so that no post stands on it
+    } else {
+      const out = turned(SIDES[face], way);
+      const [u, v] = own ? [x, y] : piece(out, out[0] ? y : x, 0, 0, 0);
+      const height = z === undefined ? seam : z + (own?.z ?? 0);
+      for (const [off, half] of vent ? slots(w, h) : [[0, h / 2]]) {
+        const size = vent ? [SLOT, 2 * half, SLOT / 2] : [w, h, diameter ? w / 2 : Math.min(0.5, w / 3, h / 3)];
+        doors.push({ part: own, id, name, field, out, at: out[0] ? [u, v + off] : [u + off, v], w: size[0], own: size, height, floor });
+      }
+    }
+  }
+
   // Openings for cables, all in one wall, as near to its middle as they can be without a part or a socket behind them. They lie at the seam, so that a cable with a plug on it
   // can be laid in before the lid goes on.
   const exits = [];
@@ -236,7 +398,7 @@ export function fit(parts, wants = {}) {
     const found = ['left', 'far', 'right', 'near'].flatMap((side) => {
       const out = turned(SIDES[side], 360 - turn); // as you see it
       const [long, k] = out[0] ? [L, 1] : [W, 0];
-      const busy = sockets.filter((s) => s.out[k ^ 1] === out[k ^ 1]).map((s) => [s.at[k], Math.max(s.w, SLEEVES[s.kind]?.[0] ?? 0) / 2 + 2 + reach]);
+      const busy = [...sockets, ...doors].filter((s) => s.out[k ^ 1] === out[k ^ 1]).map((s) => [s.at[k], Math.max(s.w, SLEEVES[s.kind]?.[0] ?? 0) / 2 + 2 + reach]);
       const clear = (mid) => free(piece(out, mid, reach, -7, 0), 0, seam + cable + 0.6) && !busy.some(([at, by]) => Math.abs(at - mid) < by);
       for (let off = 0; off <= long / 2 - post - reach; off += 0.5) for (const mid of [long / 2 - off, long / 2 + off]) if (clear(mid)) return [{ out, mid }];
       return [];
@@ -244,6 +406,60 @@ export function fit(parts, wants = {}) {
     if (!found && lane) throw new Error('There is no wall with room for the cables.');
     if (!found) return fit(parts, { ...wants, lane: 8 });
     cables.forEach(({ id }, i) => exits.push({ id, out: found.out, at: piece(found.out, found.mid + (2 * i + 1) * (cable + 1.8) - reach, 0, 0, 0).slice(0, 2) }));
+  }
+
+  // All that goes through a wall. height: of its middle, own: width, height and the radius of its corners, mid: its middle along the wall, away: from it to the wall
+  const gates = [
+    ...sockets.map((s) => ({ ...s, part: board, name: `the ${NAMES[s.kind]} socket of ${board.part.id}`, height: board.z + s.z, own: [s.w + 0.7, s.h + 0.7, Math.min(s.r + 0.35, (s.h + 0.7) / 2)], sleeve: SLEEVES[s.kind], deep: !!pocket && s.out[1] === 1 && isUsb(s) })),
+    ...exits.map((e) => ({ ...e, name: `the cable of ${e.id}`, height: seam, own: [2 * cable, 2 * cable, cable] })),
+    ...doors,
+  ].map((gate) => {
+    const { at: [x, y], out } = gate;
+    const [mid, away] = out[0] ? [y, out[0] > 0 ? W - x : x] : [x, out[1] > 0 ? L - y : y];
+    return { ...gate, mid, away };
+  });
+  const reached = gates.filter(({ away }) => away <= REACH);
+  for (const gate of reached) {
+    const { part, id, name, field, out, mid, away, height, own: [w, h], sleeve, deep } = gate;
+    if (deep) rooms.push({ of: gate, own: part, name: `the wall around ${name}`, shell: true, box: [...piece(out, mid, sleeve[0] / 2 + 1.6, -POCKET, wall), 0, inside] });
+    if (sleeve) {
+      const [a, b] = sleeve.map((n) => n / 2 - 0.25); // without the air
+      rooms.push({ of: gate, own: part, name: `the plug in ${name}`, open: true, plug: true, box: [...piece(out, mid, a, -away, wall + 20), height - b, height + b] });
+    } else {
+      const box = [...piece(out, mid, w / 2, 0, wall), Math.min(seam, height - h / 2), Math.max(seam, height + h / 2)];
+      const within = out[0] ? [-Infinity, 0, Infinity, L, FLOOR, inside] : [0, -Infinity, W, Infinity, FLOOR, inside];
+      rooms.push({ of: gate, own: part, id: field && id, name, field, open: true, shell: !field, box, within: field && within });
+    }
+  }
+
+  // Pockets. One without a place in the plan gets the free one that is nearest to the middle of the case
+  const nook = (r, from, to) => {
+    const [across, along] = [W, L].map((long) => Math.floor(long / 2 - r));
+    let best = null;
+    for (let i = -across; i <= across; i++) {
+      for (let j = -along; j <= along; j++) {
+        const [x, y, far] = [W / 2 + i, L / 2 + j, Math.hypot(i, j)];
+        if (best && far >= best.far) continue;
+        const area = grown([x, y, x, y], r);
+        if (!rooms.some(({ box }) => box[4] < to + 0.2 && box[5] > from - 0.2 && meets(area, box))) best = { far, at: [x, y] };
+      }
+    }
+    return best?.at;
+  };
+  const wells = [];
+  for (const it of pockets) {
+    const { id, field, diameter, depth, floor = SKIN, face = 'base' } = it;
+    const [r, high] = [diameter / 2 + 0.1, Math.max(face === 'base' ? FLOOR : LID, floor + depth)]; // a printer makes a hole smaller
+    const [from, to] = face === 'base' ? [0, high] : [top - high, top];
+    const at = it.at || it.part ? spot(it) : nook(r + fence, from, to);
+    if (!at) {
+      lost.push({ field, message: `There is no free place in the ${face} for ${id}, ${diameter} mm wide and ${depth} mm deep` });
+      continue;
+    }
+    const area = grown([...at, ...at], r + fence);
+    rooms.push({ of: it, id, name: id, field, round: r + fence, box: [...area, from, to], within: [-fence, -fence, W + fence, L + fence, 0, top] });
+    taken.push([...area, from - 1, to + 1]);
+    wells.push({ at, r, face, floor, high });
   }
 
   // ---- Shapes
@@ -259,12 +475,10 @@ export function fit(parts, wants = {}) {
   const base = new Body().add([outline(0)], slope, seam, [closed(outline(BEVEL))]).cut([inner(0)], FLOOR, top).add([outline(half), inner(0)], seam - 1, seam + RIM);
   const lid = new Body().add([outline(0)], seam, (x, y) => top - slope(x, y), [closed(outline(BEVEL))]).cut([inner(0)], 0, inside);
 
-  const corners = [[0, 0, 2], [W, 0, 3], [W, L, 0], [0, L, 1]]; // and which corner of a post there is round
   const posts = corners.map(([x, y, k]) => {
     const [a, b] = [x ? x - post : 0, y ? y - post : 0];
     return rect(a, b, a + post, b + post, [0, 1, 2, 3].map((i) => (i === k ? post / 2 : 0)));
   });
-  const screws = corners.map(([x, y]) => [x ? x - post / 2 : post / 2, y ? y - post / 2 : post / 2]);
   for (const area of posts) {
     base.add([area], FLOOR - 1, seam);
     lid.add([area], seam, joined);
@@ -274,11 +488,11 @@ export function fit(parts, wants = {}) {
   // What holds a part: posts below it, or pegs through its own holes, and fences around its corners
   const fences = (body, p, from, to) => {
     const [x0, y0, x1, y1] = grown(p.part.modelHeight ? p.room() : p.area([0, 0, p.part.w, p.part.d]), air);
-    const [a, b] = [Math.min(5, (x1 - x0) / 3), Math.min(5, (y1 - y0) / 3)];
+    const [a, b, by] = [Math.min(5, (x1 - x0) / 3), Math.min(5, (y1 - y0) / 3), p.part.fence ?? fence];
     for (const [x, sx] of [[x0, 1], [x1, -1]]) {
       for (const [y, sy] of [[y0, 1], [y1, -1]]) {
-        for (const [dx, dy] of [[a, -fence], [-fence, b]]) {
-          const ends = [[x - (dx > 0 ? sx * fence : 0), x + sx * dx], [y - (dy > 0 ? sy * fence : 0), y + sy * dy]].map((e) => e.sort((m, n) => m - n));
+        for (const [dx, dy] of [[a, -by], [-by, b]]) {
+          const ends = [[x - (dx > 0 ? sx * by : 0), x + sx * dx], [y - (dy > 0 ? sy * by : 0), y + sy * dy]].map((e) => e.sort((m, n) => m - n));
           const [[u0, u1], [v0, v1]] = [ends[0].map(between(0, W)), ends[1].map(between(0, L))];
           if (u1 - u0 > 0.5 && v1 - v0 > 0.5 && free([u0, v0, u1, v1], from, to)) body.add([rect(u0, v0, u1, v1)], from, to);
         }
@@ -317,7 +531,9 @@ export function fit(parts, wants = {}) {
       continue;
     }
     const held = pegs(base, p, FLOOR - 1, p.z, FLOOR - 1, p.z + thick + 1.2);
-    for (const [x, y] of perches(p, 1.4, FLOOR, p.z - 0.05, held)) base.add([circle(x, y, 1.4)], FLOOR - 1, p.z);
+    const legs = perches(p, 1.4, FLOOR, p.z - 0.05, held);
+    for (const [x, y] of legs) base.add([circle(x, y, 1.4)], FLOOR - 1, p.z);
+    if (p.over && held.length + legs.length < 3) lost.push({ field: p.over.bay.field, message: `${p.part.id} lies above ${p.over.part.id}, and too few posts carry it there: ${held.length + legs.length}. Put foam between them, or give ${p.over.part.id} a place beside it with at`, level: 'warning' });
     if (held.length < 2) fences(base, p, FLOOR - 1, Math.min(p.z + thick + 1, seam));
     if (p === board && above) continue;
     // from above, posts of the lid keep it down
@@ -335,14 +551,10 @@ export function fit(parts, wants = {}) {
 
   // ---- Openings
 
-  // For the sockets of the board and for cables. from, to: distances from the inside of the wall, outwards. An opening is open up to the seam, and its round corners are only at
-  // the far side of it, so neither the base nor the lid has to be printed over nothing.
-  const plain = { w: 2 * cable - 0.7, h: 2 * cable - 0.7, r: cable, z: seam - (board?.z ?? 0) };
-  const openings = [...sockets, ...exits.map((e) => ({ ...e, ...plain }))].flatMap(({ at: [x, y], out, kind, z, w, h, r }) => {
+  // In the walls. from, to: distances from the inside of the wall, outwards. An opening is open up to the seam, and its round corners are only at the far side of it, so neither the base nor the lid has to
+  // be printed over nothing.
+  const openings = reached.map(({ out, mid, away, height, own, sleeve, deep, floor = 0 }) => {
     const upright = !!out[0]; // the wall goes from the far end to the near one
-    const [mid, away] = upright ? [y, out[0] > 0 ? W - x : x] : [x, out[1] > 0 ? L - y : y]; // away: from the socket to the wall
-    if (away > 12) return []; // no plug gets there
-    const [height, own, sleeve] = [(board?.z ?? 0) + z, [w + 0.7, h + 0.7, Math.min(r + 0.35, (h + 0.7) / 2)], SLEEVES[kind]];
     const strip = (from, to, half) => rect(...piece(out, mid, half, from, to));
     const cut = ([w, h, r], from, to) => {
       const [x0, y0, x1, y1] = piece(out, mid, 0, from, to);
@@ -351,7 +563,7 @@ export function fit(parts, wants = {}) {
       if (height - h / 2 < seam) base.cut([strip(from, to, w / 2)], (x, y) => Math.min(seam, height - h / 2 + round(x, y)), seam + RIM + 1, folds);
       if (height + h / 2 > seam) lid.cut([strip(from, to, w / 2)], 0, (x, y) => Math.max(seam, height + h / 2 - round(x, y)), folds);
     };
-    return [{ strip, cut, own, sleeve, away, deep: pocket && out[1] === 1 && isUsb({ kind }) }];
+    return { strip, cut, own, sleeve, away, deep, floor };
   });
   // The wall around them has no rim, and at a USB socket it is thicker
   for (const { strip, own, sleeve, deep } of openings) {
@@ -360,53 +572,51 @@ export function fit(parts, wants = {}) {
     base.cut([strip(from, wall, side + loose)], seam, seam + RIM + 1);
     lid.add([strip(from, wall, side)], seam, inside);
   }
-  for (const { cut, own, sleeve, away, deep } of openings) {
+  for (const { cut, own, sleeve, away, deep, floor } of openings) {
     if (deep) {
       cut(away > POCKET + 0.6 ? sleeve : own, -POCKET - 0.5, WEB - POCKET);
       cut(sleeve, WEB - POCKET, wall + 1);
-    } else cut(away > 0.6 && sleeve ? sleeve : own, -0.5, wall + 1);
+    } else cut(away > 0.6 && sleeve ? sleeve : own, -0.5, floor ? wall - floor : wall + 1);
   }
 
   // In the lid, for what is behind it
-  for (const p of above ? [board, ...shown] : shown) {
-    for (const f of p.part.front) {
-      const [x, y] = p.at(f.x, f.y);
-      const [w, d] = p.turn % 180 ? [f.d, f.w] : [f.w, f.d];
-      if (f.sink) lid.cut([rect(...grown(p.area(f.body), 0.25), 0.4)], seam, inside + f.sink);
-      if (f.kind === 'window') {
-        // A frame that gets wider towards the outside, at 45 degrees, so that the picture can be seen from the side. It begins at the glass, even if that lies deeper.
-        const glass = p.z + Math.max(f.z, p.part.modelHeight ?? 0) + 0.1;
-        const pane = (by) => (f.r ? circle(x, y, f.r + 0.2 + by, 96) : rect(x - w / 2 - 0.2 - by, y - d / 2 - 0.2 - by, x + w / 2 + 0.2 + by, y + d / 2 + 0.2 + by, 0.4 + by, 32));
-        const beside = f.r ? (u, v) => Math.hypot(u - x, v - y) - f.r - 0.2 : (u, v) => Math.hypot(Math.max(0, Math.abs(u - x) - w / 2 + 0.2), Math.max(0, Math.abs(v - y) - d / 2 + 0.2)) - 0.4;
-        const [across, down] = f.r ? [f.r, f.r] : [w / 2, d / 2];
-        const edge = Math.min(x - across, W - x - across, y - down, L - y - down) - 0.2 + wall - BEVEL - 0.8;
-        const wider = Math.max(0.4, Math.min(top - glass - 0.8, edge, ...screws.map(([u, v]) => beside(u, v) - grip - 0.8))); // it stays away from the outer edge and the screws
-        if (glass < inside - 0.2) lid.add([pane(wider + 1.2)], (u, v) => between(glass, inside)(glass + beside(u, v) - 1.2), joined, [closed(pane(1.2))]);
-        lid.cut([pane(0)], seam, top + 1).cut([pane(wider)], (u, v) => between(top - wider, top)(top - wider + beside(u, v)), top + 1, [closed(pane(0))]);
-      } else if (f.r) lid.cut([circle(x, y, f.r)], seam, top + 1);
-      else if (f.kind === 'mic') {
-        for (let i = 0; i < 7; i++) lid.cut([circle(x + (i && 2.3 * Math.cos((i * Math.PI) / 3)), y + (i && 2.3 * Math.sin((i * Math.PI) / 3)), 0.7, 20)], seam, top + 1);
-      } else {
-        // slots, as long as the round shape behind them is wide there
-        const [wide, step] = [1.7, 3.4];
-        const n = Math.floor((w / 2 - wide / 2) / step);
-        const r = Math.min(w, d) / 2;
-        for (let i = -n; i <= n; i++) {
-          const s = Math.max(0, Math.abs(i * step) + wide / 2 - (w / 2 - r));
-          const half = d / 2 - r + Math.sqrt(Math.max(0, r * r - s * s));
-          if (half > wide) lid.cut([rect(x + i * step - wide / 2, y - half, x + i * step + wide / 2, y + half, wide / 2)], seam, top + 1);
-        }
-      }
-    }
+  for (const { p, f, x, y, w, d, glass, beside, framed, wider } of views) {
+    if (f.sink) lid.cut([rect(...grown(p.area(f.body), 0.25), 0.4)], seam, inside + f.sink);
+    if (f.kind === 'window') {
+      const pane = (by) => (f.r ? circle(x, y, f.r + 0.2 + by, 96) : rect(x - w / 2 - 0.2 - by, y - d / 2 - 0.2 - by, x + w / 2 + 0.2 + by, y + d / 2 + 0.2 + by, 0.4 + by, 32));
+      if (framed) lid.add([pane(wider + 1.2)], (u, v) => between(glass, inside)(glass + beside(u, v) - 1.2), joined, [closed(pane(1.2))]);
+      lid.cut([pane(0)], seam, top + 1).cut([pane(wider)], (u, v) => between(top - wider, top)(top - wider + beside(u, v)), top + 1, [closed(pane(0))]);
+    } else if (f.r) lid.cut([circle(x, y, f.r)], seam, top + 1);
+    else if (f.kind === 'mic') {
+      for (let i = 0; i < 7; i++) lid.cut([circle(x + (i && 2.3 * Math.cos((i * Math.PI) / 3)), y + (i && 2.3 * Math.sin((i * Math.PI) / 3)), 0.7, 20)], seam, top + 1);
+    } else lid.cut(grille(x, y, w, d), seam, top + 1);
   }
 
-  // Screws come from below, so none of them can be seen from the front
+  // In floor and lid, for what the plan wants. A pocket that is deeper than they are thick has a wall of its own around it
+  for (const { at, r, face, floor, high } of wells) {
+    if (face === 'base') {
+      if (high > FLOOR) base.add([circle(...at, r + fence)], FLOOR - 1, high);
+      base.cut([circle(...at, r)], floor, high);
+    } else {
+      if (high > LID) lid.add([circle(...at, r + fence)], top - high, joined);
+      lid.cut([circle(...at, r)], top - high, top - floor);
+    }
+  }
+  for (const { face, floor, lines } of holes) {
+    if (face === 'base') base.cut(lines, floor || -1, FLOOR);
+    else lid.cut(lines, inside, floor ? top - floor : top + 1);
+  }
+
+  // Screws come from below, so none of them can be seen from the front. As much of the thread has to be in the lid as it is wide. For that a screw that is too short lies deeper in the base, as long as
+  // 2 mm of plastic stay above its head.
   const depth = Math.min(12, top - 0.8 - seam);
+  const [hold, deepest] = [seam + Number(thread.slice(1)), seam - head + shaft - 2]; // how far up it has to reach, and how deep its head can lie
   const lengths = LENGTHS.filter((l) => l <= seam + depth - 0.3);
-  const long = (inserts && lengths.find((l) => l >= seam + need - 2)) || lengths.at(-1); // in plain plastic a longer one holds better
+  const long = wished ?? ((inserts && lengths.find((l) => l >= seam + need - 2)) || lengths.at(-1)); // in plain plastic a longer one holds better
+  const sunk = between(0, deepest)(hold - long);
   for (const [x, y] of screws) {
     base.cut([circle(x, y, shaft, 40)], -1, seam + 1);
-    base.cut([circle(x, y, head, 40)], -1, (u, v) => between(0, head - shaft)(head - Math.hypot(u - x, v - y)), [closed(circle(x, y, shaft, 40))]);
+    base.cut([circle(x, y, head, 40)], -1, (u, v) => sunk + between(0, head - shaft)(head - Math.hypot(u - x, v - y)), [closed(circle(x, y, shaft, 40))]);
     lid.cut([circle(x, y, grip)], 0, seam + depth);
   }
   if (ring) {
@@ -417,8 +627,8 @@ export function fit(parts, wants = {}) {
   return {
     base: base.mesh(), lid: lid.mesh(), places: new Map(all.map((p) => [p.part.id, p])), seam, inside,
     size: [W + 2 * wall, L + 2 * wall, top], room: [W, L],
-    screws: { at: screws, thread, long, insert: inserts ? need - 1 : 0, shaft: shaft - 0.3, head: head - 0.2 },
-    exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn,
+    screws: { at: screws, thread, long, insert: inserts ? need - 1 : 0, shaft: shaft - 0.3, head: head - 0.2, sunk, hold, end: seam + depth, good: [0, deepest].map((by) => lengths.filter((l) => l + by >= hold)).find((some) => some.length) },
+    exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn, rooms, gates, lost,
   };
 }
 
@@ -444,7 +654,69 @@ export function given(shapes, { parts, high }, { base, lid }) {
     return [shape.id, Object.assign(new Place(shape, turn), { x: x - x0, y: -y - y0, z: z - z0 })];
   });
   const room = [x1 - x0, y1 - y0];
-  return { base: home(base), lid: home(lid), beside, places: new Map(places), seam: z1 - z0, inside: top - z0 - 1, size: [...room, top - z0], room, exits: new Map(), turn: 0 };
+  const rooms = places.flatMap(([name, of]) => of.boxes().map((box) => ({ of, name, field: `enclosure.parts.${name}`, box })));
+  return { base: home(base), lid: home(lid), beside, places: new Map(places), seam: z1 - z0, inside: top - z0 - 1, size: [...room, top - z0], room, exits: new Map(), turn: 0, rooms };
+}
+
+// Does everything in a case have a place, and can it be put together and printed? This only compares boxes and circles. A post for a screw counts from the floor to the lid, so what stays clear of it also
+// goes in from above. bed: as for onBed()
+// -> { checks: { name of a check: ok, warning, error or unknown }, issues: [{ check, field, message, level, accepted }, ...], errors first }
+export function checked(made, bed = null) {
+  const { rooms, lost = [], gates = [], screws, seam, size, turn, lid, beside } = made;
+  const issues = lost.map((it) => ({ check: 'interference', level: 'error', ...it }));
+  const wrong = (check, field, message, level = 'error', accepted = []) => issues.push({ check, field, message: message.replace(/^the /, 'The '), level, ...(accepted.length ? { accepted } : {}) });
+  const mm = (n) => +n.toFixed(1);
+
+  const worst = new Map(); // what is wrong with what -> where it is worst
+  const note = (key, by, more) => by > (worst.get(key)?.by ?? 0) && worst.set(key, { by, ...more });
+  for (const [i, a] of rooms.entries()) {
+    for (let k = i + 1; k < rooms.length; k++) {
+      const b = rooms[k];
+      if (a.of === b.of || a.own === b.of || b.own === a.of || ((a.shell || b.shell) && !a.field && !b.field)) continue;
+      const share = [[0, 2], [1, 3], [4, 5]].map(([low, high]) => Math.min(a.box[high], b.box[high]) - Math.max(a.box[low], b.box[low]));
+      if (Math.min(...share) <= (a.plug || b.plug ? GIVE : 0.05) || ((a.round || b.round) && distance(a, b) > -0.05)) continue;
+      note(`${a.name}, ${b.name}`, share[0] * share[1] * share[2], { a, b, share });
+    }
+    if (!a.within) continue;
+    const [x0, y0, x1, y1, from, to] = a.box.map((n, k) => ([2, 3, 5].includes(k) ? n - a.within[k] : a.within[k] - n)); // how far it reaches beyond that
+    for (const [by, way] of [[x0, 'left'], [y0, 'far'], [x1, 'right'], [y1, 'near']]) {
+      const side = Object.keys(SIDES).find((one) => `${SIDES[one]}` === `${turned(SIDES[way], turn)}`); // as you see it
+      if (by > 0.05) note(`${a.name}, room`, by, { a, check: 'interference', message: `${a.name} reaches ${mm(by)} mm too far to the ${side} side` });
+    }
+    if (from > 0.05) note(`${a.name}, height`, from, { a, check: 'height', message: `${a.name} is ${mm(from)} mm too low. There is room from ${mm(a.within[4])} mm above the table on` });
+    if (to > 0.05) note(`${a.name}, height`, to, { a, check: 'height', message: `${a.name} is ${mm(to)} mm too high. There is room up to ${mm(a.within[5])} mm above the table` });
+  }
+  // Where the walls of a case are that an agent made, only its surface says
+  for (const half of screws ? [] : lid && !beside ? ['base', 'lid'] : ['base']) {
+    for (const a of rooms.filter(({ box }) => pierced(made[half], box.map((n, k) => n + ([0, 1, 4].includes(k) ? 0.1 : -0.1))))) {
+      note(`${a.name}, ${half}`, 1, { a, check: 'interference', message: `${half} goes through ${a.name}. That is right only for a peg in one of its holes`, level: 'warning' });
+    }
+  }
+  for (const { a, b, share, check, message, level } of worst.values()) {
+    if (message) wrong(check, a.field ?? 'parts', message, level);
+    else wrong(a.plug || b.plug ? 'plugs' : 'interference', a.field ?? b.field ?? 'parts', `${a.name} and ${b.name} are in each other\u2019s way: they share ${share.map(mm).join(' x ')} mm`, a.open && b.open ? 'warning' : 'error');
+  }
+
+  const plugged = gates.some((gate) => isUsb(gate) && gate.away <= REACH);
+  for (const gate of gates.filter(({ away }) => away > REACH)) {
+    const { name, field, away } = gate;
+    wrong('plugs', field ?? 'enclosure', `${name} is ${mm(away)} mm behind the wall, so it has no opening. Nothing gets further than ${REACH} mm`, field || (isUsb(gate) && !plugged) ? 'error' : 'warning');
+  }
+
+  if (screws) {
+    const { thread, long, sunk, hold, end, good } = screws;
+    if (long > end - 0.3) wrong('screws', 'enclosure.screw_length', `${thread} x ${long} is too long: its hole ends after ${mm(end)} mm, and the outside of the lid is at ${mm(size[2])} mm`, 'error', good);
+    if (long + sunk < hold - 0.01) wrong('screws', 'enclosure.screw_length', `${thread} x ${long} is too short: ${mm(Math.max(0, long + sunk - seam))} mm of it reach into the lid, and it needs ${mm(hold - seam)}`, 'error', good);
+  }
+
+  if (bed && !onBed(made, 'both', bed).fits) {
+    const alone = lid && ['base', 'lid'].every((which) => onBed(made, which, bed).fits);
+    wrong('bed', 'enclosure', `The printer has no room for ${alone ? 'base and lid together. Print one after the other' : 'this case'}: it prints up to ${bed.join(' x ')} mm`, alone ? 'warning' : 'error');
+  }
+
+  const state = (name) => ['error', 'warning'].find((level) => issues.some((it) => it.check === name && it.level === level)) ?? 'ok';
+  const names = ['interference', ...(screws ? ['height', 'plugs', 'screws'] : [])];
+  return { checks: { ...Object.fromEntries(names.map((name) => [name, state(name)])), bed: bed ? state('bed') : 'unknown' }, issues: issues.sort((a, b) => (a.level === 'warning') - (b.level === 'warning')) };
 }
 
 // The wires of the finished device: [[pin, pin], ...]. What a breadboard joined is soldered together, each net with as little wire as possible.
@@ -504,5 +776,5 @@ export function printFile(fit, title, which = 'both', format = 'stl', bed = null
   return stl(bodies, `Hardwire case, ${which === 'both' ? 'base and lid' : which}, in mm: ${title}`);
 }
 
-// Grams of PLA. Walls this thin are printed solid.
-export const gramsOf = ({ base, lid }) => ((volumeOf(base) + (lid ? volumeOf(lid) : 0)) * 1.24) / 1000;
+// Grams of plastic. Walls this thin are printed solid.
+export const gramsOf = ({ base, lid }, filament = 'PLA') => ((volumeOf(base) + (lid ? volumeOf(lid) : 0)) * DENSITY[filament]) / 1000;

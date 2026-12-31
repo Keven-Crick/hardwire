@@ -7,17 +7,20 @@ its own name. Circuit then looks at it as a circuit, and each rule below it find
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 from __future__ import annotations
 
+import base64
 import collections
 import json
 import math
 import pathlib
 import re
+import sys
+import tempfile
 import threading
 
-from . import stl_mesh
+from . import adapters, bench, probe, stl_mesh
 from .contract import File, Refused
 from .media import write_private
-from .schema import problems as misfits
+from .schema import follow, problems as misfits
 
 HERE = pathlib.Path(__file__).parent
 SCHEMA = json.loads((HERE / "contracts" / "wiring.schema.json").read_text(encoding="utf-8"))
@@ -39,6 +42,9 @@ MODELS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "mode
 LARGEST_MODEL = 50_000_000                          # bytes
 SIMS = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8"}
 LARGEST_SIM = 1_000_000                             # bytes
+CASE = HERE / "static" / "enclosure_cli.mjs"        # makes the printed case without a page
+PRINTING = HERE / "skills" / "print3d-enclosure"    # its scripts check it and draw it
+SIGNED = b"Hardwire case, "                         # how an .stl file of it begins, see printFile() in enclosure.js
 BATTERY_EFFICIENCY = 0.85
 BATTERY_NOTE = "Rough estimate only; real battery life depends on temperature, regulator quiescent draw, and battery discharge curve."
 
@@ -330,6 +336,18 @@ def complete(data, folder=None):
         found.append(problem("enclosure", "a case of your own needs base, its .stl file, and parts, which says where the board lies in it, such as {\"mcu\": [0, 0, 3.6]}"))
     found += [problem("enclosure." + key, "must be a file in the project folder") for key in ("base", "lid") if outside(case.get(key, ""))]
     found += [problem("enclosure.parts." + id, "there is no part called %s" % id, accepted=list(parts)) for id in case.get("parts", {}) if id not in parts and id not in broken]
+    names, bays = {id.lower() for id in (*parts, *broken)}, [row["id"] for row in case.get("bays", ())]
+    for kind, i, row in ((kind, i, row) for kind in ("bays", "pockets", "cutouts") for i, row in enumerate(case.get(kind, ()))):
+        field, known = "enclosure.%s.%d." % (kind, i), [*parts, *(bays if kind != "bays" else ())]
+        if row["id"].lower() in names:
+            found.append(problem(field + "id", "%s is the id of something else in this plan" % row["id"]))
+        names.add(row["id"].lower())
+        if "part" in row and row["part"] not in known and row["part"] not in broken:
+            found.append(problem(field + "part", "there is no part%s called %s" % (" or bay" * (kind != "bays"), row["part"]), accepted=known))
+        if kind == "cutouts" and row.keys() & {"w", "h", "diameter"} not in ({"w", "h"}, {"diameter"}):
+            found.append(problem(field + "w", "needs w and h, or only diameter"))
+        if "z" in row and row["face"] in ("base", "lid"):
+            found.append(problem(field + "z", "goes only with an opening in a side"))
 
     bat = data.get("battery")
     if bat is not None:
@@ -1035,8 +1053,14 @@ def explain(kinds):
     case = SCHEMA["properties"]["enclosure"]
     bat = SCHEMA["properties"]["battery"]
     return {"types": {kind: t["name"] for kind, t in TYPES.items()}, "part": fields(EVERY), "wire": "%s from and to: %s" % (defs["wire"]["description"], defs["end"]["description"]),
-            "enclosure": {"about": case["description"], **{k: v["description"] for k, v in case["properties"].items()}},
+            "enclosure": {"about": case["description"], **{k: meaning(v) for k, v in case["properties"].items()}},
             "battery": {"about": bat["description"], **{k: v["description"] for k, v in bat["properties"].items()}}}
+
+
+def meaning(rule):
+    """What a field of the case is for. For a list of things, that and what each of their fields is for"""
+    inside = follow(rule.get("items", {}), SCHEMA).get("properties")
+    return {"about": rule["description"], **{k: follow(v, SCHEMA)["description"] for k, v in inside.items()}} if inside else rule["description"]
 
 
 def fields(names):
@@ -1129,29 +1153,9 @@ def save(path, args):
     return plan
 
 
-def wiring(call):
-    """The verb"""
-    if "about" in call.args:
-        return explain(call.args["about"])
-    if not call.folder:
-        raise Refused("no_folder", "The wiring plan is a file in a project folder. Open a chat first.")
-    path = pathlib.Path(call.folder) / FILE
-    if not call.args.keys() & {"plan", "add", "remove", "title", "enclosure", "battery"}:
-        data, plan, found = look(path)
-        result = {"wiring": json.loads(text(plan)) if plan else data, "problems": found}
-    else:
-        with LOCK:
-            plan = save(path, call.args)
-        result = {"parts": parts(plan), "wires": len(plan["wires"]), "problems": check(plan)}
-    boxes = {p["id"]: p["model_mm"] for p in plan["parts"] if "model_mm" in p} if plan else {}
-    budget = power(plan) if plan else None
-    return {"path": str(path), **result, **({"model_mm": boxes} if boxes else {}), **({"power": budget} if budget else {})}
-
-
-def served(request, kinds, largest, what):
-    """A file that the plan of a chat names, or one that such a 3D model needs"""
-    wanted = request.query.get("path", "")
-    path = local_file(request.app.chat(request.query.get("session", "")).row["cwd"], wanted, kinds)
+def own_file(folder, wanted, kinds, largest, what):
+    """Where a file is that a plan names. It has to be in the project folder and not too large."""
+    path = local_file(folder, wanted, kinds)
     try:
         size = path.stat().st_size if path else None
     except OSError:
@@ -1160,6 +1164,91 @@ def served(request, kinds, largest, what):
         raise Refused("not_found", "There is no %s %s in the folder of this chat." % (what, wanted[:200]), 404)
     if size > largest:
         raise Refused("too_large", "%s is larger than %d MB." % (wanted, largest / 1e6), 413)
+    return path
+
+
+def case_file(folder, wanted):
+    """Where a case goes that an agent saves. It replaces one that was saved from here. Anything else stays, such as a model of the user, or a case with the settings of a slicer in it."""
+    path = local_file(folder, wanted)
+    if path is None:
+        raise Refused("invalid_arguments", "%s is outside the folder of this chat." % wanted, problems=[problem("enclosure_export", "must be a file in the project folder")])
+    try:
+        with path.open("rb") as file:
+            ours = file.read(len(SIGNED)) == SIGNED or bench.ours(path)
+    except FileNotFoundError:
+        ours = True
+    except OSError as e:                            # a folder of that name, or no right to read it
+        raise Refused("not_possible", "Can't replace %s: %s" % (path, e.strerror), 409)
+    if not ours:
+        raise Refused("exists", "%s is there already, and it isn't a case that was saved from here. Choose another name." % path, 409, problems=[problem("enclosure_export", "exists already")])
+    return path
+
+
+def printed_case(call, plan, node):
+    """The case without the page, made by the same code -> {enclosure: what there is to say about it, png: a picture, if an agent wants to look at it}, or None if the user has stopped it"""
+    wanted, own, which = call.args.get("enclosure_export"), plan.get("enclosure", {}), ""
+    files = {key: str(own_file(call.folder, own[key], (".stl",), LARGEST_MODEL, "3D model")) for key in ("base", "lid") if key in own}
+    call.tell(stoppable=True)                       # until something gets written
+    with tempfile.TemporaryDirectory() as lent:
+        made, drawn, job, report = [pathlib.Path(lent) / name for name in ("case" + (pathlib.Path(wanted).suffix if wanted else ".3mf"), "case.png", "job.json", "report.json")]
+        job.write_text(json.dumps({"plan": plan, "bench": call.app.settings()["bench"], "files": files, "out": str(made), "report": str(report)}), encoding="utf-8")
+        adapters.run(call, [node, "--no-warnings", str(CASE), str(job)], "case_failed")
+        told = adapters.run(call, [sys.executable, str(PRINTING / "stl.py"), str(made)], "case_failed")
+        if call.args.get("enclosure_preview"):
+            adapters.run(call, [sys.executable, str(PRINTING / "render.py"), str(made), "--out=%s" % drawn], "case_failed")
+        about, data, picture = json.loads(report.read_text(encoding="utf-8")), made.read_bytes(), drawn.read_bytes() if drawn.exists() else None
+    about["checks"].update(closed="ok", overhang="ok")
+    for line in told:
+        if line.startswith(str(made)):              # here begins what it says about the next part
+            which = line[len(str(made)):].strip(", :") or "the case"
+        check, level = ("closed", "error") if re.match("[A-Z ]+: ", line) else ("overhang", "warning") if " hang out " in line else (None, "")
+        if check:
+            about["checks"][check] = level
+            about["issues"].append({"check": check, **problem("enclosure", "%s: %s" % (which, line), level)})
+    about["issues"].sort(key=lambda p: p["level"] == "warning")
+    if not call.last_step():
+        return None
+    if wanted:
+        path = case_file(call.folder, wanted)       # once more, because by now a link can be there that leads out of the folder
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_private(path, data)
+        except OSError as e:
+            raise Refused("not_possible", "Can't write %s: %s" % (path, e.strerror), 409)
+        about = {"file": str(path), **about}
+    return {"enclosure": about, **({"png": base64.b64encode(picture).decode()} if picture else {})}
+
+
+def wiring(call):
+    """The verb"""
+    if "about" in call.args:
+        return explain(call.args["about"])
+    if not call.folder:
+        raise Refused("no_folder", "The wiring plan is a file in a project folder. Open a chat first.")
+    path, node = pathlib.Path(call.folder) / FILE, None
+    if call.args.keys() & {"enclosure_preview", "enclosure_export"}:        # what can't work is refused before anything changes
+        node = probe.locate("node")
+        if not node:
+            raise Refused("tool_missing", "Only the page can make the case on this computer, because it has no Node.js. The user finds it below the 3D view, at Enclosure.", 409, get="https://nodejs.org (version 22 or newer)")
+        if "enclosure_export" in call.args:
+            case_file(call.folder, call.args["enclosure_export"])
+    if not call.args.keys() & {"plan", "add", "remove", "title", "enclosure", "battery"}:
+        data, plan, found = look(path)
+        if node and not plan:
+            raise Refused("not_possible", "There is no plan yet to make a case for." if data is None and not found else "The plan has mistakes. Fix them first.", 409, problems=found or None)
+        result = {**({} if node else {"wiring": json.loads(text(plan)) if plan else data}), "problems": found}
+    else:
+        with LOCK:
+            plan = save(path, call.args)
+        result = {"parts": parts(plan), "wires": len(plan["wires"]), "problems": check(plan)}
+    boxes = {p["id"]: p["model_mm"] for p in plan["parts"] if "model_mm" in p} if plan else {}
+    budget = power(plan) if plan else None
+    return {"path": str(path), **result, **({"model_mm": boxes} if boxes else {}), **({"power": budget} if budget else {}), **(node and printed_case(call, plan, node) or {})}
+
+
+def served(request, kinds, largest, what):
+    """A file that the plan of a chat names, or one that such a 3D model needs"""
+    path = own_file(request.app.chat(request.query.get("session", "")).row["cwd"], request.query.get("path", ""), kinds, largest, what)
     return File(path, kinds[path.suffix.lower()])
 
 
