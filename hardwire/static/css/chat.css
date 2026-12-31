@@ -31,13 +31,17 @@
   }
 }
 /* With both side columns open, their own buttons close them */
-.app:not([data-rail="closed"]) .open-rail,
 .app:not([data-work="closed"]) .open-work {
   display: none;
 }
+@media (min-width: 1081px) {
+  .app:not([data-rail="closed"]) .open-rail {
+    display: none;
+  }
+}
+/* In a smaller window the agents are behind the chat, and this is the only way to them. A phone has a bar with a button for that */
 @media (max-width: 1080px) {
   .app .open-rail {
-    display: inline-grid;
     margin-left: -12px;
   }
 }

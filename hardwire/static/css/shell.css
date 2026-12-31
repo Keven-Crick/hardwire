@@ -19,7 +19,8 @@
   flex: calc(100 * var(--split, 0.52)) 1 0;
   min-width: 340px;
 }
-.app[data-rail="closed"] :is(.rail, .gutter[data-side="rail"]),
+.app[data-rail="closed"] .rail, /* without :is(), which would count for more than the rule that slides it in below */
+.app[data-rail="closed"] .gutter[data-side="rail"],
 .app[data-work="closed"] :is(.work, .gutter[data-side="work"]) {
   display: none;
 }
