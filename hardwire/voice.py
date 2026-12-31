@@ -33,6 +33,7 @@ RATE = 16000                                        # samples a second for trans
 LONGEST = 300 * RATE * 2                            # bytes that the user can say at once
 PAST = 4000                                         # characters of the chat that a live voice gets to know
 TOLD = 3000                                         # and of one answer of the agent
+GONE = "%s doesn't answer, or can't do that any more."
 REFUSALS = ("no_key", "key_refused", "no_access", "rate_limited", "unreachable", "lost", "not_supported")       # for these a call may go on in the browser
 VOICE = """You are the voice of Hardwire, a local workbench for microcontroller boards, and you are on a call with the user.
 %(agent)s is the agent of this chat and does the work. Give it everything that needs the project, a board, a file or a fact, with ask_agent. Don't guess \
@@ -136,10 +137,11 @@ def of_agent(app, id, have):
                 why = "Save %s %s API key in Settings." % ("an" if row["name"][0] in "Ox" else "a", row["name"])
         ways += [{"way": "%s:%s" % (k, speaker), "ready": why is None, "why": why} for k in kinds]
     if wish["way"] and wish["way"] not in [w["way"] for w in ways]:        # that local server is off now. It stays chosen
-        ways.append({"way": wish["way"], "ready": False, "why": "%s doesn't answer, or can't do that any more." % app.agents.get(wish["way"].split(":")[1])["name"]})
+        ways.append({"way": wish["way"], "ready": False, "why": GONE % app.agents.get(wish["way"].split(":")[1])["name"]})
     ways.sort(key=lambda w: not w["ready"])
-    # Any saved live voice can talk for any agent, and is better than a loop. Only the local server of another agent has to be chosen: looking for it takes time.
-    can = [w["way"] for w in ways if w["ready"] and (w["way"].split(":")[1] in mine or w["way"].split(":")[1] not in LOCALS)]
+    # Any saved live voice can talk for any agent, and is better than a loop. But two things have to be chosen: a provider for a model on this computer, because what is
+    # in that chat would leave it, and the local server of another agent, because looking for it takes time.
+    can = [w["way"] for w in ways if w["ready"] and (w["way"].split(":")[1] in mine or not {id, w["way"].split(":")[1]} & {*LOCALS})]
     way = wish["way"] or next((w for w in can if w.startswith("realtime:")), None) or next((w for w in can if w.split(":")[1] in mine), BROWSER)
     voice, speed = manner(have, way, wish)
     return {"way": way, "voice": voice, "speed": speed, "ways": ways, "chosen": chosen(app, id)}
@@ -178,15 +180,14 @@ class How:
 
 
 def plan(app, id, way):
-    """way: only for this call, or None -> How"""
-    wish = wanted(app, id)
-    have = speakers(app, [s for s in LOCALS if s in (id, *(w.split(":")[1] for w in (way, wish["way"]) if w))])
-    row = of_agent(app, id, have)
-    way = way or row["way"]
-    found = next((w for w in row["ways"] if w["way"] == way), None)
+    """way: the one that the page has shown to the user. The call goes there or nowhere -> How"""
+    wish, (kind, speaker) = wanted(app, id), way.split(":")
+    have = speakers(app, [s for s in LOCALS if s == speaker])
+    found = next((w for w in of_agent(app, id, have)["ways"] if w["way"] == way), None)
+    if found is None and speaker in LOCALS:
+        raise Refused("unreachable", GONE % app.agents.get(speaker)["name"])
     if found is None:
         raise Refused("invalid_arguments", "Calls with this agent can't go that way.")
-    kind, speaker = way.split(":")
     if not found["ready"]:
         raise Refused("unreachable" if speaker in LOCALS else "no_key", found["why"])
     return How(way, have[speaker]["name"], have[speaker][kind], place(app, speaker), *manner(have, way, wish))
@@ -345,7 +346,7 @@ class Call:
             self.alive()
             getattr(self.mind, "page_" + op)(**m)
 
-    def on_start(self, session, hands, can, way=None, language=""):
+    def on_start(self, session, way, hands, can, language=""):
         chat = self.app.chat(session)
         if not chat.row["can_prompt"]:
             raise Refused("not_supported", "This agent runs inside another program. You can read along, but not talk with it.")

@@ -107,6 +107,7 @@ A call is not dictation. The microphone in the message box types, the telephone 
 
 | Part | Rule |
 |---|---|
+| Telephone | in the message box, with one word for who will hear the user: `xAI`, `Gemini`, `Browser`. The word stands beside it, and below it in a narrow chat for fingers. Pointing at it tells the rest. It can't be pressed before that is known |
 | Strip | above the message box, on black, without a box around it. It is there only during a call, or after one that broke off, to say why. In a narrow chat its button to hang up is the only one, because the name of the model needs the room |
 | Ring | goes with the real level: the microphone, or the voice while it speaks. Nothing heard, nothing moves. The browser's own voice gives no level, so the ring moves once with each word. With `prefers-reduced-motion` it gets brighter instead of larger |
 | Colour | `--red` as long as somebody can hear the microphone, platinum while the voice speaks, grey if it is muted or waits for the key, `--amber` for the words "Needs you" |

@@ -5,9 +5,9 @@ import { api } from './api.js';
 import { boardFacts } from './boards.js';
 import { attempt, button, copyButton, dot, fill, h, howToGet, keep, openDialog, refill, segmented } from './dom.js';
 import { icon, mark } from './icons.js';
-import { remember, remembered, set, state, watch } from './store.js';
+import { agentById, remember, remembered, set, state, watch } from './store.js';
 import { leave, lookForUpdate } from './updates.js';
-import { browserVoices, KINDS } from './voice.js';
+import { browserVoices, chooseVoice, howItGoes, KINDS, lookWhoHears, partsOf } from './voice.js';
 
 const SECTIONS = [
   ['agents', 'Agents', 'key'],
@@ -340,27 +340,22 @@ const LANGUAGES = [['', 'Like the browser'], ['en-US', 'English (US)'], ['en-GB'
 function voicePage(page) {
   const list = h('div.settings-rows');
   const rows = new Map();
-  let calls = null; // the answer of GET /api/voice
   const draw = () => {
+    if (!state.voice) return;
     for (const { id, name } of [{ id: 'all', name: 'All agents' }, ...state.agents]) {
-      if (id !== 'all' && !calls.agents[id]) continue;
+      if (id !== 'all' && !state.voice.agents[id]) continue;
       if (!rows.has(id)) rows.set(id, new CallRow(id, name, change));
-      rows.get(id).update(calls);
+      rows.get(id).update(state.voice);
     }
-    fill(list, [...rows.values()].map((row) => row.element));
+    keep(list, [...rows.keys()], () => [...rows.values()].map((row) => row.element)); // what has the focus in there keeps it
   };
-  const change = (agent, wish) =>
-    attempt(async () => {
-      calls = await api.changeVoice(agent, wish);
-      draw();
-    });
+  const change = (agent, wish) => attempt(() => chooseVoice(agent, wish));
   // A key or a local server may have come just now. So look again whenever you come back to this page.
   const look = async () => {
     try {
-      calls = await api.voice();
-      if (page.contains(list)) draw();
+      await lookWhoHears();
     } catch (error) {
-      if (!calls) fill(list, setting('Calls can’t be set up now', error.message, button('Look again', look)));
+      if (!state.voice) fill(list, setting('Calls can’t be set up now', error.message, button('Look again', look)));
     }
   };
   page.replaceChildren(
@@ -378,18 +373,19 @@ function voicePage(page) {
       'section',
       head('Calls', 'Talk with a chat: press the telephone in its message box. How that goes depends on its agent.'),
       h('p', h('b', KINDS.realtime), ': one model hears and speaks by itself, and gives the work to the agent. ', h('b', KINDS.loop), ': what you say is turned into text, the agent answers, and its answer is read aloud.'),
-      h('p', 'What you say goes to whoever hears it, and an answer to whoever reads it aloud, as each row tells. A live voice also gets the last part of the chat, even if the agent is a model on this computer. If this browser hears you, Chrome and Edge send that to their maker, unless they already have your language on this computer. The microphone is on only during a call.'),
+      h('p', 'What you say goes to whoever hears it, and an answer to whoever reads it aloud. Each row tells who that is, and the telephone names who hears you. A live voice also gets the last part of the chat. That is why a model on this computer has one from a provider only if you choose it here. If this browser hears you, Chrome and Edge send that to their maker, unless they already have your language on this computer. The microphone is on only during a call.'),
       list,
     ),
   );
   fill(list, h('div.setting', h('div', h('b', dot('working'), 'Looking who can hear and speak'))));
+  const unwatch = watch('voice', draw);
   look();
-  const voicesCame = () => calls && draw();
   addEventListener('focus', look);
-  window.speechSynthesis?.addEventListener?.('voiceschanged', voicesCame);
+  window.speechSynthesis?.addEventListener?.('voiceschanged', draw);
   return () => {
+    unwatch();
     removeEventListener('focus', look);
-    window.speechSynthesis?.removeEventListener?.('voiceschanged', voicesCame);
+    window.speechSynthesis?.removeEventListener?.('voiceschanged', draw);
   };
 }
 
@@ -417,14 +413,13 @@ class CallRow {
     keep(this.element, [this.now, this.all.chosen, this.speakers, this.isOpen, browserVoices().length], () => {
       const { way, ways, chosen } = this.now;
       const isOpenChoice = this.isAll && !chosen.way; // then each agent has its own
-      const better = ways.slice(0, Math.max(0, ways.findIndex((one) => one.way === way))).find((one) => !one.ready);
-      const missed = ways.find((one) => one.way === chosen.way && !one.ready) ?? better;
+      const missed = ways.find((one) => one.way === way && !one.ready);
       const open = button(this.isOpen ? 'Close' : 'Change', () => {
         this.isOpen = !this.isOpen;
         this.draw();
       }, { 'aria-expanded': String(this.isOpen), 'aria-label': `${this.isOpen ? 'Close' : 'Change'} the calls of ${this.name}` });
       return [
-        h('div.setting', h('div', h('b', this.isAll ? icon('call', 15) : mark(this.id, 15), this.name, !isOpenChoice && pill(way.startsWith('realtime') ? 'ok' : 'on', KINDS[way.split(':')[0]])), h('p', isOpenChoice ? 'Each one has the live voice that belongs to it, or else the first one that is ready. Choose one here, and it talks for all of them.' : this.how()), missed && !isOpenChoice && !this.isOpen && h('p', `${this.nameOf(missed.way)} isn’t ready: ${missed.why}`)), h('div.setting-end', open)),
+        h('div.setting', h('div', h('b', this.isAll ? icon('call', 15) : mark(this.id, 15), this.name, !isOpenChoice && pill(way.startsWith('realtime') ? 'ok' : 'on', KINDS[way.split(':')[0]])), h('p', isOpenChoice ? 'Each one has the live voice that belongs to it, or else the first one that is ready. A model on this computer has its own, or this browser’s. Choose one here, and it talks for all of them.' : howItGoes(this.now)), missed && !isOpenChoice && !this.isOpen && h('p', `${this.nameOf(missed.way)} isn’t ready: ${missed.why}`)), h('div.setting-end', open)),
         this.isOpen && this.form(),
       ];
     });
@@ -435,34 +430,15 @@ class CallRow {
     return `${KINDS[kind]} with ${id === 'browser' ? 'this browser' : this.speakers[id].name}`;
   }
 
-  // Who does what of a way: { hears, speaks, voices, speed }. The browser takes what the speaker can't do.
-  parts(way) {
-    const [kind, id] = way.split(':');
-    const { name, realtime, loop } = this.speakers[id];
-    if (kind === 'realtime') return { ...realtime, hears: name, speaks: name };
-    const isBrowser = id === 'browser';
-    return { ...loop, hears: loop.hears && !isBrowser ? name : null, speaks: loop.speaks && !isBrowser ? name : null };
-  }
-
-  // In a sentence, with the voice
-  how() {
-    const { way, voice, speed } = this.now;
-    const { hears, speaks, model } = this.parts(way);
-    const sound = [voice && `voice ${voice}`, speed !== 1 && `${speed}\u00d7`].filter(Boolean).join(', ');
-    const end = sound ? `, ${sound}.` : '.';
-    if (model) return `${hears} hears and speaks with ${model}${end}`;
-    return hears === speaks ? `${hears ?? 'This browser'} hears you and reads the answers aloud${end}` : `${hears ?? 'This browser'} hears you, ${speaks ?? 'this browser'} reads the answers aloud${end}`;
-  }
-
   form() {
     const { way, ways, chosen } = this.now;
-    const { speaks, voices, speed } = this.parts(way);
+    const { speaks, voices, speed } = partsOf(way);
     const change = (wish) => this.change(this.id, wish);
     const field = (label, control) => h('label.label', label, control);
     const names = speaks ? voices.map((name) => [name, name]) : browserVoices().map(({ name, lang }) => [name, `${name} (${lang})`]);
     const everyone = this.isAll ? {} : this.all.chosen;
     const usual = everyone.voice && !chosen.way ? `As for all agents (${this.now.voice})` : speaks && voices[0] ? `The usual one (${voices[0]})` : 'The usual one';
-    const kind = pick('Kind of call', [['', this.isAll ? 'The one that belongs to each agent' : everyone.way ? `As for all agents (${this.nameOf(everyone.way)})` : 'The best one that is ready'], ...ways.map((one) => [one.way, this.nameOf(one.way)])], chosen.way ?? '', (value) => change({ way: value || null, voice: null, speed: null })); // another speaker has other voices
+    const kind = pick('Kind of call', [['', this.isAll ? 'The one that belongs to each agent' : everyone.way ? `As for all agents (${this.nameOf(everyone.way)})` : agentById(this.id).kind === 'local' ? 'Its own, or this browser’s' : 'The best one that is ready'], ...ways.map((one) => [one.way, this.nameOf(one.way)])], chosen.way ?? '', (value) => change({ way: value || null, voice: null, speed: null })); // another speaker has other voices
     for (const one of ways) if (!one.ready) kind.querySelector(`[value="${one.way}"]`).disabled = true;
     const isOpenChoice = this.isAll && !chosen.way; // then voices and speeds differ from agent to agent
     const slow = speed && !isOpenChoice && h('input', {

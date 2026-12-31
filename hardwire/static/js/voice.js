@@ -3,7 +3,7 @@
 import { api } from './api.js';
 import { button, fill, h, iconButton, write } from './dom.js';
 import { icon } from './icons.js';
-import { currentSession, remember, remembered, state, watch } from './store.js';
+import { currentSession, remember, remembered, set, state, watch } from './store.js';
 
 const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
 const synth = window.speechSynthesis;
@@ -13,6 +13,42 @@ synth?.getVoices(); // the browser fetches them only when somebody asks, and has
 const abilities = () => ({ hears: !!Recognition, speaks: !!synth?.getVoices().length });
 
 export const KINDS = { realtime: 'Native Realtime', loop: 'Voice Loop' }; // the part of a way before the colon
+
+// ---- Who hears and speaks? -----------------------------------------------------------------
+
+let asked = 0;
+
+// Asks Hardwire, which looks at the local servers too. The answer is in state.voice.
+export async function lookWhoHears() {
+  const mine = ++asked;
+  const voice = await api.voice();
+  if (mine === asked) set({ voice }); // else somebody has asked again since then, or chosen something
+}
+
+export async function chooseVoice(agent, wish) {
+  const voice = await api.changeVoice(agent, wish);
+  asked += 1;
+  set({ voice });
+}
+
+// Who does what of a way, by name: { hears, speaks, model, voices, speed }. null is this browser, which takes what the speaker can't do.
+export function partsOf(way) {
+  const [kind, id] = way.split(':');
+  const { name, [kind]: part } = state.voice.speakers[id];
+  const does = (what) => (id !== 'browser' && (kind === 'realtime' || !part || part[what]) ? name : null); // without a part, its server is off now
+  return { voices: [], speed: null, ...part, hears: does('hears'), speaks: does('speaks') };
+}
+
+// The same in a sentence, with the voice
+export function howItGoes({ way, voice, speed }) {
+  const { hears, speaks, model } = partsOf(way);
+  const sound = [voice && `voice ${voice}`, speed !== 1 && `${speed}\u00d7`].filter(Boolean).join(', ');
+  const end = sound ? `, ${sound}.` : '.';
+  if (model) return `${hears} hears and speaks with ${model}${end}`;
+  return hears === speaks ? `${hears ?? 'This browser'} hears you and reads the answers aloud${end}` : `${hears ?? 'This browser'} hears you, ${speaks ?? 'this browser'} reads the answers aloud${end}`;
+}
+
+const SHORT = { browser: 'Browser', google: 'Gemini', local: 'Local' }; // where the name is too long for the telephone
 
 const language = () => remembered('voiceLanguage', '');
 
@@ -348,8 +384,8 @@ class Call {
   onset = new Onset();
 
   // changed() runs when something has to be drawn, over() once at the end.
-  constructor({ session, way, hands, changed, over }) {
-    Object.assign(this, { session, way, hands, changed, over });
+  constructor({ session, way, wish, hands, changed, over }) {
+    Object.assign(this, { session, way, wish, hands, changed, over });
   }
 
   async open() {
@@ -381,10 +417,7 @@ class Call {
   connect() {
     const socket = (this.socket = api.call());
     socket.binaryType = 'arraybuffer';
-    socket.onopen = () => {
-      const start = { op: 'start', session: this.session, language: language(), hands: this.hands, can: abilities() };
-      this.tell(this.way ? { ...start, way: this.way } : start);
-    };
+    socket.onopen = () => this.tell({ op: 'start', session: this.session, way: this.way, language: language(), hands: this.hands, can: abilities() });
     socket.onmessage = ({ data }) => {
       if (this.phase === 'over') return;
       if (typeof data === 'string') {
@@ -642,7 +675,6 @@ export class Calls {
   call = null; // also one that has failed, until the user has seen why
   hands = remembered('voiceHands', 'free');
   shown = 0; // how far the ring is
-  whose = ''; // voice the next call has, once somebody looks at the button
 
   // begins(): a call is about to begin. changed(): one has begun or ended
   constructor({ begins, changed }) {
@@ -662,7 +694,7 @@ export class Calls {
     this.handsButton = iconButton('hand', 'Hold to talk', () => this.press(() => this.setHands(this.hands === 'hold' ? 'free' : 'hold')));
     this.tools = h('div.call-tools', this.muteButton, this.handsButton, iconButton('hangUp', 'Hang up', () => this.end(), { className: 'icon-button round hang-up' }));
     this.browserButton = button('Use this browser’s voice', () => this.start('loop:browser'), { kind: 'ghost' });
-    this.after = h('div.call-tools', button('Call again', () => this.start(this.call.way)), this.browserButton, iconButton('x', 'Close', () => this.close()));
+    this.after = h('div.call-tools', button('Call again', () => this.start(this.call.wish)), this.browserButton, iconButton('x', 'Close', () => this.close()));
     this.element = h('section.call', { hidden: true, 'aria-label': 'Call with this chat' }, this.ring, h('div.call-head', this.word, this.kind, this.speaker), h('div.call-words', this.line, this.trouble), this.tools, this.after, this.status);
 
     this.ring.addEventListener('pointerdown', (event) => {
@@ -673,17 +705,25 @@ export class Calls {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) this.ring.addEventListener(type, ({ pointerId }) => this.release(pointerId));
     this.ring.addEventListener('contextmenu', (event) => event.preventDefault()); // what a long press of a finger would open
     watch('session', () => this.follow());
-    for (const type of ['pointerenter', 'focus']) this.button.addEventListener(type, () => this.foretell());
+    watch('sessions voice', () => this.draw());
+    // A key or a server that comes or goes can change who hears. So can another window, and a server that nobody has asked for a while.
+    watch('agents', () => {
+      const now = JSON.stringify(state.agents.map(({ id, installed, base_url, api_key }) => [id, installed, base_url, api_key.set]));
+      if (now === this.seen || !state.agents.length) return;
+      this.seen = now;
+      this.look();
+    });
+    for (const type of ['pointerenter', 'focus']) this.button.addEventListener(type, () => !this.isOn && performance.now() - this.looked > 5000 && this.look());
   }
 
-  // Whose voice it will be, before anybody calls: what the user says goes there.
-  async foretell() {
-    if (this.isOn || !state.session || performance.now() - (this.told ?? -1e9) < 5000) return;
-    this.told = performance.now();
-    const { agents, speakers } = await api.voice().catch(() => ({ agents: {} }));
-    const [kind, speaker] = agents[currentSession()?.agent]?.way.split(':') ?? [];
-    this.whose = kind ? `. ${speakers[speaker].name} hears and speaks (${KINDS[kind]})` : '';
-    this.draw();
+  look() {
+    this.looked = performance.now();
+    lookWhoHears().catch(() => (this.seen = '')); // Hardwire is gone. Once it is back, it sends the agents again
+  }
+
+  // How the next call of this chat goes: $defs/voice_agent. Nobody can call before that is known, because it says who will hear them.
+  get next() {
+    return (state.session && state.voice?.agents[currentSession()?.agent]) || null;
   }
 
   get isOn() {
@@ -693,16 +733,17 @@ export class Calls {
   // Another chat is on screen, or none any more. A call belongs to the one it was begun in.
   follow() {
     if (this.call && this.call.session !== state.session) this.close();
-    [this.whose, this.told] = ['', undefined];
     this.draw();
   }
 
-  start(way) {
-    if (this.isOn || !state.session) return;
+  // It goes to whom the button names. wish: another way, only for this call
+  start(wish) {
+    const way = wish ?? this.next?.way;
+    if (this.isOn || !way) return;
     this.begins();
     this.leaving = new AbortController();
     const { signal } = this.leaving;
-    this.call = new Call({ session: state.session, way, hands: this.hands, changed: () => this.draw(), over: (call) => this.isOver(call) });
+    this.call = new Call({ session: state.session, way, wish, hands: this.hands, changed: () => this.draw(), over: (call) => this.isOver(call) });
     this.call.open();
     if (!this.isOn) return; // it has failed at once
     addEventListener('keydown', (event) => this.key(event), { signal });
@@ -793,16 +834,31 @@ export class Calls {
     return call.isMuted ? 'muted' : call.hands === 'hold' ? 'hold' : 'listening';
   }
 
+  // What the button says about the next call: a word for everybody to see, and all of it for who points at it
+  foretell() {
+    if (!this.next) return [null, state.session ? 'Looking who can hear you' : 'Start a chat first, then you can talk with it'];
+    const { way, ways } = this.next;
+    const { hears } = partsOf(way);
+    const id = hears ? way.split(':')[1] : 'browser';
+    const { why } = ways.find((one) => one.way === way);
+    const more = why ? `${state.voice.speakers[id].name} isn’t ready: ${why}` : [
+      howItGoes(this.next),
+      way.startsWith('realtime') && 'It also gets the last part of the chat.',
+      !hears && 'Chrome and Edge send what you say to their maker, unless they have your language on this computer.',
+    ].filter(Boolean).join(' ');
+    return [SHORT[id] ?? hears, `Talk with this chat. ${more}`];
+  }
+
   draw() {
     const { call, isOn } = this;
-    const label = isOn ? 'Hang up' : state.session ? `Talk with this chat${this.whose}` : 'Start a chat first, then you can talk with it';
+    const [who, label] = isOn ? [null, 'Hang up'] : this.foretell();
     if (this.button.title !== label) {
       this.button.title = label;
       this.button.setAttribute('aria-label', label);
-      this.button.replaceChildren(icon(isOn ? 'hangUp' : 'call'));
+      fill(this.button, icon(isOn ? 'hangUp' : 'call'), who && h('span', who));
       this.button.classList.toggle('hang-up', isOn);
     }
-    this.button.disabled = !state.session;
+    this.button.disabled = !isOn && !this.next;
     this.element.hidden = !call;
     if (!call) return;
 

@@ -18,6 +18,7 @@ export const state = {
   leaving: null, // what Hardwire is about to do: update, restart or stop, and again while it ends and starts
   trouble: null, // why the last update didn't work: { message, last_lines }
   logins: {}, // agent id -> its sign-in in progress
+  voice: null, // who can hear and speak, and how the next call of each agent goes. null until that is known. See lookWhoHears() in voice.js
   wirings: {}, // chat id -> { path, wiring, problems }: the wiring.json in its folder
   sims: {}, // "chat board" -> { running, artifact, error } of a virtual board that runs on the server
 

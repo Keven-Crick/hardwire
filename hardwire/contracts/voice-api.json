@@ -21,11 +21,11 @@
 
       "from_page": {
         "start": {
-          "type": "object", "required": ["op", "session", "hands", "can"], "additionalProperties": false,
+          "type": "object", "required": ["op", "session", "way", "hands", "can"], "additionalProperties": false,
           "description": "The first message, and only once. The page already has the microphone by then.",
           "properties": {
             "op": {"const": "start"}, "session": {"type": "string", "description": "the chat"},
-            "way": {"type": "string", "pattern": "^(realtime|loop):[a-z]+$", "description": "only for this call, instead of the one from the settings"},
+            "way": {"type": "string", "pattern": "^(realtime|loop):[a-z]+$", "description": "the one that the page has shown to the user, so that they know who hears them before they call: way of the agent, or another one of its ways only for this call. The call goes there or ends. Only loop:browser can take its place, see fallback"},
             "language": {"type": "string", "maxLength": 35, "pattern": "^[A-Za-z0-9-]*$", "description": "BCP 47, such as de-DE. Empty: the user hasn't chosen one"},
             "hands": {"$ref": "#/$defs/voice_hands"},
             "can": {"type": "object", "required": ["hears", "speaks"], "additionalProperties": false, "description": "what this browser can do by itself: SpeechRecognition, speechSynthesis", "properties": {"hears": {"type": "boolean"}, "speaks": {"type": "boolean"}}}
@@ -70,7 +70,7 @@
     "voice": {
       "type": "object", "required": ["all", "agents", "speakers"],
       "properties": {
-        "all": {"$ref": "#/$defs/voice_agent", "description": "what counts for every agent without a choice of its own. If chosen.way is null, each has the voice that belongs to it, or else the first that is ready"},
+        "all": {"$ref": "#/$defs/voice_agent", "description": "what counts for every agent without a choice of its own. If chosen.way is null, each has the voice that belongs to it, or else the first that is ready. ollama, lmstudio and local then only have their own or loop:browser: nothing of their chats goes to a provider that the user hasn't chosen"},
         "agents": {"type": "object", "description": "by the id of the agent, all of them", "additionalProperties": {"$ref": "#/$defs/voice_agent"}},
         "speakers": {"type": "object", "description": "by id: openai, xai, google, qwen, ollama, lmstudio, local, browser", "additionalProperties": {"$ref": "#/$defs/voice_speaker"}}
       }

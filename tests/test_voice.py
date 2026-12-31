@@ -168,8 +168,9 @@ class Calls(unittest.TestCase):
     def call(self, id=None, ready=True, **more):
         caller = Caller(self.page)
         self.callers.append(caller)
-        if id:
-            caller.send("start", session=id, **{"hands": "free", "can": {"hears": True, "speaks": True}, **more})
+        if id:                                      # as the page does it: it says whom it has shown to the user
+            way = more.pop("way", None) or self.page.do("GET", "/api/voice")["agents"]["local"]["way"]
+            caller.send("start", session=id, way=way, **{"hands": "free", "can": {"hears": True, "speaks": True}, **more})
         if id and ready:
             caller.ready = caller.get("ready")
         return caller
@@ -416,10 +417,11 @@ class Calls(unittest.TestCase):
         self.assertEqual(len(ways()), 14)
         everywhere = [w["way"] for w in self.page.do("GET", "/api/voice")["agents"]["codex"]["ways"]]
         self.assertNotIn("loop:ollama", everywhere)
-        self.app.store.set_key("xai", SECRET)       # one live voice is enough for all of them
-        self.assertEqual(set(ways().values()), {"realtime:xai"})
+        self.app.store.set_key("xai", SECRET)       # one live voice is enough for all of them, but it gets nothing of a model on this computer by itself
+        mine = dict.fromkeys(("ollama", "lmstudio", "local"), "loop:browser")
+        self.assertEqual({id: way for id, way in ways().items() if way != "realtime:xai"}, mine)
         self.app.store.set_key("google", SECRET)
-        self.assertEqual({id: way for id, way in ways().items() if way != "realtime:xai"}, {"antigravity": "realtime:google", "google": "realtime:google"})
+        self.assertEqual({id: way for id, way in ways().items() if way != "realtime:xai"}, {"antigravity": "realtime:google", "google": "realtime:google", **mine})
         for id in ("openai", "qwen", "anthropic", "openrouter", "deepseek"):
             self.app.store.set_key(id, SECRET)
         part = {"model": "m", "voices": [], "speed": None, "rate": 16000}
@@ -431,7 +433,7 @@ class Calls(unittest.TestCase):
         self.assertEqual(schema.problems(got, {"$ref": "#/$defs/voice"}, self.app.contract), [])
         self.assertEqual({id: a["way"] for id, a in got["agents"].items()}, {
             "codex": "realtime:openai", "antigravity": "realtime:google", "grok": "realtime:xai", "claude": "realtime:openai", "openai": "realtime:openai", "anthropic": "realtime:openai",
-            "google": "realtime:google", "xai": "realtime:xai", "openrouter": "realtime:openai", "deepseek": "realtime:openai", "qwen": "realtime:qwen", "ollama": "realtime:ollama", "lmstudio": "realtime:openai", "local": "realtime:openai"})
+            "google": "realtime:google", "xai": "realtime:xai", "openrouter": "realtime:openai", "deepseek": "realtime:openai", "qwen": "realtime:qwen", "ollama": "realtime:ollama", "lmstudio": "loop:lmstudio", "local": "loop:browser"})
         keys = {id: self.app.store.keys()[id] for id in ("openai", "xai", "google", "qwen")}      # without a live voice, a loop with their own server
         for id in keys:
             self.app.store.set_key(id, "")
@@ -453,7 +455,7 @@ class Calls(unittest.TestCase):
 
         self.page.do("PUT", "/api/voice/all", {"way": "realtime:google", "voice": "Kore", "fallback": "browser"})       # one choice for all, except where there is another
         got = self.page.do("GET", "/api/voice")
-        self.assertEqual({(a["way"], a["voice"]) for id, a in got["agents"].items() if id not in ("codex", "openai")}, {("realtime:google", "Kore")})
+        self.assertEqual({(a["way"], a["voice"]) for id, a in got["agents"].items() if id not in ("codex", "openai")}, {("realtime:google", "Kore")})      # so for the local ones too
         self.assertEqual((got["agents"]["codex"]["way"], got["agents"]["codex"]["voice"], got["agents"]["openai"]["voice"]), ("realtime:xai", "Rex", "Puck"))
         self.assertEqual((got["all"]["chosen"]["way"], got["agents"]["claude"]["chosen"]["way"], voice.wanted(self.app, "claude")["fallback"]), ("realtime:google", None, "browser"))
         self.page.do("PUT", "/api/voice/all", {"way": None, "fallback": None})
@@ -474,16 +476,19 @@ class Calls(unittest.TestCase):
             self.assertEqual(self.page.ask("GET", "/ws/voice", **{**upgrade, "Origin": self.app.url, **head})[0], status)
         id = self.chat()
         self.app.store.set_key("openai", SECRET)
-        for way in ("realtime:evil", "loop:ollama", "realtime:browser"):       # only what is offered
-            self.why(self.call(id, ready=False, way=way), "invalid_arguments")
+        for way, code in (("realtime:evil", "invalid_arguments"), ("realtime:browser", "invalid_arguments"), ("loop:ollama", "unreachable")):       # only what is offered
+            self.why(self.call(id, ready=False, way=way), code)
+        page = self.call()                          # nobody hears a user who hasn't been told who it is
+        page.send("start", session=id, hands="free", can={"hears": True, "speaks": True})
+        self.assertIn("way", self.why(page, "invalid_arguments"))
         self.why(self.call(id, ready=False, way="https://evil.example"), "invalid_arguments")
         self.why(self.call("nowhere", ready=False), "not_found")
         page = self.call()
         page.send("speech", on=True)
         self.why(page, "invalid_arguments")
         page = self.call(id)
-        page.send("start", session=id, hands="free", can={"hears": True, "speaks": True})
-        self.why(page, "invalid_arguments")
+        page.send("start", session=id, way="loop:browser", hands="free", can={"hears": True, "speaks": True})
+        self.assertIn("once", self.why(page, "invalid_arguments"))
         Live.refuse = Refused("key_refused", "OpenAI refused the key %s." % SECRET)       # a provider that repeats the key
         page = self.call(id, ready=False, way="realtime:openai")
         self.assertEqual(self.why(page, "key_refused"), "OpenAI refused the key (hidden).")

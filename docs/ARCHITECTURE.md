@@ -157,7 +157,11 @@ The telephone in the message box calls the chat. Each call is a WebSocket of its
 | Voice Loop | speech to text and text to speech of one of them, or the browser | what the user said, as a message. Its answer is read aloud, sentence by sentence, without code, tables and addresses |
 
 **Any voice goes with any agent.** Hardwire takes the live voice that belongs to the agent, such as xAI for Grok Build, else the first one with a saved key, else a loop with the agent's own
-server, else the browser. Settings can say otherwise, for all agents or for one. The button says who it will be before you press it.
+server, else the browser. Settings can say otherwise, for all agents or for one. A model on your own computer has only the voice of its own server or the browser's until you choose another one
+there, because what is in its chat would leave your computer.
+
+**You see who will hear you before you call.** The telephone names them and can't be pressed before that is known. The page sends that name with the call as `way`, and the call goes there or ends.
+So nobody else gets it if a key, a server or the settings have changed since then.
 
 **Talking over it** silences the voice in the page at once. OpenAI and xAI are then told how much of the answer was heard. In a loop, a word such as stop ends the turn. Anything else goes to the
 agent as a message: it can steer the turn, and a build or a flash goes on.
@@ -417,8 +421,9 @@ When an `.elf` file is present, agents and the Logic panel can also jump from an
 - Keys are in a file that only you can read. They never go to the page, the log or an agent that doesn't need them.
 - In a call, the sound goes from the page to Hardwire, and from there to whoever hears it. The page gets neither a key nor an address, and can only choose among the ways that Hardwire offers.
   The addresses of OpenAI, xAI and Google are fixed in `speech.py`, and those of Qwen and of local servers are the ones in Settings. Cloud providers are reached over TLS only. No redirect is
-  followed, and no address in an answer is ever fetched. A live voice also gets the last 4,000 characters of the chat, the names of your boards and what the agent answers, even if that agent
-  is a model on your own computer. If the browser itself hears, the sound doesn't go to Hardwire: Chrome and Edge send it to their maker, unless they have your language on your computer.
+  followed, and no address in an answer is ever fetched. A live voice also gets the last 4,000 characters of the chat, the names of your boards and what the agent answers. From a
+  chat with a model on your own computer, a provider gets that only if you have chosen its voice in Settings. If the browser itself hears, the sound doesn't go to Hardwire: Chrome and Edge
+  send it to their maker, unless they have your language on your computer.
 - The virtual Wi-Fi has no way out: it is a part of the emulator, not a proxy. A page that a program serves there is shown in a sandboxed frame, as text with a few plain tags.
 - The microphone of your computer is on only during a call, while you dictate, or while you have switched it on for a virtual microphone. A call belongs to one chat: if you open another one
   or close the page, it ends and the microphone is off. The one for a virtual microphone goes off as soon as that one is out of sight or its program stops, and only the virtual chip in the

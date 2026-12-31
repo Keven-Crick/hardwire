@@ -10,6 +10,32 @@
   }
 }
 
+/* The telephone, and beside it who will hear the user */
+.call-button {
+  grid-auto-flow: column;
+  gap: 5px;
+  padding-inline: 7px;
+  font-size: var(--fs-2);
+  white-space: nowrap;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  @container chat (max-width: 480px) {
+    .call-button {
+      position: relative;
+      padding: 0;
+
+      span {
+        position: absolute; /* below it: beside it there is no room for a finger and a name */
+        right: 50%;
+        bottom: 3px;
+        font-size: var(--fs-1);
+        line-height: 1;
+        translate: min(50%, var(--hit) / 2); /* in the middle, but never over the button to send */
+      }
+    }
+  }
+}
+
 /* ---- The strip ---- */
 
 .call {

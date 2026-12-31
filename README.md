@@ -17,7 +17,8 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 - **All the way to the thing.** A build guide to print, a schematic for KiCad, a shopping list for what is missing, and a case that fits itself around the parts and opens in your
   slicer.
 - **Talk with it while your hands are busy.** Press the telephone in the message box and speak, hands-free or with the space bar held. With a key from OpenAI, xAI, Google or Qwen, a live
-  voice takes the call and gives the work to your agent, whichever that is. Without a key, Chrome's own speech recognition and voice do it.
+  voice takes the call and gives the work to your agent, whichever that is. For a model on your own computer, you choose that in Settings first. Without a key, Chrome's own speech
+  recognition and voice do it. The telephone names who will hear you.
 - **Take over any time.** You see every step, and the buttons on the page do the same things by hand.
 
 **Hardwire is an alpha.** The [status table](docs/ARCHITECTURE.md#status) separates tests on real boards from runs in the simulator. Other things may break, and feedback is welcome so we
@@ -274,8 +275,9 @@ clicks, and save it all as a `.vcd` file for a waveform viewer. When the program
   there. A file that you drop on the Hardware Explorer is read on your own computer, too.
 - **You control the look-ups.** The names of your parts go to a few shops and to Wikipedia for pictures and datasheets, and once a day Hardwire asks GitHub for its latest
   version. You can turn off both in Settings. It installs nothing until you press the button.
-- **The microphone** of your computer is on only while you have switched it on, or during a call. Before a call, the page says who will hear you: a provider, or your browser, and Chrome and
-  Edge send speech to their maker. A live voice also gets the last part of the chat, even if your agent is a model on your own computer.
+- **The microphone** of your computer is on only while you have switched it on, or during a call. Before you press the telephone, it names who will hear you: a provider, a server of your
+  own, or your browser, and Chrome and Edge send speech to their maker. A live voice also gets the last part of the chat. If your agent is a model on your own computer, a provider gets
+  that only if you have chosen its voice in Settings.
 
 More about that: [Protections](docs/ARCHITECTURE.md#protections).
 
