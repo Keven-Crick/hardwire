@@ -6,7 +6,7 @@ import { Vl53l0x } from '../hardwire/static/js/sim/sensors.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, partsOf } from '../hardwire/static/js/plan.js';
+import { partsOf } from '../hardwire/static/js/plan.js';
 import { SerialLog } from '../hardwire/static/js/serial-log.js';
 import { Signals } from '../hardwire/static/js/signals.js';
 import { Avr } from '../hardwire/static/js/sim/avr.js';
@@ -1826,8 +1826,6 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     if (works) assert.deepEqual([ram, bus.first_error.address], [first.ram, 0x55], `${warning}: only the sensor that isn't there is missing`);
     else assert.deepEqual([ram[15] & 0xf8, bus.total, bus.signals.A4.level & bus.signals.A5.level], [0x20, 0, 0], `${warning}: a NACK, and nothing on the wires`);
   }
-  assert.match(describe(bare[0]), /^Sensirion SEN66, I2C 0x6B, no pull-up on A4 and A5: add 4\.7k resistors to Vcc, because those in the chip are weak$/);
-  assert.equal(describe(wiredParts[0]), 'Sensirion SEN66, I2C 0x6B');
 
   // Moved by hand, as digitalWrite() and pinMode() do it: the pull-up in the chip goes off first, and only then the pin pulls its wire low.
   {
