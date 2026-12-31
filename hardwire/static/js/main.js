@@ -1,17 +1,18 @@
 // Puts the page together: the agents, the chat and the workbench, and which of them a small screen shows.
 import { Chat } from './chat.js';
-import { dot, h, hasFiles, iconButton, segmented } from './dom.js';
+import { copyText, dot, h, hasFiles, iconButton, notify, segmented } from './dom.js';
 import { gutter } from './gutter.js';
 import { openLaunch } from './launch.js';
 import { connect } from './live.js';
 import { Rail } from './rail.js';
 import { openSettings } from './settings.js';
-import { currentSession, remember, remembered, state, watch } from './store.js';
+import { currentSession, remember, remembered, set, state, watch } from './store.js';
 import { leave } from './updates.js';
 import { Workbench } from './workbench.js';
 
 const phone = matchMedia('(max-width: 760px)');
 const narrow = matchMedia('(max-width: 1080px)'); // the agents slide in over the page
+const A_WHILE = 60e3; // ms that #workbench stays with an agent after its last step, so that two at work don't take it from each other
 
 async function launch(options) {
   const isStarted = await openLaunch({ ...options, settings: openSettings });
@@ -24,9 +25,12 @@ async function launch(options) {
 const rail = new Rail({ launch: () => launch(), settings: () => openSettings(), update: () => (openSettings('about'), state.update.possible && leave('update')), close: () => showRail(false) });
 const chat = new Chat({ launch, settings: openSettings, openRail: () => showRail(narrow.matches || app.dataset.rail === 'closed'), toggleWork: () => setWork(app.dataset.work === 'closed' ? 'open' : 'closed') });
 const work = new Workbench({
-  ask: (text, attachments) => {
-    showChat();
-    chat.ask(text, attachments);
+  // An agent in another program can't be written to from here, so the user takes the text there.
+  ask: async (text, attachments) => {
+    if (app.dataset.mode !== 'workbench' && currentSession()?.can_prompt !== false) {
+      showChat();
+      chat.ask(text, attachments);
+    } else if (await copyText(text)) notify(`Copied. Paste it to your agent${attachments?.length ? ', with the files' : ''}.`);
   },
   front: (tab) => setView(tab),
   widen: () => setWork(app.dataset.work === 'wide' ? 'open' : 'wide'),
@@ -91,12 +95,30 @@ function showChat() {
 
 function arrange() {
   views.select(app.dataset.view);
-  work.setHidden(phone.matches ? app.dataset.view === 'chat' : app.dataset.work === 'closed');
+  work.setHidden(app.dataset.mode !== 'workbench' && (phone.matches ? app.dataset.view === 'chat' : app.dataset.work === 'closed'));
+}
+
+// With #workbench in the address there is only the workbench, for a window beside an editor or a terminal. What this browser remembers about its columns stays.
+// Nobody can choose a chat there, so it goes along with the agent at work. If one asks the user something, or Hardwire is gone, the whole page is there to say so.
+function dock() {
+  const isWanted = location.hash === '#workbench';
+  const asks = isWanted && state.sessions.find((session) => session.status === 'needs_you');
+  if (isWanted && app.dataset.mode !== 'all') {
+    const { status, updated_at = 0 } = currentSession() ?? {};
+    const isFree = status !== 'working' && Date.now() - updated_at > A_WHILE;
+    const next = asks || (isFree && state.sessions.find((session) => session.status === 'working' && !session.parent));
+    if (next && next.id !== state.session) set({ session: next.id, target: next.target ?? state.target });
+  }
+  const mode = isWanted && !asks && state.online !== false ? 'workbench' : 'all';
+  if (mode === app.dataset.mode) return;
+  Object.assign(app.dataset, { mode, view: 'chat', work: mode === 'workbench' ? 'open' : remembered('work', 'open') });
+  arrange();
 }
 
 phone.addEventListener('change', arrange);
 narrow.addEventListener('change', () => (app.dataset.drawer = 'closed'));
-arrange();
+addEventListener('hashchange', dock);
+watch('sessions online', dock);
 
 watch('session', () => {
   app.dataset.drawer = 'closed'; // the chosen chat is behind it

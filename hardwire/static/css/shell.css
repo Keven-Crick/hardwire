@@ -519,6 +519,23 @@
   }
 }
 
+/* ---- Only the workbench, at every width: #workbench in the address ---- */
+
+@media screen {
+  .app[data-mode="workbench"] > :not(.work),
+  .app[data-mode="workbench"] .work-head .icon-button {
+    display: none;
+  }
+  .app[data-mode="workbench"] > .work,
+  .app[data-mode="workbench"] .work-head {
+    display: flex;
+  }
+  .app[data-mode="workbench"] > .work {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
 /* ---- Paper: only the open tab, over as many pages as it needs ---- */
 
 @media print {

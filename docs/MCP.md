@@ -80,6 +80,9 @@ After a `build`, the image is in the project, too, such as `build/blink-uno.hex`
 Start `hardwire` as usual, and both work with the same boards, parts and settings. The page shows your agent in the list of chats, under the name of its folder: what it does, its 3D wiring
 and its Virtual Screen. A virtual Arduino, Pico or ESP32 runs in the page, so for those a page has to be open.
 
+Do you want it beside your editor or terminal? Put `#workbench` at the end of the page's address. Then there is only the workbench, and it goes along with the agent that is at work. The
+rest comes back as long as Hardwire has to ask you something.
+
 It doesn't matter which of the two you start first. If the agent is at work when you start `hardwire`, it says so, and you try again a moment later.
 
 Before a board is erased or its fuses are burned, Hardwire asks you, on the page. Without a page it refuses.
