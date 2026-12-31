@@ -602,8 +602,7 @@ class Hardwire(unittest.TestCase):
         self.assertIn("a smaller copy of the attached file desk.jpg, %s" % kept, json.dumps(heard[0]).replace("\\\\", "\\"))
         call = lambda: [(c["type"], c.get("text", "")) for c in self.tool(id, "run", {"name": "inventory_import", "arguments": {"file": "desk.jpg"}})[1]]
         self.assertEqual([kind for kind, _ in call()], ["image", "text"])
-        agents, get = self.app.agents, self.app.agents.get
-        with mock.patch.object(agents, "get", lambda name: {**get(name), "kind": "cli"}):
+        with mock.patch.dict(self.app.agents.rows["local"], kind="cli"):
             self.assertEqual([kind for kind, _ in call()], ["image", "text"])
             with mock.patch.object(tool_router, "MOST_SHOWN", 400_000):
                 (kind, said), = call()
