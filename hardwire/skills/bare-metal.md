@@ -346,7 +346,7 @@ The ELF file has to be from the very same build as the program on the board. One
 ## crash-esp32: Guru Meditation on an ESP32
 monitor recognises a crash and returns the reason, with function and line. For more, or for a text that the user sends:
 - ESP32, S2, S3: there is a line `Backtrace: 0x400ee7df:0x3ffb20c0 0x400d169d:...`. Give the first number of each pair to `elf.py at ID 0x400ee7df 0x400d169d`. The first is the place, the next one called it, and so on.
-- C3, C6, H2: there is no backtrace, only `Stack memory:`. Record it with monitor {"save": "crash.txt"}, then `elf.py stack ID crash.txt` finds the callers.
+- C3, C6, H2: there is no backtrace, only `Stack memory:`. Record it with monitor {"save": "crash.txt"}, then `elf.py stack ID crash.txt` finds the callers. `possibly` in front of one means that it's a guess and can be a leftover of an earlier call. Check in the source whether it really calls the function above it.
 
 | It says | It means |
 |---|---|

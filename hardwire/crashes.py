@@ -54,7 +54,7 @@ UNKNOWN = 0xFFFFFFFC, 0, 0
 
 
 def explain(text, arch, elf):
-    """-> {reason, where: [function at file:line, ...]} or None. Without the ELF file of the program, where has addresses."""
+    """-> {reason, where: [function at file:line, ...]} or None. Without the ELF file of the program, where has addresses. A caller that isn't certain has possibly in front."""
     text = text.replace("\r", "")
     hit, meaning = next(((m, meaning) for sign, meaning in SIGNS if (m := sign.search(text))), (None, None))
     if hit is None:
@@ -73,11 +73,11 @@ def explain(text, arch, elf):
     where = addresses
     if tool:
         out = subprocess.run([tool, "-pfiaC", "-e", str(elf), *addresses], stdout=subprocess.PIPE, text=True, errors="replace", timeout=30).stdout
-        where = [re.sub(r"^0x[0-9a-f]+: ", "", line.strip()) for line in out.splitlines()]
-        where = [re.sub(r"(\S*[/\\])([^/\\]+:\d+)", lambda m: m[0] if os.path.exists(m[0].rsplit(":", 1)[0]) else m[2], line) for line in where if not line.startswith("?? ")]
-    if elf and "Stack memory:" in text:
+        where = [line for line in (re.sub(r"^0x[0-9a-f]+: ", "", line.strip()) for line in out.splitlines()) if not line.startswith("?? ")]
+    if elf and "MEPC" in text[hit.start():]:
         where = from_stack(text[hit.start():], elf) or where
-    return {"reason": meaning % hit.groups() if hit.groups() else meaning, "where": [re.sub(r" \(discriminator \d+\)", "", line) for line in where[:12]]}
+    short = lambda line: re.sub(r"(\S*[/\\])([^/\\]+:\d+)", lambda m: m[0] if os.path.exists(m[0].rsplit(":", 1)[0]) else m[2], re.sub(r" \(discriminator \d+\)", "", line))
+    return {"reason": meaning % hit.groups() if hit.groups() else meaning, "where": [short(line) for line in where[:12]]}
 
 
 def from_stack(text, elf):
@@ -147,37 +147,40 @@ def unwind_table(elf):
 
 
 def way_back(table, text, is_call):
-    """The calls that led to a crash of a RISC-V chip, the innermost first, from the registers and the piece of stack that it prints. table: from unwind_table().
-    is_call: whether an address is right behind a call. A few functions don't say how they go back, such as those in the ROM. Behind one of them the next such address on the
-    stack counts, and that can be a leftover of an earlier call."""
-    crash = re.search(r"^MEPC\s*:\s*0x(\w+)\s+RA\s*:\s*0x(\w+)\s+SP\s*:\s*0x(\w+)[\s\S]*?S0/FP\s*:\s*0x(\w+)[\s\S]*?^Stack memory:\s*\n((?:[0-9a-f]{8}: .*\n?)+)", text, re.M)
-    if not crash:
-        return []
-    pc, ra, sp, fp = (int(x, 16) for x in crash.groups()[:4])
-    stack = {int(row[:8], 16) + 4 * i: int(w, 16) for row in crash[5].splitlines() for i, w in enumerate(re.findall(r"0x([0-9a-f]{8})", row))}
+    """-> (the calls that led to a crash of a RISC-V chip, the innermost first; how many of them are certain), from the registers and the piece of stack that it prints.
+    table: from unwind_table(). is_call: whether an address is right behind a call. Where the table says nothing, as about functions in the ROM, or where the way back was
+    overwritten, the next such address on the stack counts. It can be a leftover of an earlier call, so from there on nothing is certain."""
+    before, *dumps = re.split(r"^(?=MEPC)", text, flags=re.M)         # several, if it crashes again and again
+    dump = dumps[0] if dumps else before
+    pc, ra, sp, fp = (int(m[1], 16) if (m := re.search(r"(?:^|\s)%s\s*: 0x([0-9a-f]{8})" % name, dump)) else 0 for name in ("MEPC", "RA", "SP", "S0/FP"))
+    stack = {int(at, 16) + 4 * i: int(w, 16) for at, words in re.findall(r"^([0-9a-f]{8}): (0x.*)", dump, re.M) for i, w in enumerate(re.findall(r"0x([0-9a-f]{8})", words))}
     rows = list(struct.iter_unpack("<4I", table))
-    starts, calls = [row[0] for row in rows], [pc]
+    starts = [row[0] for row in rows]
     row = lambda address: bisect.bisect_right(starts, address) - 1
     begin = lambda address: next((i for i in range(row(address), -1, -1) if rows[i][1] & 2), None)          # of its function
+    fresh = begin(ra) != begin(pc)                  # the function has called nothing yet, so its own way back is still in the register
+    calls, sure = ([pc], 1) if dumps else ([], 0)
     while len(calls) < 250:
-        i = row(calls[-1])
+        i = row(calls[-1]) if calls else -1
         size, back, kept = rows[i][1:] if i >= 0 else UNKNOWN
         if size < UNKNOWN[0]:
             sp = (fp if size & 1 else sp) + (size >> 2)
-            to, fp = stack.get(sp - back) if back else ra, stack.get(sp - kept, 0) if kept else fp
-            if to is None and begin(ra) != begin(pc):
-                to = ra                             # a big array is between, and the function has called nothing yet
+            to, fp, certain = stack.get(sp - back) if back else ra, stack.get(sp - kept, 0) if kept else fp, True
+            if to is None and fresh:
+                to = ra                             # a big array is between
             if not to and back:
                 break                               # here the task begins, or the piece of stack ends
         else:
-            to = ra
+            to, certain = ra, fresh
         if not is_call(to):
             sp, to = next(((at + 4, w) for at, w in sorted(stack.items()) if at >= sp and is_call(w)), (sp, 0))
+            certain = False
             if not to:
                 break
+        sure += certain and sure == len(calls)
         calls.append(to - 1)
         ra = 0                                      # only the innermost one can still have its way back there
-    return list(dict.fromkeys(calls))               # a recursion says the same all the way
+    return list(dict.fromkeys(calls)), len(set(calls[:sure]))           # a recursion says the same all the way
 
 
 def _safe_file(raw_path, root):

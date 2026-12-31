@@ -338,13 +338,17 @@ def stack(elf, path):
     text = path.read_text(errors="replace")
     if elf.chip in ("esp32", "esp32-s3", "avr"):
         sys.exit("The %s has its return addresses in another form. An ESP32 or S3 prints a line Backtrace: give its addresses to elf.py at." % elf.chip)
-    calls = way_back(unwind_table(elf.path), text, lambda address: after_call(elf, address))[:25]
+    calls, sure = way_back(unwind_table(elf.path), text, lambda address: after_call(elf, address))
     if not calls:
-        sys.exit("%s needs the registers of the crash, from MEPC on, and below them lines such as 3fc978f0: 0x00000000 0x42002b84" % path)
+        sys.exit("%s has no stack memory: lines such as 3fc978f0: 0x00000000 0x42002b84" % path)
     finder = need(elf.chip, "addr2line")
-    rows = subprocess.run([finder, "-pfiaC", "-e", str(elf.path), *map(hex, calls)], stdout=subprocess.PIPE, text=True, errors="replace").stdout.splitlines()
-    print("The crash first, then who called it. Behind a function in the ROM or in a closed library there can be a leftover of an earlier call.")
-    print("\n".join(re.sub(r"^0x[0-9a-f]+: ", "", r) for r in rows if "?? " not in r))
+    rows = subprocess.run([finder, "-pfiaC", "-e", str(elf.path), *map(hex, calls[:25])], stdout=subprocess.PIPE, text=True, errors="replace").stdout.splitlines()
+    print("The crash first, then who called it. possibly: a guess from what is in the registers and on the stack. It can be a leftover of an earlier call.")
+    count = 0
+    for r in rows:
+        count += r.startswith("0x")                 # the others are (inlined by), and belong to the address above
+        if "?? " not in r:
+            print(("possibly " if count > sure else "") + re.sub(r"^0x[0-9a-f]+: ", "", r).lstrip())
 
 
 def why(path, name):

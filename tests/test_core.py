@@ -1585,13 +1585,27 @@ os.execv(sys.argv[2], sys.argv[2:])"""
         # A RISC-V chip prints a piece of its stack instead. 0x42000250 is a leftover there. check() has a frame of 16 bytes, work() one of 32, and the function from 0x42000300 on says nothing
         table = struct.pack("<16I", 0x42000100, 16 * 4 + 2, 4, 0, 0x42000200, 32 * 4 + 2, 4, 0, 0x42000300, 0xFFFFFFFE, 0, 0, 0x42000400, 0xFFFFFFFE, 0, 0)
         stack = [0x42000250, 0, 0, 0x42000210, 0x42000250, 0, 0, 0, 0, 0, 0, 0x42000330, 7, 0x42000220, 0, 0]
-        for pc, ra, words, calls in ((0x42000110, 0x42000120, stack, [0x42000110, 0x4200020F, 0x4200032F, 0x4200021F]),
-                                     (0, 0x42000330, stack[-4:], [0, 0x4200032F, 0x4200021F]),             # a call to NULL: only the register says from where
-                                     (0x42000110, 0x42000210, [0], [0x42000110, 0x4200020F]),              # so big an array that the way back isn't in the piece
-                                     (0x42000110, 0x42000120, [0], [0x42000110])):                         # the same, but the register has the way back of another call by now
-            said = "MEPC    : 0x%08x  RA      : 0x%08x  SP      : 0x3fc90000  \nS0/FP   : 0x00000000  \n\nStack memory:\n%s" % (
-                pc, ra, "".join("%08x: %s \n" % (0x3FC90000 + i * 4, " ".join("0x%08x" % w for w in words[i:i + 8])) for i in range(0, len(words), 8)))
-            self.assertEqual([hex(a) for a in crashes.way_back(table, said, {0x42000120, 0x42000210, 0x42000220, 0x42000250, 0x42000330}.__contains__)], [hex(a) for a in calls])
+        said = lambda pc, ra, words: "MEPC    : 0x%08x  RA      : 0x%08x  SP      : 0x3fc90000  \nS0/FP   : 0x00000000  \n\nStack memory:\n%s" % (
+            pc, ra, "".join("%08x: %s \n" % (0x3FC90000 + i * 4, " ".join("0x%08x" % w for w in words[i:i + 8])) for i in range(0, len(words), 8)))
+        for notes, text, certain, guessed in (
+                (table, said(0x42000110, 0x42000120, stack), [0x42000110, 0x4200020F, 0x4200032F], [0x4200021F]),
+                (b"", said(0x42000110, 0x42000120, stack), [0x42000110], [0x4200011F, 0x4200024F, 0x4200020F, 0x4200032F, 0x4200021F]),          # a program without notes of the compiler
+                (table, said(0x42000110, 0x42000120, [*stack[:3], 0x78787878, *stack[4:]]), [0x42000110], [0x4200024F, 0x4200021F]),        # it has overwritten its way back
+                (table, said(0, 0x42000330, stack[-4:]), [0, 0x4200032F], [0x4200021F]),                # a call to NULL: only the register says from where
+                (table, said(0x42000110, 0x42000210, [0]), [0x42000110, 0x4200020F], []),               # so big an array that the way back isn't in the piece
+                (table, said(0x42000110, 0x42000120, [0]), [0x42000110], []),                           # the same, but the register has the way back of another call by now
+                (table, said(0x42000110, 0x42000120, []) + said(0x42000110, 0x42000120, stack), [0x42000110], [])):          # this stack belongs to the next crash
+            calls, sure = crashes.way_back(notes, text, {0x42000120, 0x42000210, 0x42000220, 0x42000250, 0x42000330}.__contains__)
+            self.assertEqual([list(map(hex, part)) for part in (calls[:sure], calls[sure:])], [list(map(hex, part)) for part in (certain, guessed)])
+        if os.name != "nt":                         # there a script can't take the place of a program
+            bin, program = self.tmp / "bin", self.tmp / "program.elf"
+            bin.mkdir()
+            (bin / "riscv32-esp-elf-addr2line").write_text("#!%s\nimport sys\nfor a in sys.argv[4:]:\n    print('0x%%08x: f at a.c:%%d' %% (int(a, 16), int(a, 16) & 255))\n" % sys.executable)
+            (bin / "riscv32-esp-elf-addr2line").chmod(0o755)
+            program.write_bytes(elf(RISCV, (0x42000000, 0x42000000, struct.pack("<I", 0xEF) * 64)))      # nothing but calls, and no notes of the compiler
+            self.enterContext(mock.patch.dict(os.environ, {"PATH": "%s:%s" % (bin, os.environ["PATH"])}))
+            crash = crashes.explain("Core  0 panic'ed (Load access fault). Exception was unhandled.\n" + said(0x42000010, 0x42000020, [0, 0x42000030]), "riscv32", program)
+            self.assertEqual(crash["where"], ["f at a.c:16", "possibly f at a.c:31", "possibly f at a.c:47"])
 
     @unittest.skipIf(os.name == "nt", "needs a program that is a script")
     def test_a_new_version(self):
