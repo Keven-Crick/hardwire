@@ -298,7 +298,7 @@ Thirteen of those boards run right in the browser page with their built-in displ
 | **Hosyond ES3C35P** | `sim:hosyond-es3c35p` | ST77922 320x480 (QSPI) | Touch panel of the ST77922 (0x55, by polling), loudspeaker, microphone, WS2812 RGB LED, BOOT button (the ES8311 at 0x18 only answers; touch interrupt, TE, battery and SD not simulated) |
 
 **Real hardware:** “yes” above means Hardwire has a way to work with the board. Here's what has actually run: six boards of five models, with both kinds of processor that
-ESP32 chips have, Xtensa and RISC-V.
+ESP32 chips have, Xtensa and RISC-V. All of that was on Linux. A real board on macOS or Windows is still to be tried.
 
 | Evidence | Boards | What we tried |
 |---|---|---|
@@ -350,7 +350,13 @@ is never broken off.
 board, openings in the back. It looks at the case from all sides and cut open, and gets a list of what is wrong: parts in each other's way, a plug that doesn't get in, screws that don't suit their holes, a
 printer bed that is too small. Then it corrects that, and saves a `.3mf` or `.stl` file in your project.
 
-An open Hardwire page makes the case. With Node.js 22.7 or later it works without the page. So far that ran only on Linux, and no case has been printed yet, so measure your parts first.
+An open Hardwire page makes the case. That was tried on Linux, and in Chrome on a Mac with Apple silicon that had no Node.js. With Node.js 22.7 or later it works without the page, too, so far tried
+only on Linux. No case has been printed yet, so measure your parts first.
+
+### Fast games and smooth animation
+
+Ask for a game, and your agent finds a guide with code to build on: a race with curves and hills, a maze, tiles, sprites, tilt, buttons and sound. The picture goes to the display in bands, each while the
+next one is drawn. On a real ESP32-S3 without a display, that made 84 pictures a second with 240 x 240 pixels, and 58.7 with 368 x 448. Nobody has seen it on a real display yet.
 
 ### Wi-Fi without a radio
 
