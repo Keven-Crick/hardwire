@@ -127,8 +127,9 @@ export class Bmp280 extends Bme280 {
     this.values[0xfe] = 0;
   }
 
+  // Whatever else a program writes to is reserved or read only.
   put(register, byte) {
-    if (register !== 0xf2) super.put(register, byte);
+    if (register === 0xf4 || register === 0xf5 || (register === 0xe0 && byte === 0xb6)) super.put(register, byte);
   }
 
   measure() {

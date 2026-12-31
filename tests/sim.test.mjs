@@ -2797,6 +2797,13 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   wr(bmp, 0xf2, 0x05);
   assert.equal(rd(bmp, 0xf2), 0);
 
+  // Neither do writes to the calibration, the chip id, the status and the data, and only 0xB6 resets it
+  for (const chip of [bmp]) {
+    const before = rd(chip, 0x80, 128);
+    for (const reg of [0x88, 0xa1, 0xd0, 0xe0, 0xe1, 0xe7, 0xf3, 0xf7, 0xfd, 0xfe]) wr(chip, reg, 0x55);
+    assert.deepEqual(rd(chip, 0x80, 128), before);
+  }
+
   // Normal mode: a read measures again
   bmp.set({ temperature: 10, pressure: 900 });
   wr(bmp, 0xf4, 0x27);
