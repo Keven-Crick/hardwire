@@ -179,7 +179,8 @@ class Speech(unittest.TestCase):
             with self.subTest(who), self.call(who) as (live, ear, line):
                 self.fake.plan.extend([[("say", "A long story", 20000)], [("say", "Another one", 20000)], [("say", "Yes?", 100)], [("say", "Sorry.", 100)]])
                 self.say(live)
-                item = ear.next("sound")["item"]
+                ear.next("sound")
+                item = ear.next("sound")["item"]    # two pieces of 100 ms are there, so 150 of them can have been heard
                 self.say(live, then=0)
                 ear.next("begun")
                 live.cut(item, 150)
@@ -203,7 +204,7 @@ class Speech(unittest.TestCase):
                     self.assertEqual(self.fake.kinds().count("response.cancel"), 2)
                 else:
                     cuts = [m["audio_end_ms"] for m in self.fake.got if m["type"] == "conversation.item.truncate"]
-                    self.assertEqual(cuts, [150 if line.made[item] > 100 else 100, 40])
+                    self.assertEqual(cuts, [150, 40])
                 live.tell("Go on.")
                 ear.next("spoken")
                 live.quiet(False)                   # the page still plays it, although the provider has made all of it long ago
