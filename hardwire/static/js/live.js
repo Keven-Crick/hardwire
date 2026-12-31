@@ -96,6 +96,7 @@ const receive = {
   // The plan of what is wired to what: the file wiring.json in the folder of a chat.
   wiring({ session, path, wiring, problems }) {
     set({ wirings: { ...state.wirings, [session]: { path, wiring, problems } } });
+    if (session === state.session) followPlan();
     for (const board of boards.values()) if (board.session === session) board.setWired({ wiring, problems });
   },
 
@@ -191,7 +192,20 @@ export function openChat(id) {
   const session = state.sessions.find((s) => s.id === id);
   remember('session', id);
   set({ session: id, target: session?.target ?? state.target ?? firstTarget() });
+  followPlan();
   follow();
+}
+
+// The virtual board that the plan of this chat is made for, or undefined.
+export function plannedBoard() {
+  const plan = state.wirings[state.session]?.wiring;
+  return plan && state.boards.find(({ id, sim }) => sim?.available && plan.parts.some((part) => part.type === (BENCHES[id]?.type ?? id)))?.id;
+}
+
+// A chat for which nobody has chosen a board gets that one. A real board stays on the stage.
+function followPlan() {
+  const planned = plannedBoard();
+  if (planned && !currentSession()?.target && isVirtual(state.target)) set({ target: `sim:${planned}` });
 }
 
 // Without a chat: the board that was on the stage last time, if it's still there. A virtual one needs no hardware.

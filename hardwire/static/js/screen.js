@@ -7,7 +7,7 @@ import { attempt, bytes, dot, h, iconButton, keep, openMenu, segmented, takeDrop
 import { gutter } from './gutter.js';
 import { icon } from './icons.js';
 import { JobView } from './job-view.js';
-import { boardFor, chooseTarget, logFor, runsHere, send } from './live.js';
+import { boardFor, chooseTarget, logFor, plannedBoard, runsHere, send } from './live.js';
 import { openLogic } from './logic-view.js';
 import { SerialView } from './serial-view.js';
 import { boardById, chipName, deviceById, isVirtual, remembered, state, targetName, watch } from './store.js';
@@ -52,7 +52,7 @@ export class ScreenPane {
   chooseKind(kind) {
     if (kind === 'usb') return chooseTarget(usbBoards()[0]?.id ?? null);
     const last = remembered('virtual', 'pico');
-    chooseTarget(`sim:${virtualBoards().some((board) => board.id === last && board.sim.available) ? last : 'pico'}`);
+    chooseTarget(`sim:${plannedBoard() ?? (virtualBoards().some((board) => board.id === last && board.sim.available) ? last : 'pico')}`);
   }
 
   update() {
