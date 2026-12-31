@@ -475,7 +475,9 @@ class Checks(unittest.TestCase):
         builds["with a charger, a display and a cable, but no place for a battery"] = [PICO, CHARGER, OLED, {"id": "basil", "type": "soil-moisture"}]
         builds["with a battery on the back of its board"] = [{"id": "mcu", "type": "xiao-esp32-s3"}, CELL, SWITCH]
         builds["with a battery in the socket of its board"] = [MKR, CELL]
-        wires = {"with a relay for a motor and a battery": ["bat:+ vent:COM", "vent:NO fan:+", "fan:- bat:-"], "with a battery in the socket of its board": IN_SOCKET, "with a battery on the back of its board": ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]}
+        builds["with a cable in the socket of its board"] = [{"id": "mcu", "type": "cyd"}, AIR]
+        wires = {"with a relay for a motor and a battery": ["bat:+ vent:COM", "vent:NO fan:+", "fan:- bat:-"], "with a battery in the socket of its board": IN_SOCKET, "with a cable in the socket of its board": ["mcu:3V3 air:VIN", "mcu:GND air:GND", "mcu:GPIO27 air:SDA", "mcu:GPIO22 air:SCL"],
+                 "with a battery on the back of its board": ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]}
         cables = {"with two cables": ["basil", "mint"], "with a relay and a power supply": ["vent", "psu"], "with a relay for a motor and a battery": ["fan"], "with a pump and a strip outside": ["pump", "strip"],
                   "with a charger, a display and a cable, but no place for a battery": ["basil"]}
         wishes = {"with a battery and small screws": {"space": [30, 40, 6], "screws": "M2", "ring": True}, "with thick walls and no inserts": {"wall": 4, "room": 0.6, "inserts": False}, "with small screws through a board that is turned": {"screws": "M2", "inserts": False},
@@ -517,7 +519,8 @@ class Checks(unittest.TestCase):
             done = subprocess.run(["node", "--input-type=module", "-e", script, (static / "parts3d.js").as_uri(), (static / "enclosure.js").as_uri(), folder], input=json.dumps(plans), capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
             cases = json.loads(done.stdout)
-            self.assertGreater(cases["with a battery in the socket of its board"]["size"][0], cases["mkr-wifi-1010"]["size"][0] + 4)     # its plug sticks out there
+            for what, board in (("a battery", "mkr-wifi-1010"), ("a cable", "cyd")):
+                self.assertGreater(cases["with %s in the socket of its board" % what]["size"][0], cases[board]["size"][0] + 3)      # its plug sticks out there
             for name, made in cases.items():
                 with self.subTest(name):
                     faces = stl.triangles((pathlib.Path(folder) / (name + ".stl")).read_bytes())

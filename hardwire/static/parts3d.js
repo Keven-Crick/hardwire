@@ -1619,8 +1619,10 @@ function besideDisplay(m) {
   else for (const [edge, out] of [[0, -1], [m.w, 1]]) bent(m, m.spots.filter((s) => s.x < m.w / 2 === out < 0).map((s) => ({ ...s, x: edge + out * 1.35 })), [out, 0]);
 }
 
-// Sockets for cables on the back, at the right and the near edge. names: printed beside each row of pins. ends: how much longer one is than its pins
-function backSockets(m, names, { ends = 4.45, deep = 5.4, high = 3.4 } = {}) {
+const PLUGGED = 5.5; // how far a plug and the bend of its wires stick out of a socket for a cable. JST: 2 mm of a PH plug and 3 of a GH plug, and then the wires
+
+// Sockets for cables on the back, at the right and the near edge. names: printed beside each row of pins. ends: how much longer one is than its pins. plug: the same for its plug, and how high that is
+function backSockets(m, names, { ends = 4.45, deep = 5.4, high = 3.4, plug = [3.05, 3.3] } = {}) {
   m.covered = true;
   names.forEach((name, row) => {
     const pins = m.spots.filter((s) => s.row === row);
@@ -1630,6 +1632,8 @@ function backSockets(m, names, { ends = 4.45, deep = 5.4, high = 3.4 } = {}) {
     const [way, turn] = a.x === b.x ? [[1, 0], 90] : [[0, 1], 0];
     const inside = deep / 2 + 0.1;
     m.box(x - way[0] * inside, y - way[1] * inside, long, deep, high, plastic('#e3dcc8'), { up: m.floor - high, turn }).box(x, y, long - 2.2, 0.2, high - 1.2, paint('#1a1917', 0.9), { up: m.floor - high + 0.6, round: 0, turn });
+    const beside = plug[0] / 2;
+    m.plugs.push({ row, box: way[0] ? [x, a.y - beside, m.floor - plug[1], x + PLUGGED, b.y + beside, m.floor] : [a.x - beside, y, m.floor - plug[1], b.x + beside, y + PLUGGED, m.floor] });
     if (name && !m.boxed) m.decal(way[0] ? x + 4.6 : x - long / 2 - 4, way[0] ? y - long / 2 - 1.5 : y + 3.4, 7.6, 2.6, 0, (ink) => ink.text(name, 3.8, 1.3, 2.2, { color: '#8a9099' }));
     for (const s of pins) m.pins.push({ ...s, up: m.floor - high / 2, way });
   });
@@ -2397,7 +2401,7 @@ function waveshareLarge(m) {
   onBack(m, 147.2, 11, 15.3, 16, 4.5, plastic()); // the coin cell of the clock
   onBack(m, 144.3, 73.4, 5, 7.5, 5, plastic('#eceae4')); // two switches for the ends of the buses
   onBack(m, 1.2, 15.1, 5.4, 9.3, 2, steel()); // ON and OFF
-  backSockets(m, ['I2C', 'UART', 'CAN', 'RS485', '', ''], { ends: 7.9, deep: 8.7, high: 6.5 });
+  backSockets(m, ['I2C', 'UART', 'CAN', 'RS485', '', ''], { ends: 7.9, deep: 8.7, high: 6.5, plug: [3.8, 5.5] });
 }
 
 // Everything but the display is on the back, so it lies on that. Places and heights are from the maker's drawing. In that the glue below the display is 1 mm thick, and in the specification, which is newer, 0.5. Two
@@ -2418,7 +2422,7 @@ function es3c35p(m) {
   m.screen(x, 48.12, 49.3, 73.95, m.top, { sharp: false, glass: [3.7, 4.2], spare: 0.7 }); // not in the middle of its glass: the border at the USB socket is wider
   m.window({ kind: 'mic', x: 44.7, y: 3.9, r: 1, up: m.floor + THICK });
   for (const at of [18.59, 38.29, 84.59]) onBack(m, 2.61, at, 4.21, 11.83, 3.39, SOCKET()); // IO, I2C and UART. Their plugs come from the left
-  for (const [row, at] of [18.59, 38.29, 84.59].entries()) m.plugs.push({ row, box: [-5, at - 3.4, m.floor - 3.3, 0.5, at + 3.4, m.floor] });
+  for (const [row, at] of [18.59, 38.29, 84.59].entries()) m.plugs.push({ row, box: [0.5 - PLUGGED, at - 3.4, m.floor - 3.3, 0.5, at + 3.4, m.floor] });
   for (const s of m.spots) m.pins.push({ ...s, up: m.floor - 1.7, way: [-1, 0] });
   onBack(m, 5.17, 60.73, 4.21, 9.35, 3.41, SOCKET()).claim(new BoxGeometry(2.5, 3.2, 4.4), 8.52, 60.73, m.floor - 1.75); // BAT, with a plug in it
   battery(m, 10.1, 60.73, [0, 71.5, [-1, 0]]);
