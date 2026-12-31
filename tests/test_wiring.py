@@ -866,9 +866,10 @@ class Verb(unittest.TestCase):
         app = types.SimpleNamespace(chat=lambda id: types.SimpleNamespace(row={"cwd": str(self.folder)}))
 
         def get(path):
-            return wiring.model(types.SimpleNamespace(app=app, query={"session": "s1", "path": path}))
+            return wiring.ROUTES["GET /api/wiring/file"](types.SimpleNamespace(app=app, query={"session": "s1", "path": path}))
 
         self.assertEqual(get("case.glb").source.read_bytes(), b"glTF")
+        self.assertEqual(get("parts/../case.glb").source.read_bytes(), b"glTF")         # a .gltf can name its textures like this
         for path in ("notes.txt", "../outside.glb", str(self.folder.parent / "outside.glb"), "link.glb", "loop.glb", "none.glb", "a\0.glb", "a" * 300 + ".glb", "", "C:case.glb", "\\\\host\\share\\case.glb"):
             with self.subTest(path), self.assertRaises(Refused):
                 get(path)
@@ -903,12 +904,12 @@ class Verb(unittest.TestCase):
         res = self.run_verb(plan=aq_plan)
         self.assertEqual(res["problems"], [])
         pwr = res["power"]
-        self.assertEqual(pwr["parts"]["mcu"]["effective_ma"], 4.545)
+        self.assertEqual((pwr["parts"]["mcu"]["effective_ma"], pwr["parts"]["mcu"]["sleep_ma"]), (4.5, 0.05))     # what the plan says isn't rounded
         self.assertEqual(pwr["parts"]["sen66"]["effective_ma"], 90.0)
         self.assertEqual(pwr["parts"]["sen0466"]["effective_ma"], 5.0)
-        self.assertEqual(pwr["total_avg_ma"], 99.545)
+        self.assertEqual(pwr["total_avg_ma"], 99.5)
         self.assertEqual(pwr["battery"], {"mah": 2000.0, "efficiency": 0.85, "usable_mah": 1700.0})
-        self.assertEqual(pwr["estimated_hours"], 17.08)
+        self.assertEqual(pwr["estimated_hours"], 17)
         self.assertEqual(pwr["estimated_days"], 0.71)
         self.assertNotIn("missing", pwr)
         for word in ("temperature", "regulator", "discharge"):
@@ -917,10 +918,10 @@ class Verb(unittest.TestCase):
         # Duty-cycling SEN66 (10% active, 0.1 mA sleep) + custom efficiency 0.9 via battery verb arg.
         res2 = self.run_verb(add={"parts": [{**sen66, "sleep_ma": 0.1, "duty": 0.1}]}, battery={"mah": 2000, "efficiency": 0.9})
         pwr2 = res2["power"]
-        self.assertEqual(pwr2["parts"]["sen66"]["effective_ma"], 9.09)
-        self.assertEqual(pwr2["total_avg_ma"], 18.635)
-        self.assertEqual(pwr2["estimated_hours"], 96.59)
-        self.assertEqual(pwr2["estimated_days"], 4.02)
+        self.assertEqual(pwr2["parts"]["sen66"]["effective_ma"], 9.1)
+        self.assertEqual(pwr2["total_avg_ma"], 18.6)
+        self.assertEqual(pwr2["estimated_hours"], 97)
+        self.assertEqual(pwr2["estimated_days"], 4)
 
         # Removing battery keeps avg_ma summary without runtime fields; zero total draw never divides by zero.
         no_bat = self.run_verb(battery=None)
@@ -930,12 +931,15 @@ class Verb(unittest.TestCase):
         self.assertEqual(zero_draw["power"]["total_avg_ma"], 0.0)
         self.assertIsNone(zero_draw["power"]["estimated_hours"])
         self.assertIsNone(zero_draw["power"]["estimated_days"])
+        asleep = self.run_verb(plan={**plan([{"id": "mcu", "type": "pico", "avg_ma": 20, "sleep_ma": 0.01, "duty": 0.001}], []), "battery": {"mah": 2000}})["power"]
+        self.assertEqual((asleep["total_avg_ma"], asleep["estimated_hours"], asleep["estimated_days"]), (0.03, 57000, 2400))     # little, but not 0.0
 
-        # Missing avg_ma/ma on a board is disclosed honestly while built-in peak ma fallback is tagged.
-        partial = self.run_verb(plan={**plan([PICO, AIR], [w.replace("oled", "air").replace("VCC", "VIN") for w in I2C]), "battery": {"mah": 1000}})
+        # Missing avg_ma/ma on a board is disclosed honestly while built-in peak ma fallback is tagged. The 1 mA of the sensor alone would last 1700 hours, so there is no estimate.
+        partial = self.run_verb(plan={**plan([PICO, AIR], [w.replace("oled", "air").replace("VCC", "VIN") for w in I2C]), "battery": {"mah": 2000}})
         self.assertEqual(partial["power"]["missing"], ["mcu"])
         self.assertEqual(partial["power"]["parts"]["air"]["source"], "peak_ma")
-        self.assertIn("mcu", partial["power"]["note"])
+        self.assertEqual((partial["power"]["estimated_hours"], partial["power"]["estimated_days"]), (None, None))
+        self.assertIn("Set avg_ma on mcu in wiring.json to estimate battery life.", partial["power"]["note"])
 
         # Fail-closed rejections: negative currents, duty out of [0, 1], mah <= 0, efficiency out of (0, 1], NaN/Inf.
         before = self.file.read_bytes()
@@ -1011,13 +1015,13 @@ class Verb(unittest.TestCase):
 
         # GET /api/wiring/sim serves valid project-local .js/.mjs and refuses traversal, symlinks, non-JS, dirs, and >1 MB files.
         app = types.SimpleNamespace(chat=lambda id: types.SimpleNamespace(row={"cwd": str(self.folder)}))
-        get_sim = lambda path: wiring.sim_file(types.SimpleNamespace(app=app, query={"session": "s1", "path": path}))
+        get_sim = lambda path: wiring.ROUTES["GET /api/wiring/sim"](types.SimpleNamespace(app=app, query={"session": "s1", "path": path}))
         served_js = get_sim("sim/sen66.js")
         self.assertEqual(served_js.type, "text/javascript; charset=utf-8")
         self.assertIn(b"export default", served_js.source.read_bytes())
         self.assertEqual(get_sim("sim/sen0466.mjs").type, "text/javascript; charset=utf-8")
 
-        for bad_path in ("", "sim/notes.txt", "sim/dir.js", "sim/missing.js", "../outside.js", "sim/../../outside.js",
+        for bad_path in ("", "sim/notes.txt", "sim/dir.js", "sim/missing.js", "../outside.js", "sim/../../outside.js", "sim/../sim/sen66.js",
                          str(self.folder.parent / "outside.js"), "sim/escape.js", "sim/loop.js", "escape_dir/outside.js",
                          "sim/a\0.js", "a" * 300 + ".js", "C:sen66.js", "\\\\host\\share\\sen66.js"):
             with self.subTest(path=bad_path), self.assertRaises(Refused) as caught:

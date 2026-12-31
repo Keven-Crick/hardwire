@@ -1098,6 +1098,8 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                 ("run", {"name": "flash", "path": "a.hex", "arguments": {"path": "b.hex"}}, "path", None),
                 ("run", {"name": "erase", "device": "usb-1"}, None, {"name": "erase", "arguments": {"device": "usb-1"}}),       # clear, but it can't be undone
                 ("run", {"name": "fusse", "arguments": {"burn": {"A": "1"}}}, None, {"name": "fuses", "arguments": {"burn": {"A": "1"}}}),
+                ("run", {"name": "inventory_remove", "parts": [1]}, None, {"name": "inventory_remove", "arguments": {"parts": [1]}}),
+                ("run", {"name": "debug", "arguments": {"action": "wrte", "address": "0x20000000", "value": "0x1"}}, None, {"name": "debug", "arguments": {"action": "write", "address": "0x20000000", "value": "0x1"}}),
                 ("run", {"name": "flash", "arguments": {"path": "."}}, None, None),              # nothing to build there
                 ("run", {"name": "build"}, "path", None),
                 ("run", {"name": "monitor", "arguments": '{"seconds": 3, ""}'}, "arguments", None),

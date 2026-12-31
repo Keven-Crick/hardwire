@@ -232,7 +232,7 @@ class Jobs:
                     raise
                 name, fields, guess = e.error["fix"]["name"], e.error["fix"]["arguments"], True
         right = {"name": name, "arguments": fields}
-        if (name == "erase" or name == "fuses" and "burn" in fields) and call != right:
+        if (name in ("erase", "inventory_remove") or name == "fuses" and "burn" in fields or name == "debug" and fields.get("action") == "write") and call != right:
             raise Refused("invalid_arguments", "%s can't be undone, so nothing is guessed here. If you mean it, send exactly this." % name, fix=right)
         return name, fields, guess
 

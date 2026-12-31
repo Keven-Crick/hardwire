@@ -57,37 +57,15 @@ def outside(path):
     return elsewhere(path) or ".." in re.split(r"[/\\]", path)
 
 
-def local_model(folder, wanted):
-    """The same boundary when measuring a part and when sending it to the page, including links."""
+def local_file(folder, wanted, kinds=None):
+    """Where a file that a plan names really is, links included, or None if that is outside the project folder. With kinds, it must be there and be one of them."""
     try:
-        folder = pathlib.Path(folder).resolve()
-        path = folder if elsewhere(wanted) or (wanted.lower().endswith(".stl") and outside(wanted)) else (folder / wanted).resolve()
-        if path.is_relative_to(folder) and path.suffix.lower() in MODELS and path.is_file():
-            return path
+        if not (elsewhere if kinds is MODELS else outside)(wanted):     # before anything looks there. A .gltf may name its textures with ..
+            folder = pathlib.Path(folder).resolve()
+            path = (folder / wanted).resolve()                          # what is still a link after this leads to itself
+            if path.is_relative_to(folder) and not path.is_symlink() and (kinds is None or path.suffix.lower() in kinds and path.is_file()):
+                return path
     except (OSError, RuntimeError, ValueError):     # too long for a name, a link to itself, a NUL in it
-        pass
-    return None
-
-
-def sim_escapes(folder, wanted):
-    """Does a relative simulator path resolve outside the project folder (for example through a symlink)?"""
-    try:
-        base = pathlib.Path(folder).resolve()
-        return not (base / wanted).resolve().is_relative_to(base)
-    except (OSError, RuntimeError, ValueError):
-        return True
-
-
-def local_sim(folder, wanted):
-    """A project-local custom I2C simulator ES module, strictly contained inside folder."""
-    if not wanted or outside(wanted):
-        return None
-    try:
-        base = pathlib.Path(folder).resolve()
-        path = (base / wanted).resolve()
-        if path.is_relative_to(base) and path.suffix.lower() in SIMS and path.is_file():
-            return path
-    except (OSError, RuntimeError, ValueError):
         pass
     return None
 
@@ -319,7 +297,7 @@ def complete(data, folder=None):
                 row = {**row, "gives": gives} if gives else row
                 if "sim" in row:
                     sim = row["sim"]
-                    if outside(sim) or (folder is not None and sim_escapes(folder, sim)):
+                    if outside(sim) or (folder is not None and not local_file(folder, sim)):
                         found.append(problem(field + "sim", "must be a file in the project folder"))
                     if not row.get("address"):
                         found.append(problem(field + "address", "is needed for a simulated I2C part, such as 0x6B"))
@@ -329,9 +307,9 @@ def complete(data, folder=None):
             if outside(name):
                 found.append(problem(field + "model", "must be a file in the project folder"))
             elif folder is not None and name.endswith(".stl"):
-                path = local_model(folder, name)
+                path = local_file(folder, name, (".stl",))
                 try:
-                    if not path or path.suffix.lower() != ".stl":
+                    if not path:
                         raise ValueError("choose an STL file in the project folder")
                     if path not in measured:
                         measured[path] = stl_mesh.part_box(path)
@@ -658,7 +636,7 @@ def supplied(c):
             elif level[0] == 0:
                 yield problem(field, "%s is wired to ground. Power is the wrong way round" % name(n))
             elif level[0] > high + 0.05:
-                yield problem(field, "%s gets %g V and takes %g V at most. That destroys it" % (name(n), level[0], high))
+                yield problem(field, "%s gets %g V and takes %g V at most. That can destroy it" % (name(n), level[0], high))
             elif level[0] < low - 0.05:
                 yield problem(field, "%s gets %g V and needs at least %g V" % (name(n), level[0], low), "warning")
             elif c.role(level[1]) != "supply":
@@ -834,7 +812,7 @@ def lamps(c):
             if got and (not got[0] if role == "anode" else got[0] and c.role(got[1]) == "supply"):
                 wrong = wrong or n
         if len(bare) == 2:
-            yield problem(part.field, "%s has no resistor from %s to %s, so too much current flows. Put 220 to 470 ohms in series" % (part.id, bare["anode"][1], bare["cathode"][1]), "warning")
+            yield problem(part.field, "%s has no resistor from %s to %s, so it can draw excessive current. Put 220 to 470 ohms in series" % (part.id, bare["anode"][1], bare["cathode"][1]), "warning")
         if wrong:
             yield problem(c.field[wrong], "%s is the wrong way round: its %s goes to %s" % (part.id, wrong[1], "plus" if c.role(wrong) == "anode" else "ground"))
 
@@ -917,10 +895,11 @@ def check(plan):
 
 
 def power(plan):
-    """Average power budget and optional battery-life estimate for a complete plan, or None if not requested."""
+    """Average power budget and optional battery-life estimate for a complete plan, or None if not requested. No estimate while the current of a part is unknown."""
     if "battery" not in plan and not any(row.keys() & {"avg_ma", "sleep_ma", "duty"} for row in plan["parts"]):
         return None
     breakdown, missing, raw_total = {}, [], 0.0
+    tenths = lambda ma: round(ma, 1) or float("%.1g" % ma)              # only for what is worked out, not for what the plan says. A board that sleeps needs little, but not 0
     for i, row in enumerate(plan["parts"]):
         part = Part(row, i)
         peak = part.type["ma_each"] * pixels(row) if "ma_each" in part.type else part.type.get("ma")
@@ -939,30 +918,31 @@ def power(plan):
                 continue
             effective = duty * active + (1.0 - duty) * sleep
             raw_total += effective
-            breakdown[part.id] = {"avg_ma": round(active, 4), "sleep_ma": round(sleep, 4), "duty": round(duty, 4),
-                                  "effective_ma": round(effective, 4), **({"source": source} if source else {})}
+            breakdown[part.id] = {"avg_ma": active, "sleep_ma": sleep, "duty": duty, "effective_ma": tenths(effective), **({"source": source} if source else {})}
         elif peak is not None:
             duty = float(row.get("duty", 1.0))
             active = float(peak)
             effective = duty * active
             raw_total += effective
-            breakdown[part.id] = {"avg_ma": round(active, 4), "sleep_ma": 0.0, "duty": round(duty, 4),
-                                  "effective_ma": round(effective, 4), "source": "peak_ma"}
+            breakdown[part.id] = {"avg_ma": active, "sleep_ma": 0.0, "duty": duty, "effective_ma": tenths(effective), "source": "peak_ma"}
         elif part.kind == "board" or (part.kind not in ("breadboard", "small", "power") and "power" in part.roles.values()):
             missing.append(part.id)
-    out = {"parts": breakdown, "total_avg_ma": round(raw_total, 4)}
+    out = {"parts": breakdown, "total_avg_ma": tenths(raw_total)}
     if "battery" in plan:
         mah = float(plan["battery"]["mah"])
         efficiency = float(plan["battery"].get("efficiency", BATTERY_EFFICIENCY))
         usable = mah * efficiency
-        out["battery"] = {"mah": mah, "efficiency": efficiency, "usable_mah": round(usable, 4)}
-        out["estimated_hours"] = round(usable / raw_total, 2) if raw_total > 0 else None
-        out["estimated_days"] = round(usable / raw_total / 24.0, 2) if raw_total > 0 else None
+        out["battery"] = {"mah": mah, "efficiency": efficiency, "usable_mah": round(usable, 1)}
+        hours = usable / raw_total if raw_total > 0 and not missing else None
+        out["estimated_hours"], out["estimated_days"] = (float("%.2g" % hours), float("%.2g" % (hours / 24))) if hours else (None, None)     # two digits are all that such an estimate is good for
     if missing:
         out["missing"] = missing
     note = BATTERY_NOTE
     if missing:
-        note += " Not included (no avg_ma or ma): %s." % listed(missing)
+        what = listed(missing)
+        note += " Not included (no avg_ma or ma): %s." % what
+        if "battery" in plan:
+            note += " Set avg_ma on %s in wiring.json to estimate battery life." % what
     out["note"] = note
     return out
 
@@ -1168,35 +1148,21 @@ def wiring(call):
     return {"path": str(path), **result, **({"model_mm": boxes} if boxes else {}), **({"power": budget} if budget else {})}
 
 
-def model(request):
-    """A 3D model that a plan names for one of its parts, or a file beside it that the model needs"""
+def served(request, kinds, largest, what):
+    """A file that the plan of a chat names, or one that such a 3D model needs"""
     wanted = request.query.get("path", "")
-    path = local_model(request.app.chat(request.query.get("session", "")).row["cwd"], wanted)
+    path = local_file(request.app.chat(request.query.get("session", "")).row["cwd"], wanted, kinds)
     try:
         size = path.stat().st_size if path else None
     except OSError:
         size = None
     if size is None:
-        raise Refused("not_found", "There is no 3D model %s in the folder of this chat." % wanted[:200], 404)
-    if size > LARGEST_MODEL:
-        raise Refused("too_large", "%s is larger than %d MB." % (wanted, LARGEST_MODEL / 1e6), 413)
-    return File(path, MODELS[path.suffix.lower()])
-
-
-def sim_file(request):
-    """A project-local JavaScript ES module that simulates a custom I2C part on a virtual board."""
-    wanted = request.query.get("path", "")
-    path = local_sim(request.app.chat(request.query.get("session", "")).row["cwd"], wanted)
-    try:
-        size = path.stat().st_size if path else None
-    except OSError:
-        size = None
-    if size is None:
-        raise Refused("not_found", "There is no simulator file %s in the folder of this chat." % wanted[:200], 404)
-    if size > LARGEST_SIM:
-        raise Refused("too_large", "%s is larger than %d MB." % (wanted, LARGEST_SIM / 1e6), 413)
-    return File(path, SIMS[path.suffix.lower()])
+        raise Refused("not_found", "There is no %s %s in the folder of this chat." % (what, wanted[:200]), 404)
+    if size > largest:
+        raise Refused("too_large", "%s is larger than %d MB." % (wanted, largest / 1e6), 413)
+    return File(path, kinds[path.suffix.lower()])
 
 
 VERBS = {"wiring": wiring}
-ROUTES = {"GET /api/wiring/file": model, "GET /api/wiring/sim": sim_file}
+ROUTES = {"GET /api/wiring/file": lambda request: served(request, MODELS, LARGEST_MODEL, "3D model"),
+          "GET /api/wiring/sim": lambda request: served(request, SIMS, LARGEST_SIM, "simulator file")}
