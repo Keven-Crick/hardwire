@@ -14,7 +14,7 @@ const BEVEL = 1.2; // of the outer edges, at 45 degrees. Nothing hangs over furt
 const ROUND = 3; // radius of the corners inside
 const FENCE = 1.4; // thickness of what holds a part, if two lines of the nozzle aren't more
 const APART = 2.4; // between two parts, if a fence with the usual air on both sides doesn't need more
-const WIRES = 2; // between a part in the base and one in the lid
+const WIRES = 2; // between a part in the base and one in the lid, or the circuit board above it
 const RIM = 1.8; // how far the inner half of the base's wall reaches into the lid
 const BESIDE = 8; // between base and lid on the bed of the printer. Each has room for a brim
 const CORNER = 10; // from the corner of a bed whose size nobody knows
@@ -218,7 +218,8 @@ export function fit(parts, wants = {}) {
   const [grip, need] = [own ? melts(own) / 2 : inserts ? melted : tapped, SCREWS[thread][4]];
   if (own && own < Number(thread.slice(1)) + 0.5) lost.push({ check: 'screws', field: 'enclosure.inserts', message: `An insert for ${thread} is wider than ${mm(own)} mm. This is how wide it is outside, not its thread` });
   const post = Math.max(2 * grip + 3.4, 2 * head + 1.2); // the side of what a screw goes into
-  const all = parts.map((part) => new Place(part));
+  const loud = bays.some(({ vent }) => vent); // is there a loudspeaker? Then its plug is in the socket of the board
+  const all = parts.map((part) => new Place(loud && part.loud ? { ...part, boxes: [...part.boxes, part.loud], low: Math.min(part.low, part.loud[2]) } : part));
   const board = all.find(({ part }) => part.kind === 'board');
   const shown = all.filter((p) => p !== board && p.part.front.length);
   const hidden = all.filter((p) => p !== board && !p.part.front.length);
@@ -270,12 +271,19 @@ export function fit(parts, wants = {}) {
   const fixed = cells.filter(({ bay }) => bay.at || bay.part);
   const rest = cells.filter((p) => !fixed.includes(p));
   const under = [];
+  // How high a part has to lie so that a bay fits below it. Between the bay and a circuit board or its pins there is room for wires. They go around whatever else hangs from the board, so that only has to
+  // stay clear of the bay: of a battery by a tenth of its height, because it gets that much thicker with age. [dx, dy]: where the place of the bay counts from
+  const heightOver = (p, q, [dx, dy] = [0, 0]) => {
+    const [high, area] = [q.part.boxes[0][5], q.room().map((n, k) => n + (k % 2 ? dy : dx))];
+    const clear = q.bay.vent ? PLAY : Math.max(0.5, 0.1 * high);
+    const wired = ([x0, y0, low, x1, y1]) => low > -0.01 || p.part.spots.some(([x, y]) => x > x0 && x < x1 && y > y0 && y < y1);
+    return Math.max(...p.part.boxes.filter(([x0, y0, , x1, y1]) => meets(p.area([x0, y0, x1, y1]), area)).map((box) => FLOOR + high + (wired(box) ? WIRES : clear) - box[2]));
+  };
   if (above) {
     const { w, d, holes } = board.part;
     const [x0, y0, x1, y1] = board.area([0, 0, w, d]);
     const round = (hole) => (bolted?.includes(hole) ? post / 2 : hole[2] + 0.9); // the post at a hole
     const foot = Math.max(3, ...holes.map((hole) => Math.max(Math.min(hole[0], w - hole[0]), Math.min(hole[1], d - hole[1])) + round(hole))) + air + stout; // what carries the board at its corners
-    const hangs = board.boxes().map(([a, b, c, e, low]) => [a - x0, b - y0, c - x0, e - y0, low]); // how low each piece of it reaches
     const aerial = Math.max(0, ...aerials().map(([, from, , to]) => (from - y0 < AERIAL ? to - y0 : 0))); // how far one reaches from the far end
     for (let n = rest.length; n && !under.length; n--) {
       const some = rest.slice(0, n);
@@ -286,7 +294,7 @@ export function fit(parts, wants = {}) {
       // They share the room that is left over, but only as far as the board doesn't have to lie higher for it, such as where a socket hangs below it
       const lift = (slack) => {
         row.place(slack);
-        return Math.max(...some.flatMap((p) => hangs.filter((b) => meets(b, p.room())).map((b) => p.part.boxes[0][5] - b[4])));
+        return Math.max(...some.map((p) => heightOver(board, p, [x0, y0])));
       };
       const [[, slack]] = [1, 0.8, 0.6, 0.4, 0.2, 0].map((share) => [lift(share * spare), share * spare]).sort((a, b) => a[0] - b[0]);
       row.place(slack);
@@ -339,7 +347,7 @@ export function fit(parts, wants = {}) {
   for (const p of inBase) p.z = FLOOR + (p.part.kind === 'space' ? 0 : Math.max(2.5, 0.6 - p.part.low));
   for (const p of inBase.filter(({ part }) => part.kind !== 'space')) {
     p.over = cells.find((q) => p.boxes().some((b) => meets(b, q.room()))); // a bay that it lies above
-    p.z += Math.max(0, ...p.boxes().flatMap((b) => cells.filter((q) => meets(b, q.room())).map((q) => q.boxes()[0][5] + WIRES - b[4])));
+    p.z = Math.max(p.z, ...cells.map((q) => heightOver(p, q)));
   }
   const main = sockets.find((s) => s.out[1] === 1);
   const clear = (s) => Math.max(s.h + 0.7, SLEEVES[s.kind]?.[1] ?? 0) / 2; // of the opening for a socket

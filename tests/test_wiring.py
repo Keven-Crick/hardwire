@@ -923,7 +923,7 @@ class Verb(unittest.TestCase):
         drawn, about = base64.b64decode(picture["data"]), answer["enclosure"]
         self.assertEqual((picture["mimeType"], drawn[:8], struct.unpack(">2I", drawn[16:24])), ("image/png", b"\x89PNG\r\n\x1a\n", (1920, 1404)))      # ten views of each half
         self.assertEqual([(p["check"], p["field"], p["level"], p.get("accepted")) for p in about["issues"]],
-                         [("interference", "enclosure.bays.0", "error", None), ("screws", "enclosure.screw_length", "error", [16, 18, 20])], about)        # in 22.2 mm of hole
+                         [("interference", "enclosure.bays.0", "error", None), ("screws", "enclosure.screw_length", "error", [18, 20, 22])], about)        # in 23.2 mm of hole
         self.assertEqual(about["checks"], {"interference": "error", "height": "ok", "plugs": "ok", "screws": "error", "bed": "ok", "closed": "ok", "overhang": "ok"})
         self.assertFalse(file.parent.exists())
 
@@ -936,7 +936,7 @@ class Verb(unittest.TestCase):
         (x, y, _), (w, d, _) = stl.box(base)
         where = {id: (x + w / 2 + right, y + d / 2 - near, up) for id, (right, near, up) in about["places"].items()}        # in the file y points away from you
         self.assertEqual({id: crossings(base, 2, *where[id][:2]) for id in ("battery", "magnet", "glow", "speaker")}, {"battery": [0, 2], "magnet": [0, 0.8], "glow": [0, 0.4], "speaker": []})       # plastic from there to there
-        self.assertEqual(about["size"], [75.3, 109.8, 23])                                           # as wide and long as without them, and the battery isn't below the USB socket, so it is no thicker than it has to be
+        self.assertEqual(about["size"], [75.3, 109.8, 24])                                           # as wide and long as without them, and the battery isn't below the USB socket, so it is no thicker than it has to be
         self.assertEqual((about["mounting"], "glow" in about["mounting_reason"]), ("corners", True))   # that thin place is where a screw through the board would be, so this case stays as it was
         self.assertEqual([len(crossings(base, 0, where["boot"][1] + by, where["boot"][2] + 0.5)) for by in (0, 6)], [2, 4])     # both sides of the left wall, and of the right one only beside the key
 
@@ -993,6 +993,18 @@ class Verb(unittest.TestCase):
                 about = look(kind, mounting="board-holes")
                 first = about["issues"][0]
                 self.assertEqual((about["mounting"], first["check"], first["level"], first["field"], first.get("accepted"), why in first["message"]), (insisted, "screws", "error", field, accepted, True), about)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_what_hangs_from_a_board_stays_clear_of_a_battery(self):
+        """The sockets on the back of a handheld are as high as in the maker's drawing, and that much higher the board lies above a battery below them. The battery also gets a tenth of its own height, because it
+        gets thicker with age. A flat part above a loudspeaker costs nothing, because wires go around it."""
+        ask = agent(self, self.folder)
+        battery, speaker = {"id": "battery", "part": "mcu", "w": 34, "d": 54, "h": 10}, {"id": "speaker", "part": "mcu", "at": [27, 21], "w": 20, "d": 30, "h": 5, "vent": True}
+        for what, height, *bays in (("the connector of the display", 2 + 10 + 1 + 1.99, {**battery, "at": [27, 66]}), ("the socket for a loudspeaker", 2 + 10 + 1 + 4.7, {**battery, "at": [36, 66]}),
+                                    ("that with its plug", 2 + 10 + 1 + 8.5, {**battery, "at": [36, 66]}, speaker), ("wires beside the holder of the SD card", 2 + 12.5 + 2, {**speaker, "h": 12.5})):
+            with self.subTest(what):
+                about = ask(plan={**plan([{"id": "mcu", "type": "hosyond-es3c35p"}], []), "enclosure": {"bays": bays}}, enclosure_export="case.3mf")[1]["enclosure"]
+                self.assertEqual((about["places"]["mcu"][2], about["issues"]), (round(height, 2), []))
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_metal_stays_away_from_the_antenna(self):

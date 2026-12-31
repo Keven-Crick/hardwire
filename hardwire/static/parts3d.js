@@ -509,6 +509,7 @@ export class Model {
   edge = []; // { kind, x, y, side, up, w, h, r }: sockets that a plug goes into from the side. (x, y) is the middle of the mouth
   front = []; // { kind, x, y, w, d or r, up, sink?, body? }: what has to be seen, heard or pressed from above
   aerials = []; // [x0, y0, x1, y1]: where the board sends and receives. Its case keeps batteries and magnets away from there
+  loud = null; // [x0, y0, from, x1, y1, to]: the plug of a loudspeaker and its wires, if one is in the case
   round = 0; // radius, if it is round
   covered = false; // a display of its own lies over its pins, so in a case the wires come out below it
   proud = []; // [x0, y0, from, x1, y1, to] of what sticks out of a case, such as the cap of a knob. Wires and names on the desk keep clear of it too
@@ -569,14 +570,15 @@ export class Model {
   #facts() {
     const { w, d, part, type, round } = this;
     const under = this.board ? this.floor : type.cased ? 0 : this.top;
-    const boxes = this.bulk.map((box) => box.map((n, i) => (i % 3 === 2 ? n - under : n)));
+    const lying = (box) => box.map((n, i) => (i % 3 === 2 ? n - under : n));
+    const boxes = this.bulk.map(lying);
     if (part.model_mm) {
       const [width, depth, height] = part.model_mm.size;
       boxes.push([(w - width) / 2, (d - depth) / 2, 0, (w + width) / 2, (d + depth) / 2, height]);
     }
     return {
       id: part.id, kind: type.kind, w, d, under, round, boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
-      edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, spots: this.spots.map(({ x, y }) => [x, y]),
+      edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, loud: this.loud && lying(this.loud), spots: this.spots.map(({ x, y }) => [x, y]),
     };
   }
 
@@ -2323,11 +2325,11 @@ function waveshareLarge(m) {
   backSockets(m, ['I2C', 'UART', 'CAN', 'RS485', '', ''], { ends: 7.9, deep: 7, high: 5.8 });
 }
 
-// Sold in a case, like a watch without its strap. No pin comes out of it.
+// Everything but the display is on the back, so it lies on that. Places and heights are from the maker's drawing
 function es3c35p(m) {
   const x = m.w / 2, y = m.d / 2;
   m.covered = true;
-  m.floor = 4;
+  m.floor = 5;
   m.top = m.floor + THICK;
   m.pcb('#171921', { radius: 3, silk: (ink) => {
     ink.text('ES3C35P', x, 4, 1.7, { weight: 700 });
@@ -2339,6 +2341,17 @@ function es3c35p(m) {
   m.top += 4.4;
   m.screen(x, y, 49.3, 73.95, m.top, { sharp: false });
   m.window({ kind: 'mic', x: 44.7, y: 3.9, r: 1, up: m.floor + THICK });
+  const back = (x, y, w, d, h, material) => m.box(x, y, w, d, h, material, { up: m.floor - h });
+  const [socket, chip] = [plastic('#e3dcc8'), paint(EPOXY, 0.58)];
+  for (const at of [18.59, 38.29, 84.59]) back(2.61, at, 4.21, 11.83, 3.39, socket); // IO, I2C and UART. Their plugs come from the left
+  back(5.17, 60.73, 4.21, 9.35, 3.41, socket).claim(new BoxGeometry(2.5, 3.2, 4.4), 8.52, 60.73, m.floor - 1.75); // BAT, with a plug in it
+  back(51.92, 74.37, 3.59, 7.27, 4.7, socket); // SPEAKER. Its plug comes from below
+  m.loud = [50.2, 71.9, m.floor - 8.5, 53.6, 76.8, m.floor - 4.7];
+  back(44.64, 30.89, 14.66, 15.35, 1.89, steel()); // the SD card
+  back(27.29, 45.76, 27.83, 7.13, 1.99, socket); // the display
+  back(23.22, 21.38, 7, 7, 0.85, chip).box(23.76, 29.45, 5.5, 5.3, 1.89, chip, { up: m.floor - 1.89 }).box(44.17, 74.4, 3.9, 5, 1.75, chip, { up: m.floor - 1.75 }); // the ESP32-S3, its flash and the amplifier
+  back(5.24, 47.44, 5, 5, 1.6, plastic('#f1efe8')); // the light
+  for (const at of [13.56, 40.99]) back(at, 98.24, 4.2, 3.2, 1.85, steel()); // BOOT and RESET
 }
 
 function largeAmoled(m) {
@@ -2374,6 +2387,7 @@ function roundAmoled(m) {
   }
 }
 
+// Sold in a case, like a watch without its strap. No pin comes out of it.
 function amoled(m) {
   const [x, y] = [m.w / 2, m.d / 2];
   m.plate(x, y, m.w, m.d, 14.2, 7.4, paint('#212327', 0.6), { up: 0.2, bevel: 1.4 }).plate(x, y, 33.8, 42.2, 1.2, 6.2, paint('#060708', 0.12), { up: 13.8, bevel: 0.5 });

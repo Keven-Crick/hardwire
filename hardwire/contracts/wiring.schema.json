@@ -109,7 +109,7 @@
         "id": {"$ref": "#/$defs/id", "description": "a name that no part has"},
         "w": {"type": "number", "minimum": 1, "maximum": 200, "description": "width in mm of what lies there. The case adds some air"},
         "d": {"type": "number", "minimum": 1, "maximum": 200, "description": "its depth"},
-        "h": {"type": "number", "minimum": 1, "maximum": 200, "description": "its height"},
+        "h": {"type": "number", "minimum": 1, "maximum": 200, "description": "its height. Of a battery as new: it gets thicker with age, and below a board the case leaves room for that"},
         "wall": {"type": "number", "minimum": 1.4, "maximum": 6, "description": "thickness in mm of the fences at its corners. Default 1.4"},
         "vent": {"type": "boolean", "description": "slots through the back of the case below it, for the sound of a loudspeaker or for air"},
         "part": {"$ref": "#/$defs/id", "description": "a part that at counts from. It lies below that part, if they meet"},
