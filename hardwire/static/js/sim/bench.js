@@ -70,6 +70,14 @@ export const PART_TYPES = {
   'soil-moisture': { kind: 'input', name: 'Soil moisture', min: 0, max: 100, step: 1, start: 60, unit: '%', about: '0 % is dry air, 100 % is water' },
   bme280: climate,
   'bme280-6pin': climate,
+  bmp280: {
+    kind: 'input',
+    name: 'Climate',
+    inputs: {
+      temperature: { name: 'Temperature', min: -40, max: 85, step: 0.5, start: 22.5, unit: '°C' },
+      pressure: { name: 'Pressure', min: 300, max: 1100, step: 1, start: 1013, unit: 'hPa' },
+    },
+  },
   sht40: {
     kind: 'input',
     name: 'Climate',
