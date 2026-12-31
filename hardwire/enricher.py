@@ -245,14 +245,16 @@ def fit(name, title):
 
 
 ABOUT_IT = re.compile(r"(?:gpio|io|d|data)\d*|pins?|num|q?spi|i2[cs]|uart|cs|s?clk|sck|rst|reset|mosi|miso|sda|scl|dc|signals?|init|config\w*|definitions?|assignments?|mapping|mounting|holes?|outline|wiring|"
-                      r"github|com|site|repository|official|sources?|code|examples?|h", re.I)          # what agents want to know about a board. No variant is called like that
-VARIANT = re.compile(r"pro|plus|max|mini|lite|long|sense|amoled|oled|ultra|se|slim|wide|air|adv(?:anced?)?|matter|reverse|v\d\w*", re.I)            # what makers call another board of the same family
+                      r"github|com|site|repository|official|sources?|code|examples?|h|v\d[\w.,]*|n\d{1,2}(?:r\d{1,2})?v?", re.I)          # what agents want to know about a board, its version and its memory: N16R8
+VARIANT = re.compile(r"pro|plus|mini|lite|long|sense|amoled|se|adv(?:anced?)?|matter|reverse", re.I)            # what makers call another board of the same family
+NO_NAME = re.compile(r"\b(?:%s)\b" % VARIANT.pattern)           # with small letters it is an ordinary word: plus 5V
+WORD = re.compile(r"v?\d+(?:[.,]\d+)+\w*|[^\W_]+", re.I)
 BESIDE_IT = re.compile(r"(?:shield|carrier|shell|case|enclosure|cover|holder|stand|mount|bracket|hat|cable|adapter|expansion)s?", re.I)
 
 
 def known_boards(text):
-    """-> [(board, words)]: the boards of Hardwire that a title or a search may be about, and what the text says beyond that name up to there. Often it is then another variant. A shield for a board
-    isn't one. Its full name has to be there, or the number of its model, or an alias and the same chip: Hosyond also sells a 3.5 inch screen without one"""
+    """-> [(board, words, variant)]: the boards of Hardwire that a title or a search may be about, what the text says beyond that name up to there, and which of these words name another variant, such
+    as Long. A shield for a board isn't one. Its full name has to be there, or the number of its model, or an alias and the same chip: Hosyond also sells a 3.5 inch screen without one"""
     text = facts.head(only_part(text))          # not what a case is for
     ours, chip, found = words(text), facts.chip(text), {}
     for b in boards.all().values():
@@ -264,14 +266,22 @@ def known_boards(text):
     for b in (boards.get(id) for id, those in found.items() if len(those) == max(map(len, found.values()))):           # Pico W, and not Pico too
         ends = [m.start() for m in re.finditer(r"[(\[,;|]| [-–] |\bw(?:ith\b|/)|$", text)]           # Uno Rev3, 5 V | GitHub - its maker/T-Display-S3-Long
         begins = next(text[:end] for end in ends if found[b["id"]] <= words(text[:end]) or end == ends[-1])
+        rest = re.split(r"\bw(?:ith\b|/)", text[len(begins):])[0]
+        if any(map(BESIDE_IT.fullmatch, words(begins))) or re.match(r"\s?[(\[\u2013-]\s?[^()\[\],;|]*?\b%s\s?(?:[)\],;|]|$)" % BESIDE_IT.pattern, rest, re.I):            # Uno (Proto Shield), Uno - case
+            continue
         own, screen = [b["name"], *b["aliases"], b["chip"], b["chip"].partition("-")[0]], b.get("screen")
+        name, variant = words(" ".join(own)).union(WORD.findall(" ".join(own).lower())), []
         if screen:                      # that it has one is no news
-            own += ["display screen touch touchscreen lcd tft ips", "%(driver)s %(w)dx%(h)d %(h)dx%(w)d" % screen]
-        own += [line for line in b["facts"] + b.get("traps", []) if "other board" not in line]          # its card also describes the Sense. But the Long is another board, it says
-        more = words(begins) - words(" ".join(own))
-        those = [w for w in dict.fromkeys(re.findall(r"\d+[.,]\d+\w*|[^\W_]+", begins)) if words(w) & more and not ABOUT_IT.fullmatch(w)]
-        if not any(map(BESIDE_IT.fullmatch, those)):
-            said.append((b, those))
+            own += ["display screen touch touchscreen " + ("oled" if re.match("ssd13|sh11", screen["driver"], re.I) else "lcd tft ips"), "%(driver)s %(w)dx%(h)d %(h)dx%(w)d" % screen]
+        own += [NO_NAME.sub("", line) for line in b["facts"] + b.get("traps", []) if "other board" not in line]          # its card also describes the Sense. But the Long is another board, it says
+        if "Bluetooth" in " ".join(b["facts"]):         # what has a radio can speak Matter. An Arduino Nano can't, so the Nano Matter is another board
+            own.append("matter")
+        more = words(text) - words(" ".join(own))
+        for before, w in itertools.pairwise(["", *WORD.findall(text)]):         # only right beside the name: T-Display-S3 (Long), but not DFPlayer Mini or how long. AMOLED counts anywhere, if the board has another screen
+            if VARIANT.fullmatch(w) and words(w) & more and (name & {before.lower(), *words(before)} or before in variant or screen and w.lower() == "amoled"):
+                variant.append(w)
+        beyond = [w for w in WORD.findall(begins) if words(w) & more and not ABOUT_IT.fullmatch(w)]
+        said.append((b, list(dict.fromkeys(beyond + variant)), " ".join(dict.fromkeys(variant))))
     return said
 
 

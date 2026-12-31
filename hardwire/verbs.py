@@ -658,7 +658,7 @@ def lookup(call):
             if mine := [r["id"] for r in parts.same_thing(enricher.only_part(asked))[:3]]:
                 found["yours"] = [{k: p[k] for k in ("id", "name", "specs", "datasheet_url") if p[k]} for p in parts.search(ids=mine)["parts"]]
     ours = {}
-    for b, more in [*enricher.known_boards(found.get("product", {}).get("title", "")), *enricher.known_boards(asked)]:
+    for b, more, _ in [*enricher.known_boards(found.get("product", {}).get("title", "")), *enricher.known_boards(asked)]:
         ours.setdefault(b["id"], {"name": b["name"], **({"not_in_its_name": more} if more else {}), "card": "board:" + b["id"], "documents": boards.papers(b)})
     if ours:
         found = {"boards": list(ours.values())[:2], **{k: v for k, v in found.items() if k != "note" or all("not_in_its_name" in b for b in ours.values())}}

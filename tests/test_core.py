@@ -1211,9 +1211,10 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                 self.assertTrue(failed)
                 self.assertIn(field, [p["field"] for p in answer["error"].get("problems", [{"field": None}])])
                 self.assertEqual(answer["error"].get("fix"), fix)
-        said = self.tool(id, "find", {"query": "board:LilyGO T-Display-S3 AMOLED"})[1]["error"]          # an agent took the accepted one for it, and told the user the pins of another board
-        self.assertEqual(said["problems"][0]["accepted"][0], "lilygo-t-display-s3")
-        self.assertRegex(said["message"], "lookup finds those.*lilygo-t-display-s3 is not the AMOLED")
+        for name, variant in (("LilyGO T-Display-S3 AMOLED", "AMOLED"), ("LilyGO T-Display-S3 (Ultra)", "Ultra")):
+            said = self.tool(id, "find", {"query": "board:" + name})[1]["error"]          # an agent took the accepted one for it, and told the user the pins of another board
+            self.assertEqual(said["problems"][0]["accepted"][0], "lilygo-t-display-s3")
+            self.assertRegex(said["message"], "lookup finds those.*lilygo-t-display-s3 is not the " + variant)
         shutil.copy(FIRMWARE / "uno-bench.hex", self.project / "a.hex")
         guess = {"ran": {"name": "flash", "arguments": {"path": "a.hex", "device": "sim:uno"}}}
         for tool, call, ran in (("run", {"name": "flash", "path": "a.hex"}, {}), ("run", {"name": "flash", "args": {"path": "a.hex"}}, {}), ("run", {"name": "flash", "arguments": '{"path": "a.hex"}'}, {}),
@@ -1225,7 +1226,8 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                 self.assertFalse(failed, answer)
                 done = json.loads(answer[0]["text"])
                 self.assertEqual((done["artifact"]["name"], {k: done[k] for k in done if k == "ran"}), ("a.hex", ran))
-        for query, wanted in (("flash", "flash: Put a program"), ("wait", "wait: Wait up to"), ("team-scale", "# Team"), ("Uno", "Arduino Uno (board:uno)"), ("part:max98357a", '{"max98357a"'), ("lookup", "lookup: Find out")):       # an exact name opens it
+        for query, wanted in (("flash", "flash: Put a program"), ("wait", "wait: Wait up to"), ("team-scale", "# Team"), ("Uno", "Arduino Uno (board:uno)"), ("part:max98357a", '{"max98357a"'), ("lookup", "lookup: Find out"),
+                              ("board:ESP32-C6-DevKitC-1-N8 v1.2", "ESP32-C6-DevKitC-1 (board:esp32-c6-devkitc-1)"), ("board:XIAO ESP32-S3 Sense", "Seeed XIAO ESP32-S3 (board:xiao-esp32-s3)")):       # an exact name opens it
             self.assertTrue(self.tool(id, "find", {"q": query})[1][0]["text"].startswith(wanted), query)
         for query, wanted in (("put firmware on the board", "verb:flash"), ("which board is this", "verb:probe"), ("why does my board restart", "skill:bare-metal/crash"), ("what is in the flash of my board", "verb:dump"),
                               ("Arduino SSD1306 screenshot monitor flash", "verb:monitor"), ("github", "skill:github-leapfrog"), ("driver", "skill:github-leapfrog"), ("i2s", "part:"),
@@ -1234,7 +1236,8 @@ os.execv(sys.argv[2], sys.argv[2:])"""
         for query, fields in (("B0BPLG57RN speaker", {"asin": "B0BPLG57RN"}), ("display pins (https://www.waveshare.com/esp32-s3-touch-lcd-3.5.htm), please", {"url": "https://www.waveshare.com/esp32-s3-touch-lcd-3.5.htm"})):
             self.assertIn('so call run with {"name":"lookup","arguments":%s}\n\nlookup: Find out' % json.dumps(fields, separators=(",", ":")), self.tool(id, "find", {"query": query})[1][0]["text"])
         for query, first in (("LilyGO T-Display-S3 Long screen pins chip select", "board:lilygo-t-display-s3  LilyGO T-Display-S3, not the Long"), ("LilyGO T-Display-S3 battery voltage", "board:lilygo-t-display-s3  LilyGO T-Display-S3"),
-                             ("XIAO ESP32-S3 Sense camera", "board:xiao-esp32-s3  Seeed XIAO ESP32-S3")):
+                             ("XIAO ESP32-S3 Sense camera", "board:xiao-esp32-s3  Seeed XIAO ESP32-S3"), ("XIAO ESP32-C6 Matter light switch", "board:xiao-esp32-c6  Seeed XIAO ESP32-C6"),
+                             ("Arduino Uno air quality, how long does the battery last", "board:uno  Arduino Uno"), ("LilyGO T-Display-S3 long pins", "board:lilygo-t-display-s3  LilyGO T-Display-S3, not the long")):
             said = self.tool(id, "find", {"query": query})[1][0]["text"].splitlines()
             self.assertEqual((said[1], ["verb:lookup" in line for line in said]), (first, [False] * (len(said) - 1) + [True]))         # else agents take this for all there is, and make up the rest
         for query, wanted in (("boards", "m5stack-cores3 (virtual, display 320x240 with touch)"), ("which boards are there", "uno (virtual)"), ("parts", "- display: ssd1306 (OLED display)"), ("part:soil,warp", '"unknown":"warp: '),
@@ -2761,12 +2764,16 @@ class Lookup(unittest.TestCase):
         said, _ = self.look(url=address)
         self.assertEqual((said["product"]["title"], said["product"]["url"], address in self.asked), ("Seeed XIAO ESP32S3 Sense", address, False))
         self.assertEqual([(b["card"], b.get("not_in_its_name")) for b in said["boards"]], [("board:xiao-esp32-s3", None)])          # its card describes the Sense, too
-        for query, boards in (("T-Display S3 AMOLED LCD_CS GPIO pins github", [("board:lilygo-t-display-s3", ["AMOLED"])]), ("LilyGO T-Display-S3 mounting holes", [("board:lilygo-t-display-s3", None)]), ("Arduino UNO Proto Shield", [])):
+        for query, boards in (("T-Display S3 AMOLED LCD_CS GPIO pins github", [("board:lilygo-t-display-s3", ["AMOLED"])]), ("LilyGO T-Display-S3 mounting holes", [("board:lilygo-t-display-s3", None)]), ("Arduino UNO Proto Shield", []),
+                              ("T-Display S3 (AMOLED)", [("board:lilygo-t-display-s3", ["AMOLED"])]), ("T-Display S3, AMOLED", [("board:lilygo-t-display-s3", ["AMOLED"])]), ("Arduino UNO (Proto Shield)", []),
+                              ("Arduino Mega 2560 Proto Shield", []), ("Arduino Nano Matter", [("board:nano", ["Matter"])])):
             said, _ = self.look(query=query)
             self.assertEqual([(b["card"], b.get("not_in_its_name")) for b in said.get("boards", [])], boards, query)
-            self.assertEqual("note" in said, boards[:1] != [("board:lilygo-t-display-s3", None)], query)            # nothing fits, unless it is that board
-        for title, more in (("Hosyond ESP32-S3 Touchscreen Module, 3.5\" 320x480 IPS LCD EPS32 Display with WiFi", []), ("T-Display S3 AMOLED (RM67162)", ["AMOLED"])):           # that it has a display is no news, but which one is
-            self.assertEqual([words for _, words in enricher.known_boards(title)], [more], title)
+            self.assertEqual("note" in said, not said["candidates"] and boards[:1] != [("board:lilygo-t-display-s3", None)], query)            # nothing fits, unless it is that board
+        for title, *more in (("Hosyond ESP32-S3 Touchscreen Module, 3.5\" 320x480 IPS LCD EPS32 Display with WiFi", [], ""), ("T-Display S3 AMOLED (RM67162)", ["AMOLED"], "AMOLED"),           # that it has a display is no news, but which one is
+                             ("T-Display S3 (1.9 inch) amoled", ["amoled"], "amoled"), ("Arduino Uno DFPlayer Mini", ["DFPlayer", "Mini"], ""), ("Heltec WiFi LoRa 32 V3 OLED", [], ""),
+                             ("ESP32-DevKitC V4", [], ""), ("ESP32-C3 SuperMini Plus", ["Plus"], "Plus")):           # the card of the SuperMini says plus, too, but not as a name
+            self.assertEqual([said[1:] for said in enricher.known_boards(title)], [tuple(more)], title)
 
 
 if __name__ == "__main__":

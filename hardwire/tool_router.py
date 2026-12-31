@@ -310,8 +310,11 @@ class Jobs:
             try:
                 board = boards.find(rest)
             except Refused as e:                    # agents took the similar one for it, and told the user the pins of another board
-                others = "".join(" %s is not the %s." % (b["id"], " ".join(more)) for b, more in enricher.known_boards(rest) if more)
-                raise Refused("not_found", str(e) + others, 404, problems=e.error["problems"], fix={"name": "lookup", "arguments": {"query": rest[:200]}})
+                known = enricher.known_boards(re.sub(r"[()\[\],;|]| [-\u2013] ", " ", rest))            # each word counts here, also one in brackets
+                if len(known) != 1 or known[0][1]:
+                    others = "".join(" %s is not the %s." % (b["id"], " ".join(more)) for b, more, _ in known if more)
+                    raise Refused("not_found", str(e) + others, 404, problems=e.error["problems"], fix={"name": "lookup", "arguments": {"query": rest[:200]}})
+                board = known[0][0]                 # it says nothing else: ESP32-S3-DevKitC-1 v1.1
             return boards.card(self.app, board, chat)
         if kind == "part":
             known = wiring.explain(re.split(r"[\s,]+", rest))
@@ -339,7 +342,7 @@ class Jobs:
         rows += [("skill:" + n, s["title"], s["when"]) for n, s in skills.skills().items()]
         rows += [("skill:%s/%s" % (n, id), part["title"], "") for n, s in skills.skills().items() for id, part in s["sections"].items()]
         parts = [("part:" + kind, t["name"], " ".join([t.get("chip", ""), *t.get("about", ())])) for kind, t in wiring.TYPES.items() if t["kind"] != "board"]
-        others = {"board:" + b["id"]: " ".join(filter(enricher.VARIANT.fullmatch, more)) for b, more in enricher.known_boards(query)}
+        others = {"board:" + b["id"]: variant for b, _, variant in enricher.known_boards(query)}
         best, note = ["%s  %s" % (ref, name) + (", not the " + others[ref] if others.get(ref) else "") for ref, name in rank(query, rows, 12) + rank(query, parts, 8)], []
         for program in self.app.outside.values():
             try:
