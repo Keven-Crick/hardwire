@@ -1,4 +1,4 @@
-import { Hcsr04, Mpu6050, Vl53l0x } from '../hardwire/static/js/sim/sensors.js';
+import { Bme280, Bmp280, Hcsr04, Mpu6050, Vl53l0x } from '../hardwire/static/js/sim/sensors.js';
 // Runs the demo images on the emulators, with the parts wired up as in their plans, and checks what those parts saw.
 //   node tests/sim.test.mjs
 // The last checks break an image and take out a wire. If a display still worked then, it would not be coming from the
@@ -2561,6 +2561,111 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     Math.random = originalRandom;
   }
   console.log('ok   HC-SR04: trigger pulse, echo delay and width, 38 ms timeout out of range, offset, temperature, busy echo, and noise scale');
+}
+
+// BMP280 pressure and temperature sensor: chip id 0x58, calibration, reserved humidity registers, forced and normal mode, reset, and the same readings as the BME280.
+{
+  const board = { nanos: 0, drive() {}, pull() {}, i2c() {} };
+  const make = (cls, address) => {
+    const chip = new cls({ id: 'p', type: 'bmp280', address });
+    chip.attach(board, {});
+    return chip;
+  };
+  const wr = (chip, reg, ...bytes) => { chip.start(false); chip.write(reg); for (const b of bytes) chip.write(b); chip.stop?.(); };
+  const rd = (chip, reg, n = 1) => {
+    chip.start(false); chip.write(reg);
+    chip.start(true);
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(chip.read());
+    chip.stop?.();
+    return n === 1 ? out[0] : out;
+  };
+  const bmp = make(Bmp280, '0x76');
+  const bme = make(Bme280, '0x76');
+  assert.equal(rd(bmp, 0xd0), 0x58);
+  assert.equal(rd(bme, 0xd0), 0x60);
+  assert.equal(new Bmp280({ id: 'p', type: 'bmp280', address: '0x77' }).address, 0x77);
+  assert.deepEqual(bmp.now, { temperature: 22.5, pressure: 1013 });
+
+  // The same temperature and pressure calibration as the BME280, and no humidity calibration
+  assert.deepEqual(rd(bmp, 0x88, 24), rd(bme, 0x88, 24));
+  assert.equal(rd(bmp, 0xa1), 0);
+  assert.deepEqual(rd(bmp, 0xe1, 7), [0, 0, 0, 0, 0, 0, 0]);
+
+  // Compensation of the Adafruit BMP280 library, from the registers
+  const calib = rd(bmp, 0x88, 24);
+  const u16 = (i) => calib[i] | (calib[i + 1] << 8);
+  const s16 = (i) => (u16(i) << 16) >> 16;
+  const [T1, T2, T3] = [u16(0), s16(2), s16(4)];
+  const [P1, P2, P3, P4, P5, P6, P7, P8, P9] = [u16(6), s16(8), s16(10), s16(12), s16(14), s16(16), s16(18), s16(20), s16(22)];
+  const decode = (chip) => {
+    const d = rd(chip, 0xf7, 8);
+    const adcP = (d[0] << 12) | (d[1] << 4) | (d[2] >> 4);
+    const adcT = (d[3] << 12) | (d[4] << 4) | (d[5] >> 4);
+    const v1 = (adcT / 16384 - T1 / 1024) * T2;
+    const v2 = (adcT / 131072 - T1 / 8192) ** 2 * T3;
+    const fine = v1 + v2;
+    let a = fine / 2 - 64000;
+    let b = (a * a * P6) / 32768 + a * P5 * 2;
+    b = b / 4 + P4 * 65536;
+    a = ((P3 * a * a) / 524288 + P2 * a) / 524288;
+    a = ((1 + a / 32768) * P1) || 1;
+    let p = 1048576 - adcP;
+    p = ((p - b / 4096) * 6250) / a;
+    a = (P9 * p * p) / 2147483648;
+    b = (p * P8) / 32768;
+    p = p + (a + b + P7) / 16;
+    return { t: (v1 + v2) / 5120, p: p / 100, humidity: d.slice(6), raw: d };
+  };
+
+  for (const [t, p] of [[22.5, 1013], [-10, 950], [40, 1050], [0, 300], [85, 1100], [15, 850]]) {
+    for (const chip of [bmp, bme]) chip.set({ temperature: t, humidity: 45, pressure: p });
+    wr(bmp, 0xf4, 0x25 | 1); // pressure x1, temperature x1, forced
+    wr(bme, 0xf2, 0x01);
+    wr(bme, 0xf4, 0x25 | 1);
+    const a = decode(bmp), b = decode(bme);
+    assert.ok(Math.abs(a.t - t) < 0.01, t + ' -> ' + a.t);
+    assert.ok(Math.abs(a.p - p) < 0.05, p + ' -> ' + a.p);
+    assert.deepEqual(a.raw.slice(0, 6), b.raw.slice(0, 6), 'same pressure and temperature bytes as the BME280');
+    assert.deepEqual(a.humidity, [0, 0], 'no humidity data');
+    assert.equal(rd(bmp, 0xf4) & 3, 0, 'forced mode goes back to sleep');
+  }
+
+  // 0xF2 is reserved: a write does nothing, and it reads as 0
+  wr(bmp, 0xf2, 0x05);
+  assert.equal(rd(bmp, 0xf2), 0);
+
+  // Normal mode: a read measures again
+  bmp.set({ temperature: 10, pressure: 900 });
+  wr(bmp, 0xf4, 0x27);
+  bmp.set({ temperature: 30, pressure: 1000 });
+  const n = decode(bmp);
+  assert.ok(Math.abs(n.t - 30) < 0.01 && Math.abs(n.p - 1000) < 0.05, JSON.stringify(n));
+  assert.equal(rd(bmp, 0xf4) & 3, 3, 'normal mode stays');
+
+  // Standby and filter bits of 0xF5 are kept, as on the BME280
+  wr(bmp, 0xf5, 0x2c);
+  wr(bme, 0xf5, 0x2c);
+  assert.equal(rd(bmp, 0xf5), rd(bme, 0xf5));
+
+  // Soft reset
+  wr(bmp, 0xe0, 0xb6);
+  assert.equal(rd(bmp, 0xf4), 0);
+  assert.equal(rd(bmp, 0xd0), 0x58);
+  assert.deepEqual(rd(bmp, 0xf7, 8), [0x80, 0, 0, 0x80, 0, 0, 0, 0]);
+
+  // Without power it forgets its settings, and the chip id stays 0x58
+  wr(bmp, 0xf4, 0x27);
+  bmp.power(false);
+  assert.equal(bmp.address, null);
+  bmp.power(true);
+  assert.equal(rd(bmp, 0xf4), 0);
+  assert.equal(rd(bmp, 0xd0), 0x58);
+
+  const controls = PART_TYPES.bmp280.inputs;
+  assert.deepEqual([controls.temperature.start, controls.pressure.start], [22.5, 1013]);
+  assert.equal(controls.humidity, undefined);
+  console.log('ok   BMP280: chip id 0x58, calibration, reserved humidity registers, forced and normal mode, reset, power, and the same readings as the BME280');
 }
 
 // The voltages and currents of a wiring plan. It ends the process, so it has to be the last.
