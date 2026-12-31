@@ -113,6 +113,11 @@ def own_usb(row):
     return says["mode"] == "app" and (row["vid"] == "303a" and row["pid"] != "1002" or (says["chip"] or "").startswith("esp32"))        # 1002 is a USB adapter
 
 
+def papers(b):
+    """The documents of its makers. At GitHub there is only the code"""
+    return [url for url in b["sources"] if not url.startswith("https://github.com/")]
+
+
 def card(app, b, chat=None):
     """One screen about a board, for an agent."""
     have = {t["name"]: t for t in app.devices.tools()}
@@ -127,8 +132,8 @@ def card(app, b, chat=None):
     if b.get("screen"):
         s = b["screen"]
         lines += ["Screen: %s, %dx%d, %s%s" % (s["driver"], s["w"], s["h"], s["bus"], ", touch " + s["touch"] if "touch" in s else "")]
-    if papers := [url for url in b["sources"] if not url.startswith("https://github.com/")]:         # there is only the code
-        lines += ["Documents, for lookup: " + " ".join(papers)]
+    if papers(b):
+        lines += ["Documents, for lookup: " + " ".join(papers(b))]
     lines += ["Build with:"]
     for name, how in b["build"].items():
         lines += ["- %s (%s) %s" % (name, ", ".join(how.values()), state({"arduino": "arduino-cli"}.get(name, name)))]

@@ -645,6 +645,9 @@ def lookup(call):
             found |= {} if said[0] else {"note": "Nothing fits. Try only the part number, or fewer words."}
             if mine := [r["id"] for r in parts.same_thing(enricher.only_part(a["query"]))[:3]]:
                 found["yours"] = [{k: p[k] for k in ("id", "name", "specs", "datasheet_url") if p[k]} for p in parts.search(ids=mine)["parts"]]
+    names = [found.get("product", {}).get("title", ""), "" if "datasheet_url" in a else a.get("query", "")]
+    if ours := {b["id"]: b for name in names for b in enricher.known_boards(name)}:
+        found = {"boards": [{"name": b["name"], "card": "board:" + id, "documents": boards.papers(b)} for id, b in ours.items()][:2], **{k: v for k, v in found.items() if k != "note"}}
     urls, before = [secure(url) for url in a.get("image_urls", ())], len(problems)
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         ids = pool.map(lambda i: attempt("image_urls.%d" % i, "Opening " + urls[i], enricher.picture_from, urls[i], media, 1600, True), range(len(urls)))

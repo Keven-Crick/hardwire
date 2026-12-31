@@ -28,7 +28,7 @@ import time
 import urllib.parse
 import zlib
 
-from . import __version__, documents, facts
+from . import __version__, boards, documents, facts
 from .contract import Refused
 from .media import picture
 
@@ -242,6 +242,19 @@ def fit(name, title):
         hits = [m for m in known if re.search(r"(?<![a-z0-9])%s(?!\d)" % "[-_ ./]?".join(re.sub(r"[-./]", "", m)), theirs.lower())]
         return 1 + share if 2 * sum(map(len, hits)) >= sum(map(len, known)) else 0
     return share if mine <= its and share >= 0.5 else 0
+
+
+def known_boards(text):
+    """The boards of Hardwire that a title or a search is about. What stands after "for" is about something else, such as a case. Its full name has to be there, or the number of its model, or an
+    alias and the same chip: Hosyond also sells a 3.5 inch screen without one"""
+    text = re.split(r"\bfor\b", text, maxsplit=1, flags=re.I)[0]
+    ours, chip, found = words(text), facts.chip(text), {}
+    for b in boards.all().values():
+        for name in (b["name"], *b["aliases"]) if b["id"] != b["chip"] else ():
+            its, those = facts.chip(b["chip"]), words(name)
+            if those <= ours and chip in (None, its, facts.chip(name)) and (models(name) or len(those) > 1 and (name == b["name"] or chip == its)):         # an Arduino Nano ESP32 has an ESP32-S3
+                found[b["id"]] = max(found.get(b["id"], 0), len(those))
+    return [boards.get(id) for id, n in found.items() if n == max(found.values())]          # Pico W, and not Pico too
 
 
 # Sizes, and what a value says about where it is from

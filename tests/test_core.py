@@ -2706,6 +2706,12 @@ class Lookup(unittest.TestCase):
         self.assertEqual([p["id"] for p in said["yours"]], [id])
         self.assertIn("Pimoroni: shop.pimoroni.com asks to come back later (429).", [p["message"] for p in said["problems"]])
         self.assertFalse([url for url in self.asked if "dimensions" in url or "+mm" in url])          # a place hears the name of the part, and no more
+        # A board that Hardwire knows is named with the documents of its maker, whether a shop has it or not. Something for a board isn't one
+        for query, cards in (("Hosyond ES3C35P datasheet", ["board:hosyond-es3c35p"]), ("Hosyond ESP32-S3 Touchscreen Module, 3.5\" for Arduino", ["board:hosyond-es3c35p"]), ("Raspberry Pi Pico W", ["board:pico-w"]),
+                             ("Hosyond 3.5 inch SPI TFT", []), ("case for Raspberry Pi Pico W", []), ("ESP32-S3", [])):
+            named = self.look(query=query)[0].get("boards", [])
+            self.assertEqual([b["card"] for b in named], cards, query)
+            self.assertEqual(any(url.endswith("Specification_V1.0.pdf") for b in named for url in b["documents"]), "Hosyond ES" in query, query)
         address = "https://thepihut.com/products/seeed-xiao-esp32s3-sense"
         said, _ = self.look(url=address)
         self.assertEqual((said["product"]["title"], said["product"]["url"], address in self.asked), ("Seeed XIAO ESP32S3 Sense", address, False))
