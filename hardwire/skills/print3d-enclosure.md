@@ -25,7 +25,7 @@ When: enclosures, cases, housings, boxes, lids, 3D printing, 3D models, CAD, Scu
 - **USB:** the plug has to go in, not only the socket. A USB-C plug is up to 12.4 x 6.5 mm, so the opening is 13 x 7.2.
 - **Strain relief:** a ledge behind the far edge of the board takes the push of the plug, so that the solder joints don't. A cable that comes out of the case first goes around a post or through a cable tie.
 - **Printing without support:** nothing leans out by more than 45 degrees, and a flat ceiling is at most 6 mm wide. A round hole in a side wall gets a pointed roof. The box lies with its open side up, the lid with its outside down.
-- **Display:** the window shows the picture, not the whole glass, and its edge slopes outwards. **Button:** 0.3 mm of room around its cap. **Microphone:** a hole of 1 to 1.5 mm right above its port. **Speaker:** slots in front, closed behind. **Antenna:** at a wall, 10 mm away from metal and battery.
+- **Display:** the window shows the picture, not the whole glass, and its edge slopes outwards. **Button:** 0.3 mm of room around its cap. **Microphone:** a hole of 1 to 1.5 mm right above its port. **Speaker:** slots in front, closed behind. **Antenna:** at a wall, and metal such as a battery at least 10 mm away from it. Espressif recommends 15.
 
 **Before you say that it is ready,** say which sizes you know and which you assume, and that nobody has printed it yet.
 

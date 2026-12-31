@@ -508,6 +508,7 @@ export class Model {
   pads = false; // wires are soldered on
   edge = []; // { kind, x, y, side, up, w, h, r }: sockets that a plug goes into from the side. (x, y) is the middle of the mouth
   front = []; // { kind, x, y, w, d or r, up, sink?, body? }: what has to be seen, heard or pressed from above
+  aerials = []; // [x0, y0, x1, y1]: where the board sends and receives. Its case keeps batteries and magnets away from there
   round = 0; // radius, if it is round
   covered = false; // a display of its own lies over its pins, so in a case the wires come out below it
   proud = []; // [x0, y0, from, x1, y1, to] of what sticks out of a case, such as the cap of a knob. Wires and names on the desk keep clear of it too
@@ -575,7 +576,7 @@ export class Model {
     }
     return {
       id: part.id, kind: type.kind, w, d, under, round, boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
-      edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), spots: this.spots.map(({ x, y }) => [x, y]),
+      edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, spots: this.spots.map(({ x, y }) => [x, y]),
     };
   }
 
@@ -1104,7 +1105,7 @@ export class Model {
     for (const t of ends(d - aerial - 1)) for (const way of [-1, 1]) this.trim(folded(joint, 0.72), tin(), ...at(aerial / 2 + 0.3 + t, (way * w) / 2), this.top, turn + (way < 0 ? 180 : 0), 0.3);
     for (const t of ends(w - 3)) this.trim(folded(joint, 0.72), tin(), ...at(d / 2, t), this.top, turn + 90, 0.3);
     if (aerial) {
-      this.decal(...at((aerial - d) / 2), w, aerial, this.top + 0.8, (ink) => {
+      this.aerial(...at((aerial - d) / 2), ...(turn % 180 ? [aerial, w] : [w, aerial])).decal(...at((aerial - d) / 2), w, aerial, this.top + 0.8, (ink) => {
         const points = [[1.6, aerial - 0.1], [1.6, 1]];
         for (let i = 0; i < 6; i++) points.push([3.2 + i * 2.3, 1], [3.2 + i * 2.3, aerial - 1.6], [4.35 + i * 2.3, aerial - 1.6], [4.35 + i * 2.3, 1]);
         ink.line(points.filter(([px]) => px < w - 1), '#c08a3e', 0.6);
@@ -1113,6 +1114,12 @@ export class Model {
     }
     const [wide, deep] = [w - 2, d - aerial - 1.6];
     this.can(...at((aerial - 0.8) / 2), wide, deep, 2.4, this.top + 0.8, turn, (ink) => stamp(ink, text, wide, deep));
+    return this;
+  }
+
+  // Where an aerial is, whether printed, a chip or a piece of metal. (x, y) is its middle
+  aerial(x, y, w, d) {
+    this.aerials.push([x - w / 2, y - d / 2, x + w / 2, y + d / 2]);
     return this;
   }
 
@@ -1857,6 +1864,7 @@ function nano33(m) {
   else m.chip(12, 22, 3.4, 3.6, { legs: 0 }).ceramic(12, 13.6, 2.6, 3.8, 1.8, '#c08a5a').rgb(12.2, 27.2, 1.6, 0.8).box(8.6, 25.6, 2.6, 2.6, 0.5, gold());
   m.box(9.2, 37.2, 8, 14, 0.8, plastic(iot ? '#1a1c1f' : '#1f6a3c'), { round: 0.05 }).box(9.2, 35.4, 7.4, 9.8, 2.2, lid(), { up: m.top + 0.8, round: 0.3 });
   if (iot) m.box(9.2, 42.4, 7.7, 3, 0.9, plastic('#e6e7e8'), { up: m.top + 0.8, round: 0.1 }); // its aerial is a metal sheet
+  m.aerial(9.2, 42.3, 8, 3.8);
   m.decal(9.2, 35.4, 6.6, 8.6, m.top + 3, (ink) => (ink.box(0, 0, 6.6, 8.6, CHALK, 0.3), ink.text('u-blox', 3.3, 1.8, 1.3, { color: '#23262b', weight: 700 }), ink.text(iot ? 'NINA-W102' : 'NINA-B306', 3.3, 6.9, 1, { color: '#23262b' })));
   m.grains([6.4, 7, 1], [5.4, 19.6, 1], [5.4, 22.6, 1], [5.4, 25.4, 1]);
 }
@@ -1877,7 +1885,7 @@ function mkr(m) {
   m.ports().push(12.6, 17.8, '#eceded', 3.6).chip(12.9, 26.4, 7, 7, { text: 'SAMD21' }).chip(5, 7.8, 4.4, 4.4, { legs: 0 }).box(17.6, 14.2, 4, 4, 2, inductor(), { round: 0.4 });
   m.box(3.5, 14.9, 5.8, 8.3, 5.8, plastic('#e8e0cb')).box(1, 14.9, 1, 6, 3.8, paint('#1a1917', 0.9), { up: m.top + 1, round: 0 }); // for a battery
   m.box(22.6, 9.1, 4.2, 7, 2.9, plastic('#e8e0cb')).box(24.65, 9.1, 0.2, 5.4, 1.5, paint('#1a1917', 0.9), { up: m.top + 0.7, round: 0 }); // for I2C
-  m.box(12.2, 52.3, 9, 14.4, 0.8, plastic('#1a1c1f'), { round: 0.05 }).box(12.2, 50, 8.4, 9, 2.2, lid(), { up: m.top + 0.8, round: 0.3 }).box(12.2, 57.2, 8.6, 3.6, 0.9, plastic('#e6e7e8'), { up: m.top + 0.8, round: 0.1 });
+  m.box(12.2, 52.3, 9, 14.4, 0.8, plastic('#1a1c1f'), { round: 0.05 }).box(12.2, 50, 8.4, 9, 2.2, lid(), { up: m.top + 0.8, round: 0.3 }).box(12.2, 57.2, 8.6, 3.6, 0.9, plastic('#e6e7e8'), { up: m.top + 0.8, round: 0.1 }).aerial(12.2, 57.2, 8.6, 3.6);
   m.decal(12.2, 50, 7.4, 7.8, m.top + 3, (ink) => (ink.box(0, 0, 7.4, 7.8, CHALK, 0.3), ink.text('u-blox', 3.7, 1.8, 1.4, { color: '#23262b', weight: 700 }), ink.text('NINA-W102', 3.7, 6.2, 1.1, { color: '#23262b' })));
   m.chip(13.6, 33.4, 3.5, 1.7, { legs: 0, h: 0.8 }).rgb(12.6, 38.8, 3, 0.8).quartz(7.6, 33.6, 1.7, 3.6, 0.8).chip(9.4, 20.8, 1.5, 2.8, { legs: 2 });
   m.lamp(19, 1.9, '#5fe08a', always).lamp(6.1, 1.9, '#ffb454', never).lamp(23, 18.6, '#ffb454', pinIs('D6'));
@@ -1901,7 +1909,7 @@ function feather(m) {
   m.box(19.4, 10.8, 6, 8, 5.6, plastic('#222428')).box(16.35, 10.8, 0.2, 5.6, 3.4, paint('#050506', 0.9), { up: m.top + 1.2, round: 0 }); // for a battery
   m.box(11.4, 24.7, 12, 5, 4.6, plastic()).box(11.4, 24.7, 10.8, 3.4, 0.1, paint('#050506', 0.9), { up: m.top + 4.6, round: 0 }).many(new BoxGeometry(0.4, 4, 0.4), gold(), grid([8.86, 10.13, 11.4, 12.67, 13.94], [24.07, 25.34]), m.top + 2.9);
   m.rgb(6.8, 19.2, 3.4, 1.2).claim(new CylinderGeometry(1.2, 1.2, 0.1, 32), 6.8, 19.2, m.top + 1.25);
-  m.box(11.4, 42.5, 10.2, 15.4, 0.8, plastic('#1c5fa0'), { round: 0.05 }).box(11.4, 41, 9.4, 10.8, 1.6, lid(), { up: m.top + 0.8, round: 0.3 }).box(11.1, 49, 7.8, 1.2, 0.6, plastic('#17181a'), { up: m.top + 0.8 });
+  m.box(11.4, 42.5, 10.2, 15.4, 0.8, plastic('#1c5fa0'), { round: 0.05 }).box(11.4, 41, 9.4, 10.8, 1.6, lid(), { up: m.top + 0.8, round: 0.3 }).box(11.1, 49, 7.8, 1.2, 0.6, plastic('#17181a'), { up: m.top + 0.8 }).aerial(11.4, 48.3, 10.2, 3.8);
   m.decal(11.4, 41, 8.6, 10, m.top + 2.4, (ink) => (ink.text('MDBT50Q', 4.3, 4.4, 1.3, { color: '#4d5157' }), ink.text('nRF52840', 4.3, 6.4, 1.1, { color: '#6a6e75' })));
   m.chip(9.6, 15.4, 1.5, 2.8, { legs: 2 }).chip(13.4, 19, 1.5, 2.8, { legs: 2 }).chip(10.2, 10.4, 1.4, 2.6, { legs: 2 }).diode(13, 10.6, 1.8, 3, 1.1).quartz(16.2, 29.6, 1.5, 3.2, 0.8);
   m.lamp(5.8, 2.1, '#ffd75e', never).lamp(17.2, 2.4, '#ff5a5a', pinIs('D3')).lamp(17.5, 45.7, '#4b8dff', pinIs('D4'));
@@ -1916,7 +1924,7 @@ function pico(m) {
   }).header();
   m.ports().chip(10.5, 25.6, 7, 7, { legs: 0, text: m.type.chip }).chip(10.5, 17.4, 4, 3, { legs: 2, h: 0.8 });
   m.push(7.6, 11.6, '#f0f1f2', 3.6).box(13.6, 12.2, 2.6, 2.6, 0.9).box(12.6, 7.6, 2.4, 2.2, 1.2, plastic('#2b2d31')).grains([10.6, 11, 1], [6.4, 17.4, 1], [14.6, 17.4, 1], [6.6, 21.2], [14.4, 21.2]);
-  if (wireless) m.box(10.5, 40, 9.2, 9, 1.8, lid(), { round: 0.3 });
+  if (wireless) m.box(10.5, 40, 9.2, 9, 1.8, lid(), { round: 0.3 }).aerial(10.5, 46.5, 14, 9); // its data sheet calls this the keep-out area
   else m.quartz(10.5, 34, 3.2, 2.5, 0.8).many(new CylinderGeometry(0.9, 0.9, 0.1, 20), gold(), [7.96, 10.5, 13.04].map((x) => ({ x, y: 47.4 })), m.top + 0.05);
   m.lamp(6.4, 6.6, '#5fe08a', pinIs('GP25'));
 }
@@ -2028,11 +2036,11 @@ function xiao(m) {
   const print = (...words) => (ink) => words.forEach(([word, x, y]) => ink.text(word, x, y, 0.95));
   const socket = (x, y) => m.box(x, y, 2.6, 2.6, 0.4, plastic('#e3e5e7'), { round: 0.1 }).rod(x, y, 1, 1, gold()).trim(new CylinderGeometry(0.72, 0.72, 0.02, 24), hollow(), x, y, m.top + 1, 0, 0).trim(new CylinderGeometry(0.22, 0.22, 0.5, 12), gold(), x, y, m.top + 0.8); // of an aerial
   const own = {
-    'xiao-esp32-c6': [print(['R', 1.5, 0.95], ['B', 16.3, 0.95]), () => (socket(4.9, 19.65), m.box(11.7, 19.5, 5.2, 1.8, 1, plastic('#8d8a86')).push(3.4, 0.9, '#eceded', 2.1).push(14.4, 0.9, '#eceded', 2.1).lamp(3.6, 4.2, '#ff5a5a', never).lamp(14.2, 4.2, '#ffb454', pinLow('GPIO15')))],
+    'xiao-esp32-c6': [print(['R', 1.5, 0.95], ['B', 16.3, 0.95]), () => (socket(4.9, 19.65), m.box(11.7, 19.5, 5.2, 1.8, 1, plastic('#8d8a86')).aerial(11.7, 19.5, 5.2, 1.8).push(3.4, 0.9, '#eceded', 2.1).push(14.4, 0.9, '#eceded', 2.1).lamp(3.6, 4.2, '#ff5a5a', never).lamp(14.2, 4.2, '#ffb454', pinLow('GPIO15')))],
     'xiao-esp32-s3': [print(['R', 1.5, 0.95], ['B', 16.3, 0.95]), () => (socket(4.9, 19.65), m.box(11, 19.6, 7, 2.3, 1).push(3.4, 0.9, '#2a2c30', 2.1).push(14.4, 0.9, '#2a2c30', 2.1).lamp(3.6, 4.2, '#ff5a5a', never).lamp(14.2, 4.2, '#ffb454', pinLow('GPIO21')))],
     'xiao-esp32-c3': [print(['B', 1.9, 19.9], ['R', 15.9, 19.9]), () => (socket(8.9, 19.5), m.push(4.6, 19.6, '#eceded', 2.6).push(13.2, 19.6, '#eceded', 2.6).lamp(14.5, 0.9, '#ff5a5a', never))],
     'xiao-esp32-c5': [print(), () => (socket(8.9, 19.5), m.push(4.6, 19.6, '#eceded', 2.6).push(13.2, 19.6, '#eceded', 2.6).lamp(3.3, 1.2, '#ff5a5a', never).lamp(14.5, 1.2, '#ffb454', pinLow('GPIO27')))],
-    'xiao-nrf52840': [print(), () => m.push(3.4, 0.9, '#eceded', 2.1).box(6.4, 19.6, 3.2, 1.6, 1, plastic('#2f6fd0')).box(14.2, 4.2, 1.5, 1.2, 0.6, plastic('#e9eae6')).lamp(14.5, 0.9, '#ff5a5a', never)],
+    'xiao-nrf52840': [print(), () => m.push(3.4, 0.9, '#eceded', 2.1).box(6.4, 19.6, 3.2, 1.6, 1, plastic('#2f6fd0')).aerial(6.4, 19.6, 3.2, 1.6).box(14.2, 4.2, 1.5, 1.2, 0.6, plastic('#e9eae6')).lamp(14.5, 0.9, '#ff5a5a', never)],
     'xiao-ch32x035': [print(['R', 1.5, 19.9], ['B', 16.3, 19.9]), () => m.push(4.7, 19.5, '#eceded', 2.6).push(12.8, 19.5, '#eceded', 2.6).box(8.75, 19.5, 2, 2, 0.8, plastic('#f1f1ee')).lamp(3.1, 1.5, '#ff5a5a', never).lamp(14.7, 1.5, '#5fe08a', pinLow('LED'))],
   }[m.part.type];
   const edges = (ink) => m.spots.forEach(({ x, y }) => ink.box(x < m.w / 2 ? -1 : x, y - 0.8, 1 + m.w - Math.max(x, m.w - x), 1.6, PLATE)); // its pins are half holes, too
@@ -2254,7 +2262,7 @@ function cyd(m) {
   m.pcb('#dfa51c', { radius: 3, labels: false });
   m.box(44, 25, 69.2, 49.6, 3.2, paint('#c9ccd1', 0.34, 0.7), { round: 0.3 }).box(43.6, 25, 66.4, 46.8, 0.4, paint('#07080a', 0.16), { up: m.top + 3.1, round: 0.1 });
   m.screen(41, 24.5, 57.6, 43.2, m.top + 3.5, { sharp: false });
-  m.box(3.9, 24.7, 7.8, 19.2, 0.1, plastic('#141518'), { round: 0 }).box(4, 39.2, 2.6, 4, 0.9, plastic('#c9793a')); // the aerial, and the light sensor
+  m.box(3.9, 24.7, 7.8, 19.2, 0.1, plastic('#141518'), { round: 0 }).aerial(3.9, 24.7, 7.8, 19.2).box(4, 39.2, 2.6, 4, 0.9, plastic('#c9793a')); // the aerial, and the light sensor
   m.decal(3.9, 24.7, 7.6, 19, m.top + 0.1, (ink) => ink.text('ESP32-WROOM-32', 3.8, 9.5, 1.5, { turn: -90, color: '#8d9198' }));
   m.ports(true).box(47.5, 42.8, 15, 14, 1.9, steel(), { up: m.floor - 1.9 }).box(49, 50.4, 11, 3, 0.8, plastic(), { up: m.floor - 1.5 });
   backSockets(m, ['P1', 'CN1', 'P3']);
@@ -2264,7 +2272,7 @@ function tdisplay(m) {
   if (!m.plugged && !m.boxed) [m.floor, m.top] = [3.4, 5];
   m.pcb('#121417', { radius: 1, labels: false, silk: (ink) => ink.text('LILYGO', 12.75, 2.7, 2.3, { weight: 700 }) });
   m.box(12.75, 29.9, 25.5, 49.8, 1.5, paint('#08090b', 0.16), { round: 0.2 }).screen(12.75, 28.2, 22.7, 42.7, m.top + 1.55, { sharp: false });
-  m.ports().push(3.95, 58.4, '#e8e9ea', 3.4).push(21.9, 58.4, '#e8e9ea', 3.4).box(-0.2, 50.5, 1.2, 3.4, 1.2, plastic('#2a2c30'), { up: m.floor - 1.7 });
+  m.ports().aerial(12.75, 3.3, 15.5, 6.6).push(3.95, 58.4, '#e8e9ea', 3.4).push(21.9, 58.4, '#e8e9ea', 3.4).box(-0.2, 50.5, 1.2, 3.4, 1.2, plastic('#2a2c30'), { up: m.floor - 1.7 });
   besideDisplay(m);
 }
 
@@ -2273,7 +2281,7 @@ const standoffs = (m, r, h) => m.holes.forEach(([x, y]) => m.rod(x, y, r, h, m.w
 // Everything but the display is on the back, the USB socket too
 function waveshareSmall(m) {
   if (!m.plugged && !m.boxed) [m.floor, m.top] = [3.4, 5];
-  m.pcb('#121417', { radius: 3, labels: false }).ports(true);
+  m.pcb('#121417', { radius: 3, labels: false }).ports(true).aerial(10.16, 1.4, 7.2, 2.2);
   m.plate(10.16, 18.18, 19.4, 36.3, 1.7, 3, GLASS()).screen(10.16, 17.2, 17.39, 32.35, m.top + 1.7, { sharp: false });
   standoffs(m, 1.75, 2.5);
   m.box(9.7, 25.6, 12, 5.4, 1.5, steel(), { up: m.floor - 1.5 }).box(9.7, 11.4, 5.4, 5.4, 0.9, plastic(), { up: m.floor - 0.9 });
@@ -2288,7 +2296,7 @@ function waveshareWide(m) {
   m.box(48.4, 30, 106, 61, 3.8, paint('#17181b', 0.6), { round: 0.3 }).plate(48.4, 30, 114.4, 66.8, 1.5, 3.4, GLASS(), { up: m.top + 3.8 });
   m.screen(48.4, 30, 94.4, 56.96, m.top + 5.3, { sharp: false });
   standoffs(m, 2.6, 6);
-  m.box(42.4, 30, 21.4, 17, 3, lid(), { up: m.floor - 3 }).box(51.6, 7.4, 15.3, 14, 1.9, steel(), { up: m.floor - 1.9 }).box(8.3, 15.5, 16.6, 13.2, 2.4, lid(), { up: m.floor - 2.4 });
+  m.box(42.4, 30, 21.4, 17, 3, lid(), { up: m.floor - 3 }).box(51.6, 7.4, 15.3, 14, 1.9, steel(), { up: m.floor - 1.9 }).box(8.3, 15.5, 16.6, 13.2, 2.4, lid(), { up: m.floor - 2.4 }).aerial(2.6, 15.5, 5.4, 13.2);
   m.covered = true;
   const [x, y] = [(m.spots[0].x + m.spots[19].x) / 2, m.d + 7.6];
   if (m.boxed) {
@@ -2311,7 +2319,7 @@ function waveshareLarge(m) {
   m.box(82, 48, 160, 94, 4.2, paint('#17181b', 0.6), { round: 0.3 }).plate(82, 49.6, 164.3, 99.2, 1.4, 1.5, GLASS(), { up: m.top + 4.2 });
   m.screen(80.2, 47.2, 154.58, 86.42, m.top + 5.6, { sharp: false });
   standoffs(m, 2.6, 6);
-  m.box(106.2, 50.2, 22, 19, 3, lid(), { up: m.floor - 3 }).box(79.3, 87, 16.6, 15.5, 1.9, steel(), { up: m.floor - 1.9 }).box(31, 12, 13.2, 16.6, 2.4, lid(), { up: m.floor - 2.4 });
+  m.box(106.2, 50.2, 22, 19, 3, lid(), { up: m.floor - 3 }).box(79.3, 87, 16.6, 15.5, 1.9, steel(), { up: m.floor - 1.9 }).box(31, 12, 13.2, 16.6, 2.4, lid(), { up: m.floor - 2.4 }).aerial(30.7, 2.6, 13.2, 5.2);
   backSockets(m, ['I2C', 'UART', 'CAN', 'RS485', '', ''], { ends: 7.9, deep: 7, high: 5.8 });
 }
 
@@ -2325,7 +2333,7 @@ function es3c35p(m) {
     ink.text('ES3C35P', x, 4, 1.7, { weight: 700 });
     ink.text('MIC', 41.4, 3.9, 1.2);
   } }).usb('c', x, m.d + 0.36, 'near', true, 0);
-  m.rod(44.7, 3.9, 0.75, 0.08, plastic('#060709')); // the hole through which it hears
+  m.rod(44.7, 3.9, 0.75, 0.08, plastic('#060709')).aerial(24.05, 3.25, 14.7, 5.5); // the hole through which it hears. The aerial is on the back
   m.plate(x, y, 53.4, 84, 2.8, 0.8, tin());
   m.plate(x, y, m.w, 85, 1.6, 0.6, GLASS(), { up: m.top + 2.8 });
   m.top += 4.4;
@@ -2355,7 +2363,7 @@ function roundAmoled(m) {
   const r = m.round = m.w / 2;
   m.covered = true;
   m.floor = 4;
-  m.rod(r, r, 21.75, 1.6, plastic('#18406a'), { up: m.floor, sides: 96 }).usb('c', r, m.d, 'near', true);
+  m.rod(r, r, 21.75, 1.6, plastic('#18406a'), { up: m.floor, sides: 96 }).usb('c', r, m.d, 'near', true).aerial(14.6, 4.7, 7.3, 5);
   m.rod(r, r, r, 4.6, GLASS(), { up: 5.6, sides: 96 });
   m.top = 10.2;
   m.screen(r, r, 36.75, 36.75, m.top, { sharp: false, round: true });
@@ -2752,7 +2760,7 @@ function superminiC3(m) {
       ink.text('R', 13.4, 15.6, 0.85);
     },
   }).header().ports();
-  m.box(9, 2.0, 6.4, 3.0, 1.2, paint('#b8282b', 0.35), { round: 0.2 }); // ceramic Wi-Fi/BLE antenna
+  m.box(9, 2.0, 6.4, 3.0, 1.2, paint('#b8282b', 0.35), { round: 0.2 }).aerial(9, 2, 6.4, 3); // ceramic Wi-Fi/BLE antenna
   m.chip(9, 9.6, 4.8, 4.8, { legs: 0, text: 'ESP32-C3' });
   m.push(4.6, 13.4, '#eceded', 2.2).push(13.4, 13.4, '#eceded', 2.2);
   m.lamp(4.8, 4.8, '#4b8dff', pinLow('GPIO8')).lamp(13.2, 4.8, '#ff5a5a', always);

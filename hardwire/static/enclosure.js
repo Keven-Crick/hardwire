@@ -32,6 +32,7 @@ const NEAR = 0.35; // that is: a USB-C plug is 6.65 long and its socket 6.2 deep
 const REACH = 12; // how far behind the wall a socket can be, or a button. Beyond that nothing gets there
 const GIVE = 0.9; // of what is around a plug: few are as wide as the standard allows, and the opening for one also goes through a post, up to 0.8 mm from the screw
 const SKIN = 0.8; // what stays between a pocket and the outside
+const AERIAL = 10; // between the aerial of a board and metal beside the board, such as a battery. So says u-blox for its radio modules. Espressif recommends 15, if there is room
 const SLOT = 1.7; // width of the slots for sound and air, and of what stays between them
 const DENSITY = { PLA: 1.24, PETG: 1.27, ABS: 1.04, ASA: 1.07, TPU: 1.21 }; // grams in a cubic cm
 
@@ -239,6 +240,12 @@ export function fit(parts, wants = {}) {
     deep = pcb[3] - board.room()[1] + gap;
   }
   const far = Math.max(air, lane);
+  const aerials = () => board?.part.aerials.map((it) => board.area(it)) ?? [];
+  // Those that metal in this area is too close to. Above and below the board it only has to keep out of their own area, because around that the copper of the board is closer to them anyway
+  const near = (area) => {
+    const beside = board && !meets(area, board.area([0, 0, board.part.w, board.part.d]));
+    return aerials().filter((aerial) => meets(area, beside ? grown(aerial, AERIAL) : aerial));
+  };
 
   // The screws can go through the holes of the board. Then they hold it, too, and the case is hardly larger than the board. Else each has a post in a corner of the case, and the board lies between them
   const inCorners = (why) => fit(parts, { ...wants, lane: 0, mounting: 'corners', refused: { why, wanted: mounting === 'board-holes' } });
@@ -269,12 +276,13 @@ export function fit(parts, wants = {}) {
     const round = (hole) => (bolted?.includes(hole) ? post / 2 : hole[2] + 0.9); // the post at a hole
     const foot = Math.max(3, ...holes.map((hole) => Math.max(Math.min(hole[0], w - hole[0]), Math.min(hole[1], d - hole[1])) + round(hole))) + air + stout; // what carries the board at its corners
     const hangs = board.boxes().map(([a, b, c, e, low]) => [a - x0, b - y0, c - x0, e - y0, low]); // how low each piece of it reaches
+    const aerial = Math.max(0, ...aerials().map(([, from, , to]) => (from - y0 < AERIAL ? to - y0 : 0))); // how far one reaches from the far end
     for (let n = rest.length; n && !under.length; n--) {
       const some = rest.slice(0, n);
       if (some.some((p) => p.room()[2] - p.room()[0] > x1 - x0 - 2 * air)) continue;
-      const row = inRows(some, x1 - x0, air, apart, foot, air, air);
+      const row = [aerial + air, air].map((from) => inRows(some, x1 - x0, air, apart, foot, from, air)).find(({ end }) => end <= y1 - y0);
+      if (!row) continue;
       const spare = y1 - y0 - row.end;
-      if (spare < 0) continue;
       // They share the room that is left over, but only as far as the board doesn't have to lie higher for it, such as where a socket hangs below it
       const lift = (slack) => {
         row.place(slack);
@@ -300,17 +308,23 @@ export function fit(parts, wants = {}) {
     const cost = (wide + 2 * wall) * (long + 2 * wall) * (1 + 0.12 * Math.max(0, long / wide - 2.2)) + (rows[0].loss + rows[1].loss) * wide;
     if (!best || cost < best.cost) best = { cost, wide, long, rows };
   }
-  const { wide: W, long: L, rows } = best;
-  if (shown.length) rows[0].place(L - rows[0].end - above);
+  const { wide: W, rows } = best;
+  let { long: L } = best;
   if (hidden.length) rows[1].place(0);
   if (board) {
     const [x0, , x1] = board.room();
     board.x = (W - x0 - x1) / 2;
     board.y = L - gap - board.area([0, 0, board.part.w, board.part.d])[3];
+    // A battery behind the board stays away from its aerial. The case gets that much longer
+    const spaces = hidden.filter(({ part }) => part.kind === 'space').map((p) => p.room());
+    const short = Math.ceil(2 * Math.max(0, ...spaces.flatMap((area) => near(area).map((aerial) => area[3] + AERIAL - aerial[1])))) / 2;
+    L += short;
+    board.y += short;
     for (const s of sockets) s.at = board.at(s.x, s.y);
     const [x, y] = board.area([0, 0, board.part.w, board.part.d]);
     for (const p of under) [p.x, p.y] = [p.x + x, p.y + y];
   }
+  if (shown.length) rows[0].place(L - rows[0].end - above);
   // Where the plan puts something. at: from the middle of the case as you see it or, with part, from the far left corner of that part. Without at it is the middle of that part.
   const anchor = (id) => [...all, ...cells].find((p) => p.part.id === id);
   const spot = ({ part, at }) => {
@@ -490,15 +504,17 @@ export function fit(parts, wants = {}) {
     }
   }
 
-  // Pockets. One without a place in the plan gets the free one that is nearest to the middle of the case
+  // Pockets. One without a place in the plan gets the free one that is nearest to the middle of the case, away from the aerials if there is one
   const nook = (r, from, to) => {
     const [across, along] = [W, L].map((long) => Math.floor(long / 2 - r));
+    const bad = aerials().flatMap((it) => [it, grown(it, AERIAL)]);
     let best = null;
     for (let i = -across; i <= across; i++) {
       for (let j = -along; j <= along; j++) {
-        const [x, y, far] = [W / 2 + i, L / 2 + j, Math.hypot(i, j)];
-        if (best && far >= best.far) continue;
+        const [x, y] = [W / 2 + i, L / 2 + j];
         const area = grown([x, y, x, y], r);
+        const far = Math.hypot(i, j) + 1e3 * bad.filter((it) => meets(area, it)).length;
+        if (best && far >= best.far) continue;
         if (!rooms.some(({ box }) => box[4] < to + 0.2 && box[5] > from - 0.2 && meets(area, box))) best = { far, at: [x, y] };
       }
     }
@@ -518,6 +534,12 @@ export function fit(parts, wants = {}) {
     rooms.push({ of: it, id, name: id, field, round: r + fence, box: [...area, from, to], within: [-fence, -fence, W + fence, L + fence, 0, top] });
     taken.push([...area, from - 1, to + 1]);
     wells.push({ at, r, face, floor, high });
+  }
+  for (const { id, field, box } of rooms.filter((it) => it.id && /bays|pockets/.test(it.field))) {
+    for (const aerial of near(box)) {
+      const where = meets(box, aerial) ? `${id} and the antenna of ${board.part.id} are on top of each other` : `${id} is only ${mm(distance({ box }, { box: aerial }))} mm away from the antenna of ${board.part.id}`;
+      lost.push({ field, message: `${where}. A battery or other metal there costs range. Beside the board keep it ${AERIAL} mm away, and below the board out of the area of the antenna`, level: 'warning' });
+    }
   }
 
   // Screws come from below, so none of them can be seen from the front. As much of the thread has to be in the lid as it is wide. For that a screw that is too short lies deeper in the base, as long as

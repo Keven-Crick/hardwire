@@ -995,6 +995,24 @@ class Verb(unittest.TestCase):
                 self.assertEqual((about["mounting"], first["check"], first["level"], first["field"], first.get("accepted"), why in first["message"]), (insisted, "screws", "error", field, accepted, True), about)
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_metal_stays_away_from_the_antenna(self):
+        """A battery, a loudspeaker or a magnet there costs range. Below a board with a screen they keep out of the area of its antenna, and behind any other board they are 10 mm away from it. If the plan puts one
+        there, the agent hears about it."""
+        ask = agent(self, self.folder)
+        look = lambda kind, **case: ask(plan={**plan([{"id": "mcu", "type": kind}], []), "enclosure": case}, enclosure_export="case.3mf")[1]["enclosure"]
+        battery, speaker = {"id": "battery", "w": 34, "d": 54, "h": 10}, {"id": "speaker", "w": 20, "d": 30, "h": 5, "vent": True}
+        near = lambda about, id: about["places"][id][1]                                              # how far towards you its middle is
+        about = look("hosyond-es3c35p", bays=[battery, speaker])
+        ends = near(about, "mcu") - 101.5 / 2 + 6                                                    # in the maker's drawing the antenna reaches 6 mm from the far edge
+        self.assertEqual(([bay["id"] for bay in (battery, speaker) if near(about, bay["id"]) - bay["d"] / 2 < ends], about["issues"]), ([], []))
+        about = look("esp32-devkitc", bays=[battery])
+        begins = near(about, "mcu") - 48.3 / 2 - 6.35                                                 # its module sticks out over the far edge
+        self.assertGreaterEqual(begins - near(about, "battery") - 54 / 2, 10)
+        self.assertEqual(about["issues"], [])
+        issues = look("hosyond-es3c35p", bays=[{**battery, "part": "mcu", "at": [27, 28]}])["issues"]
+        self.assertEqual([(p["check"], p["field"], p["level"], "antenna of mcu" in p["message"]) for p in issues], [("interference", "enclosure.bays.0", "warning", True)])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_the_page_makes_a_case_where_there_is_no_node(self):
         """An open page makes it with the same code, so an agent gets the same answer and the same file, to the last byte. Its worker runs in Node.js here"""
         test, whole, pages = self, contract.load()[0], set()
