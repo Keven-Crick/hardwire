@@ -622,7 +622,7 @@
     "hosyond-es3c35p": {
       "kind": "board", "name": "Hosyond ES3C35P", "chip": "ESP32-S3", "mm": [54.5, 101.5], "usb": "USB-C",
       "holes": [[3.3, 3.49, 3.2], [51.2, 3.49, 3.2], [3.3, 97.98, 3.2], [51.2, 97.98, 3.2]], "rows": [], "logic": 3.3,
-      "about": ["3.5 inch IPS touch display. Holes and outline are from the maker's drawing of 2025-07-24.", "Its sockets take plugs with 1.25 mm between the pins, not jumper wires. From contact 1, I2C has 3V3, GND, SCL, SDA, IO has 3V3, GND, GPIO46, GPIO45, and UART has 5V, GND, TX, RX."]
+      "about": ["3.5 inch IPS touch display. Holes and outline are from the maker's drawing of 2025-07-24.", "The front of its glass is 3.7 or 4.2 mm above the circuit board: its maker gives both. Measure it before you print a case that is level with it.", "Its sockets take plugs with 1.25 mm between the pins, not jumper wires. From contact 1, I2C has 3V3, GND, SCL, SDA, IO has 3V3, GND, GPIO46, GPIO45, and UART has 5V, GND, TX, RX."]
     },
     "waveshare-s3-amoled-2-41": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 44.72, 30.78, "right"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41", "chip": "ESP32-S3", "mm": [44.72, 61.56], "solder": "headers",

@@ -19,7 +19,7 @@
           },
           "remove": {"type": "array", "items": {"type": "string"}, "description": "ids of parts, which lose their wires too, or wires as mcu:GPIO8-oled:SDA. Done before add"},
           "title": {"type": "string", "minLength": 1, "maxLength": 120, "description": "what is being built"},
-          "enclosure": {"type": "object", "description": "what to change about the case: {wall, room, space, bays, pockets, cutouts, screws, screw_length, inserts, mounting, ring}, or a case of your own from .stl files: {base, lid, high, parts}. A list replaces the one before, and null sets a field back to its default"},
+          "enclosure": {"type": "object", "description": "what to change about the case: {wall, room, space, bays, pockets, cutouts, screws, screw_length, inserts, mounting, flush, ring}, or a case of your own from .stl files: {base, lid, high, parts}. A list replaces the one before, and null sets a field back to its default"},
           "plan": {"type": "object", "description": "a whole new plan instead of the old one: {schema: \"hardwire-wiring/1\", title, parts, wires, battery?}"},
           "battery": {"type": ["object", "null"], "description": "optional battery for runtime estimates: {mah, efficiency?}. null removes it"},
           "enclosure_preview": {"type": "boolean", "description": "true: check the case, and get a picture of its base and its lid from all sides and cut open in the middle. For a cut at another place run the script print3d-enclosure/render.py with the saved file and --cut. false: only check it"},

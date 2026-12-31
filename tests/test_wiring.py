@@ -1039,6 +1039,31 @@ class Verb(unittest.TestCase):
                 self.assertEqual((about["mounting"], first["check"], first["level"], first["field"], first.get("accepted"), why in first["message"]), (insisted, "screws", "error", field, accepted, True), about)
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_display_is_level_with_the_front(self):
+        """With flush all of its glass goes through the lid, which ends 0.2 mm above that. The inserts are so short that 0.8 mm of plastic stay in front of them. If its maker isn't sure how high it is, the agent hears that it has to be
+        measured. If a plug is in the way, or no board has a display, the case is the usual one, and the agent hears why."""
+        spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
+        stl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stl)
+        ask, remote = agent(self, self.folder, filament="PETG"), "hosyond-es3c35p"
+        look = lambda kind, **case: ask(plan={**plan([{"id": "mcu", "type": kind}], []), "enclosure": case}, enclosure_export="case.3mf")[1]["enclosure"]
+        for glass, given, words in ((3.7, 3.7, []), (4.2, 4.2, []), (3.7, True, ["3.7 and 4.2 mm"])):
+            with self.subTest(given):
+                about = look(remote, flush=given, inserts=4)
+                (right, near, up), (wide, deep), lid = about["places"]["mcu"], wiring.TYPES[remote]["mm"], dict(stl.parts(about["file"]))["lid"]
+                self.assertEqual((about["mounting"], about["screws"]["insert"], round(about["size"][2] - up, 2)), ("board-holes", 3, round(1.6 + glass + 0.2, 2)))
+                self.assertEqual([(p["level"], p["field"], word in p["message"]) for p, word in zip(about["issues"], words, strict=True)], [("warning", "enclosure.flush", True)] * len(words))
+                (left, low, _), (w, d, _) = stl.box(lid)
+                through = lambda x, y: crossings(lid, 2, left + w / 2 - (right + x - wide / 2), low + d / 2 - near - (y - deep / 2))        # a place on the board. The lid lies on its face
+                self.assertEqual([through(x, y) for x in (-0.2, 27, 54.7) for y in (9.05, 50, 92.45)], [[]] * 9)     # its glass is 54.5 x 83, and in the maker's drawing it begins 9.25 from the far end
+                self.assertEqual([through(27, y) for y in (8.7, 92.8)], [[0, 2]] * 2)
+                self.assertEqual([through(x, y) for x, y, _ in wiring.TYPES[remote]["holes"]], [[0, 0.8]] * 4)
+        for kind, why in (("lilygo-t-display-s3", "USB-C socket"), ("pico", "no board with one")):
+            with self.subTest(kind):
+                usual, about = look(kind), look(kind, flush=True)
+                self.assertEqual((about["size"], [(p["level"], p["field"], why in p["message"]) for p in about["issues"]]), (usual["size"], [("error", "enclosure.flush", True)]))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_a_distance_sensor_looks_out_of_its_case(self):
         """It measures what is in front of the case, and not the lid. The two eyes of an HC-SR04 go through that and end level with it, and the laser of a VL53L0X has a hole."""
         spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")

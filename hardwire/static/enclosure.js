@@ -25,6 +25,8 @@ const CAPS = { M3: 6, 'M2.5': 5, M2: 4.2 }; // the same for a head that is a cyl
 const INSERTS = { M3: 4.6, 'M2.5': 4.6, M2: 3.6 }; // how wide the inserts are outside that those holes are for. Kits differ, and in a hole that is too wide one turns or falls out
 const melts = (wide) => 0.87 * wide + 0.2; // the hole for one that is this wide: the smooth ring at its end just goes in, and its knurls sink into the plastic
 const LENGTHS = [6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 30, 35, 40, 45, 50, 55, 60];
+const BUSHES = { M3: [5, 4, 3], 'M2.5': [4, 3, 2.5], M2: [3, 2] }; // how long inserts are that kits have. The first is the usual one
+const PROUD = 0.2; // how far the outside of the lid stands above a glass that is flush with it. So the case lies on that, and not on the edge of the glass
 const LEVER = 12; // how far a screw can be from the walls at its corner of the case. Beyond that the lid can gape there
 const PLAY = 0.1; // between a board that the screws go through and the posts above it. Its display has as much to the lid, so whoever presses on that doesn't press only on the glass
 const POCKET = 2.4; // how much further in the wall reaches at a USB socket. It holds the sleeve of the plug, so the cable doesn't pull at the solder
@@ -210,9 +212,9 @@ export function wishes(plan) {
 
 // parts: the shape of each, from Model in parts3d.js. bench: the user's printer, see bench.js. The rest is what wishes() found. lane: mm to keep free along the far wall, because no wall had room for the
 // cables. collared: keep clear of the collars around the heads of the screws, because something was in their way. refused: { why the screws can't go through the board, wanted: does the plan insist on it },
-// if that was tried
+// if that was tried. stuck: why the display of the board can't be flush with the lid, if that was
 export function fit(parts, wants = {}) {
-  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], lane = 0, collared = false } = wants;
+  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], flush = false, stuck, lane = 0, collared = false } = wants;
   const { lid: loose, room: usual, thin, nozzle } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
   const frail = (mm) => mm < 1.5 * nozzle - 0.001; // a slicer leaves out a wall that is thinner than one line, and into less than one and a half it presses two
@@ -263,6 +265,27 @@ export function fit(parts, wants = {}) {
     deep = pcb[3] - board.room()[1] + gap;
   }
   const far = Math.max(air, lane);
+  const clear = (s) => Math.max(s.h + 0.7, SLEEVES[s.kind]?.[1] ?? 0) / 2; // of the opening for a socket
+
+  // With flush, the display of the board goes through the lid. level: how high the outside of the lid is then, above the underside of the board. glass: all of the board that goes through it, as [x0, y0, x1, y1]
+  const behind = (why) => fit(parts, { ...wants, flush: false, stuck: why, lane: 0, collared: false });
+  if (stuck) lost.push({ field: 'enclosure.flush', message: `${stuck}. So the display lies behind a window`, accepted: [false] });
+  let [level, glass] = [0, null];
+  if (flush) {
+    const { id, thick, boxes } = board?.part ?? {};
+    const picture = board?.part.front.find((f) => f.kind === 'window');
+    if (!picture) return behind('Only the display of a board can be flush with the lid, and this case has no board with one');
+    const { x, y, w, d, glass: heights = [picture.z - thick] } = picture;
+    level = thick + (flush === true ? heights[0] : flush) + PROUD;
+    const high = boxes.filter((b) => b[5] > level - LID - PLAY);
+    const over = high.filter(([x0, y0, , x1, y1]) => meets([x0, y0, x1, y1], [x - w / 2, y - d / 2, x + w / 2, y + d / 2]));
+    if (!over.length) return behind(`The display of ${id} ends deeper than the inside of the lid`);
+    glass = hull(over.map(([x0, y0, , x1, y1]) => [x0, y0, x1, y1]));
+    if (high.some(([x0, y0, , x1, y1]) => x0 < glass[0] - 0.05 || y0 < glass[1] - 0.05 || x1 > glass[2] + 0.05 || y1 > glass[3] + 0.05)) return behind(`Something beside the display of ${id} is too high for a lid that is level with it`);
+    const plug = sockets.find((s) => s.z + clear(s) > level - BEVEL - 0.4);
+    if (plug) return behind(`A plug in the ${NAMES[plug.kind]} socket of ${id} is thicker than a lid that is level with its display`);
+    if (flush === true && heights.length > 1) lost.push({ check: 'height', field: 'enclosure.flush', message: `The maker of ${id} gives two heights for its glass above the circuit board: ${heights.map(mm).join(' and ')} mm. This case is for ${mm(heights[0])}. Measure it before you print, and give what you find as flush`, level: 'warning' });
+  }
   const aerials = () => board?.part.aerials.map((it) => board.area(it)) ?? [];
   // Those that metal in this area is too close to. Above and below the board it only has to keep out of their own area, because around that the copper of the board is closer to them anyway
   const near = (area) => {
@@ -372,23 +395,31 @@ export function fit(parts, wants = {}) {
     p.z = Math.max(p.z, ...cells.map((q) => heightOver(p, q)));
   }
   const main = sockets.find((s) => s.out[1] === 1);
-  const clear = (s) => Math.max(s.h + 0.7, SLEEVES[s.kind]?.[1] ?? 0) / 2; // of the opening for a socket
   if (board) board.z = Math.max(board.z, bolted && cap ? start + 2 : 0, ...sockets.map((s) => FLOOR + 0.3 + Math.max(clear(s), s === main ? cable : 0) - s.z)); // a cable goes through the wall as high as that one
   const face = (p) => Math.max(p.part.modelHeight ?? 0, p.part.front[0].z - (p.part.front[0].sink ?? 0)); // the height of a part up to the inside of the lid
-  let inside = Math.max(FLOOR + 8, ...inBase.flatMap((p) => p.boxes().map((b) => b[5] + 1)), ...shown.map((p) => FLOOR + face(p) - p.part.low + 1), ...sockets.map((s) => board.z + s.z + clear(s) + 0.8));
+  let inside = Math.max(FLOOR + 8, ...inBase.filter((p) => !level || p !== board).flatMap((p) => p.boxes().map((b) => b[5] + 1)), ...shown.map((p) => FLOOR + face(p) - p.part.low + 1), ...(level ? [] : sockets.map((s) => board.z + s.z + clear(s) + 0.8)));
   for (const p of shown) {
     for (const [x0, y0, x1, y1, from] of p.boxes()) {
       for (const q of inBase) for (const b of q.boxes()) if (meets(grown([x0, y0, x1, y1], 1), b)) inside = Math.max(inside, b[5] + WIRES + face(p) - from);
     }
   }
-  if (main) inside = Math.max(inside, board.z + main.z + Math.max(bolted ? 0 : need + 0.8 - LID, cables.length && cable + 0.8)); // the screws need that much, or a cable
-  else if (cables.length) inside = Math.max(inside, FLOOR + 0.3 + cable + 5);
-  if (bolted) inside = Math.max(inside, board.z + board.part.thick + PLAY + need + 0.8 - LID);
+  if (main && !level) inside = Math.max(inside, board.z + main.z + Math.max(bolted ? 0 : need + SKIN - LID, cables.length && cable + 0.8)); // the screws need that much, or a cable
+  else if (!main && cables.length) inside = Math.max(inside, FLOOR + 0.3 + cable + 5);
+  if (bolted && !level) inside = Math.max(inside, board.z + board.part.thick + PLAY + need + SKIN - LID);
   inside = Math.ceil(inside * 10) / 10; // height of the lid's inside
+  if (level && main && main.z + cable > level - BEVEL - 0.4) return behind('A cable is thicker than a lid that is level with the display');
+  if (level) {
+    board.z = Math.ceil(10 * Math.max(board.z, inside + LID - level) - 0.001) / 10; // its glass says how high the lid is, so where something else needs more room, the board lies higher
+    inside = board.z + level - LID;
+  }
   const top = inside + LID;
   const joined = inside + 0.5; // what hangs from the lid reaches that far into it, and stays below its bevel
   const seam = main ? board.z + main.z : inside - 5; // through the middle of the socket: then neither half of its hole has a roof to print
-  const [lower, upper] = bolted ? [board.z, board.z + board.part.thick + PLAY] : [seam, seam]; // how high the post of a screw is in the base, and from where on it is in the lid. The board can lie between them
+  const split = level ? Math.min(seam, top - SKIN - need) : seam;
+  const [lower, upper] = bolted ? [board.z, board.z + board.part.thick + PLAY] : [split, split]; // how high the post of a screw is in the base, and from where on it is in the lid. The board can lie between them
+  const depth = Math.min(12, top - SKIN - upper); // of the hole for a screw in the lid
+  const bush = BUSHES[thread].find((long, i) => (i ? long + (long > BUSHES[thread].at(-1) ? 0.5 : 0) : need) <= depth + 0.001); // how long an insert can be. With 0.5 behind it there is room for the plastic that it pushes ahead
+  if (!bush) return inCorners(`A front that is level with the display of ${board.part.id} lies only ${mm(depth + SKIN)} mm above the board, and an insert ${thread} needs ${mm(BUSHES[thread].at(-1) + SKIN)}`);
   for (const p of shown) p.z = inside - face(p) - 0.1;
 
   // Is nothing of a part in the way here?
@@ -405,7 +436,7 @@ export function fit(parts, wants = {}) {
   // Everything that needs a place of its own, for checked(): { of, own, id, name, field, box: as from boxes(), round, within: a box that it has to stay in, open, shell }. own: the part that it
   // belongs to. open: it is only a hole. shell: it is made for the parts, so it matters only to what the plan wants besides them. bolt: it is the post of a screw that goes through the board
   const rooms = [...inBase, ...shown].flatMap((p) => {
-    const [id, within] = [p.part.id, [0, 0, W, L, FLOOR, shown.includes(p) ? Infinity : inside]]; // caps and knobs stick out of the lid
+    const [id, within] = [p.part.id, [0, 0, W, L, FLOOR, shown.includes(p) || (level && p === board) ? Infinity : inside]]; // caps and knobs stick out of the lid
     return p.boxes().map((box) => ({ of: p, id, name: id ?? 'the space', field: p.bay?.field, box, within }));
   });
   // Screws go through a board, but stay clear of what is on it. So whoever reads that they don't has to know what that is
@@ -424,14 +455,19 @@ export function fit(parts, wants = {}) {
       const [across, down] = f.r ? [f.r, f.r] : [w / 2, d / 2];
       const view = { p, f, x, y, w, d, wider: 0, round: f.r ?? 0, box: [x - across, y - down, x + across, y + down] };
       if (f.kind !== 'window') return view;
-      const glass = p.z + Math.max(f.z, p.part.modelHeight ?? 0) + 0.1;
+      if (level && p === board) {
+        const box = grown(p.area(glass), air);
+        const round = p.part.round && Math.abs(glass[2] - glass[0] - 2 * p.part.round) < 0.1 ? p.part.round + air : 0;
+        return { ...view, x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2, round, box, whole: true };
+      }
+      const pane = p.z + Math.max(f.z, p.part.modelHeight ?? 0) + 0.1;
       const beside = f.r ? (u, v) => Math.hypot(u - x, v - y) - f.r - 0.2 : (u, v) => Math.hypot(Math.max(0, Math.abs(u - x) - w / 2 + 0.2), Math.max(0, Math.abs(v - y) - d / 2 + 0.2)) - 0.4;
       const edge = Math.min(x - across, W - x - across, y - down, L - y - down) - 0.2 + wall - BEVEL - 0.8;
-      const framed = glass < inside - 0.2;
-      const tall = rooms.filter(({ of }) => framed && of !== p).map((it) => [distance(view, it), it.box[5]]).filter(([off, high]) => high + air > glass + off - 1.4); // what the frame would touch
+      const framed = pane < inside - 0.2;
+      const tall = rooms.filter(({ of }) => framed && of !== p).map((it) => [distance(view, it), it.box[5]]).filter(([off, high]) => high + air > pane + off - 1.4); // what the frame would touch
       // it stays away from the outer edge, the screws and what stands beside the frame
-      const wider = Math.max(0.4, Math.min(top - glass - 0.8, edge, ...screws.map(([u, v]) => beside(u, v) - grip - 0.8), ...tall.map(([off]) => off - 1.4 - air)));
-      return { ...view, glass, beside, framed, wider };
+      const wider = Math.max(0.4, Math.min(top - pane - 0.8, edge, ...screws.map(([u, v]) => beside(u, v) - grip - 0.8), ...tall.map(([off]) => off - 1.4 - air)));
+      return { ...view, glass: pane, beside, framed, wider };
     }),
   );
   const names = corners.map(([x, y]) => {
@@ -456,6 +492,8 @@ export function fit(parts, wants = {}) {
     const [aways, skins] = [screws.map(([x, y], i) => Math.max(Math.abs(x - corners[i][0]), Math.abs(y - corners[i][1]))), screws.map(([x, y]) => inset(x, y) - BEVEL - head)];
     const [away, skin] = [Math.max(...aways), Math.min(...skins)];
     if (away > LEVER) lost.push({ check: 'screws', field: 'enclosure.mounting', message: `${names[aways.indexOf(away)]} is ${mm(away)} mm away from its corner of the case, and beyond ${LEVER} mm the lid can gape there`, level: 'warning' });
+    const edge = level && Math.min(...screws.map(([x, y]) => distance({ box: [x, y, x, y] }, { box: grown(board.area(glass), air) }))) - grip;
+    if (level && edge < 1.2) lost.push({ check: 'screws', field: 'enclosure.flush', message: `Only ${mm(Math.max(0, edge))} mm of plastic stay between a screw and the opening for the display of ${board.part.id}, and it needs 1.2` });
     if (skin < SKIN) lost.push({ check: 'screws', field: 'enclosure.wall', message: `Only ${Math.floor(10 * Math.max(0, skin)) / 10} mm of plastic stay beside the head of ${names[skins.indexOf(skin)]}, and it needs ${SKIN}. Walls of ${Math.ceil(10 * (wall + SKIN - skin)) / 10} mm have that` });
   }
   for (const { p, box, round, wider } of views) rooms.push({ of: p, name: `the opening for ${p.part.id}`, open: true, shell: true, round: round && round + wider, box: [...grown(box, wider), inside, top] });
@@ -575,8 +613,7 @@ export function fit(parts, wants = {}) {
 
   // Screws come from below, so none of them can be seen from the front. As much of the thread has to be in the lid as it is wide. For that a screw that is too short lies deeper in the base, as long as
   // 2 mm of plastic stay above its head.
-  const depth = Math.min(12, top - 0.8 - upper);
-  const [hold, deepest] = [upper + bore, lower - (cap ? start : head - shaft) - 2]; // how far up it has to reach, and how deep its head can lie
+  const [hold, deepest] = [upper + Math.min(bore, depth - 0.6), lower - (cap ? start : head - shaft) - 2]; // how far up it has to reach, and how deep its head can lie
   const lengths = LENGTHS.filter((l) => start + l <= upper + depth - 0.3);
   const long = wished ?? ((inserts && lengths.find((l) => start + l >= upper + need - 2)) || lengths.at(-1)); // in plain plastic a longer one holds better
   const sunk = between(0, deepest)(hold - start - long);
@@ -589,7 +626,7 @@ export function fit(parts, wants = {}) {
   const made = {
     places: new Map(all.map((p) => [p.part.id, p])), seam, inside,
     size: [W + 2 * wall, L + 2 * wall, top], room: [W, L],
-    screws: { at: screws, thread, heads, long, start, insert: inserts ? need - 1 : 0, wide: own || (inserts ? INSERTS[thread] : 0), shaft: shaft - 0.3, head: head - 0.2, sunk, from: upper, hold, end: upper + depth, good: [0, deepest].map((by) => lengths.filter((l) => start + l + by >= hold - 0.01)).find((some) => some.length) },
+    screws: { at: screws, thread, heads, long, start, insert: inserts ? bush : 0, wide: own || (inserts ? INSERTS[thread] : 0), shaft: shaft - 0.3, head: head - 0.2, sunk, from: upper, hold, end: upper + depth, good: [0, deepest].map((by) => lengths.filter((l) => start + l + by >= hold - 0.01)).find((some) => some.length) },
     exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn, rooms, gates, lost, missing, mounting: bolted ? 'board-holes' : 'corners', why: refused?.why,
   };
   // If the plan leaves it open, they go through the board only if nothing speaks against it
@@ -686,9 +723,11 @@ export function fit(parts, wants = {}) {
     for (const [x, y] of legs) base.add([circle(x, y, 1.4)], FLOOR - 1, p.z);
     if (p.over && held.length + legs.length < 3) lost.push({ field: p.over.bay.field, message: `${p.part.id} lies above ${p.over.part.id}, and too few posts carry it there: ${held.length + legs.length}. Put foam between them, or give ${p.over.part.id} a place beside it with at`, level: 'warning' });
     if (held.length < 2) fences(base, p, FLOOR - 1, Math.min(p.z + thick + 1, seam));
-    if (p === board && (above || bolted)) continue;
+    if (p === board && ((above && !level) || bolted)) continue;
     // from above, posts of the lid keep it down
-    for (const [x, y] of perches(p, 1.4, p.z + thick + 0.05, inside)) lid.add([circle(x, y, 1.4)], p.z + thick + 0.25, joined);
+    const stops = perches(p, 1.4, p.z + thick + 0.05, inside);
+    for (const [x, y] of stops) lid.add([circle(x, y, 1.4)], p.z + thick + 0.25, joined);
+    if (p === board && level && stops.length < 2) lost.push({ field: 'enclosure.flush', message: `Nothing of the lid lies over ${p.part.id}, because its glass is as large as the board. Fix it to the posts below it, such as with a drop of hot glue on each, or it falls out at the front`, level: 'warning' });
   }
   for (const p of shown) {
     const { thick, round, w, d } = p.part;
@@ -731,9 +770,10 @@ export function fit(parts, wants = {}) {
   }
 
   // In the lid, for what is behind it
-  for (const { p, f, x, y, w, d, glass, beside, framed, wider } of views) {
+  for (const { p, f, x, y, w, d, glass, beside, framed, wider, round, box, whole } of views) {
     if (f.body) lid.cut([rect(...grown(p.area(f.body), 0.25), 0.4)], seam, inside + f.sink);
-    if (f.kind === 'window') {
+    if (whole) lid.cut([round ? circle(x, y, round, 96) : rect(...box, air)], Math.min(seam, upper) - 1, top + 1);
+    else if (f.kind === 'window') {
       const pane = (by) => (f.r ? circle(x, y, f.r + 0.2 + by, 96) : rect(x - w / 2 - 0.2 - by, y - d / 2 - 0.2 - by, x + w / 2 + 0.2 + by, y + d / 2 + 0.2 + by, 0.4 + by, 32));
       if (framed) lid.add([pane(wider + 1.2)], (u, v) => between(glass, inside)(glass + beside(u, v) - 1.2), joined, [closed(pane(1.2))]);
       lid.cut([pane(0)], seam, top + 1).cut([pane(wider)], (u, v) => between(top - wider, top)(top - wider + beside(u, v)), top + 1, [closed(pane(0))]);

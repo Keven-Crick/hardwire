@@ -507,7 +507,8 @@ export class Model {
   pins = []; // { pin, x, y, up, way }: where a wire is plugged in, and which way it leaves
   pads = false; // wires are soldered on
   edge = []; // { kind, x, y, side, up, w, h, r }: sockets that a plug goes into from the side. (x, y) is the middle of the mouth
-  front = []; // { kind, x, y, w, d or r, up, sink?, body? }: what has to be seen, heard or pressed from above, or has to see. sink: how far it goes into the lid. body: what of it does, if it is more than the opening
+  front = []; // { kind, x, y, w, d or r, up, sink?, body?, glass? }: what has to be seen, heard or pressed from above, or has to see. sink: how far it goes into the lid. body: what of it does, if it is more than the opening. glass: how high
+  // its glass can be above the board, the likeliest first, if its maker isn't sure. Then `up` is above all of them
   aerials = []; // [x0, y0, x1, y1]: where the board sends and receives. Its case keeps batteries and magnets away from there
   loud = null; // [x0, y0, from, x1, y1, to]: the plug of a loudspeaker and its wires, if one is in the case
   round = 0; // radius, if it is round
@@ -1304,8 +1305,8 @@ export class Model {
 
   // A display. Shows the picture of the virtual board as soon as there is one, before that `idle` or dark glass. paper: it doesn't shine, and keeps its last picture
   // without power. deep: how far below `up` the picture lies
-  screen(x, y, w, d, up, { idle, sharp = true, round = false, paper: printed = false, deep = 0 } = {}) {
-    this.window({ kind: 'window', x, y, w, d, up, ...(round && { r: w / 2 }) });
+  screen(x, y, w, d, up, { idle, sharp = true, round = false, paper: printed = false, deep = 0, glass, spare = 0 } = {}) {
+    this.window({ kind: 'window', x, y, w, d, up: up + spare, ...(round && { r: w / 2 }), ...(glass && { glass }) });
     const at = up - deep;
     const flat = (over) => (round ? new CircleGeometry(w / 2, 96) : new PlaneGeometry(w, d)).rotateX(-Math.PI / 2).translate(x, at + over, y);
     const still = () => this.own(picture(w, d, idle));
@@ -2364,7 +2365,8 @@ function waveshareLarge(m) {
   backSockets(m, ['I2C', 'UART', 'CAN', 'RS485', '', ''], { ends: 7.9, deep: 8.7, high: 6.5 });
 }
 
-// Everything but the display is on the back, so it lies on that. Places and heights are from the maker's drawing
+// Everything but the display is on the back, so it lies on that. Places and heights are from the maker's drawing. In that the glue below the display is 1 mm thick, and in the specification, which is newer, 0.5. Two
+// photos fit the 0.5 better, so that is how it's drawn. A lid that lies over the glass still has room for the other
 function es3c35p(m) {
   const x = m.w / 2, y = m.d / 2;
   m.covered = true;
@@ -2375,10 +2377,10 @@ function es3c35p(m) {
     ink.text('MIC', 41.4, 3.9, 1.2);
   } }).usb('c', x, m.d + 0.36, 'near', true, 0);
   m.rod(44.7, 3.9, 0.75, 0.08, plastic('#060709')).aerial(24.05, 3.25, 14.7, 5.5); // the hole through which it hears. The aerial is on the back
-  m.plate(x, y, 53.4, 82, 2.8, 0.8, tin());
-  m.plate(x, y, m.w, 83, 1.6, 0.6, GLASS(), { up: m.top + 2.8 });
-  m.top += 4.4;
-  m.screen(x, 48.12, 49.3, 73.95, m.top, { sharp: false }); // not in the middle of its glass: the border at the USB socket is wider
+  m.plate(x, y, 53.4, 82, 2.7, 0.8, tin());
+  m.plate(x, y, m.w, 83, 1, 0.6, GLASS(), { up: m.top + 2.7 }).claim(new BoxGeometry(m.w, 1.7, 83), x, y, m.top + 3.55);
+  m.top += 3.7;
+  m.screen(x, 48.12, 49.3, 73.95, m.top, { sharp: false, glass: [3.7, 4.2], spare: 0.7 }); // not in the middle of its glass: the border at the USB socket is wider
   m.window({ kind: 'mic', x: 44.7, y: 3.9, r: 1, up: m.floor + THICK });
   for (const at of [18.59, 38.29, 84.59]) onBack(m, 2.61, at, 4.21, 11.83, 3.39, SOCKET()); // IO, I2C and UART. Their plugs come from the left
   onBack(m, 5.17, 60.73, 4.21, 9.35, 3.41, SOCKET()).claim(new BoxGeometry(2.5, 3.2, 4.4), 8.52, 60.73, m.floor - 1.75); // BAT, with a plug in it
