@@ -101,7 +101,8 @@
       "traps": [
         "The LED is on when GPIO21 is low.", "The names printed on the board (D0 to D10) are not GPIO numbers. In Arduino code write D4, not 4.",
         "The board has no antenna of its own. Without the small one that comes with it, Wi-Fi and Bluetooth hardly work.",
-        "The Sense version has a second board on top: camera (in example code choose CAMERA_MODEL_XIAO_ESP32S3), PDM microphone (clock 42, data 41) and SD slot (CS 21, the pin of the LED, and the SPI pins D8 to D10)."
+        "The Sense version has a second board on top: camera (in example code choose CAMERA_MODEL_XIAO_ESP32S3), PDM microphone (clock 42, data 41) and SD slot (CS 21, the pin of the LED, and the SPI pins D8 to D10).",
+        "In deep sleep it leaves USB. After waking up, a sketch should wait 1.5 s before its first print, else the beginning or all of it gets lost."
       ],
       "sources": ["https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/", "https://wiki.seeedstudio.com/xiao_esp32s3_sense_mic/", "https://wiki.seeedstudio.com/xiao_esp32s3_sense_filesystem/"]
     },
@@ -134,15 +135,24 @@
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=dio,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "screen": {"driver": "ST77922", "w": 320, "h": 480, "bus": "qspi", "touch": "ST77922"},
       "pins": {
-        "screen CS": "10", "screen SCK": "12", "screen D0 to D3": "11, 13, 14, 9",
-        "screen backlight": "41 (active high)", "touch RST": "48 (active low)",
-        "I2C SDA": "38", "I2C SCL": "39"
+        "screen CS": "10", "screen SCK": "12", "screen D0 to D3": "11, 13, 14, 9", "screen TE": "42",
+        "screen backlight": "41 (active high)", "touch RST": "48 (active low)", "touch INT": "47",
+        "I2C SDA": "38", "I2C SCL": "39", "SPI MOSI": "11 (screen)", "SPI MISO": "13 (screen)", "SPI SCK": "12 (screen)", "SPI CS": "10 (screen)",
+        "audio MCLK": "17", "audio BCLK": "18", "audio LRCK": "21", "audio to the speaker": "15", "audio from the microphone": "16", "speaker amplifier (on when low)": "1",
+        "SD CLK": "5", "SD CMD": "4", "SD D0 to D3": "6, 7, 2, 3", "RGB LED": "40", "battery voltage": "8", "free on the socket for other parts": "45, 46"
       },
+      "facts": [
+        "Touch screen, loudspeaker and microphone (ES8311), RGB LED, SD slot, battery charger. With the settings of this card, Serial is the USB port in an Arduino sketch.",
+        "Its I2C socket has 3.3 V, ground, SCL and SDA, in this order from contact 1. The socket for other parts has 3.3 V, ground, GPIO46 and GPIO45."
+      ],
       "traps": [
         "Use the panel init table for this board. QSPI uses 0x02 for commands and 0x32 for pixels. The display ID can read all ones.",
-        "Touch at 0x55 and the ES8311 at 0x18 share I2C. Leave 0x28 free too. Keep GPIO35 to 37 for octal PSRAM and GPIO19 and 20 for USB.",
+        "Touch (0x55, and 0x28 with it) and the ES8311 (0x18) share I2C with the socket. The touch chip answers only after a program has set GPIO48 high. Until then a scan finds just 0x18. Keep GPIO35 to 37 for octal PSRAM and GPIO19 and 20 for USB.",
+        "No SPI pins are left for other parts: the screen has GPIO9 to 14 and the SD slot GPIO2 to 7. Connect sensors to the I2C socket.",
+        "GPIO8 has half of the battery's voltage.",
         "The Desk shows the board, but does not emulate its display or touch controller."
-      ]
+      ],
+      "sources": ["https://www.lcdwiki.com/3.5inch_ESP32-S3_Display", "https://www.lcdwiki.com/res/ES3C35P/ESP32-S3%E5%8E%9F%E7%90%86%E5%9B%BE.pdf", "https://www.lcdwiki.com/res/ES3C35P/3.5inch_IPS_ESP32-S3_Specification_V1.0.pdf"]
     },
     {
       "id": "waveshare-s3-amoled-2-41",

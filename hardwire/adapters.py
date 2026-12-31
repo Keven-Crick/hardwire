@@ -8,6 +8,7 @@ from __future__ import annotations
 import bisect
 import collections
 import configparser
+import contextlib
 import hashlib
 import itertools
 import os
@@ -537,17 +538,25 @@ def dfu_util(tool, version, how, row, image, folder):
     return [tool, "-d", "%(vid)s:%(pid)s" % row, "-a", "0", *(["-s", how["address"] + ":leave"] if "address" in how else ["-Q"]), "-D", str(image["path"])]
 
 
+def st_link(how):
+    return ["--serial", how["number"]] if how.get("number") else []
+
+
 def st_flash(tool, version, how, row, image, folder):
-    return [tool, "--reset", *(["--format", "ihex", "write", str(image["path"])] if image["format"] == "hex" else ["write", str(image["path"]), image["offset"]])]
+    return [tool, *st_link(how), "--reset", *(["--format", "ihex", "write", str(image["path"])] if image["format"] == "hex" else ["write", str(image["path"]), image["offset"]])]
+
+
+def its_probe(how, row):
+    return ["--probe", "%s:%s:%s" % (row["vid"], row["pid"], how["number"])] if how.get("number") else []
 
 
 def probe_rs(tool, version, how, row, image, folder):
-    return [tool, "download", "--chip", how["chip"], "--binary-format", image["format"], *(["--base-address", image["offset"]] if image["format"] == "bin" else []), str(image["path"])]
+    return [tool, "download", "--chip", how["chip"], *its_probe(how, row), "--binary-format", image["format"], *(["--base-address", image["offset"]] if image["format"] == "bin" else []), str(image["path"])]
 
 
 def cube(tool, how, *does):
     """STM32CubeProgrammer connects first, and then does the rest in this order."""
-    return [tool, "-c", "port=SWD", *(["mode=" + how["mode"]] if "mode" in how else []), *does]
+    return [tool, "-c", "port=SWD", *(["sn=" + how["number"]] if how.get("number") else []), *(["mode=" + how["mode"]] if "mode" in how else []), *does]
 
 
 def cube_programmer(tool, version, how, row, image, folder):
@@ -569,26 +578,33 @@ def minichlink(tool, version, how, row, image, folder):
 FLASH = {"esptool": esptool, "arduino-cli": arduino_cli, "avrdude": avrdude, "picotool": picotool, "dfu-util": dfu_util, "st-flash": st_flash, "probe-rs": probe_rs,
          "STM32_Programmer_CLI": cube_programmer, "teensy_loader_cli": teensy, "wlink": wlink, "minichlink": minichlink}
 BY_PROBE = {"st-flash", "probe-rs", "STM32_Programmer_CLI", "wlink", "minichlink"}
+BY_NUMBER = {"st-flash", "probe-rs", "STM32_Programmer_CLI"}      # those of them that take the serial number of the probe that is meant
 
 # what else they can do: f(tool, version, how, row) -> argument list
 ERASE = {"esptool": lambda tool, version, how, row: [tool, "--chip", how["chip"], "--port", row["port"], word(version, "erase-flash")],
          "picotool": lambda tool, version, how, row: [tool, "erase", "-a", "-f"],
-         "st-flash": lambda tool, version, how, row: [tool, "erase"],
-         "probe-rs": lambda tool, version, how, row: [tool, "erase", "--chip", how["chip"]],
+         "st-flash": lambda tool, version, how, row: [tool, *st_link(how), "erase"],
+         "probe-rs": lambda tool, version, how, row: [tool, "erase", "--chip", how["chip"], *its_probe(how, row)],
          "STM32_Programmer_CLI": lambda tool, version, how, row: cube(tool, how, "-e", "all"),
          "wlink": lambda tool, version, how, row: [tool, "erase"],
          "minichlink": lambda tool, version, how, row: [tool, "-E"]}
 RESET = {"picotool": lambda tool, version, how, row: [tool, "reboot", "-f"],
-         "st-flash": lambda tool, version, how, row: [tool, "reset"],
-         "probe-rs": lambda tool, version, how, row: [tool, "reset", "--chip", how["chip"]],
+         "st-flash": lambda tool, version, how, row: [tool, *st_link(how), "reset"],
+         "probe-rs": lambda tool, version, how, row: [tool, "reset", "--chip", how["chip"], *its_probe(how, row)],
          "STM32_Programmer_CLI": lambda tool, version, how, row: cube(tool, how, "-rst"),
          "wlink": lambda tool, version, how, row: [tool, "reset"]}
 
+def read_baud(how, row):
+    """How fast esptool copies the flash. The chip's own USB port has no baud rate, but with an older esptool, such as 4.12, the chip sends every byte to its serial pins as well and waits for them."""
+    vid, own_usb = (row.get("vid") or "").lower(), (row.get("vid"), row.get("pid")) == ("303a", "1001")
+    return how.get("baud", 2000000 if own_usb else 115200 if vid in ("10c4", "1a86") else 460800)
+
+
 # copying the flash into a file: f(tool, version, how, row, path, start, size) -> argument list; start and size are None for all of it
-READ = {"esptool": lambda tool, version, how, row, path, start, size: [tool, "--chip", how["chip"], "--port", row["port"], "--baud", str(how.get("baud", 115200 if (row.get("vid") or "").lower() in ("10c4", "1a86") else 460800)), word(version, "read-flash"), hex(start or 0), str(size or "ALL"), path],
+READ = {"esptool": lambda tool, version, how, row, path, start, size: [tool, "--chip", how["chip"], "--port", row["port"], "--baud", str(read_baud(how, row)), word(version, "read-flash"), hex(start or 0), str(size or "ALL"), path],
         "picotool": lambda tool, version, how, row, path, start, size: [tool, "save", *(["-a"] if start is None else ["-r", hex(start), hex(start + size)]), path, "-f"],
         "avrdude": lambda tool, version, how, row, path, start, size: [tool, "-p", how["chip"], "-c", how["protocol"], "-P", row["port"], "-b", str(how["baud"]), "-U", "flash:r:%s:i" % path, *avrdude_conf(tool)],
-        "st-flash": lambda tool, version, how, row, path, start, size: [tool, "read", path, hex(start), hex(size)],
+        "st-flash": lambda tool, version, how, row, path, start, size: [tool, *st_link(how), "read", path, hex(start), hex(size)],
         "STM32_Programmer_CLI": lambda tool, version, how, row, path, start, size: cube(tool, how, "-r", hex(start), str(size), path)}
 START = {"picotool": 0x10000000}        # all chips that this program knows have their flash there. For the others, the board file says it
 
@@ -625,6 +641,8 @@ def choose(call, board, row, able):
     have = {t["name"]: t for t in call.app.devices.tools()}
     for m in ways:
         if m["with"] == "uf2" or have[m["with"]]["path"]:
+            if m["with"] in BY_PROBE or m["with"] == "teensy_loader_cli":       # these look for the board themselves
+                m = {**m, "number": call.app.devices.apart(row["id"], m["with"], m["with"] in BY_NUMBER)}
             return m, have.get(m["with"])
     if not ways:
         plugged = "through a debug probe" if row["mode"] == "probe" else "with the serial port %s" % row["port"] if row["port"] else "without a serial port"
@@ -635,18 +653,24 @@ def choose(call, board, row, able):
 def other(call, board, row, table):
     """Do what table (ERASE or RESET) is for -> the name of the program that did it"""
     how, tool = choose(call, board, row, table)
-    run(call, table[how["with"]](tool["path"], tool["version"], how, row), "%s_failed" % call.row["verb"])
+    run(call, table[how["with"]](tool["path"], tool["version"], how, listening(call, row, how)), "%s_failed" % call.row["verb"])
     return how["with"]
 
 
 def listening(call, row, how):
     """Restart the board into its boot loader, if this way of doing it needs that -> its row then"""
-    boot = {"uf2": lambda r: r["mount"], "dfu-util": lambda r: r["mode"] == "bootloader"}.get(how["with"]) or (how.get("protocol") == "avr109" and (lambda r: r["mode"] == "bootloader" and r["port"]))
+    boot = {"uf2": lambda r: r["mount"], "dfu-util": lambda r: r["mode"] == "bootloader", "esptool": lambda r: r["port"] and not boards.own_usb(r)}.get(how["with"]) \
+        or (how.get("protocol") == "avr109" and (lambda r: r["mode"] == "bootloader" and r["port"]))
     if not boot or boot(row):
         return row
     call.say("Restarting the board into its boot loader")
     call.app.devices.enter_bootloader(row["id"])
-    return call.app.devices.wait_for(row["id"], boot, 10, "show up as a drive" if how["with"] == "uf2" else "show up as a boot loader")
+    try:
+        return call.app.devices.wait_for(row["id"], boot, 10, "show up as a drive" if how["with"] == "uf2" else "show up as a boot loader")
+    except Refused as e:
+        if how["with"] != "esptool":
+            raise
+        raise Refused("no_answer", "%s Hold its boot button while you plug it in, then try again." % e, 409)
 
 
 def dump(call, board, row, path, offset, size):
@@ -701,6 +725,85 @@ def flash(call, board, row, image):
     return how["with"]
 
 
+# looking inside a chip
+
+class Debugger:
+    """OpenOCD on a real chip. It has to stay as long as the chip is stopped: meanwhile it uses registers of the program for itself, and only before the chip goes on
+    it puts back what was in them."""
+
+    def __init__(self, call, board, device):
+        devices, argv, which = call.app.devices, [call.app.devices.tool("openocd")], []
+        row, inside = devices.get(device), any("builtin" in script for script in board["debug"]["openocd"])
+        if inside and ((row["vid"], row["pid"]) != ("303a", "1001") or boards.own_usb(row)):         # OpenOCD would take another board
+            raise Refused("not_possible", "debug needs the USB port that is built into the chip, and this isn't it. Either the program uses a USB port of its own, as a USB keyboard does, or the cable is in the other connector of the board.", 409)
+        if inside or row["mode"] == "probe":        # else its debug probe is another USB device
+            version = next(t["version"] for t in devices.tools() if t["name"] == "openocd") or "0"
+            number = devices.apart(device, "OpenOCD", [int(n) for n in version.split(".")[:2]] >= [0, 12])
+            which = ["adapter serial " + number] if number else []
+        for script in board["debug"]["openocd"]:
+            argv += ["-f", script]
+        for command in (*which, "gdb_port disabled", "telnet_port disabled", "tcl_port pipe", "init"):
+            argv += ["-c", command]
+        self.log = call.app.folder / "logs" / ("%s %s.txt" % (time.strftime("%Y-%m-%d %H%M%S"), call.row["id"]))
+        self.log.write_text("$ %s\n" % MAC.sub("(hidden)", " ".join(argv)), encoding="utf-8")
+        self.p = programs.start(argv, env=programs.environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            self.ask("foreach t [target names] {catch {$t arp_poll}}")          # until then it doesn't know whether the chip runs. A core that is off can't be asked
+        except BaseException:
+            programs.stop(self.p)
+            raise
+
+    def ask(self, words):
+        """Give OpenOCD a command -> its answer"""
+        said, late = bytearray(), threading.Timer(20, self.p.kill)
+        late.start()
+        try:
+            with contextlib.suppress(OSError):          # it has ended. What it said before that is still there
+                self.p.stdin.write(b'set failed [catch {%s} said]; set said "\\n> $failed $said"\x1a' % words.encode())
+                self.p.stdin.flush()
+            while not said.endswith(b"\x1a") and (byte := self.p.stdout.read(1)):
+                said += byte
+        finally:
+            late.cancel()
+        text = MAC.sub("(hidden)", said.decode(errors="replace").replace("\r", "").rstrip("\x1a"))
+        with open(self.log, "a", encoding="utf-8") as out:
+            out.write(text + "\n")
+        _, end, answer = text.rpartition("\n> ")
+        if end and answer.startswith("0"):
+            return answer[2:]
+        lines = [x for x in text.splitlines() if x.strip() and not x.startswith("> ")] or ["OpenOCD could not do this and gave no reason: %s" % words]
+        why = next((x for x in lines if x.startswith("Error")), lines[-1])[:600]
+        if "LIBUSB_ERROR_ACCESS" in text:
+            rules = pathlib.Path(self.p.args[0]).resolve().parents[1] / "share/openocd/contrib/60-openocd.rules"
+            why = "You may not use the debug port of this board. On Linux: sudo cp %s /etc/udev/rules.d/, then plug the board in again." % shlex.quote(str(rules) if rules.exists() else rules.name)
+        raise Refused("debug_failed", why, 409, last_lines=[x[:300] for x in lines[-12:]], log=str(self.log))
+
+    def stopped(self):
+        return self.ask("[target current] curstate").strip() == "halted"
+
+    def look(self, words):
+        """Give it a command that reads or writes memory. Some chips allow that only while they are stopped. A running one gets stopped for that moment."""
+        if not self.stopped():
+            with contextlib.suppress(Refused):
+                return self.ask(words)
+            self.ask("halt")
+            try:
+                return self.ask(words)
+            finally:
+                self.ask("resume")
+        return self.ask(words)
+
+    def end(self):
+        """Let the chip go on."""
+        with contextlib.suppress(Refused):
+            if self.stopped():
+                self.ask("resume")
+        try:
+            self.p.communicate(b"shutdown\x1a", 3)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            programs.stop(self.p)
+
+
 # asking a chip what it is
 
 SIGNATURES = {"1e950f": "atmega328p", "1e9514": "atmega328p", "1e9801": "atmega2560"}
@@ -717,8 +820,9 @@ def identify(call, row):
     have, tried = {t["name"]: t for t in call.app.devices.tools()}, []
     ways = {m["with"] for id in row["candidates"] or boards.all() for m in boards.get(id)["flash"]}
     if "esptool" in ways and have["esptool"]["path"]:
+        port = listening(call, row, {"with": "esptool"})["port"]
         try:
-            text = "\n".join(run(call, [have["esptool"]["path"], "--port", row["port"], word(have["esptool"]["version"], "flash-id")], "no_answer"))
+            text = "\n".join(run(call, [have["esptool"]["path"], "--port", port, word(have["esptool"]["version"], "flash-id")], "no_answer"))
             details = {name: m[1].strip() for name, pattern in ESP_SAYS.items() if (m := re.search(pattern, text))}
             said = details.get("chip", "").lower()
             id = next((id for name, id in ESP_NAMES if re.match(name, said)), None) or (re.match(r"esp32(-[a-z]\d+)?", said) or [None])[0]

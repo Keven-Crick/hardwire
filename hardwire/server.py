@@ -162,6 +162,8 @@ class App:
         with concurrent.futures.ThreadPoolExecutor(16) as pool:
             list(pool.map(lambda c: c.close(), [self.agents, *self.outside.values(), *self.chats.values()]))
         self.sims.off()
+        for id in list(self.devices.debuggers):
+            self.devices.let_go(id)
         for port in list(self.devices.ports.values()):
             port.close()
         for part in self.parts:

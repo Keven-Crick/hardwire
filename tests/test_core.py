@@ -1438,6 +1438,14 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                             b"MEPC    : 0x42000122  RA      : 0x42000148  SP      : 0x3fc9a2e0  GP      : 0x3fc91c00  \r\n")
         crash = self.page.run("monitor", {"seconds": 0.5}, self.chat("sim:uno"))["crash"]
         self.assertEqual(crash, {"reason": "the processor stopped: Store access fault", "where": ["0x42000122", "0x42000146"]})
+        for words, reason, where in (           # from an ESP32-S3: a call to NULL, and a full stack while the other core was printing, too
+                ("Guru Meditation Error: Core  1 panic'ed (InstrFetchProhibited). Exception was unhandled.\n\nCore  1 register dump:\nPC      : 0x00000000  PS      : 0x00060230  A0      : 0x820029ec  \n"
+                 "A6      : 0x3fcebe38  A7      : 0x3fc98a8c  A8      : 0x820023e5  A9      : 0x3fcebda0  \n\nBacktrace: 0xfffffffd:0x3fcebdc0 0x420029e9:0x3fcebe00\n",
+                 "the processor stopped: InstrFetchProhibited", ["0x420023e2", "0xfffffffd", "0x420029e9"]),
+                ("E (685108) task_wdt: esp_task_wdt_reset(707): tGausrku  nMoetd iftoautnido\nn\n Error: Core  1 panic'ed (Unhandled debug exception). \nDebug exception reason: Stack canary watchpoint "
+                 "triggered (loopTask) \nCore  1 register dump:\nPC      : 0x4202751f  PS      : 0x00060236  \n\nBacktrace: 0x4202751c:0x3fce6f50 0x42002145:0x3fce6f70\n",
+                 "the task loopTask needs a bigger stack", ["0x4202751f", "0x42002145"])):
+            self.assertEqual(crashes.explain(words, "xtensa", None), {"reason": reason, "where": where})
 
     @unittest.skipIf(os.name == "nt", "needs a program that is a script")
     def test_a_new_version(self):
@@ -1723,15 +1731,15 @@ chip.write_bytes(data)
                 self.assertEqual(self.page.run("probe", {"device": device}, id)["device"]["board"], board)
 
     def test_esptool_bridge_read_baud_and_pio_penv(self):
-        """CP210x/CH34x bridges default to 115200 on esptool read-flash; locate() finds PlatformIO penv tools."""
+        """CP210x/CH34x bridges default to 115200 on esptool read-flash, the chip's own USB port to 2000000; locate() finds PlatformIO penv tools."""
         for vid, how, want in (
             ("10c4", {"chip": "esp32"}, "115200"),
             ("1a86", {"chip": "esp32"}, "115200"),
-            ("303a", {"chip": "esp32s3"}, "460800"),
+            ("303a", {"chip": "esp32s3"}, "2000000"),
             ("0403", {"chip": "esp32"}, "460800"),
             ("10c4", {"chip": "esp32", "baud": 230400}, "230400"),
         ):
-            argv = adapters.READ["esptool"]("esptool", "5.6.0", how, {"port": "/dev/ttyUSB0", "vid": vid}, "out.bin", None, None)
+            argv = adapters.READ["esptool"]("esptool", "5.6.0", how, {"port": "/dev/ttyUSB0", "vid": vid, "pid": "1001"}, "out.bin", None, None)
             self.assertEqual(argv[argv.index("--baud") + 1], want, (vid, how))
         home = self.tmp / "empty_home"
         pio_home = self.tmp / "pio_home"
@@ -1814,6 +1822,150 @@ with pathlib.Path(%r).open("a") as f:
             self.assertEqual(out.get("code"), code, (verb, args, out))
         sim_id = self.chat("sim:uno")
         self.assertEqual(self.page.run("reset", {"with": "probe-rs"}, sim_id).get("code"), "not_possible")
+
+    @unittest.skipIf(os.name == "nt", "needs a program that is a script")
+    def test_the_right_one_of_two_boards(self):
+        """OpenOCD and the programs for debug probes look for a board themselves and take the first one that fits. They have to hear which one is meant."""
+        seen, path = self.tmp / "seen.log", os.environ["PATH"]
+        self.enterContext(mock.patch.dict(os.environ))
+
+        def install(version, *programs):
+            bin = self.tmp / version
+            bin.mkdir()
+            for program in programs:
+                (bin / program).write_text("""#!%s
+import pathlib, sys
+if sys.argv[1:] == ["--version"]:
+    sys.exit(print("Version %s"))
+pathlib.Path(%r).write_text("\\n".join(sys.argv[1:]))
+while c := sys.stdin.read(1):
+    if c == "\\x1a":
+        print("\\n> 0 ", end=c, flush=True)
+""" % (sys.executable, version, str(seen)))
+                (bin / program).chmod(0o755)
+            os.environ["PATH"] = "%s:%s" % (bin, path)
+            self.app.devices.tools(again=True)
+
+        def plug(*boards):
+            self.plugged = [{"vid": usb[:4], "pid": usb[5:], "product": "", "serial": serial, "place": place, "ports": ["/dev/tty" + place], "disks": []} for usb, serial, place in boards]
+            self.app.devices.look()
+            return [next(i for i, at in self.app.devices.places.items() if at == place and i in self.app.devices.rows) for _, _, place in boards]
+
+        def told(device, board, verb, **how):
+            """-> what the program was told about which board is meant, or why it wasn't started"""
+            seen.unlink(missing_ok=True)
+            self.page.run("probe", {"device": device, "board": board})
+            said = self.page.run(verb, {"device": device, **how})
+            if "code" in said:
+                return said["code"]
+            words = seen.read_text().splitlines()
+            return next((" ".join(words[i:i + 2]) if w in ("--serial", "--probe") else w for i, w in enumerate(words) if w.startswith(("adapter", "--serial", "--probe", "sn="))), None)
+        halt = lambda device, board="xiao-esp32-s3": told(device, board, "debug", action="halt")
+        one, two, cp2102, odd = ("303a:1001", "AA:01", "1-1"), ("303a:1001", "AA:02", "1-2"), ("10c4:ea60", "0001", "1-3"), ("303a:1001", "x [exec id]", "1-4")
+        install("0.12.0", "openocd", "st-flash", "probe-rs", "STM32_Programmer_CLI", "wlink")
+        first, second, bridge = plug(one, two, cp2102)
+        self.assertEqual((halt(first), halt(second)), ("adapter serial AA:01", "adapter serial AA:02"))
+        self.assertEqual(halt(bridge, "esp32-devkitc"), None)      # its debug probe is another USB device
+        self.assertEqual([halt(d) for d in plug(two, cp2102)[:1]], [None])
+        self.assertEqual([halt(d) for d in plug(odd, two)], ["which_board", "adapter serial AA:02"])       # what a board says about itself never gets into the script
+        first, second = plug(("0483:374e", "S1", "2-1"), ("0483:374e", "S2", "2-2"))
+        for program, words in (("st-flash", "--serial S2"), ("probe-rs", "--probe 0483:374e:S2"), ("STM32_Programmer_CLI", "sn=S2")):
+            with self.subTest(program=program):
+                self.assertEqual((told(second, "nucleo-u575zi-q", "reset", **{"with": program}), told(second, "nucleo-u575zi-q", "erase", **{"with": program})), (words, words))
+        self.assertEqual([told(d, "ch32v203", "reset") for d in plug(("1a86:8010", "W1", "3-1"), ("0483:374e", "S2", "2-2"))[:1]], [None])
+        self.assertEqual([told(d, "ch32v203", "reset") for d in plug(("1a86:8010", "W1", "3-1"), ("1a86:8010", "W2", "3-2"))], ["which_board"] * 2)      # not every version can be told
+        install("0.11.0", "openocd")
+        self.assertEqual([halt(d) for d in plug(one, two)], ["which_board"] * 2)
+        self.assertEqual([halt(d) for d in plug(one)], [None])
+
+    def plug_in(self, *said):
+        """A XIAO ESP32-S3 that has already said something, without a chip -> its id, and both ends of its serial port"""
+        chip, port = os.openpty()
+        self.addCleanup(os.close, port)
+        for words in said:
+            os.write(chip, words)
+        self.plugged = [{"vid": "303a", "pid": "1001", "product": "USB JTAG/serial debug unit", "serial": "S1", "place": "1-1", "ports": [os.ttyname(port)], "disks": []}]
+        self.app.devices.look()
+        return next(iter(self.app.devices.rows)), chip, port
+
+    @unittest.skipIf(os.name == "nt", "needs a serial port without a board")
+    def test_a_board_that_sleeps(self):
+        """Many boards leave USB while they sleep. monitor waits and goes on with the new port. Nothing that came before the port was open is lost, and what the board
+        has heard of itself, because Linux opens a new port with echo on, doesn't become a part of our next command."""
+        device, chip, port = self.plug_in()
+        self.page.run("probe", {"device": device, "board": "xiao-esp32-s3"})
+        again = []
+
+        def board():
+            os.read(chip, 100)
+            os.write(chip, b"good night\n")
+            time.sleep(0.2)
+            self.plugged = []
+            os.close(chip)
+            time.sleep(0.5)
+            again.append(self.plug_in(b"awake\n", b"21 deg"))
+        threading.Thread(target=board, daemon=True).start()
+        said = self.page.run("monitor", {"device": device, "send": "sleep", "until": "21 deg", "seconds": 20})
+        self.assertEqual((said.get("lines"), said.get("found")), (["good night", "awake", "21 deg"], True), said)
+        self.assertIn("came back", said["note"])
+        self.assertEqual(again[0][0], device)
+        self.page.run("monitor", {"device": device, "send": "info", "seconds": 0.1})
+        self.assertEqual(os.read(again[0][1], 100).replace(b"\r", b""), b"awake\n21 deg\ninfo\n")
+
+    @unittest.skipIf(os.name == "nt", "needs a serial port without a board")
+    def test_debug_on_a_real_board(self):
+        """OpenOCD stays as long as the chip is stopped, because only the one that has stopped it can let the program go on unharmed. Every other verb lets it go on first.
+        A running chip is stopped just for the moment in which its memory is read."""
+        bin, did = self.tmp / "bin", self.tmp / "did"
+        bin.mkdir()
+        did.touch()
+        (bin / "openocd").write_text("""#!%s
+import re, sys
+if sys.argv[1:] == ["--version"]:
+    sys.exit(print("Open On-Chip Debugger 0.12.0"))
+out, said, stopped = open(%r, "a", buffering=1), "", False
+print("began", file=out)
+while c := sys.stdin.read(1):
+    said += c
+    if c != "\\x1a":
+        continue
+    words, failed, answer = (re.findall(r"catch {(.*)} said]", said) or [said[:-1]])[0], 0, ""
+    said = ""
+    if words == "shutdown":
+        sys.exit(print("ended", file=out))
+    if words.startswith("mdw"):
+        failed, answer = (0, "0x3fc00000: 0000002a 0000002b ") if stopped else (1, "")
+    if words == "[target current] curstate":
+        answer = "halted" if stopped else "running"
+    elif not words.startswith("foreach"):
+        print(words.split()[0], file=out)
+    stopped = {"halt": True, "resume": False}.get(words, stopped)
+    print("\\n> %%d %%s" %% (failed, answer), end=c, flush=True)
+""" % (sys.executable, str(did)))
+        (bin / "openocd").chmod(0o755)
+        self.enterContext(mock.patch.dict(os.environ, {"PATH": "%s:%s" % (bin, os.environ["PATH"])}))
+        self.app.devices.tools(again=True)
+        device = self.plug_in()[0]
+        self.page.run("probe", {"device": device, "board": "xiao-esp32-s3"})
+
+        def debug(action, **how):
+            """-> the answer, and what OpenOCD had to do for it"""
+            did.write_text("")
+            return self.page.run("debug", {"device": device, "action": action, **how}), did.read_text().split()
+        read, words = {"action": "read", "address": "0x3fc00000", "count": 2}, {"words": ["0x0000002a", "0x0000002b"]}
+        self.assertEqual(debug(**read), (words, ["began", "mdw", "halt", "mdw", "resume", "ended"]))
+        self.assertEqual(debug("halt"), ({"halted": True}, ["began", "halt"]))
+        self.assertEqual(debug(**read), (words, ["mdw"]))
+        self.assertIn("debug has stopped the chip", self.page.run("monitor", {"device": device, "seconds": 0.1})["note"])
+        self.assertEqual(debug("resume"), ({"halted": False}, ["resume", "ended"]))
+        debug("halt")
+        with mock.patch.object(adapters, "dump", side_effect=Refused("dump_failed", "No chip.")):
+            self.page.run("dump", {"device": device, "path": "all.bin"}, self.chat(device))
+        self.assertEqual(did.read_text().split(), ["began", "halt", "resume", "ended"])
+        debug("halt")
+        openocd, self.plugged = self.app.devices.debuggers[device].p, []
+        self.app.devices.look()
+        openocd.wait(10)
 
     def test_build_diagnostics(self):
         first = "a.cpp:1: error: bad argument"
@@ -1965,6 +2117,48 @@ print("Sketch uses 14774 bytes (45%%) of program storage space.")
         self.assertEqual((done.get("with"), done.get("note")), ("uf2", None), done)
         self.assertEqual([f.read_bytes() for f in drive.iterdir()], [image])
 
+    @unittest.skipIf(os.name == "nt", "needs a serial port without a board")
+    def test_a_program_with_a_usb_port_of_its_own(self):
+        """With a USB keyboard on it, an ESP32-S3 has another USB port than its own. At 1200 baud it goes to its boot loader, where esptool can work, and it stays the same device
+        for us. OpenOCD would take another board, so it isn't started."""
+        import termios
+        bin, said = self.tmp / "bin", self.tmp / "said"
+        bin.mkdir()
+        for name in ("esptool", "openocd"):
+            (bin / name).write_text("#!/bin/sh\ncase \"$1\" in version|--version) echo 5.7.0;; *) echo \"%s $*\" >> '%s'; echo 'Chip type: ESP32-S3 (QFN56) (revision v0.2)';; esac\n" % (name, said))
+            (bin / name).chmod(0o755)
+        self.enterContext(mock.patch.dict(os.environ, {"PATH": "%s:%s" % (bin, os.environ["PATH"])}))
+        self.app.devices.tools(again=True)
+        boot = {"vid": "303a", "pid": "1001", "product": "USB JTAG/serial debug unit", "serial": "AA:BB:CC:00:00:01", "place": "1-1", "ports": ["/dev/ttyBOOT"], "disks": []}
+        for own in ({"vid": "2886", "pid": "0056", "product": "XIAO_ESP32S3"}, {"product": "ESP32S3_DEV"}, {"pid": "4001", "product": "Board in FS mode"}):       # the last one says nothing about the board
+            with self.subTest(**own):
+                ends = os.openpty()                 # a new one each time, because it keeps its 1200 baud
+                for end in ends:
+                    self.addCleanup(os.close, end)
+                runs = {**boot, "serial": "AABBCC000001", "ports": [os.ttyname(ends[1])], **own}
+                self.plugged = []
+                self.app.devices.look()
+                self.app.devices.left.clear()
+                self.plugged = [runs]
+                self.app.devices.look()
+                said.write_text("")
+                device, = self.app.devices.rows
+
+                def board():
+                    while termios.tcgetattr(ends[1])[4] != termios.B1200:
+                        time.sleep(0.01)
+                    self.plugged = [boot]
+                    while "esptool" not in said.read_text():
+                        time.sleep(0.01)
+                    self.plugged = [runs]           # esptool has restarted it
+                threading.Thread(target=board, daemon=True).start()
+                self.assertEqual(self.page.run("probe", {"device": device})["device"]["chip"], "esp32-s3")
+                self.assertEqual((said.read_text(), [*self.app.devices.rows]), ("esptool --port /dev/ttyBOOT flash-id\n", [device]))
+                self.assertEqual((self.page.run("debug", {"device": device, "action": "halt"})["code"], "openocd" in said.read_text()), ("not_possible", False))
+                board, self.plugged = self.app.devices.get(device)["board"], [boot]
+                self.app.devices.look()
+                self.assertEqual((self.app.devices.get(device)["board"], board is None), (board, False))      # we know it in its boot loader, too
+
     @unittest.skipIf(os.name == "nt", "needs programs that are shell scripts")
     def test_what_lasts_asks_first(self):
         """Burned fuses and an erased board can't be undone, so nothing happens unless the user says yes. Whatever stands in the arguments, no shell
@@ -1982,6 +2176,7 @@ print("Sketch uses 14774 bytes (45%%) of program storage space.")
         device = self.page.wait(lambda m: m["t"] == "devices" and m["devices"])["devices"][0]
         self.assertEqual((device["board"], device["confidence"]), ("m5stack-cores3", "exact"))
         self.assertNotIn("SECRET", json.dumps(self.page.messages))
+        self.enterContext(mock.patch.object(probe.serial_port, "touch", lambda port: self.plugged[0].update(pid="1001", product="USB JTAG/serial debug unit")))        # into its boot loader
         id = self.chat(device["id"])
         burn, erase = {"name": "fuses", "arguments": {"burn": {"DIS_USB_JTAG": "1"}}}, {"name": "erase", "arguments": {"device": device["id"]}}
 

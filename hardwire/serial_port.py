@@ -26,7 +26,8 @@ class Posix:
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
             fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            tty.setraw(self.fd)
+            echo = termios.tcgetattr(self.fd)[3] & termios.ECHO
+            tty.setraw(self.fd, termios.TCSANOW)        # the usual TCSAFLUSH would drop what the board has said so far
             a = termios.tcgetattr(self.fd)
             a[2] |= termios.CLOCAL | termios.CREAD
             usual = getattr(termios, "B%d" % baud, None)
@@ -40,6 +41,8 @@ class Posix:
                 b[2] = b[2] & ~termios.CBAUD | 0o010000                             # BOTHER: any speed
                 b[9] = b[10] = baud
                 fcntl.ioctl(self.fd, 0x402C542B, b)                                 # TCSETS2
+            # Linux opens the port of a board that has just come with echo on, so if that board was talking, it has heard the beginning of it
+            self.echoed = bool(echo and select.select([self.fd], [], [], 0)[0])
             fcntl.ioctl(self.fd, termios.TIOCEXCL)          # last, because this mark can outlive a failed try
         except BaseException as e:
             os.close(self.fd)
@@ -62,6 +65,8 @@ class Posix:
         return bytes(data)
 
     def write(self, data):
+        if self.echoed:                             # else what we send would be the end of that line
+            data, self.echoed = b"\n" + data, False
         end = time.monotonic() + 5
         while data:
             if not select.select([], [self.fd], [], max(0, end - time.monotonic()))[1]:
@@ -69,7 +74,7 @@ class Posix:
             data = data[os.write(self.fd, data):]
 
     def lines(self, dtr, rts):
-        t = self.termios
+        t, self.echoed = self.termios, False        # it restarts and forgets what it has heard
         for on, bit in ((dtr, t.TIOCM_DTR), (rts, t.TIOCM_RTS)):
             self.fcntl.ioctl(self.fd, t.TIOCMBIS if on else t.TIOCMBIC, struct.pack("I", bit))
 
@@ -103,7 +108,8 @@ def connect(path, baud):
     except ImportError:
         raise Refused("tool_missing", "Serial ports on Windows need the Python package pyserial.", 409, get="python -m pip install pyserial")
     except OSError as e:
-        why = {"PermissionError": "You may not use it. On Linux: sudo usermod -aG dialout $USER, then log in again.", "BlockingIOError": "Another program is using it."}
+        why = {"PermissionError": "You may not use it. On Linux: sudo usermod -aG dialout $USER, then log in again.", "BlockingIOError": "Another program is using it.",
+               "FileNotFoundError": "The board has just left USB. It may be asleep, or restarting."}
         raise Refused("port", "Can't open %s: %s. %s" % (path, e.strerror or e, why.get(type(e).__name__, "Is another program using it?")), 409)
 
 
@@ -143,6 +149,7 @@ class Port(Tail):
         super().__init__()
         self.port = connect(path, baud)
         self.path, self.baud, self.heard, self.lost = path, baud, heard, lost
+        self.left = False                           # whether the board went away, and not we
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
 
@@ -157,6 +164,7 @@ class Port(Tail):
             pass
         self.port.close()
         if self.open:
+            self.left = True
             self.end()
             self.lost()
 
@@ -168,16 +176,19 @@ class Port(Tail):
 
     def restart(self, how):
         """Restart the chip with a control line. how: rts for Espressif boards, dtr for Arduino boards."""
-        steps = {"rts": [(False, True), (False, False)], "dtr": [(False, False), (True, True)]}[how]
-        for dtr, rts in steps:
-            self.port.lines(dtr, rts)
-            time.sleep(0.1)
+        self._lines({"rts": [(False, True), (False, False)], "dtr": [(False, False), (True, True)]}[how])
 
     def bootloader(self, own_usb):
         """Restart an Espressif chip into its boot loader. Behind a USB adapter, DTR holds GPIO0 low while RTS lets go of reset.
         own_usb: the USB port inside the chip, 303a:1001. It has to hear of the boot loader before the reset, and forgets it when both lines are off."""
-        for dtr, rts in ((True, False), (True, True), (False, True), (False, False)) if own_usb else ((False, True), (True, False), (False, False)):
-            self.port.lines(dtr, rts)
+        self._lines([(True, False), (True, True), (False, True), (False, False)] if own_usb else [(False, True), (True, False), (False, False)])
+
+    def _lines(self, steps):
+        for dtr, rts in steps:
+            try:
+                self.port.lines(dtr, rts)
+            except OSError as e:                    # the board has left USB at this very moment
+                raise Refused("port", "Restarting the board over %s failed: %s" % (self.path, e), 409)
             time.sleep(0.1)
 
     def close(self):

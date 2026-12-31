@@ -18,9 +18,11 @@ SCRIPTS = pathlib.Path(__file__).parent / "skills" / "bare-metal"
 SIGNS = [(re.compile(pattern, re.M), meaning) for pattern, meaning in (
     (r"assert failed: (.+)", "a check in the program failed: %s"),
     (r"stack overflow in task (\S+)", "the task %s needs a bigger stack"),
+    (r"Stack canary watchpoint triggered \(([^)]*)\)", "the task %s needs a bigger stack"),
     (r"Stack smashing protect failure", "something was written past the end of an array on the stack"),
     (r"abort\(\) was called at PC (0x[0-9a-f]+)", "the program called abort() at %s"),
-    (r"Guru Meditation Error: Core\s+\d+ panic'ed \(([^)]+)\)", "the processor stopped: %s"),
+    (r"Core\s+\d+ panic'ed \(Double exception\)", "the processor stopped: Double exception. Mostly a stack was full, because of a function that calls itself or a big array"),
+    (r"Core\s+\d+ panic'ed \(([^)]+)\)", "the processor stopped: %s"),           # the other core can print into the words before it
     (r"Task watchdog got triggered", "a task ran for seconds without letting the others run"),
     (r"Brownout detector was triggered", "the supply voltage dropped too low; try another cable or USB port"),
     (r"\*{3,} HARD FAULT \*{3,}\nReason: (.+)", "the processor stopped: %s"),        # from hardfault.c, see skills/bare-metal/project.py
@@ -59,6 +61,8 @@ def explain(text, arch, elf):
                 a = "0x%08x" % ((int(a, 16) & ~1) - 2) if i in RETURNS and int(a, 16) > 2 else exact.get(int(a, 16), a)
                 if a not in addresses:
                     addresses.append(a)
+    if lost := re.search(r"\(InstrFetchProhibited\)[\s\S]*?\bA8\s*:\s*0x8([0-9a-f]{7})", text[hit.start():]):      # Xtensa went to an address without a program, such as NULL. Only A8 says from where
+        addresses.insert(0, "0x%08x" % (0x40000000 + int(lost[1], 16) - 3))
     tool = elf and addresses and probe.locate(*ADDR2LINE.get(arch, []))
     where = addresses
     if tool:

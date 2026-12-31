@@ -359,6 +359,7 @@ monitor recognises a crash and returns the reason, with function and line. For m
 | Task watchdog got triggered | A task ran for 5 s without a pause. Put vTaskDelay(1) into its loop |
 | Cache disabled but cached memory region accessed | An interrupt used code or data in flash. See the section interrupts |
 | Stack canary watchpoint triggered, Stack protection fault | The named task needs more stack: the third argument of xTaskCreate(), in bytes |
+| Double exception | Only ESP32, S2, S3. Mostly a full stack, too: a function that calls itself without end, or a big array in a small task |
 | assert failed: multi_heap..., CORRUPT HEAP | Something was written behind the end of a malloc() block, earlier and somewhere else |
 | Brownout detector was triggered | The voltage dropped, mostly when Wi-Fi starts. Another cable, another USB port, a capacitor of 470 uF |
 
@@ -421,18 +422,22 @@ Connect the grounds first. Keep the wires under 20 cm. The board needs its own p
 
 **First steps**
 1. `probe` lists the probe as a device. `find("board:...")` says whether debug works for this board.
-2. debug {"action": "halt"}, then "registers", then {"action": "read", "address": "0x20000000", "count": 16}. "resume" lets the chip go on.
+2. debug {"action": "halt"}, then "registers", then {"action": "read", "address": "0x20000000", "count": 16}. "resume" lets the chip go on. To read or write a variable of a running program, leave out halt: then the chip stops only for that moment.
 3. `elf.py at ID ADDRESS` turns PC and LR into function and line.
 
 **In a terminal**
 ```text
 openocd -f interface/cmsis-dap.cfg -f target/rp2040.cfg -c "init; halt; reg; mdw 0x20000000 16; resume; shutdown"
-openocd -f board/esp32s3-builtin.cfg -c "init; halt; reg; shutdown"
+openocd -f board/esp32s3-builtin.cfg -c "init; halt; reg; resume; shutdown"
 probe-rs info                                      which chip is there?
 probe-rs read --chip STM32F407VG b32 0xE0042000 1  its id (DBGMCU.IDCODE)
 arm-none-eabi-gdb firmware.elf -ex "target extended-remote :3333"     while openocd runs
 ```
 In gdb: `bt` shows who called whom, `info locals` the variables, `watch counter` stops when counter changes, `x/16xw 0x20000000` shows memory.
+
+With more than one board or probe plugged in, OpenOCD takes the first one with the right USB id. Name yours before init: `-c "adapter serial NUMBER"`, its USB serial number, on an Espressif chip the MAC address. debug does this by itself.
+
+End with resume. An ESP32 that is still stopped when OpenOCD leaves doesn't go on: OpenOCD has used registers of the program for itself, and only it knows what was in them. Then reset the board. debug keeps OpenOCD running until the chip goes on, and flash, reset, dump and the like let it go on first.
 
 **It doesn't connect**
 - Swap SWDIO and SWCLK. Check the ground. Go slower: `-c "adapter speed 100"`, or `--speed 100`.

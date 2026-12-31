@@ -32,6 +32,10 @@ def device_of(call):
     if not call.device:
         accepted = [*(d["id"] for d in call.app.devices.list()), *("sim:" + b["id"] for b in boards.all().values() if b.get("sim"))]
         raise Refused("which_device", "Which board? This chat has none yet.", problems=[{"field": "device", "message": "is missing", "accepted": accepted}])
+    if not call.device.startswith("sim:"):
+        call.app.devices.look()
+        if call.device in call.app.devices.left:    # it has just left USB, as many boards do for a moment when they restart
+            call.app.devices.back(call.device, time.monotonic() + 3, call.stopped)
     return call.device
 
 
@@ -52,8 +56,10 @@ def probe(call):
         if not device:
             raise Refused("invalid_arguments", "Say which device is this board.", problems=[{"field": "device", "message": "is missing", "accepted": [d["id"] for d in devices.list()]}])
         return {"device": devices.remember(device, boards.find(board)["id"])}
-    devices.look()
-    if not device:
+    if device:
+        device_of(call)
+    else:
+        devices.look()
         call.app.rea.look(ask=call.by == "user")    # the page does this while its settings are open
         tools = devices.tools(again=True)
         return {"devices": devices.list(), "tools": {"installed": {t["name"]: t["version"] for t in tools if t["path"]}, "missing": [t["name"] for t in tools if not t["path"]]},
@@ -61,6 +67,7 @@ def probe(call):
     with devices.use(device, "probe") as row:
         devices.close(device)
         found, details = adapters.identify(call, row)
+        devices.settle(row)
     chosen = row["board"] and boards.get(row["board"])
     if found and not (chosen and chosen["chip"] == found and chosen["id"] not in adapters.VARIANTS):
         devices.remember(device, found)         # else the chip fits the board that is known, which says more than the name of the chip
@@ -132,6 +139,8 @@ def flash(call):
         devices.close(device)
         used = adapters.flash(call, board, devices.get(device), {**artifact, "data": data})
         devices.flashed(device, artifact["id"])
+        if used == "esptool" and len(data) >= 1 << 20 and not len(data) & len(data) - 1:       # as large as a whole flash
+            more["note"] = "What is empty in this file was not written. If the board wasn't erased before, something old may still be there."
         try:                                        # native USB leaves and comes back when the new program starts
             row = devices.wait_for(device, lambda r: r["mode"] == "probe" or (r["mode"] == "app" and r["port"]), 10, "come back")
         except Refused:
@@ -139,56 +148,85 @@ def flash(call):
                 "The board is not on USB any more, so its program seems to have no USB serial port. To flash it again, hold its boot button while plugging it in."
             return {"device": device, "artifact": artifact, "with": used, **more, "note": note}
         if row["port"]:
-            port, how = devices.open(device), board.get("serial", {}).get("reset")
-            if how and row["mode"] == "app":
-                port.restart(how)                   # once more with the port open, so that monitor has the output from the first line on
+            with contextlib.suppress(Refused):      # the program is on the board. If it has a USB port of its own, it can take this one away at any moment
+                port, how = devices.open(device), board.get("serial", {}).get("reset")
+                if how and row["mode"] == "app" and not boards.own_usb(row):
+                    port.restart(how)               # once more with the port open, so that monitor has the output from the first line on
     return {"device": device, "artifact": artifact, "with": used, **more}
 
 
 def monitor(call):
-    device, args = device_of(call), call.args
+    device, args, devices = device_of(call), call.args, call.app.devices
+    until, seconds = args.get("until", "").encode(), args.get("seconds", 5)
     if device.startswith("sim:"):
         board = board_of(call, device)
         stream = call.app.sims.get(call.chat, board)
         image = stream.artifact and stream.artifact["id"]
     else:
-        stream, image = call.app.devices.open(device, args.get("baud")), call.app.devices.running.get(device)
-        row = call.app.devices.get(device)
+        if device in devices.left:                  # it may sleep
+            devices.back(device, time.monotonic() + seconds, call.stopped)
+        stream, image = devices.open(device, args.get("baud")), devices.running.get(device)
+        row = devices.get(device)
         board = boards.get(row["board"]) if row["board"] else {}
-    at, until, seconds = stream.looked, args.get("until", "").encode(), args.get("seconds", 5)
+    at = stream.looked
     save = call.new_path("save") if "save" in args else None
     if "send" in args:
         at = stream.since(at)[1]                    # an answer comes after the question
         stream.write(args["send"].encode() + b"\n")
-    data, end, found = bytearray(), time.monotonic() + seconds, False
+    data, end, found, returns = bytearray(), time.monotonic() + seconds, False, 0
     while True:
         new, at = stream.since(at)
         data += new
         found = bool(until) and until in data[-len(new) - len(until):]
         if new:
             call.say(data[-300:].decode("utf-8", "replace").strip().rsplit("\n", 1)[-1])
-        if found or time.monotonic() >= end or call.stopped.is_set() or not stream.open:
+        if found or time.monotonic() >= end or call.stopped.is_set():
             break
+        if not stream.open:
+            if not getattr(stream, "left", False) or not devices.back(device, end, call.stopped):
+                break
+            try:
+                stream, at, returns = devices.open(device, args.get("baud")), 0, returns + 1
+            except Refused:                         # it isn't ready yet
+                call.stopped.wait(0.1)
         stream.wait(at, min(0.25, max(0.01, end - time.monotonic())))
     if found:                                       # and the rest of that line
         stream.wait(at, 0.2)
         new, at = stream.since(at)
         data += new
     stream.looked = at
+    came = {"note": "The board left USB and came back%s, as many do when they sleep or restart. What it printed meanwhile may be missing." % (" %d times" % returns if returns > 1 else "")} if returns else {}
     if save:
         save.write_bytes(data)
-        return {"saved": {"path": str(save), "bytes": len(data)}, "found": found}
+        return {"saved": {"path": str(save), "bytes": len(data)}, "found": found, **came}
     text = COLOUR.sub("", data.decode("utf-8", "replace"))
     lines = [line[:500] for line in text.splitlines() if line.strip()]
-    result = {"lines": lines[-MOST_LINES:], "found": found}
+    result = {"lines": lines[-MOST_LINES:], "found": found, **came}
     if len(lines) > MOST_LINES:
         result["left_out"] = len(lines) - MOST_LINES
     if not stream.open:
         result["note"] = getattr(stream, "error", None) or "The board went away."
     elif not lines:
         result["note"] = "Nothing came within %g seconds." % seconds + ("" if device.startswith("sim:") else " The port is open at %d baud." % stream.baud)
+        if device in devices.debuggers:
+            result["note"] = "Nothing came, because debug has stopped the chip. With resume it goes on."
     crash = crashes.explain(text, board.get("arch"), image and call.app.store.elf(image))
     return {**result, "crash": crash} if crash else result
+
+
+def restart(call, row, how):
+    """Restart the program on a real board over its serial port, which stays open, so that monitor has the output from the first line on."""
+    devices = call.app.devices
+    if not boards.own_usb(row):
+        port = devices.open(row["id"])
+        port.looked = port.total
+        port.restart(how)
+        if b"waiting for download" not in port.since(port.looked)[0]:
+            return
+    # A program with a USB port of its own doesn't hear the control lines. And when it has sent the chip to the boot loader, the chip stays there until esptool restarts it, as it does after each question
+    devices.close(row["id"])
+    adapters.identify(call, row)
+    devices.settle(row)
 
 
 def reset(call):
@@ -208,9 +246,7 @@ def reset(call):
                 raise Refused("not_possible", "Restarting into the boot loader doesn't use %s." % call.args["with"], 409)
             devices.enter_bootloader(device)
         elif not call.args.get("with") and how and row["port"] and row["mode"] != "probe":
-            port = devices.open(device)
-            port.looked = port.total
-            port.restart(how)
+            restart(call, row, how)
         else:
             used = adapters.other(call, board, row, adapters.RESET)
     return {"device": device, "into": into, **({"with": used} if used else {})}
@@ -234,9 +270,10 @@ def dump(call):
     if device.startswith("sim:"):
         raise Refused("not_possible", "A virtual board holds nothing but the image that was flashed to it.")
     board, path = board_of(call, device), call.new_path("path")
-    with devices.use(device, "dump"):
+    with devices.use(device, "dump") as row:
         devices.close(device)
         used = adapters.dump(call, board, devices.get(device), path, call.args.get("offset"), call.args.get("size"))
+        devices.settle(row)
     data = path.read_bytes()
     return {"path": str(path), "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "with": used}
 
@@ -389,9 +426,6 @@ def simulate(call):
     return {"device": device}
 
 
-ON_CHIP = {"halt": ["halt"], "resume": ["resume"], "step": ["halt", "step"], "registers": ["halt", "reg"]}        # OpenOCD's words
-
-
 def debug(call):
     device, action, address = device_of(call), call.args["action"], call.args.get("address")
     missing = [f for f in (("address", "value") if action == "write" else ("address",) if action == "read" else ()) if f not in call.args]
@@ -403,22 +437,31 @@ def debug(call):
         if sim.artifact is None:
             raise Refused("not_possible", "Nothing runs on this virtual board yet.", 409)
         return sim.debug(action, address, call.args.get("count", 1), call.args.get("value"))
-    scripts = board.get("debug", {}).get("openocd")
-    if not scripts:
+    if not board.get("debug", {}).get("openocd"):
         raise Refused("not_possible", "Hardwire has no debug settings for %s." % board["name"], 409)
-    words = ON_CHIP.get(action) or ["mdw %s %d" % (address, call.args.get("count", 1)) if action == "read" else "mww %s %s" % (address, call.args["value"])]
-    argv = [call.app.devices.tool("openocd")]
-    for script in scripts:
-        argv += ["-f", script]
-    for command in ["gdb_port disabled", "tcl_port disabled", "telnet_port disabled", "init", *words, "shutdown"]:
-        argv += ["-c", command]
-    with call.app.devices.use(device, "debug"):
-        text = "\n".join(adapters.run(call, argv, "debug_failed"))
-    if action == "registers":
-        return {"registers": dict(re.findall(r"\(\d+\) (\S+) \(/\d+\): (0x[0-9a-fA-F]+)", text)), "halted": True}
-    if action == "read":
-        return {"words": ["0x" + w for row in re.findall(r"^0x[0-9a-f]+:((?: [0-9a-f]{8})+)", text, re.M) for w in row.split()]}
-    return {} if action == "write" else {"halted": action != "resume"}
+    devices = call.app.devices
+    with devices.use(device, "debug"):
+        chip = devices.debuggers.pop(device, None) or adapters.Debugger(call, board, device)
+        try:
+            if action == "read":
+                text = chip.look("mdw %s %d" % (address, call.args.get("count", 1)))
+                return {"words": ["0x" + w for row in re.findall(r"^0x[0-9a-f]+:((?: [0-9a-f]{8})+)", text, re.M) for w in row.split()]}
+            if action == "write":
+                chip.look("mww %s %s" % (address, call.args["value"]))
+                return {}
+            if chip.stopped() == (action == "resume"):
+                chip.ask("resume" if action == "resume" else "halt")
+            if action == "step":
+                chip.ask("step")
+            if action == "registers":
+                return {"registers": dict(re.findall(r"\(\d+\) (\S+) \(/\d+\): (0x[0-9a-fA-F]+)", chip.ask("reg"))), "halted": True}
+            return {"halted": action != "resume"}
+        finally:
+            with contextlib.suppress(Refused):
+                if chip.stopped():
+                    devices.debuggers[device] = chip
+            if device not in devices.debuggers:
+                chip.end()
 
 
 def fuses(call):
@@ -438,11 +481,16 @@ def fuses(call):
         agreed(call, device, "Burn fuses of %s: %s" % (board["name"], listed), "These fuses of the %s on %s get burned: %s.\nThis can never be undone, and a wrong fuse can make the chip useless." % (board["chip"], row["port"], listed), "Burn them")
     with devices.use(device, "fuses") as row:
         devices.close(device)
-        tool = [str(esptool.with_name(esptool.name.replace("esptool", "espefuse"))), "--chip", how["chip"], "--port", row["port"]]
+        tool = [str(esptool.with_name(esptool.name.replace("esptool", "espefuse"))), "--chip", how["chip"], "--port", adapters.listening(call, row, how)["port"]]
         if burn:
             adapters.run(call, [*tool, "--do-not-confirm", adapters.word(version, "burn-efuse"), *(x for f in burn.items() for x in f)], "fuses_failed")
-            return {"burned": burn}
-        text = "\n".join(adapters.run(call, [*tool, "summary", "--format", "json"], "fuses_failed"))
+        else:
+            text = "\n".join(adapters.run(call, [*tool, "summary", "--format", "json"], "fuses_failed"))
+        if again := board.get("serial", {}).get("reset"):       # espefuse leaves the chip in its boot loader
+            with contextlib.suppress(Refused):      # what it has read or burned counts
+                restart(call, devices.get(device), again)
+    if burn:
+        return {"burned": burn}
     read = json.loads(text[text.index("\n{") if "\n{" in text else 0:text.rindex("}") + 1])
     return {"fuses": {name: f.get("value") for name, f in read.items() if f.get("category") != "identity" and "MAC" not in name}}
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import difflib
 import functools
 import json
+import os
 import pathlib
 
 from . import schema
@@ -90,6 +91,15 @@ def match(vid, pid, port):
     if len(found) == 1 and (found[0]["id"] != chip or len(family) == 1):
         return {"mode": mode, "chip": chip, "board": found[0]["id"], "confidence": "exact", "candidates": [found[0]["id"]]}
     return {"mode": mode, "chip": chip, "board": chip, "confidence": "likely", "candidates": family}
+
+
+def own_usb(row):
+    """Whether the USB port of an Espressif chip comes from the program on it, as with a USB keyboard. Such a port goes away when the chip restarts, the control lines
+    don't restart it, and the debug port of the chip is off."""
+    if (row["vid"], row["pid"]) == ("303a", "1001"):            # the chip's own port. Many programs use its id, too, but another name, which Windows doesn't tell
+        return os.name != "nt" and row["product"] != "" and "JTAG" not in row["product"]
+    says = match(row["vid"], row["pid"], True)
+    return says["mode"] == "app" and (row["vid"] == "303a" and row["pid"] != "1002" or (says["chip"] or "").startswith("esp32"))        # 1002 is a USB adapter
 
 
 def card(app, b, chat=None):

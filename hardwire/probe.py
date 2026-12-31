@@ -255,7 +255,7 @@ class Devices:
     def __init__(self, app):
         self.app, self.lock, self.rows = app, threading.RLock(), {}
         self.left, self.places, self.serials = {}, {}, {}       # by id: (row, when it left); USB socket; USB serial number
-        self.busy, self.ports = {}, {}                          # by id: (verb at work, its thread); open Port
+        self.busy, self.ports, self.debuggers = {}, {}, {}      # by id: (verb at work, its thread); open Port; adapters.Debugger, while debug has stopped the chip
         self.known, self.running = app.store.get("boards", {}), app.store.get("running", {})       # by id: board; image flashed last
         self.stop = threading.Event()
         self.found_tools, self.tools_turn = None, threading.Lock()
@@ -316,22 +316,28 @@ class Devices:
                 if self.known.get(id) in boards.all():
                     b = boards.get(self.known[id])
                     says.update(chip=b["chip"], board=b["id"], confidence="exact", candidates=[b["id"]])
+                elif says["board"] is None and before.get(id, {}).get("board"):         # in its boot loader it doesn't say any more which board it is
+                    says.update({k: before[id][k] for k in ("chip", "board", "confidence", "candidates")})
                 port = self.ports.get(id)
                 rows[id] = {"id": id, "port": next(iter(d["ports"]), None), "mount": mounted(d["disks"]), "vid": d["vid"], "pid": d["pid"], "product": d["product"], **says,
                             "busy": self.busy.get(id, (None,))[0], "serial": {"open": port is not None, "baud": port.baud if port else self.app.settings()["baud"]}}
                 self.places[id], self.serials[id] = d["place"], d["serial"]
             self.left = {i: (row, self.left[i][1] if i in self.left else now) for i, row in before.items() if i not in rows}
+            for i in list(self.debuggers):
+                if i not in rows:                   # unplugged
+                    threading.Thread(target=self.let_go, args=(i,), daemon=True).start()
             changed, self.rows = rows != self.rows, rows
             if changed:
                 self.app.send({"t": "devices", "devices": self.list()})
 
     def _same(self, id, row, d, says):
-        """Is this the board we called id? In another mode it has other USB ids, but the same socket and the same chip."""
+        """Is this the board we called id? In another mode it has other USB ids, but the same socket, and the same chip or number."""
         if self.places[id] != d["place"]:
             return False
+        was, now = (re.sub(r"\W", "", serial).lower() for serial in (self.serials[id], d["serial"]))        # the chip writes its MAC address with colons, many programs without
         if (row["vid"], row["pid"]) == (d["vid"], d["pid"]):
-            return self.serials[id] == d["serial"]
-        return row["chip"] is not None and row["chip"] == says["chip"]
+            return was == now
+        return row["chip"] is not None and row["chip"] == says["chip"] or was == now != ""
 
     def list(self):
         return list(self.rows.values())
@@ -341,6 +347,17 @@ class Devices:
             raise Refused("not_found", "That board is not plugged in." if id and id.startswith("usb-") else "There is no device %r." % id, 404,
                           problems=[{"field": "device", "message": "is not plugged in", "accepted": [*self.rows, "sim:<board>"]}])
         return self.rows[id]
+
+    def apart(self, id, program, told=True):
+        """For a program that looks for a board itself and takes the first one that fits -> the USB serial number of this one if another one is plugged in, else None.
+        told: whether the program can be given that number. An error if it could take the wrong one."""
+        row, number = self.get(id), self.serials[id]
+        others = {i: r for i, r in self.rows.items() if i != id and ((r["vid"], r["pid"]) == (row["vid"], row["pid"]) or r["mode"] == row["mode"] == "probe")}
+        if others and told and number not in [self.serials[i] for i in others] and re.fullmatch(r"[\w:.-]+", number):       # it comes from the device and goes into a command, so only a plain one
+            return number
+        if any(r["vid"] == row["vid"] for r in others.values()):
+            raise Refused("which_board", "Another board of this kind is plugged in, and %s could take that one instead. Unplug the other one first." % program, 409)
+        return None
 
     def board(self, id):
         """-> the board file of a device, or an error that says how to settle it"""
@@ -367,6 +384,8 @@ class Devices:
             self._free(id)
             self.busy[id] = verb, threading.get_ident()
         try:
+            if verb != "debug":
+                self.let_go(id)
             self.look()
             yield row
         finally:
@@ -378,6 +397,26 @@ class Devices:
         verb, thread = self.busy.get(id, (None, me))
         if thread != me:
             raise Refused("busy", "%s is using that board right now." % verb, 409)
+
+    def let_go(self, id):
+        """If debug has stopped the chip, it goes on."""
+        if debugger := self.debuggers.pop(id, None):
+            debugger.end()
+
+    def back(self, id, end, stopped):
+        """Wait for a board that has left USB, until the time end. Many do that while they sleep, and for a moment when they restart -> is it there again?"""
+        while True:
+            self.look()
+            if (self.rows.get(id) or {}).get("port"):
+                return True
+            if time.monotonic() >= end or stopped.wait(0.1):
+                return False
+
+    def settle(self, row):
+        """esptool restarts the chip when it is done. If the USB port comes from the program, it goes away then, and comes back a moment later."""
+        if boards.own_usb(row):
+            with contextlib.suppress(Refused):
+                self.wait_for(row["id"], boards.own_usb, 5, "come back")
 
     def wait_for(self, id, right, seconds, what):
         """Wait until the board is back and right(row) is true: after a restart USB devices leave and return."""
@@ -393,7 +432,8 @@ class Devices:
     # serial ports
 
     def enter_bootloader(self, id):
-        row, how = self.get(id), self.board(id).get("serial", {}).get("bootloader")
+        row = self.get(id)
+        how = "touch1200" if boards.own_usb(row) else self.board(id).get("serial", {}).get("bootloader")
         if how == "touch1200" and row["port"]:
             self.close(id)
             serial_port.touch(row["port"])

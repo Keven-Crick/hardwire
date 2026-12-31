@@ -200,9 +200,8 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 
 | 验证级别 | 开发板 | 实测内容 |
 |---|---|---|
-| 使用 Hardwire 实机验证 | Waveshare ESP32-S3-Touch-AMOLED-1.8 与 AITRIP ESP32-WROOM-32 | 完整 Flash 备份读取、烧录、串口监视、复位、崩溃调用栈定位与修复、从虚拟 I2C NACK 诊断到实体板烧录的闭环验证（Waveshare），以及逐字节一致的原厂固件完整恢复。 |
-| 使用独立烧录器实机验证 | Seeed Studio XIAO ESP32-S3 与一块 ESP32-C3 开发板 | 由 Hardwire 编译固件，使用 esptool 烧录，通过 USB 读取每秒一次的心跳输出，并完整恢复原厂固件。 |
-| 独立实机测试 | Hosyond ES3C35P | 板载显示程序回报了屏幕传输和触摸控制器应答。未做肉眼观感或手指触控检查。 |
+| 使用 Hardwire 实机验证 | Waveshare ESP32-S3-Touch-AMOLED-1.8、AITRIP ESP32-WROOM-32、Seeed Studio XIAO ESP32-S3 与 Hosyond ES3C35P | 完整 Flash 备份读取、烧录、串口监视、复位、崩溃代码行定位、崩溃程序修复（Waveshare 与 AITRIP）、从虚拟 I2C NACK 诊断到实体板烧录的闭环验证（Waveshare），使用 `debug` 暂停、单步执行并读取内存（XIAO），以及逐字节一致地完整恢复原有固件。 |
+| 使用独立烧录器实机验证 | 一块 ESP32-C3 开发板 | 由 Hardwire 编译固件，使用 esptool 烧录，通过 USB 读取每秒一次的心跳输出，并完整恢复原厂固件。 |
 | 虚拟环境 | 例如 Uno 和 Pico 示例 | 在模拟器中运行通过。这无法替代对真实 USB 线缆或实体传感器的测试。 |
 
 具体配置与限制请参阅[测试详情](docs/ARCHITECTURE.md#status)，也欢迎在 [Issues](https://github.com/Keven-Crick/hardwire/issues) 告诉我你的开发板跑得怎么样。
