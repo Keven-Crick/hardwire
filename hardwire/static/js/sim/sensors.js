@@ -569,6 +569,7 @@ export class Hcsr04 {
   now = { distance: 250, offset: 0, noise: 1, temperature: 20 };
   busy = false;
   rose = null;
+  beat = 0;
 
   attach(board, { TRIG, ECHO }) {
     this.board = board;
@@ -576,7 +577,7 @@ export class Hcsr04 {
     board.drive(ECHO, false);
     board.watch(TRIG, (level, at) => {
       if (level === true) {
-        this.rose = at;
+        this.rose = this.off ? null : at;
       } else if (this.rose !== null) {
         const width = at - this.rose;
         this.rose = null;
@@ -585,10 +586,14 @@ export class Hcsr04 {
     });
   }
 
-  // Without power it neither listens nor answers.
+  // Without power it neither listens nor answers, and it forgets what it was about to do.
   power(isOn) {
     this.off = !isOn;
-    if (!isOn) this.board.drive(this.echo, false);
+    if (isOn) return;
+    this.beat++;
+    this.busy = false;
+    this.rose = null;
+    this.board.drive(this.echo, false);
   }
 
   set(values) {
@@ -613,13 +618,15 @@ export class Hcsr04 {
   ping(board) {
     if (this.off) return;
     this.busy = true;
+    const { beat } = this;
     const mm = this.reading();
     // mm / speed: mm and m/s give milliseconds, so x 1e6 for ns, times 2 for the way there and back.
     const high = mm === null ? HCSR04_TIMEOUT_NS : Math.round((2 * mm * 1e6) / this.speed());
     board.later(HCSR04_DELAY_NS, () => {
-      if (this.off) return (this.busy = false);
+      if (beat !== this.beat) return;
       board.drive(this.echo, true);
       board.later(high, () => {
+        if (beat !== this.beat) return;
         board.drive(this.echo, false);
         this.busy = false;
       });

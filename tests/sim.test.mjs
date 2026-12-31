@@ -2421,6 +2421,31 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   assert.equal(b.echo.filter(([, level]) => level === true).length, 1, 'no second echo while busy');
   b.to(b.nanos + 60e6);
 
+  // Without power it forgets what it was about to do. When the power is back, it waits for a new trigger, and answers that one.
+  const rises = () => b.echo.filter(([, level]) => level === true).length;
+  const off = (us) => (sonar.power(false), b.to(b.nanos + us * 1000), sonar.power(true));
+  for (const [us, before] of [[90, 0], [1000, 1]]) { // before ECHO goes high, and while it is high
+    b.echo.length = 0;
+    b.pulse(10);
+    b.to(b.nanos + us * 1000);
+    off(100);
+    assert.deepEqual([rises(), b.echo.at(-1)[1]], [before, false], 'ECHO is low without power');
+    b.to(b.nanos + 45e6);
+    assert.equal(rises(), before, 'no echo of a measurement from before');
+    assert.ok(ping(sonar, b));
+  }
+  for (const isEarly of [true, false]) { // a trigger that began before the power went, or before it was back
+    b.echo.length = 0;
+    if (isEarly) b.trig(true, b.nanos);
+    sonar.power(false);
+    if (!isEarly) b.trig(true, b.nanos);
+    b.to(b.nanos + 20e3);
+    sonar.power(true);
+    b.trig(false, b.nanos);
+    b.to(b.nanos + 45e6);
+    assert.equal(rises(), 0);
+  }
+
   // Noise fitted to one unit: sigma = 0.47 + 0.0000023 x d^2 mm at scale 1, doubled at 2, off at 0.
   const originalRandom = Math.random;
   let seed = 4040;
