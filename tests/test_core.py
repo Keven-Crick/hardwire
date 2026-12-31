@@ -1211,6 +1211,9 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                 self.assertTrue(failed)
                 self.assertIn(field, [p["field"] for p in answer["error"].get("problems", [{"field": None}])])
                 self.assertEqual(answer["error"].get("fix"), fix)
+        said = self.tool(id, "find", {"query": "board:LilyGO T-Display-S3 AMOLED"})[1]["error"]          # an agent took the accepted one for it, and told the user the pins of another board
+        self.assertEqual(said["problems"][0]["accepted"][0], "lilygo-t-display-s3")
+        self.assertIn("is another board, and its pins can differ", said["message"])
         shutil.copy(FIRMWARE / "uno-bench.hex", self.project / "a.hex")
         guess = {"ran": {"name": "flash", "arguments": {"path": "a.hex", "device": "sim:uno"}}}
         for tool, call, ran in (("run", {"name": "flash", "path": "a.hex"}, {}), ("run", {"name": "flash", "args": {"path": "a.hex"}}, {}), ("run", {"name": "flash", "arguments": '{"path": "a.hex"}'}, {}),
@@ -2641,6 +2644,10 @@ class Lookup(unittest.TestCase):
         said, seen = self.look(image_urls=["https://cdn.example/a.png", "http://cdn.example/b.jpg", "https://cdn.example/moved.png"])
         self.assertEqual(seen, self.shown(("https://cdn.example/a.png", "image/png", png), ("https://cdn.example/b.jpg", "image/jpeg", jpg)))
         self.assertEqual([p["field"] for p in said["problems"]], ["image_urls.2"])
+        with mock.patch.dict(self.app.agents.rows["local"], kind="cli"), mock.patch.object(tool_router, "MOST_SHOWN", len(png)):           # what doesn't fit still has its address
+            said, seen = self.look(image_urls=["https://cdn.example/a.png", "https://cdn.example/b.jpg"])
+        self.assertEqual(seen, self.shown(("https://cdn.example/a.png", "image/png", png)))
+        self.assertIn("%s (https://cdn.example/b.jpg)." % self.app.media.add(jpg)["path"], said["note"])
         for address in ("https://127.0.0.1/a.png", "https://169.254.169.254/a.png", "https://inside.example/a.png"):
             for fields in ({"url": address}, {"datasheet_url": address}, {"image_urls": [address]}):
                 with self.subTest(fields):
@@ -2707,14 +2714,17 @@ class Lookup(unittest.TestCase):
         self.assertIn("Pimoroni: shop.pimoroni.com asks to come back later (429).", [p["message"] for p in said["problems"]])
         self.assertFalse([url for url in self.asked if "dimensions" in url or "+mm" in url])          # a place hears the name of the part, and no more
         # A board that Hardwire knows is named with the documents of its maker, whether a shop has it or not. Something for a board isn't one
-        for query, cards in (("Hosyond ES3C35P datasheet", ["board:hosyond-es3c35p"]), ("Hosyond ESP32-S3 Touchscreen Module, 3.5\" for Arduino", ["board:hosyond-es3c35p"]), ("Raspberry Pi Pico W", ["board:pico-w"]),
-                             ("Hosyond 3.5 inch SPI TFT", []), ("case for Raspberry Pi Pico W", []), ("ESP32-S3", [])):
+        for query, cards in (("Hosyond ES3C35P datasheet", ["board:hosyond-es3c35p"]), ("mechanical drawing for the Hosyond ES3C35P", ["board:hosyond-es3c35p"]), ("Hosyond ESP32-S3 Touchscreen Module, 3.5\" for Arduino", ["board:hosyond-es3c35p"]), ("Raspberry Pi Pico W", ["board:pico-w"]),
+                             ("Hosyond 3.5 inch SPI TFT", []), ("case for Raspberry Pi Pico W", []), ("OLED compatible with Arduino UNO R3", []), ("ESP32-S3", [])):
             named = self.look(query=query)[0].get("boards", [])
             self.assertEqual([b["card"] for b in named], cards, query)
             self.assertEqual(any(url.endswith("Specification_V1.0.pdf") for b in named for url in b["documents"]), "Hosyond ES" in query, query)
         address = "https://thepihut.com/products/seeed-xiao-esp32s3-sense"
         said, _ = self.look(url=address)
         self.assertEqual((said["product"]["title"], said["product"]["url"], address in self.asked), ("Seeed XIAO ESP32S3 Sense", address, False))
+        self.assertEqual([(b["card"], b["title_also_says"]) for b in said["boards"]], [("board:xiao-esp32-s3", ["Sense"])])          # another variant can have other pins
+        for title, more in (("Hosyond ESP32-S3 Touchscreen Module, 3.5\" 320x480 IPS LCD EPS32 Display with WiFi", []), ("T-Display S3 AMOLED (RM67162)", ["AMOLED"])):           # that it has a display is no news, but which one is
+            self.assertEqual([words for _, words in enricher.known_boards(title)], [more], title)
 
 
 if __name__ == "__main__":

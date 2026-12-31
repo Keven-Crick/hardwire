@@ -274,7 +274,7 @@ class Jobs:
             file = self.app.media.find(id)
             if file and file["mime"] in PICTURES.values():
                 if file["size"] > room:
-                    large.append(str(file["path"]))
+                    large.append("%s (%s)" % (file["path"], url) if url else str(file["path"]))
                     continue
                 room -= file["size"]
                 shown += [*([{"type": "text", "text": url}] if url else []), {"type": "image", "mimeType": file["mime"], "data": base64.b64encode(file["path"].read_bytes()).decode()}]

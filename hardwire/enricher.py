@@ -215,7 +215,7 @@ AMOUNT = re.compile(r"(?<![\w-])\d+(?:[.,]\d+)?[ -]?(?:[km]?(?:v|w|a|ah|m|ohms?|
 
 def words(text):
     text = re.sub(r"\brev\.? ?(\d)", r"r\1", re.sub(r"(\d)\s+(?=(?:v|a|w|k|mm|cm|mah|ma)\b)", r"\1", text.lower()))
-    text = re.sub(r"\besp32[ -]?(?=[schp]\d)", "esp32", text)       # ESP32-C3 and ESP32C3
+    text = re.sub(r"\besp32[ -]?(?=[schp]\d)", "esp32", re.sub(r"\beps32", "esp32", text))       # ESP32-C3 and ESP32C3. Sellers also write EPS32
     return {w if len(w) < 4 or w.endswith("ss") else w.rstrip("s") for w in re.findall(r"\d+[.,]\d+\w*|[^\W_]+", text)} - SAYS_LITTLE
 
 
@@ -245,16 +245,25 @@ def fit(name, title):
 
 
 def known_boards(text):
-    """The boards of Hardwire that a title or a search is about. What stands after "for" is about something else, such as a case. Its full name has to be there, or the number of its model, or an
-    alias and the same chip: Hosyond also sells a 3.5 inch screen without one"""
-    text = re.split(r"\bfor\b", text, maxsplit=1, flags=re.I)[0]
+    """-> [(board, words)]: the boards of Hardwire that a title or a search may be about, and what the text says beyond that name up to there. Often it is then another variant, or only a shield for
+    it. Its full name has to be there, or the number of its model, or an alias and the same chip: Hosyond also sells a 3.5 inch screen without one"""
+    text = facts.head(only_part(text))          # not what a case is for
     ours, chip, found = words(text), facts.chip(text), {}
     for b in boards.all().values():
         for name in (b["name"], *b["aliases"]) if b["id"] != b["chip"] else ():
             its, those = facts.chip(b["chip"]), words(name)
             if those <= ours and chip in (None, its, facts.chip(name)) and (models(name) or len(those) > 1 and (name == b["name"] or chip == its)):         # an Arduino Nano ESP32 has an ESP32-S3
-                found[b["id"]] = max(found.get(b["id"], 0), len(those))
-    return [boards.get(id) for id, n in found.items() if n == max(found.values())]          # Pico W, and not Pico too
+                found[b["id"]] = max(found.get(b["id"], those), those, key=len)
+    said = []
+    for b in (boards.get(id) for id, those in found.items() if len(those) == max(map(len, found.values()))):           # Pico W, and not Pico too
+        ends = [m.start() for m in re.finditer(r"[(\[,;|]| [-–] |\bw(?:ith\b|/)|$", text)]           # Uno Rev3, 5 V | GitHub - its maker/T-Display-S3-Long
+        begins = next(text[:end] for end in ends if found[b["id"]] <= words(text[:end]) or end == ends[-1])
+        own, screen = [b["name"], *b["aliases"], b["chip"], b["chip"].partition("-")[0]], b.get("screen")
+        if screen:                      # that it has one is no news
+            own += ["display screen touch touchscreen lcd tft ips", "%(driver)s %(w)dx%(h)d %(h)dx%(w)d" % screen]
+        more = words(begins) - words(" ".join(own))
+        said.append((b, [w for w in dict.fromkeys(re.findall(r"\d+[.,]\d+\w*|[^\W_]+", begins)) if words(w) & more]))
+    return said
 
 
 # Sizes, and what a value says about where it is from
@@ -628,7 +637,7 @@ def opened(url):
 def own_page(url):
     """The product page of exactly this part -> what it says"""
     if own := remembered(url)[2]:
-        return own
+        return dict(own)                # look_up adds to it
     raise Refused("not_found", "%s doesn't look like a product page." % url[:200], 404)
 
 
@@ -790,7 +799,8 @@ def look_up(name, url=None, drawn=False):
 
 # For an agent: where a part may be described, and what a datasheet says
 
-ASKED_FOR = re.compile(r"\b(?:dimensions?|sizes?|measurements?|drawings?|data ?sheets?|pdf|step|stp|stl|3d|cad|kicad|footprint|models?|pinout|(?:in )?mm)\b", re.I)
+ASKED_FOR = re.compile(r"\b(?:(?:(?:mechanical|outline) )?(?:dimensions?|drawings?)|sizes?|measurements?|data ?sheets?|spec(?:ification)?s?(?: ?sheet)?|schematics?|manuals?|pdf|step|stp|stl|3d|cad|kicad|footprint|models?|pinout|"
+                       r"(?:in )?mm)\b", re.I)
 CONTENTS = re.compile(r"(?:\. ?){5}|^\W*\d+(?:[.-]\d+)*\.? \D.* \d{1,3}$")         # a line of the table of contents
 MECHANICAL = re.compile(r"\bdimensions?\b|\boutline\b|\bmechanical\b|land pattern|\bfootprint\b|mounting holes?|\bunits?:? ?mm\b", re.I)
 PINS = re.compile(r"\bpin ?(?:out|s? ?(?:descriptions?|definitions?|configurations?|assignments?|functions?))\b|\bterminal (?:functions|configuration)", re.I)
@@ -806,8 +816,8 @@ def datasheet(url):
 
 
 def only_part(query):
-    """The part in a query, without what the agent wants to know about it: XIAO ESP32-S3 dimensions mm"""
-    return " ".join(ASKED_FOR.sub(" ", query).split()) or query
+    """The part in a query, without what the agent wants to know about it: XIAO ESP32-S3 dimensions mm, datasheet for the XIAO ESP32-S3"""
+    return re.sub(r"^(?:(?:for|of) )?(?:(?:the|an?) )?", "", " ".join(ASKED_FOR.sub(" ", query).split()), flags=re.I) or query
 
 
 def candidates(query):

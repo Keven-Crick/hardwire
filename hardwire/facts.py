@@ -70,7 +70,7 @@ SUPPLY = re.compile(r"(?:operating|operation|supply|working|input|power supply)\
 
 def head(name):
     """The part itself, without what it is for: 'Display for Arduino' -> 'Display'"""
-    first = re.split(r"\b(?:for|compatible with|f[üu]r|voor|pour|para)\b", name, maxsplit=1, flags=re.I)[0]
+    first = re.split(r"\b(?:for|compatible with|kompatibel mit|f[üu]r|voor|pour|para)\b", name, maxsplit=1, flags=re.I)[0]
     return first if first.strip(" ,-") else name
 
 
