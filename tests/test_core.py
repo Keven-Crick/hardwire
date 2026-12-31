@@ -1216,7 +1216,7 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                 self.assertFalse(failed, answer)
                 done = json.loads(answer[0]["text"])
                 self.assertEqual((done["artifact"]["name"], {k: done[k] for k in done if k == "ran"}), ("a.hex", ran))
-        for query, wanted in (("flash", "flash: Put a program"), ("wait", "wait: Wait up to"), ("team-scale", "# Team"), ("Uno", "Arduino Uno (board:uno)"), ("part:max98357a", '{"max98357a"')):       # an exact name opens it
+        for query, wanted in (("flash", "flash: Put a program"), ("wait", "wait: Wait up to"), ("team-scale", "# Team"), ("Uno", "Arduino Uno (board:uno)"), ("part:max98357a", '{"max98357a"'), ("B0BPLG57RN", "lookup: Find out")):       # an exact name opens it
             self.assertTrue(self.tool(id, "find", {"q": query})[1][0]["text"].startswith(wanted), query)
         for query, wanted in (("put firmware on the board", "verb:flash"), ("which board is this", "verb:probe"), ("why does my board restart", "skill:bare-metal/crash"), ("what is in the flash of my board", "verb:dump"),
                               ("Arduino SSD1306 screenshot monitor flash", "verb:monitor"), ("github", "skill:github-leapfrog"), ("driver", "skill:github-leapfrog"), ("i2s", "part:"),
@@ -2592,7 +2592,11 @@ class Lookup(unittest.TestCase):
     def test_sizes_in_a_line(self):
         for line, name, mm in (("Product Dimensions: 25.2mm x 18.0mm x 4.6mm / 1.0\" x 0.7\" x 0.2\"", "Product Dimensions", [25.2, 18.0, 4.6]), ("Length (mm)\t25,5", "Length (mm)", [25.5]), ("Cable length: 40cm (15.75 inches)", "Cable length", [400.0]),
                                ("It has 4× 2.1 mm (± 0.05 mm) drilled mounting holes", "holes", [2.1]), ("• Package  2.5 mm × 2.5 mm × 0.93 mm metal lid", "Package", [2.5, 2.5, 0.93]), ("Antenna\tSize: 108 x 9.3mm, SMA", "Antenna Size", [108.0, 9.3]),
-                               ("A case for a battery of 4 × 24 × 28 mm", None, [4.0, 24.0, 28.0]), ("Audio: 3.5mm jack", None, None), ("Display: 368 × 448 pixels", None, None), ("Stock: 8,965 in stock", None, None), ("Plug: JST-PH2.0mm-2 pin", None, None)):
+                               ("A case for a battery of 4 × 24 × 28 mm", None, [4.0, 24.0, 28.0]), ("Audio: 3.5mm jack", None, None), ("Display: 368 × 448 pixels", None, None), ("Stock: 8,965 in stock", None, None), ("Plug: JST-PH2.0mm-2 pin", None, None),
+                               # as Amazon, the makers of displays and shops write it
+                               ('Item Dimensions L x W x H\t2.05"L x 1.18"W x 0.59"H', "Item Dimensions L x W x H", [52.07, 29.97, 14.99]), ("Item Diameter\t6 millimeters", "Item Diameter", [6.0]), ("Module size\t54.50(W)x101.50(H)x10.00(D)\tmm", "Module size", [54.5, 101.5, 10.0]),
+                               ("Display size: 30.60（H）x 40.80（V）mm", "Display size", [30.6, 40.8]), ("Panel Size: 26.70 × 19.26 × 1.45 (mm)", "Panel Size", [26.7, 19.26, 1.45]), ("Size: 27*40.5*4.5（±0.2）mm", "Size", [27.0, 40.5, 4.5]), ("Size: 12.7mmx27mm", "Size", [12.7, 27.0]),
+                               ('Included Components\t1 x 3.5" screen, 1 x cable', None, None), ('1 x 3.5" screen', None, None)):
             with self.subTest(line):
                 found = enricher.sizes([line], "measured", "me")
                 self.assertEqual([(f.get("name"), f["mm"]) for f in found], [(name, mm)] if mm else [])

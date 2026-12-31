@@ -246,8 +246,13 @@ def fit(name, title):
 
 KINDS = ("manufacturer_datasheet", "seller_listing", "unverified_pdf", "gallery_image", "measured", "assumed")       # the contract has the same
 NUMBER = r"\d{1,5}(?:[.,]\d{1,4})?"
-ONE = r"(%s)(?:\s?±\s?%s)?\s?(mm[²2]?(?![a-z\d])|cm(?![a-z²\d])|inch(?:es)?|in\b(?=\.?\s?(?:[x×*,;/)]|$))|[\"″”]|'')?(?:\s?\([lwhdt]\))?" % (NUMBER, NUMBER)
+ENDS = r"(?![a-wyz\d]|x(?!\s?\d))"           # no other word begins here, but 25mmx18mm is fine
+UNIT = r"mm[²2]?%s|cm(?!²)%s|(?:milli|centi)met(?:er|re)s?|inch(?:es)?|in\b(?=\.?\s?(?:[x×*,;/)]|$))|[\"″”]|''" % (ENDS, ENDS)
+OFF = r"(?:\s?(?:±\s?%s|[(（]\s?±\s?%s\s?[)）]))?" % (NUMBER, NUMBER)
+SIDE = r"(?:\s?(?:[(（](?:th|[lwhdtv])[)）]|(?:th|[lwhdt])%s))?" % ENDS        # which one it is: 54.5(W) mm, 2.05"L
+ONE = r"(%s)%s%s(?:\s?(?:(%s)|[(（]\s?(%s)\s?[)）]))?%s" % (NUMBER, OFF, SIDE, UNIT, UNIT, SIDE)
 SIZE = re.compile(r"(?:(?<![\w.,/×-])|(?<=[ØøΦ]))%s(?:\s?(?:[x×*]|by)\s?%s){0,3}" % (ONE, ONE), re.I)
+PACKED = re.compile(r"\binclud|\bcontents?\b|\bcomponents?\b|\baccessor|\bin the box\b", re.I)            # how many of what is in the parcel
 LENGTHS = re.compile(r"size|dimension|length|width|height|depth|thick|diameter|radius|pitch|hole|spacing|distance", re.I)
 LABEL = re.compile(r"([^:：=,;|\t]{2,60}?)\s?[:：=]\s?(?:(?:about|approx\.?|ca\.?|max\.?|only)\s)?$", re.I)
 FIRST_WORDS = re.compile(r"(?=.*(?:size|dimension|length|width|height|thickness|diameter|package))((?:[^\W\d_][\w-]* ){1,4}?)(?:(?:is|of|about|approx\.?|ca\.?) )*", re.I)         # Package 2.5mm x 2.5mm
@@ -259,7 +264,7 @@ def measured(text, unit=""):
     """-> [(start, end, [(mm, how far off that can be)])] of the sizes in a line: 25.2mm x 18.0mm, 1 x 0.7 in, 40 cm. unit: for numbers without one"""
     found = []
     for m in SIZE.finditer(text):
-        numbers = re.findall(ONE, m[0], re.I)
+        numbers = [(n, one or other) for n, one, other in re.findall(ONE, m[0], re.I)]
         last = next((u for _, u in reversed(numbers) if u), unit).lower()
         if not last or numbers[1:] == [] and last[-1] in "²2":          # no size, or an area
             continue
@@ -315,8 +320,11 @@ def sizes(lines, kind, source):
             name = " ".join(filter(None, [left if re.search(r"[^\W\d_]{2}", left) and not measured(left) else "", inner and inner[1].strip(" •-")])).replace(":", "")[:60]
             at = end
             before.append(value)
-            if len(size) == 2 and re.match(r"\d\d?\s?[x×]", value) and re.match(r".{0,40}?\bholes?\b", line[end:], re.I):        # 4 x 2.1 mm mounting holes
-                name, size = name or "holes", size[1:]
+            if len(size) == 2 and re.match(r"\d\d?\s?[x×]", value):           # the first can say how many: 4 x 2.1 mm mounting holes, 1 x 3.5" screen
+                if re.match(r".{0,40}?\bholes?\b", line[end:], re.I):
+                    name, size = name or "holes", size[1:]
+                elif PACKED.search(name) or not name and re.match(r"1\s?[x×]", value):
+                    continue
             same = called(name), tuple(sorted(round(mm) for mm, _ in size))
             if same in seen or not size[1:] and not LENGTHS.search(name):       # 3.5mm audio jack
                 continue

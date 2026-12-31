@@ -333,6 +333,8 @@ class Jobs:
                 best += program.beside(query)
             except Refused as e:
                 note.append("%s could help with this, but: %s %s" % (program.name, e, e.error.get("get", "")))
+        if not best and re.search(r"\bB0[A-Z0-9]{8}\b|https?://", query):            # a product on Amazon, or a page
+            return self.explain("lookup")
         if not best and not note:
             raise Refused("not_found", "Nothing matches %r." % query, 404, problems=[{"field": "query", "message": "matches nothing", "accepted": FINDS}])
         return "\n".join([*(["Open one of these with find:", *best] if best else []), *note])
