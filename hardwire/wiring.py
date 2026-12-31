@@ -511,6 +511,20 @@ class Circuit:
         if la or lb:
             self.levels[self.nets.root(a)] = la or lb
 
+    def islands(self, home):
+        """The nets that meet the board, whose ground is home, only at the contacts of a relay. They are a circuit of their own, and need no common ground with it."""
+        circuits, switched = Groups(), []
+        for part in self.parts.values():
+            contacts = {pin for pair in part.type.get("closes", ()) for pin in pair}
+            nets = {yes: [self.nets.root((part.id, pin)) for pin in part.roles if ((part.id, pin) in self.field or (part.id, pin) == home) and (pin in contacts) == yes] for yes in (True, False)}
+            for some in nets.values() if part.kind != "breadboard" else ():         # its strips have nothing to do with each other
+                for a, b in zip(some, some[1:]):
+                    circuits.join(a, b)
+            if set(part.roles) - contacts:                                          # a button is nothing but contacts
+                switched += nets[True]
+        behind = {circuits.root(net) for net in switched} - {circuits.root(self.nets.root(home))}
+        return {net for net in self.net if circuits.root(net) in behind}
+
     def level(self, n):
         """(volts, the pin they come from) if a supply or ground is on the net of this pin, else None"""
         return self.levels.get(self.nets.root(n))
@@ -616,6 +630,7 @@ def connected(c):
     """Ground, power and the other pins that a part can't do without"""
     board = next((p for p in c.parts.values() if p.kind == "board"), None)
     home, told = board and next(((board.id, pin) for pin, role in board.roles.items() if role == "ground"), None), set()
+    islands = c.islands(home) if home else ()
     for part in c.parts.values():
         wired = [pin for pin in part.roles if (part.id, pin) in c.field]
         needs = part.type.get("needs") or [pin for pin, role in part.roles.items() if role in ("ground", "power", "i2c-sda", "i2c-scl")]
@@ -634,7 +649,7 @@ def connected(c):
         for pin in needs:
             role, n = part.roles[pin], (part.id, pin)
             if role == "ground" and home and c.closed.root(c.nets.root(n)) != c.closed.root(c.nets.root(home)):
-                if c.nets.root(n) in told:          # the same missing wire
+                if c.nets.root(n) in told or c.nets.root(n) in islands:         # the same missing wire, or one that nobody misses
                     continue
                 told.add(c.nets.root(n))
                 yield problem(c.field.get(n, part.field), "%s has no common ground with %s. Wire %s to %s" % (part.id, board.id, name(n), name(home)))
