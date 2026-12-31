@@ -12,6 +12,9 @@ export class Dport extends Clocks {
     this.clockFrom(this.fieldOf('RTC_CNTL', 'SOC_CLK_SEL'), this.fieldOf('APB_CTRL', 'PRE_DIV_CNT'), this.field('CPUPERIOD_SEL'));
     this.secondCore(...['APPCPU_RESETTING', 'APPCPU_CLKGATE_EN', 'APPCPU_RUNSTALL'].map((field) => this.field(field)));
     resetsUnits(this, ['PERIP_RST_EN']);
+    const PERI_RST_EN = this.at('PERI_RST_EN');
+    const { regs } = this.cpu;
+    this.on('PERI_RST_EN', { write: (value) => (value & ~regs[PERI_RST_EN] & 4 && chip.unit.RSA.reset(), (regs[PERI_RST_EN] = value)) }); // the register file has no names for its bits
     for (const core of ['PRO', 'APP']) this.atOnce(`${core}_CACHE_FLUSH_ENA`, `${core}_CACHE_FLUSH_DONE`); // what a cache has is never outdated here
   }
 

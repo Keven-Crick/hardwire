@@ -9,6 +9,7 @@ import { Converters, Sens } from './analog.js';
 import { FlashMap, IntPri, LpDog, Pcr, Pmu } from './c6.js';
 import { Dport, EfuseReader, FlashTable, ShaByKind } from './classic.js';
 import { Lcd } from './lcd.js';
+import { RsaByBlocks } from './rsa.js';
 import { LowPads, CacheS3 } from './s3.js';
 import { Interrupts } from './system.js';
 
@@ -57,11 +58,11 @@ export const CHIPS = {
     },
     rmt: { memory: 0x400, block: 48 }, // where its memory begins, from its first register on, and how many words each channel has
     dma: { high: 0x3fc00000, SPI2: 0, UHCI0: 2, I2S0: 3, AES: 6, SHA: 7, APB_SARADC: 8 }, // the high bits of its addresses, and what the units are called there
-    more: { I2C_ANA_MST: [0x6000e000], SHA: [0x6003b000], AES: [0x6003a000], WIFI: [0x60033000] }, // what the register file doesn't have, units or registers of one: [address, registers that are elsewhere than in the C3]
+    more: { I2C_ANA_MST: [0x6000e000], SHA: [0x6003b000], AES: [0x6003a000], RSA: [0x6003c000], WIFI: [0x60033000] }, // what the register file doesn't have, units or registers of one: [address, registers that are elsewhere than in the C3]
     wifi: { ...WIFI, random: 0x6003507c }, // C3 hal_random uses the MAC RNG for action frames
     ready: CALIBRATED,
     radio: { does: 'Bluetooth', at: [[0x60031000, 0x2000]] }, // the registers of what is missing here
-    sources: { SHA: 49, AES: 48, WIFI: 0 }, // and interrupts
+    sources: { RSA: 47, SHA: 49, AES: 48, WIFI: 0 }, // and interrupts
     efuse: { RD_MAC_SPI_SYS_0: 0x00c30001, RD_MAC_SPI_SYS_1: 0x0200, RD_MAC_SPI_SYS_3: 3 << 18, RD_SYS_PART1_DATA4: 1 | (100 << 12) }, // the address 02:00:00:c3:00:01, revision 0.3, calibrated
     pins: {
       signals: {
@@ -110,10 +111,10 @@ export const CHIPS = {
     },
     rmt: { memory: 0x400, block: 48 },
     dma: { high: 0x40800000, SPI2: 0, UHCI0: 2, I2S0: 3, AES: 6, SHA: 7, APB_SARADC: 8, PARL_IO: 9 },
-    more: { I2C_ANA_MST: [0x600af800, { CONF0: 0x18 }], SHA: [0x60089000], AES: [0x60088000], EFUSE: [0x600b0800, { STATUS: 0x1d0 }] },
+    more: { I2C_ANA_MST: [0x600af800, { CONF0: 0x18 }], SHA: [0x60089000], AES: [0x60088000], RSA: [0x6008a000], EFUSE: [0x600b0800, { STATUS: 0x1d0 }] },
     radio: { does: 'Wi-Fi, Bluetooth, Thread or Zigbee', at: [[0x600a1000, 0x8800], [0x600ad000, 0x1000]] }, // the registers around them also have clocks, and a switch of the ADC
     analog: { 0x361: 9 }, // the voltage reference is calibrated
-    sources: { SHA: 74, AES: 73 },
+    sources: { RSA: 75, SHA: 74, AES: 73 },
     units: { PCR: Pcr, PMU: Pmu, LP_WDT: LpDog, INTPRI: IntPri, SPI0: FlashMap, I2S0: null, MCPWM0: null }, // I2S and MCPWM have other signals here, and their clocks in PCR. Until that is written, nothing answers
     efuse: { RD_MAC_SPI_SYS_0: 0x00c60001, RD_MAC_SPI_SYS_1: 0xfffe0200, RD_MAC_SPI_SYS_3: (2 << 18) | (3 << 27) }, // the address 02:00:00:c6:00:01, revision 0.2, calibrated
     pins: {
@@ -210,7 +211,7 @@ export const CHIPS = {
     clocks: { xtal: 40e6, pll: [80e6, 160e6, 240e6], fast: 8.5e6, slow: [150e3, 8.5e6 / 256, 0] },
     more: {
       INTERRUPT_CORE0: [0x3ff00104, { STATUS: -0x18 }], INTERRUPT_CORE1: [0x3ff00218, { STATUS: -0x120 }],
-      SHA: [0x3ff03000], AES: [0x3ff01000], MMU: [0x3ff10000], EFUSE: [0x3ff5a000], I2C_ANA_MST: [0x6000e000, { ORDER: { offset: 0, row: [0, 8, 4] } }],
+      SHA: [0x3ff03000], AES: [0x3ff01000], RSA: [0x3ff02000], MMU: [0x3ff10000], EFUSE: [0x3ff5a000], I2C_ANA_MST: [0x6000e000, { ORDER: { offset: 0, row: [0, 8, 4] } }],
       RTC_CNTL: [0x3ff48000, { MEM_CRC: { offset: 0x100, fields: { MEM_CRC_START: ['8', ''], MEM_CRC_FINISH: ['31', ''] } } }],
       APB_CTRL: [0x3ff66000, { DATE: { offset: 0x7c, about: 'After reset 0x96042000' } }], // the highest bit says that this is revision 3
       GPIO: [0x3ff44000, { 'FUNC#_OUT_SEL_CFG': { offset: 0x530, row: [0, 40, 4], about: 'After reset 0x100' } }], // as in all later chips: no unit sends on a pin
@@ -224,9 +225,9 @@ export const CHIPS = {
     wifi: { head: 28, hasFrame: 0x1000024, isWhole: true, reset: ['DPORT', 'CORE_RST_EN'], about: ({ match, loud, channel, now }) => [match | (loud + 96), 0, 0xa6 | (channel << 16), now] }, // isWhole: its registers have whole addresses
     ready: [[0x3ff4e04c, 0x1000000, 0xc0000000], [0x3ff4e050, 0, 0x7000000], [0x3ff4e0c4, 0, 0x100], [0x3ff4e168, 0, 0x80000000], [0x3ff4607c, 0x80000000, 0, 3], [0x3ff58040, 0x80000000, 0, 0x10000000]], // the last one belongs to SDIO, which the boot ROM stops before it waits for a download
     analog: { 0x762: 0x80 }, // the clock of the radio is calibrated
-    sources: { WIFI: 0 },
+    sources: { RSA: 51, WIFI: 0 },
     radio: { does: 'Bluetooth', at: [[0x3ff71000, 0xd0], [0x3ff710d4, 0x22c], [0x3ff71304, 0x1cfc]] },
-    units: { DPORT: Dport, INTERRUPT_CORE1: Interrupts, MMU: FlashTable, EFUSE: EfuseReader, SHA: ShaByKind, AES: AesByWords, APB_CTRL: Converters, SENS: Sens, I2S0: null, I2S1: null, MCPWM0: null, MCPWM1: null }, // its I2S is another one than in i2s.js, and the signals of MCPWM have other numbers
+    units: { DPORT: Dport, INTERRUPT_CORE1: Interrupts, MMU: FlashTable, EFUSE: EfuseReader, SHA: ShaByKind, AES: AesByWords, RSA: RsaByBlocks, APB_CTRL: Converters, SENS: Sens, I2S0: null, I2S1: null, MCPWM0: null, MCPWM1: null }, // its I2S is another one than in i2s.js, and the signals of MCPWM have other numbers
     firstStage: 1, // how many ticks of the slow clock the first stage of its watchdog counts as one
     causes: [[0xb, 7], [0xb, 8]], // of a restart by the watchdogs of the timer groups
     adc: {
@@ -289,12 +290,12 @@ export const CHIPS = {
     rmt: { memory: 0x800, block: 48 },
     dma: { high: 0x3fc00000, SPI2: 0, SPI3: 1, UHCI0: 2, I2S0: 3, I2S1: 4, LCD_CAM: 5, AES: 6, SHA: 7, APB_SARADC: 8, RMT: 9 },
     clocks: { xtal: 40e6, pll: [80e6, 160e6, 240e6], fast: 17.5e6, slow: [136e3, 17.5e6 / 256, 0] },
-    more: { I2C_ANA_MST: [0x6000e000], SHA: [0x6003b000], AES: [0x6003a000], WIFI: [0x60033000] },
+    more: { I2C_ANA_MST: [0x6000e000], SHA: [0x6003b000], AES: [0x6003a000], RSA: [0x6003c000], WIFI: [0x60033000] },
     wifi: WIFI,
     ready: CALIBRATED,
     radio: { does: 'Bluetooth', at: [[0x60031000, 0x2000]] },
     analog: { 0x361: 9 }, // the voltage reference is calibrated
-    sources: { SHA: 78, AES: 77, WIFI: 0 },
+    sources: { RSA: 76, SHA: 78, AES: 77, WIFI: 0 },
     units: { EXTMEM: CacheS3, INTERRUPT_CORE1: Interrupts, APB_SARADC: Converters, SENS: Sens, RTC_IO: LowPads, LCD_CAM: Lcd },
     adc: {
       pins: [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]],

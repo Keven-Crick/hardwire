@@ -201,14 +201,88 @@ for (const [id, screen, pin, more] of [['uno', 'oled', 'D9'], ['pico', 'tft', 'G
 }
 
 // ESP32 chips, from their boot ROM on. rom: how it begins. knob: what the ADC of the chip reads for 1.65 V. word: the first one in its ROM. code: where the program is.
-// again: the register that starts the chip again, and what the ROM says then. bluetooth: a register of that. hash: where its SHA unit is.
+// again: the register that starts the chip again, and what the ROM says then. bluetooth: a register of that. hash: where its SHA unit is. large: where
+// that for large numbers is, its interrupt, and the register and the bit that reset it.
 const faces = {
-  'esp32-devkitc': { rom: 'ets Jul 29 2019 12:21:46', knob: 1872, word: '0x1049c500', code: '0x4008[0-9a-f]{4}', again: ['0x3ff48000', 'SW_RESET'], bluetooth: '0x3ff71010', hash: 0x3ff03000 },
-  'esp32-c3-devkitm-1': { rom: 'ESP-ROM:esp32c3-api1-20210207', knob: 2421, word: '0x6910106f', code: '0x4038[0-9a-f]{4}', again: ['0x60008000', 'RTC_SW_SYS_RST'], bluetooth: '0x60031010', hash: 0x6003b000 },
-  'esp32-c6-devkitc-1': { rom: 'ESP-ROM:esp32c6-20220919', knob: 1677, word: '0x6800106f', code: '0x4080[0-9a-f]{4}', again: ['0x600b1034', 'LP_SW_HPSYS'], bluetooth: '0x600a1010', hash: 0x60089000 },
-  'esp32-s3-devkitc-1': { rom: 'ESP-ROM:esp32s3-20210327', knob: 2023, word: '0x1049c500', code: '0x4037[89a-f][0-9a-f]{3}', again: ['0x60008000', 'RTC_SW_SYS_RST'], bluetooth: '0x60031010', hash: 0x6003b000 },
+  'esp32-devkitc': { rom: 'ets Jul 29 2019 12:21:46', knob: 1872, word: '0x1049c500', code: '0x4008[0-9a-f]{4}', again: ['0x3ff48000', 'SW_RESET'], bluetooth: '0x3ff71010', hash: 0x3ff03000, large: [0x3ff02000, 51, 0x3ff00020, 4] },
+  'esp32-c3-devkitm-1': { rom: 'ESP-ROM:esp32c3-api1-20210207', knob: 2421, word: '0x6910106f', code: '0x4038[0-9a-f]{4}', again: ['0x60008000', 'RTC_SW_SYS_RST'], bluetooth: '0x60031010', hash: 0x6003b000, large: [0x6003c000, 47, 0x600c001c, 8] },
+  'esp32-c6-devkitc-1': { rom: 'ESP-ROM:esp32c6-20220919', knob: 1677, word: '0x6800106f', code: '0x4080[0-9a-f]{4}', again: ['0x600b1034', 'LP_SW_HPSYS'], bluetooth: '0x600a1010', hash: 0x60089000, large: [0x6008a000, 75, 0x600960d0, 2] },
+  'esp32-s3-devkitc-1': { rom: 'ESP-ROM:esp32s3-20210327', knob: 2023, word: '0x1049c500', code: '0x4037[89a-f][0-9a-f]{3}', again: ['0x60008000', 'RTC_SW_SYS_RST'], bluetooth: '0x60031010', hash: 0x6003b000, large: [0x6003c000, 76, 0x600c0024, 8] },
 };
-for (const [id, { rom, knob, word, code, again, bluetooth, hash }] of Object.entries(faces)) {
+// RSA and elliptic curves: what the unit makes of the same registers as mbedTLS writes, against plain arithmetic with BigInt.
+function largeNumbers(bench, [base, source, resets, bit], isFirst) {
+  const [M, Z, Y, X, M_PRIME] = [0, 0x200, 0x400, 0x600, 0x800];
+  const write = (offset, value) => bench.board.debug({ action: 'write', address: base + offset, value: Number(value) });
+  const put = (offset, value, words) => { for (let i = 0; i < words; i++) write(offset + i * 4, (value >> BigInt(32 * i)) & 0xffffffffn); };
+  const result = (words) => BigInt(`0x${bench.board.debug({ action: 'read', address: base + Z, count: words }).words.map((word) => word.slice(2)).reverse().join('')}`);
+  const number = (name, words) => BigInt(`0x${Array.from({ length: Math.ceil(words / 16) }, (_, i) => createHash('sha512').update(`${name} ${i}`).digest('hex')).join('').slice(0, words * 8)}`);
+  const isUp = () => bench.board.matrix[0].active.has(source);
+  const [MODE, START, CLEAR] = isFirst ? [0x80c, 0x810, 0x814] : [0x804, 0x810, 0x81c];
+  // Starts it, waits, and sees that the interrupt comes, not before the work can be done, and goes.
+  const does = (start, words) => {
+    write(start, 1);
+    assert.ok(!isUp(), 'the interrupt comes too early');
+    assert.ok(bench.run(2000) && isUp(), 'no interrupt');
+    write(CLEAR, 1);
+    assert.ok(!isUp(), 'the interrupt stays');
+    return result(words);
+  };
+  if (!isFirst) write(0x82c, 1); // the first ESP32 always has its interrupt on
+  for (const words of isFirst ? [16, 64, 128] : [1, 8, 12, 64, 96, 128]) {
+    const R = 1n << BigInt(32 * words);
+    const m = number('m', words) | 1n | (R >> 1n);
+    const [x, y] = [number('x', words) % m, number('y', words) % m];
+    let inverse = 1n;
+    for (let i = 0; i < 5; i++) inverse = BigInt.asUintN(32, inverse * (2n - m * inverse));
+    const prepare = () => {
+      put(M, m, words);
+      put(X, x, words);
+      put(Y, y, words);
+      put(Z, (R * R) % m, words);
+      write(M_PRIME, BigInt.asUintN(32, -inverse));
+      write(MODE, isFirst ? words / 16 - 1 : words - 1);
+    };
+    prepare();
+    let product = does(START, words);
+    if (isFirst) { // it multiplies in two steps
+      put(X, y, words);
+      product = does(START, words);
+    }
+    assert.equal(product, (x * y) % m, `x * y mod m with ${words} words`);
+
+    const power = (exponent) => [...exponent.toString(2)].reduce((z, bit) => (((z * z) % m) * (bit === '1' ? x : 1n)) % m, 1n);
+    prepare();
+    if (isFirst) write(0x804, words / 16 - 1);
+    assert.equal(does(isFirst ? 0x808 : 0x80c, words), power(y), `x ** y mod m with ${words} words`);
+    if (!isFirst) {
+      prepare();
+      write(0x824, 1);
+      write(0x828, 16); // a search from bit 16 on: only the lowest 17 bits of y count
+      assert.equal(does(0x80c, words), power(y & 0x1ffffn), `the same with a search, and ${words} words`);
+      write(0x824, 0);
+    }
+
+    prepare();
+    write(M_PRIME, 0);
+    assert.notEqual(does(START, words), isFirst ? product : (x * y) % m, 'a wrong M_PRIME gives a wrong result');
+
+    if (words > 64) continue;
+    put(X, x, words);
+    put(Z + words * 4, y, words);
+    write(MODE, isFirst ? words / 8 + 7 : words * 2 - 1);
+    assert.equal(does(isFirst ? START : 0x814, words * 2), x * y, `x * y with ${words} words`);
+  }
+
+  // A reset ends what it is doing, and clears its memories.
+  put(X, 1n, 1);
+  write(START, 1);
+  const [before] = bench.board.debug({ action: 'read', address: resets, count: 1 }).words.map(Number);
+  for (const value of [before & ~bit, before | bit, before & ~bit]) bench.board.debug({ action: 'write', address: resets, value: value >>> 0 });
+  assert.equal(bench.board.debug({ action: 'read', address: base + X, count: 1 }).words[0], '0x00000000', 'a reset clears the memories');
+  assert.ok(bench.run(2000) && !isUp(), 'no interrupt after a reset');
+}
+
+for (const [id, { rom, knob, word, code, again, bluetooth, hash, large }] of Object.entries(faces)) {
   const bench = new Bench(id, BENCHES[id].demos[0]).run(1500);
   const words = bench.log.text();
   assert.match(words, new RegExp(`^${rom}\\n[^]*rst:0x1 \\(POWERON(_RESET)?\\)[^]*entry 0x[^]*moods: calm happy`), 'the ROM starts the program');
@@ -269,10 +343,12 @@ for (const [id, { rom, knob, word, code, again, bluetooth, hash }] of Object.ent
     assert.notDeepEqual(sha(2), sha(1));
   }
 
+  largeNumbers(bench, large, isFirst);
+
   // Without this, a program that uses an unsupported radio would hang.
   bench.board.debug({ action: 'write', address: bluetooth, value: 1 });
   assert.match(bench.board.fault, /uses (?:Wi-Fi, )?Bluetooth[^]*no radio, so it stops here/);
-  console.log(`ok   ${BENCHES[id].name} from its boot ROM: display, ring, buttons, knob, serial both ways, debug, restart`);
+  console.log(`ok   ${BENCHES[id].name} from its boot ROM: display, ring, buttons, knob, serial both ways, debug, large numbers, restart`);
 }
 
 {
