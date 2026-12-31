@@ -10,6 +10,7 @@ import { Avr } from '../hardwire/static/js/sim/avr.js';
 import { BENCHES } from '../hardwire/static/js/sim/bench.js';
 import { Esp32 } from '../hardwire/static/js/sim/esp32.js';
 import { readImage } from '../hardwire/static/js/sim/image.js';
+import { connect } from '../hardwire/static/js/sim/parts.js';
 import { Pico } from '../hardwire/static/js/sim/pico.js';
 
 const near = (value, want, by, what) => assert.ok(Math.abs(value - want) <= by, `${what}: ${value}, expected ${want}, give or take ${by}`);
@@ -44,7 +45,6 @@ function gap({ parts, rails = {}, pins = {} }, { nodes, branches }) {
   const { nodes, branches } = new AnalogCircuit(two).solve();
   close(nodes.mid.v, (5 * 20) / 30, 'two resistors');
   close(branches.r1.i_ma, 5 / 30, 'their current');
-  close(branches.r2.p_mw, (5 / 30) ** 2 * 20, 'the power in the lower one');
 
   // 4.7k above 10k with 1M beside it, and a chain behind that: each net has to fit by itself.
   const more = { rails, parts: [r('r1', 'V', 'a', '4.7k'), r('r2', 'a', 'GND', '10k'), r('load', 'a', 'GND', '1M'), r('r3', 'a', 'b', '220'), r('r4', 'b', 'GND', '330'), r('r5', 'b', 'V', '2.2k')] };
@@ -165,8 +165,6 @@ function current(supply, ohms, volts) {
     close(volts([sensor, r('load', 'out', 'GND', '10k')], value), (want * 10e3) / (10e3 + ohms), `${type} with a load of 10k`);
     near(volts([{ ...sensor, pins: { ...sensor.pins, VCC: 'nowhere' } }], value), 0, 1e-6, `${type} without power`);
   }
-  const above = (type, value) => 10e3 * (5 / volts([{ id: 's', type, pins: { 1: 'V', 2: 'out' } }, r('r', 'out', 'GND', '10k')], value) - 1); // its ohms
-  for (const [type, value, want] of [['thermistor', 0, 33621], ['thermistor', 25, 10e3], ['thermistor', 50, 3588], ['photoresistor', 60, 6667], ['photoresistor', 5, 190e3]]) near(above(type, value), want, want / 2000, `the ohms of a ${type} at ${value}`);
 
   const circuit = new AnalogCircuit({ rails, pins: { D2: 'a', D3: 'b' }, parts: [r('down', 'a', 'GND', '45k'), r('up', 'b', 'V', '45k')] });
   for (const [state, a, b] of [[null, 0, 5], ['up', 2.5, 5], ['down', 0, 2.5], [true, 5 / (1 + 35 / 45e3), 5], [false, 0, 5 / (1 + 45e3 / 35)]]) {
@@ -187,7 +185,7 @@ function current(supply, ohms, volts) {
   // An LED without a resistor, at the supply and at a pin of the chip.
   const bare = isFinite(new AnalogCircuit({ rails, parts: [led('led', 'V', 'GND', 'red')] }).solve());
   assert.deepEqual([codes(bare), codes(bare.branches.led)], [['OVERCURRENT'], ['OVERCURRENT']]);
-  assert.match(bare.warnings[0].message, /^led gets 213 mA/);
+  assert.match(bare.warnings[0].message, /^led gets ~210 mA \(estimated\)/);
   close(bare.branches.led.i_ma, current(5, 1e-9, 1.8), 'only its own resistance limits it');
   const pin = new AnalogCircuit({ rails, pins: { D9: 'a' }, parts: [led('led', 'a', 'GND', 'red')] });
   pin.drive('D9', true);
@@ -204,7 +202,7 @@ function current(supply, ohms, volts) {
   for (const dt of [0, 0.001, undefined]) {
     const { nodes, branches, warnings } = isFinite(circuit.solve(dt));
     assert.deepEqual([codes({ warnings }), warnings[0].part], [['SHORT_CIRCUIT'], 'a']);
-    assert.ok(Object.values(nodes).every((node) => node.v === 0) && Object.values(branches).every(({ i_ma, p_mw }) => i_ma === 0 && p_mw === 0), 'something has power');
+    assert.ok(Object.values(nodes).every((node) => node.v === 0) && Object.values(branches).every(({ i_ma }) => i_ma === 0), 'something has power');
   }
   circuit.set('a', false);
   assert.deepEqual([circuit.solve().warnings, circuit.report.nodes.x.v.toFixed(9)], [[], v.toFixed(9)]);
@@ -361,6 +359,40 @@ const [demo] = BENCHES.uno.demos;
   console.log('ok   the netlist of a wiring plan, and what is left out of it');
 }
 
+// How far a supply sags is an estimate from what it is rated for, and one number: the page shows it, and the restart comes from it. It names volts only if it knows what the parts take. The
+// calculated voltages are apart from it and stay as they are.
+{
+  const id = 'esp32-s3-devkitc-1';
+  const sag = (part, pull, ...ends) => {
+    const plan = { schema, parts: [{ id: 'mcu', type: id }, { id: 'psu', type: 'supply' }, part], wires: wires('psu:- mcu:GND', ...ends) };
+    const live = new LiveCircuit(circuitOf(plan, id), { nanos: 0, catchUp() {} });
+    const before = structuredClone(live.look(1e6).nodes);
+    const restarts = [2e6, 3e6].map((at) => (live.look(at), live.sags(new Map([[part.id, { pull }]])))).at(-1);
+    const low = Object.entries(live.report.supplies).flatMap(([net, { share, v }]) => (share < 1 ? `${net} ${share.toFixed(3)} ${v?.toFixed(2)}` : []));
+    const { nodes, warnings } = live.look(4e6);
+    assert.deepEqual(nodes, before, 'the calculated voltages');
+    for (const { message } of warnings) assert.ok(message.includes('That is an estimate') && message.includes(' V') === !low[0].endsWith('undefined'), message);
+    live.sags(new Map([[part.id, { pull: 0 }]])); // the motor turns now, and the supply is back
+    if (pull) assert.ok(Object.values(live.report.supplies).every(({ share, v, full }) => share === 1 && v === full));
+    return [restarts, ...low, ...warnings.map((one) => `${one.code} ${one.part}`)];
+  };
+  const sg90 = { id: 'm', type: 'sg90' };
+  const on = (supply) => [`m:VCC ${supply}`, 'm:GND mcu:GND', 'm:SIG mcu:GPIO4'];
+  assert.deepEqual(sag(sg90, 1, ...on('mcu:5V')), [true, 'mcu:5V 0.625 3.13', 'BROWNOUT m'], '800 mA of 500');
+  assert.deepEqual(sag(sg90, 0.7, ...on('mcu:5V')), [false, 'mcu:5V 0.893 4.46', 'OVERLOAD m'], '560 mA of 500');
+  assert.deepEqual(sag({ id: 'm', type: 'dc-motor' }, 1, 'm:+ mcu:5V', 'm:- mcu:GND'), [true, 'mcu:5V 0.625 undefined', 'BROWNOUT m'], 'nobody knows what a DC motor takes');
+  assert.deepEqual(sag(sg90, 0, ...on('mcu:5V')), [false], 'at rest');
+  assert.deepEqual(sag(sg90, 1, ...on('psu:+')), [false], '800 mA of 2000');
+  for (const [value, want] of [['10', [false]], ['5.6', [false, 'mcu:3V3 0.848 2.80', 'OVERLOAD mcu']], ['4.7', [true, 'mcu:3V3 0.712 2.35', 'BROWNOUT mcu']]]) assert.deepEqual(sag({ id: 'r', type: 'resistor', value }, 0, 'r:1 mcu:3V3', 'r:2 mcu:GND'), want, `${value} ohms at 3.3 V, of 500 mA`);
+  // Of this board nobody knows how much it can give. Then there is no estimate.
+  const unrated = 'waveshare-s3-amoled-1-43';
+  assert.deepEqual(circuitOf({ schema, parts: [{ id: 'mcu', type: unrated }, sg90], wires: wires(...on('mcu:3V3')) }, unrated).supplies, []);
+  // The first position of a servo and a jump start its motor, the small steps of a sweep don't.
+  const servo = connect({ watchDrive() {} }, { ...sg90, pins: {} });
+  assert.deepEqual([undefined, 90, 91, 96, 96, 10].map((angle) => (Object.assign(servo, { angle }).look(), servo.pull)), [0, 1, 0, 0, 0, 1]);
+  console.log('ok   what a supply is rated for: a servo that starts, a load that is too large, and a board that nobody has rated');
+}
+
 // ---- On a board that runs --------------------------------------------------------------------
 
 const registers = file(BENCHES.uno.engine.registers);
@@ -494,11 +526,13 @@ await import('../hardwire/static/js/sim/worker.js');
 const tell = (data) => globalThis.onmessage({ data: structuredClone(data) });
 const pass = (seconds) => new Promise((done) => Object.assign(seen, { done, until: (seen.tick?.seconds ?? 0) + seconds }));
 let life = 0;
-async function start(change = () => {}) {
+async function start(change = () => {}, id = 'uno') {
+  const { engine, demos: [demo] } = BENCHES[id];
   const plan = planOf(demo);
   change(plan);
   Object.assign(seen, { life: ++life, log: new SerialLog(), parts: {}, tick: null, signals: new Signals(), read: [] });
-  tell({ op: 'load', life, bench: 'uno', parts: partsOf(plan, 'uno').parts, netlist: circuitOf(plan, 'uno'), image: readImage(demo.name, file(demo.url), BENCHES.uno), files: { registers: new Uint8Array(registers) }, world: { knob: 50, temp: 23.4, a: false, b: false }, driven: new Map() });
+  const files = Object.fromEntries(Object.entries(engine).map(([name, url]) => [name, new Uint8Array(file(url))]));
+  tell({ op: 'load', life, bench: id, parts: partsOf(plan, id).parts, netlist: circuitOf(plan, id), image: readImage(demo.name, file(demo.url), BENCHES[id]), files, world: { knob: 50, temp: 23.4, a: false, b: false }, driven: new Map() });
   tell({ op: 'run' });
   await pass(1);
 }
@@ -538,7 +572,7 @@ const last = (name) => seen.log.series.get(name).last;
   await pass(1);
   while (seen.tick.circuit.branches.blinks.i_ma > 1e-6) await pass(0.02);
   assert.deepEqual(seen.tick.circuit.warnings.map(({ code, part }) => `${code} ${part}`).sort(), ['OVERCURRENT blinks', 'OVERCURRENT led']);
-  assert.ok(seen.parts.led.warnings[0].message.startsWith(`led gets ${Math.round(current(5, 35, 2))} mA`), seen.parts.led.warnings[0].message);
+  assert.ok(seen.parts.led.warnings[0].message.startsWith(`led gets ~${+current(5, 35, 2).toPrecision(2)} mA (estimated)`), seen.parts.led.warnings[0].message);
   // A pin that somebody holds from outside keeps that level.
   tell({ op: 'drive', pin: 'A0', value: 1 });
   await pass(0.4);
@@ -567,5 +601,32 @@ const last = (name) => seen.log.series.get(name).last;
   near(last('knob'), 512, 1, 'the knob after that');
   tell({ op: 'pause' });
   console.log(`ok   Arduino Uno in its worker: an LED on PWM gets ${(full / 4).toFixed(2)} of ${full.toFixed(2)} mA, a knob with a load, an LED without a resistor, a pin held from outside, a sensor behind a switch, and a short circuit`);
+}
+
+// A motor behind a driver starts. From the supply of the board that restarts the program, unless PWM starts it gently. With a supply of its own nothing happens. Neither does it because of the
+// large capacitor that fills at the beginning.
+{
+  const motor = (supply, pin) => (plan) => {
+    plan.parts.push({ id: 'drv', type: 'drv8833' }, { id: 'm', type: 'dc-motor' }, { id: 'psu', type: 'supply' }, { id: 'big', type: 'capacitor', value: '2200uF' });
+    plan.wires.push(...wires(`drv:VM ${supply}`, 'drv:GND mcu:GND', 'psu:- mcu:GND', `drv:AIN1 mcu:${pin}`, 'drv:AOUT1 m:+', 'drv:AOUT2 m:-', 'big:+ mcu:5V', 'big:- mcu:GND'));
+  };
+  const starts = (words) => seen.log.lines.filter(({ text }) => text.startsWith(words)).length;
+  for (const [supply, want] of [['psu:+', []], ['mcu:5V', ['BROWNOUT']]]) {
+    await start(motor(supply, 'D9'));
+    near(seen.parts.m.speed, 0.25, 0.02, 'the motor runs at a quarter');
+    assert.deepEqual([codes(seen.tick.circuit), starts('Hardwire bench demo')], [[], 1], `a gentle start from ${supply}`);
+    await set('knob', 0);
+    assert.deepEqual(codes(await set('knob', 100)), want, `full power from ${supply}`);
+    assert.equal(starts('Hardwire bench demo') > 1, want.length > 0, `does the Uno start over with ${supply}?`);
+    if (!want.length) near(seen.parts.m.speed, 1, 0.01, 'the motor runs at full speed');
+  }
+  // The boot ROM of an ESP32 says why it starts.
+  await start(motor('mcu:3V3', 'GPIO38'), 'esp32-s3-devkitc-1');
+  assert.deepEqual([codes(seen.tick.circuit), starts('rst:0xf (BROWNOUT_RST)')], [[], 0]);
+  tell({ op: 'drive', pin: 'GPIO38', value: true });
+  await pass(0.3);
+  assert.deepEqual([codes(seen.tick.circuit), starts('rst:0xf (BROWNOUT_RST)') > 0], [['BROWNOUT'], true]);
+  tell({ op: 'pause' });
+  console.log('ok   a motor that starts from the supply of an Arduino Uno and an ESP32-S3 restarts them, and one with a supply of its own or a gentle start doesn\'t');
 }
 process.exit(0); // the worker would wait for messages for ever

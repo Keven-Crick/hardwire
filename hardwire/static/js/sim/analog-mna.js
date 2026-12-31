@@ -9,12 +9,16 @@
 //   circuit.set('knob', 25);       // moves a control, in the units of PART_TYPES in bench.js
 //   circuit.drive('D9', true);     // a pin of the chip: true, false, 'up' or 'down' for the resistor in the chip, or null while it only listens
 //   circuit.solve(0.001);          // a millisecond later. Without a number: once everything has settled
-//   -> { nodes: { 'r1:2': { v } }, branches: { led: { v, i_ma, p_mw, pins, brightness, warnings } }, warnings: [{ code, part, message }] }
+//   -> { nodes: { 'r1:2': { v } }, branches: { led: { v, i_ma, pins, brightness, warnings } }, warnings: [{ code, part, message }] }
 //
 // `pins` of a branch says how many mA go into each pin of the part. v is the voltage across a part with two of them. Supplies and pins of the chip are among the branches too, as
 // 'mcu:5V' and 'mcu:D9', with the mA that they give. solve() returns the same object each time, with new numbers in it.
 //
 // LiveCircuit does this for a board that runs, in the time of its chip.
+//
+// All of that is calculated, from ideal parts and supplies that keep their voltage. How far a supply sags when a motor starts can't be: no plan says what is inside the supply, and often not
+// what the motor takes. sags() in LiveCircuit estimates it, from what the supply is rated for, and the report has that apart from the rest, as
+// supplies: { 'mcu:5V': { full, share, v } }. full: its volts. share: how much of them is left. v: how many volts that are, or null if nobody can say. The calculated voltages stay as they are.
 //
 // The file imports nothing: the emulator's worker loads it, and Firefox can't load netlist.js there because of its JSON module. So the page makes the netlist and sends it.
 //
@@ -25,7 +29,7 @@ const CLOSED = 0.01; // ohms of a closed contact, as in wiring.py, of a knob at 
 // drown in the rounding errors
 const PIN = 35; // ohms of a pin that is high or low. An ATmega328P loses 0.8 V at most while it gives 20 mA, and that would be 40
 const PULL = 45e3; // ohms of a pull-up or a pull-down in the chip. ESP32: 45k, ATmega: 20k to 50k, RP2040: 50k to 80k
-const SHORT = 3; // amps. The strongest supply in parts.json gives 2
+const SHORT = 3; // amps. The strongest supply in parts.json gives 2.5
 const AWAKE = 2; // volts that a sensor with a chip in it needs
 
 // ---- LEDs ------------------------------------------------------------------------------------
@@ -98,7 +102,7 @@ function sensor(join, ohms, toVolts, start) {
 }
 
 // What each type of part consists of. join(from, to) puts a branch between two of its pins. Whoever has a control returns what moves it, and that without a value puts it where it is at
-// the start. Types, pins and settings are those of parts.json, except for the last two, which it doesn't have yet.
+// the start. Types, pins and settings are those of parts.json.
 const PARTS = {
   resistor: (part, join) => void (join('1', '2').ohms = ohmsOf(part)),
   capacitor: (part, join) => void (join('+', '-').farads = faradsOf(part)),
@@ -127,15 +131,6 @@ const PARTS = {
   },
   tmp36: (part, join) => sensor(join, 100, (celsius) => 0.5 + celsius / 100, 22.5),
   'soil-moisture': (part, join) => sensor(join, 10e3, (percent) => 2.5 - percent / 80, 60),
-  photoresistor: (part, join) => {
-    const cell = join('1', '2');
-    return (percent = 60) => (cell.ohms = 10e3 * (1 / share(percent) - 1));
-  },
-  // Falls with the temperature. `value` is what it has at 25 degrees. B = 3950 K
-  thermistor: (part, join) => {
-    const [cell, ohms] = [join('1', '2'), ohmsOf({ value: '10k', ...part })];
-    return (celsius = 25) => (cell.ohms = ohms * Math.exp(3950 * (1 / (celsius + 273.15) - 1 / 298.15)));
-  },
 };
 
 // ---- The netlist -----------------------------------------------------------------------------
@@ -149,6 +144,7 @@ const LISTENS = new Set(['in', 'none', 'spi-sck', 'spi-mosi', 'spi-cs', 'uart-rx
 //      pins: { D9: net },              of the chip, and what parts.js calls '@knob:OUT', a voltage that goes to another part
 //      nets: { net: [part:pin, ...] }, all pins on each net
 //      shorts: [[from, to]],           wires between two different voltages
+//      supplies: [{ net, volts, most, runsChip, motors: [{ id, ma, isGuess }] }], those that are rated: for how many mA, and what the motors on them may take when they start
 //      unknown: [message] }            values that nobody can read
 //
 // Some parts that are missing here put a voltage of their own on a net, or take a current from it, such as a display that answers on a bus. Whatever hangs together with them is
@@ -207,8 +203,24 @@ export function netlistOf(circuit, { board, pins, volts }) {
     const [a, b] = [circuit.level(from), circuit.level(to)];
     return a && b && a.volts !== b.volts;
   };
+
+  // The supply that a motor gets its current from: at a pin of its own, or at that of the driver whose outputs it is on.
+  const feedOf = ({ part, roles }) => {
+    const mine = [...roles.keys()].map((pin) => `${part.id}:${pin}`);
+    const outputs = mine.flatMap((end) => circuit.net(end)).filter((end) => partOf(end).part.type === 'drv8833' && circuit.role(end) === 'contact');
+    return [...mine, ...outputs.map((end) => `${partOf(end).part.id}:VM`)].map(netOf).find((net) => rails[net] > 0);
+  };
+  const motors = Map.groupBy([...circuit.parts.values()].filter(({ type }) => type.kind === 'actuator'), feedOf);
+  const supplies = Object.keys(rails).map((net) => ({
+    net,
+    volts: rails[net],
+    most: nets[net].filter((end) => circuit.role(end) === 'supply').reduce((sum, end) => sum + partOf(end).type.gives[end.slice(end.indexOf(':') + 1)][1], 0),
+    runsChip: rails[net] >= volts && nets[net].some((end) => partOf(end).part.id === board && ['supply', 'power'].includes(circuit.role(end))),
+    motors: (motors.get(net) ?? []).map(({ part, type }) => ({ id: part.id, ma: type.ma ?? START, isGuess: !type.ma })),
+  }));
   return {
     board, volts, parts, rails: only(rails), pins: Object.fromEntries(ends), nets: only(nets), unknown,
+    supplies: supplies.filter(({ most }) => most > 0), // ground has no rating, and that of some boards nobody knows
     shorts: circuit.plan.wires.filter(isShort).map(({ from, to }) => [from, to]),
   };
 }
@@ -284,7 +296,7 @@ export class AnalogCircuit {
     [this.capacitors, this.leds, this.sensors] = ['farads', 'curve', 'supply'].map(some);
     [this.x, this.next] = [0, 1].map(() => new Float64Array(count)); // the unknowns, now and after the next round: volts, then amps of the supplies
     this.matrix = new Float64Array(count * (count + 1));
-    this.out = new Float64Array(count + 2 * this.branches.length); // the unknowns, then the amps of each branch, then its watts
+    this.out = new Float64Array(count + this.branches.length); // the unknowns, then the amps of each branch
     if (shorts.length) this.broken = short(`${shorts[0].join(' and ')} have different voltages, and a wire joins them`);
     this.makeReport();
   }
@@ -332,10 +344,7 @@ export class AnalogCircuit {
     }
     for (const one of capacitors) one.held = x[one.a] - x[one.b] - one.amps * CLOSED;
     out.set(x);
-    branches.forEach((one, i) => {
-      out[size + i] = one.amps;
-      out[size + branches.length + i] = one.amps * (x[one.a] - x[one.b]);
-    });
+    branches.forEach((one, i) => (out[size + i] = one.amps));
   }
 
   // Finds voltages with which everything fits. Returns what is wrong, or null.
@@ -464,9 +473,9 @@ export class AnalogCircuit {
     const branches = {};
     for (const { id, type, branches: mine } of this.parts.values()) {
       const pins = Object.fromEntries(mine.flatMap(({ from, to }) => [[from, 0], [to, 0]]));
-      branches[id] = { ...(mine.length === 1 && { v: 0 }), i_ma: 0, p_mw: 0, pins, ...(mine[0].curve && { brightness: 0 }), ...(type === 'rgb-led' && { rgb: [0, 0, 0] }), warnings: [] };
+      branches[id] = { ...(mine.length === 1 && { v: 0 }), i_ma: 0, pins, ...(mine[0].curve && { brightness: 0 }), ...(type === 'rgb-led' && { rgb: [0, 0, 0] }), warnings: [] };
     }
-    for (const id of [...this.sources.map(({ net }) => net), ...[...this.pins.values()].map((pin) => pin.id)]) branches[id] = { i_ma: 0, p_mw: 0, warnings: [] };
+    for (const id of [...this.sources.map(({ net }) => net), ...[...this.pins.values()].map((pin) => pin.id)]) branches[id] = { i_ma: 0, warnings: [] };
     this.report = { nodes, branches, warnings: [] };
   }
 
@@ -474,22 +483,20 @@ export class AnalogCircuit {
   present(out = this.out, most = out) {
     const { report, size, rows, sources } = this;
     const { nodes, branches, warnings } = report;
-    const watts = size + this.branches.length;
     warnings.length = 0;
     if (this.trouble) warnings.push(this.trouble);
     for (const [net, row] of rows) nodes[net].v = out[row];
-    for (const { net, level, at } of sources) Object.assign(branches[net], { i_ma: out[at] * 1e3, p_mw: out[at] * level * 1e3 });
+    for (const { net, at } of sources) branches[net].i_ma = out[at] * 1e3;
     let i = 0;
     for (const part of this.parts.values()) {
       const row = branches[part.id];
       for (const pin in row.pins) row.pins[pin] = 0;
-      row.p_mw = row.warnings.length = 0;
+      row.warnings.length = 0;
       if (this.trouble?.part === part.id) row.warnings.push(this.trouble);
       part.branches.forEach((one, n) => {
         const ma = out[size + i] * 1e3;
         row.pins[one.from] += ma;
         row.pins[one.to] -= ma;
-        row.p_mw += out[watts + i] * 1e3;
         if (row.rgb) row.rgb[n] = light(ma);
         if (one.curve && most[size + i] > TOO_MUCH) row.warnings.push(tooMuch(part, one, most[size + i] * 1e3));
         i++;
@@ -501,7 +508,7 @@ export class AnalogCircuit {
       if (row.warnings.length && row.warnings[0] !== this.trouble) warnings.push(...row.warnings);
     }
     for (const { id } of this.pins.values()) {
-      Object.assign(branches[id], { i_ma: -out[size + i] * 1e3, p_mw: -out[watts + i] * 1e3 });
+      branches[id].i_ma = -out[size + i] * 1e3;
       i++;
     }
     return report;
@@ -515,6 +522,8 @@ const STEP = 0.01; // volts that a capacitor changes in one step
 const [SHORTEST, LONGEST] = [1e3, 10e6]; // ns of one step
 const STILL = 1e-9; // volts. When no capacitor changes by that much in the longest step, nothing moves any more
 const CASES = 500; // of an island that are remembered
+const START = 800; // mA that a small motor may take until it turns. parts.json budgets that for an SG90. For a DC motor it is a guess: those of the size N20 take from 0.4 to 1.6 A at 6 V
+const LOW = 0.75; // share of its voltage at which a supply is too low for the chip. An ESP32 restarts at 2.4 to 2.5 of its 3.3 V, and at 16 MHz an ATmega needs 3.8 of its 5 V
 
 // The circuit around a running chip. It follows the pins and the controls in the time of the chip, puts the voltages on the pins that listen, and shows what a multimeter would: the
 // average since somebody last looked, so that an LED on PWM is half as bright at half the duty.
@@ -538,9 +547,13 @@ export class LiveCircuit {
     for (const island of this.islands) island.refresh();
 
     const reports = this.islands.map(({ circuit }) => circuit.report);
-    this.rails = Object.keys(netlist.rails).map((net) => ({ net, all: reports.flatMap(({ branches }) => branches[net] ?? []), row: { i_ma: 0, p_mw: 0, warnings: [] } })).filter(({ all }) => all.length);
+    this.rails = Object.keys(netlist.rails).map((net) => ({ net, all: reports.flatMap(({ branches }) => branches[net] ?? []), row: { i_ma: 0, warnings: [] } })).filter(({ all }) => all.length);
     this.report = { nodes: Object.assign({}, ...reports.map(({ nodes }) => nodes)), branches: Object.assign({}, ...reports.map(({ branches }) => branches)), warnings: [] };
     for (const { net, row } of this.rails) this.report.branches[net] = row;
+    // For sags(). rows: what each island takes from a supply. One with a capacitor doesn't count: what rushes in there is over in a moment.
+    const steady = this.islands.filter(({ circuit }) => !circuit.capacitors.length);
+    this.supplies = netlist.supplies.map((one) => ({ ...one, rows: steady.flatMap(({ circuit }) => circuit.report.branches[one.net] ?? []), worst: one.most, warning: null, sag: { full: one.volts, share: 1, v: one.volts } }));
+    this.report.supplies = Object.fromEntries(this.supplies.map(({ net, sag }) => [net, sag]));
   }
 
   has(id) {
@@ -563,10 +576,31 @@ export class LiveCircuit {
     if (at === this.seen) return this.report;
     this.seen = at;
     for (const island of this.islands) island.show(at);
-    for (const { all, row } of this.rails) for (const key of ['i_ma', 'p_mw']) row[key] = all.reduce((sum, one) => sum + one[key], 0);
-    const warnings = this.islands.flatMap(({ circuit }) => circuit.report.warnings);
+    for (const { all, row } of this.rails) row.i_ma = all.reduce((sum, one) => sum + one.i_ma, 0);
+    const warnings = [...this.islands.flatMap(({ circuit }) => circuit.report.warnings), ...this.supplies.flatMap(({ warning }) => warning ?? [])];
     this.report.warnings = [...new Map(warnings.map((one) => [one.message, one])).values()];
     return this.report;
+  }
+
+  // How far does each supply sag, and is that so far that the chip has to start over? An estimate, for once after each look(): beyond what it is rated for, a supply gives no more current but
+  // less voltage, so of both the same share is left. What is on it takes what look() has calculated, and a motor that starts its share of what it may take, see `pull` in parts.js. Whoever
+  // looks sees that share in the report, and the restart comes from it too. A start is over in a moment, so its warning stays.
+  sags(parts) {
+    let isLow = false;
+    for (const one of this.supplies) {
+      const starting = one.motors.filter(({ id }) => parts.get(id)?.pull > 0.1); // less is only a ripple of PWM
+      const load = one.rows.reduce((sum, { i_ma }) => sum + i_ma, 0);
+      const ma = starting.reduce((sum, motor) => sum + parts.get(motor.id).pull * motor.ma, load);
+      const share = ma > one.most ? one.most / ma : 1;
+      const isKnown = share === 1 || !starting.some(({ isGuess }) => isGuess);
+      Object.assign(one.sag, { share, v: isKnown ? share * one.volts : null });
+      const isTooLow = one.runsChip && share < LOW;
+      isLow ||= isTooLow;
+      if (ma <= one.worst) continue;
+      one.worst = ma;
+      one.warning = overload(one, ma, starting, isTooLow);
+    }
+    return isLow;
   }
 
   // Has a short circuit begun or ended?
@@ -747,9 +781,21 @@ class Lead {
 // ---- In words --------------------------------------------------------------------------------
 
 const light = (ma) => Math.min(Math.max(ma / 1e3 / RATED, 0), 1);
+const about = (ma) => `~${+ma.toPrecision(2)} mA`; // no plan says enough about a real part for more digits
 const short = (why, part) => ({ code: 'SHORT_CIRCUIT', ...(part && { part }), message: `A short circuit: ${why}. Nothing has power until that is gone` });
 const tooMuch = ({ id, type }, { from, to }, ma) => ({
   code: 'OVERCURRENT',
   part: id,
-  message: `${id}${type === 'rgb-led' ? ` (${from === 'COM' ? to : from})` : ''} gets ${Math.round(ma)} mA. More than ${TOO_MUCH * 1e3} mA ruins an LED. Put 220 to 470 ohms in series`,
+  message: `${id}${type === 'rgb-led' ? ` (${from === 'COM' ? to : from})` : ''} gets ${about(ma)} (estimated). More than ${TOO_MUCH * 1e3} mA ruins an LED. Put 220 to 470 ohms in series`,
 });
+const overload = ({ net, most, sag }, ma, starting, isTooLow) => {
+  const [names, isMotor] = [starting.map(({ id }) => id).join(' and '), starting.length > 0];
+  const [when, needs, advice] = isMotor
+    ? [` when ${names} start${starting.length > 1 ? '' : 's'}`, 'may have to', 'Check what the motor takes and what your supply can really give. Best give motors a strong supply of their own, and join the grounds']
+    : ['', 'has to', 'Take less from it, or use a stronger supply'];
+  return {
+    code: isTooLow ? 'BROWNOUT' : 'OVERLOAD',
+    part: isMotor ? starting[0].id : net.slice(0, net.indexOf(':')),
+    message: `${net} ${sag.v === null ? 'probably sags' : `sags to ~${+sag.v.toPrecision(2)} V`}${when}${isTooLow ? ', so far that the board restarts' : ''}. That is an estimate: it is rated for ${most} mA and ${needs} give ${about(ma)}. ${advice}`,
+  };
+};

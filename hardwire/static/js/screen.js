@@ -32,6 +32,7 @@ export class ScreenPane {
     this.faultText = h('p');
     this.fault = h('div.fault', { role: 'alert', hidden: true }, icon('warn', 16), this.faultText);
     this.wrong = h('div'); // the same for what is wrong with the circuit. The program goes on
+    this.sags = h('div.sags'); // how far its supplies sag just now
     this.bench = new BenchView();
     this.usb = new UsbView(ask);
     this.remote = h('div.remote');
@@ -40,7 +41,7 @@ export class ScreenPane {
     this.empty = h('button.strip-button', { type: 'button', 'aria-pressed': 'false', title: 'Hide demo parts and run only the board itself', onclick: () => this.board?.setEmpty(!this.board.empty) }, 'Empty board');
     this.logic = h('button.strip-button', { type: 'button', onclick: () => openLogic(this.board) }, 'Logic');
     this.strip = h('div.screen-strip', this.firmware, this.speed, h('span.strip-actions', this.empty, this.logic));
-    this.element = h('div.screen', h('header.screen-head', this.kind, this.name, h('span.space'), this.make, this.pause, this.reset), this.strip, this.job.element, this.fault, this.wrong, this.stage, gutter({ across: true, name: 'stage', label: 'Height of the board', start: 68, apply: (share) => this.stage.style.setProperty('--stage', `${share}%`) }), this.serial.element);
+    this.element = h('div.screen', h('header.screen-head', this.kind, this.name, h('span.space'), this.make, this.pause, this.reset), this.strip, this.job.element, this.fault, this.wrong, this.sags, this.stage, gutter({ across: true, name: 'stage', label: 'Height of the board', start: 68, apply: (share) => this.stage.style.setProperty('--stage', `${share}%`) }), this.serial.element);
     takeDrops(this.element, h('div.drop', icon('zap', 20), 'Drop firmware to run it'), ([file]) => attempt(() => useImage(state.target, file)));
     watch('online target session boards devices jobs sims', () => this.update());
     watch('devices', () => usbBoards().forEach(reopen));
@@ -79,7 +80,7 @@ export class ScreenPane {
       return this.updateHere();
     }
     this.pause.hidden = true;
-    this.fault.hidden = this.wrong.hidden = true;
+    this.fault.hidden = this.wrong.hidden = this.sags.hidden = true;
     this.reset.hidden = !isVirtual(target);
     if (isVirtual(target)) this.updateRemote(target);
     else this.usb.update(target);
@@ -143,7 +144,8 @@ export class ScreenPane {
 
     this.fault.hidden = !board.fault || board.fault === this.failure; // else the same sentence would stand there twice
     write(this.faultText, board.fault ?? '');
-    this.wrong.hidden = false;
+    this.wrong.hidden = this.sags.hidden = false;
+    this.paintSags();
     keep(this.wrong, board.wrong, () => board.wrong.map((text) => h('div.fault', { role: 'alert' }, icon('warn', 16), h('p', text))));
   }
 
@@ -164,6 +166,19 @@ export class ScreenPane {
     if (!tick?.hz) return this.showState('off', firmware || coming ? 'Starting' : 'No firmware yet');
     const isSlow = tick.pace < 0.93;
     this.showState('ready', `${+(tick.hz / 1e6).toFixed(1)} MHz${isSlow ? `, ${Math.round(tick.pace * 100)}% speed` : ''}`, isSlow ? 'This computer can’t keep up, so the chip runs slower than a real one. What it does is the same.' : '');
+  }
+
+  // One line for each supply that has sagged since the program was loaded. It stays, so that nothing jumps when a motor starts again. The warning above says why.
+  paintSags() {
+    const all = Object.entries(this.board.signals.supplies);
+    keep(this.sags, all.map(([net]) => net), () => all.map(([net]) => h('div.sag', h('span.mono', net), h('div.meter', h('i')), h('small'))));
+    all.forEach(([, { full, share, v }], i) => {
+      const row = this.sags.children[i];
+      const [, { firstChild: bar }, words] = row.children;
+      row.dataset.state = share === 1 ? 'full' : 'low';
+      bar.style.width = `${share * 100}%`;
+      write(words, share === 1 ? `${full} V` : v === null ? `less than ${full} V, estimated` : `~${+v.toPrecision(2)} of ${full} V, estimated`);
+    });
   }
 
   restart() {
@@ -227,6 +242,7 @@ export class ScreenPane {
       if (this.board) {
         this.bench.paint();
         this.paintSpeed();
+        this.paintSags();
       }
       if (this.serial.paint()) this.wake();
     });

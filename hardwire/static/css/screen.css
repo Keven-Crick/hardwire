@@ -107,6 +107,31 @@
   }
 }
 
+.sags:not(:empty) {
+  display: grid;
+  grid-template-columns: auto minmax(60px, 1fr) auto;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 24px 10px;
+  font-size: var(--fs-2);
+  color: var(--muted);
+}
+.sag {
+  display: contents;
+
+  small {
+    font-size: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+  &[data-state='low'] {
+    color: var(--text);
+
+    .meter i {
+      background: var(--amber);
+    }
+  }
+}
+
 .fault,
 .crash {
   display: flex;

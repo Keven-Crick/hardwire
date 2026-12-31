@@ -339,8 +339,14 @@ class Led {
   }
 }
 
+// Both kinds of motor have `pull`: how much of its start current one takes just now, as a share of it. sags() in analog-mna.js estimates from that what their supply has to give.
+const JUMP = 10; // degrees. A larger step starts the motor of a servo from rest. The small ones of a sweep hardly load it
+const AWHILE = 20e6; // ns: many periods of PWM, and less than a small motor needs until it turns
+
 // Measure one complete driven cycle in chip time, never the interval between pictures.
 class Servo {
+  pull = 0;
+
   attach(board, { SIG }) {
     let rise, high;
     board.watchDrive(SIG, (at) => {
@@ -359,7 +365,9 @@ class Servo {
   }
 
   look() {
+    this.pull = 0;
     if (this.angle === this.shown) return undefined;
+    this.pull = Math.abs(this.angle - this.shown) < JUMP ? 0 : 1; // also the first time, because nobody knows where it stands
     this.shown = this.angle;
     return { angle: this.angle };
   }
@@ -482,12 +490,17 @@ class DcMotor {
   meter = new BridgeMeter();
   angle = 0;
   shown = '';
+  pull = 0;
+  drives = [0, 0]; // how hard it was driven in the last two stretches of AWHILE or a little more, from -1 to 1
+  driven = 0; // the same since then, times ns
+  from = 0;
 
   attach(board, pins) {
     const plus = pins['+'] ?? pins.A;
     const minus = pins['-'] ?? pins.B;
     const now = board.nanos;
     this.meter.reset(now);
+    this.from = now;
     const update = (at = board.nanos) => {
       const p = board.strong(plus);
       const m = board.strong(minus);
@@ -500,12 +513,23 @@ class DcMotor {
 
   look(at) {
     const { mode, speed, duty, span } = this.meter.take(at);
+    this.driven += speed * span;
+    this.pull = at - this.from < AWHILE ? 0 : this.start(at);
     if (span > 0 && Math.abs(speed) > 0.005) this.angle = (((this.angle + speed * (span / 1e9) * 540) % 360) + 360) % 360;
     const angle = Math.round(this.angle) % 360;
     const key = `${mode}|${Math.round(speed * 100)}|${angle}`;
     if (key === this.shown) return undefined;
     this.shown = key;
     return { mode, speed, duty, angle };
+  }
+
+  // It takes much while it is driven harder than it turns already, twice as much if it has to turn round, and nothing while it slows down. It turns as it was driven in the stretch before
+  // the last one, because the start may have begun in the middle of that. A program that starts it gently, with PWM that grows, stays low.
+  start(at) {
+    const drive = this.driven / (at - this.from);
+    const pull = Math.max(0, Math.sign(drive) * (drive - this.drives[0]));
+    [this.drives, this.driven, this.from] = [[this.drives[1], drive], 0, at];
+    return pull;
   }
 }
 

@@ -17,6 +17,25 @@ const PAUSE = 4e6; // ns of chip time between two pictures of a display that are
 const pico = async () => (await import('./pico.js')).Pico;
 const ENGINES = { avr: async () => (await import('./avr.js')).Avr, rp2040: pico, rp2350: pico, esp32: async () => (await import('./esp32.js')).Esp32, ch32: async () => (await import('./ch32.js')).Ch32 };
 
+// How each kind of chip starts over when its supply sags too far.
+const restartPico = ({ mcu: { watchdog } }) => Object.assign(watchdog, { reason: 0 }).onWatchdogTrigger(); // as the watchdog does it, but the program doesn't find that as the reason
+const BROWN_OUT = {
+  avr: (chip) => {
+    chip.cpu.reset();
+    chip.cpu.data[chip.at('CPU', 'MCUSR')] = 1 << 2; // BORF, the reason
+  },
+  rp2040: restartPico,
+  rp2350: restartPico,
+  // A program made with Arduino or ESP-IDF lets the detector interrupt it. Then it prints "Brownout detector was triggered" and restarts by itself. The detector of the C6 isn't emulated.
+  esp32: (chip) => {
+    const { rtc } = chip;
+    const { bits } = rtc.maybe('BROWN_OUT_INT_RAW');
+    if (rtc.flags.wanted & bits) rtc.flags.raise(bits);
+    else chip.restart(0xf);
+  },
+  ch32: (chip) => chip.restart('PORRSTF'),
+};
+
 let life = 0; // which start of the board this is. The page counts them, to know which one a message is from
 let Chip = null; // the engine of this board
 let source = null; // what was loaded, so reset can start it again
@@ -44,7 +63,7 @@ function start(image) {
   board = null;
   const bench = BENCHES[source.bench];
   const chip = new Chip(bench, image, source.files);
-  if (source.netlist?.parts.length) chip.circuit = new LiveCircuit(source.netlist, chip);
+  if (source.netlist) chip.circuit = new LiveCircuit(source.netlist, chip);
   const before = parts;
   parts = new Map(source.parts.map((spec) => [spec.id, connect(chip, spec, simModules.get(spec.id))]));
   const customInputs = Object.fromEntries([...parts].filter(([, part]) => part.inputs && Object.keys(part.inputs).length).map(([id, part]) => [id, part.inputs]));
@@ -127,7 +146,7 @@ function publish() {
     role: Uint8Array.from(pins, (pin) => board.role(pin)),
     rhythm: {}, // only of pins that keep changing
     parts: {}, // only those with something new to show
-    circuit: board.circuit?.look(nanos), // { nodes, branches, warnings }: volts, mA and what is wrong
+    circuit: board.circuit?.look(nanos), // { nodes, branches, supplies, warnings }: volts, mA, how far the supplies sag (see sags() below) and what is wrong
   };
   for (const { name, meter } of pins) {
     const rhythm = meter.rhythm(nanos);
@@ -141,6 +160,8 @@ function publish() {
     tick.parts[id] = look;
     if (look.image) transfer.push(look.image.buffer);
   }
+  const chip = board;
+  if (chip.circuit?.sags(parts)) chip.later(0, () => BROWN_OUT[BENCHES[source.bench].kind](chip)); // before the program does anything more
   if (board.serialOut.length) {
     tick.serial = Uint8Array.from(board.serialOut);
     board.serialOut.length = 0;

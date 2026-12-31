@@ -326,6 +326,11 @@ knob gives less when something takes a current from it, a capacitor needs its ti
 or if there is a short circuit, the page says so, and agents find it under `warnings` in `pins`. What hangs together with any other part, such as a buzzer or a display
 on a bus, has plain high and low levels instead.
 
+The supplies in that circuit keep their voltage. How far a real one sags when a motor starts is only estimated, to the first order: beyond what it is rated for in `parts.json`, a supply gives
+no more current but less voltage. The page shows that beside the calculated values and calls it an estimate. If less than three quarters are left for the chip, the virtual board restarts
+as a real one does. It names volts only if it knows what the parts take. For a DC motor nobody can say, so there it says no more than that the supply sags. What a real supply does within
+microseconds, its capacitors, the length of the wires and disturbance from the motor are not part of it, and a board without a rating gets no estimate.
+
 To save a battery, a sensor or a knob can get its power from a pin of the chip. It works while the program holds that pin high, and each time it starts anew.
 
 In QEMU the watchdogs are off, as in Espressif's own `idf.py qemu`. The emulator isn't exact enough in time, and with them a harmless program
