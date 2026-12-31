@@ -664,6 +664,7 @@ export class Desk {
   offer() {
     const { screws, lid, exits } = this.case.fit;
     const outside = [...exits.keys()].map((id) => nameOf(this.circuit.parts.get(id).part));
+    const above = screws ? [...this.case.places.values()].filter(({ over }) => over).map(({ part }) => nameOf(part)) : []; // in a case that an agent made they can be anywhere
     const grams = Math.ceil(this.case.grams);
     const [w, d] = this.case.onBed('both', state.settings.bench.bed_mm).size.map(Math.ceil);
     const alone = (which, label, detail) => ['3mf', 'stl'].map((format) => ({ label: `${label} as .${format}`, detail, icon: icon('download', 14), pick: () => this.export(which, format) }));
@@ -673,6 +674,7 @@ export class Desk {
       ...(this.session ? state.slicers : []).filter(({ id }) => id !== this.slicer.id).map((slicer) => ({ label: `Open in ${slicer.name}`, detail: 'Then the button does that, too', icon: icon('open', 14), pick: () => this.toSlicer(slicer) })),
       !state.slicers.length && { heading: 'Install OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, and a button here opens the case in it' },
       screws && { heading: `You also need 4 ${screws.heads === 'cap' ? 'cap head' : 'countersunk'} screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}, ${screws.wide} mm wide outside` : ''}` },
+      above.length && { heading: `In the lid: ${above.length > 4 ? count(above.length, 'part') : above.join(', ')}. Fix each there with a drop of hot glue at its edge, or it falls out when you turn the lid over` },
       outside.length && { heading: `Cable of ${outside.join(', ')}: lay it into its notch before you close the lid. A cable tie around it, inside, keeps it from being pulled out` },
     ].filter(Boolean), { align: 'end' });
   }
