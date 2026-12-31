@@ -100,17 +100,24 @@ function arrange() {
 
 // With #workbench in the address there is only the workbench, for a window beside an editor or a terminal. What this browser remembers about its columns stays.
 // Nobody can choose a chat there, so it goes along with the agent at work. If one asks the user something, or Hardwire is gone, the whole page is there to say so.
+let front; // the chat whose question is on the screen, or null while the user looks into another one. undefined: nobody asks
 function dock() {
   const isWanted = location.hash === '#workbench';
-  const asks = isWanted && state.sessions.find((session) => session.status === 'needs_you');
-  if (isWanted && app.dataset.mode !== 'all') {
-    const { status, updated_at = 0 } = currentSession() ?? {};
-    const isFree = status !== 'working' && Date.now() - updated_at > A_WHILE;
-    const next = asks || (isFree && state.sessions.find((session) => session.status === 'working' && !session.parent));
-    if (next && next.id !== state.session) set({ session: next.id, target: next.target ?? state.target });
+  const [now, before] = [currentSession(), front];
+  const waiting = isWanted ? state.sessions.filter((session) => session.status === 'needs_you') : [];
+  let next = now;
+  if (waiting.length) {
+    // The next question comes if nobody has asked before, or as soon as the one on the screen has its answer
+    if (!waiting.includes(now) && (before === undefined || before === now?.id)) next = waiting[0];
+    front = waiting.includes(next) ? next.id : null;
+  } else {
+    const isFree = isWanted && now?.status !== 'working' && Date.now() - (now?.updated_at ?? 0) > A_WHILE;
+    if (isFree) next = state.sessions.find((session) => session.status === 'working' && !session.parent) ?? now;
+    front = undefined;
   }
-  const mode = isWanted && !asks && state.online !== false ? 'workbench' : 'all';
-  if (mode === app.dataset.mode) return;
+  if (next !== now) set({ session: next.id, target: next.target ?? state.target });
+  const mode = isWanted && !waiting.length && state.online !== false ? 'workbench' : 'all';
+  if (mode === app.dataset.mode && (!front || front === before)) return;
   Object.assign(app.dataset, { mode, view: 'chat', work: mode === 'workbench' ? 'open' : remembered('work', 'open') });
   arrange();
 }
@@ -118,7 +125,7 @@ function dock() {
 phone.addEventListener('change', arrange);
 narrow.addEventListener('change', () => (app.dataset.drawer = 'closed'));
 addEventListener('hashchange', dock);
-watch('sessions online', dock);
+watch('sessions session online', dock);
 
 watch('session', () => {
   app.dataset.drawer = 'closed'; // the chosen chat is behind it
