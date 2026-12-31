@@ -2,6 +2,35 @@
 
 Release history for Hardwire. For earlier releases (`v1.1.26` and older), see [GitHub Releases](https://github.com/Keven-Crick/hardwire/releases).
 
+## [v1.1.28](https://github.com/Keven-Crick/hardwire/releases/tag/v1.1.28) (2026-12-31): Heltec WiFi LoRa 32 V4 board card, XIAO ESP32-C5 USB warning, and in-repo changelog
+
+### What's better for you
+- **New board: Heltec WiFi LoRa 32 V4.** Your agent now knows its pins, build settings, how to switch its radio amplifier cleanly across V4.2 and V4.3, and how to keep Heltec's factory program from sending on 868 MHz when you plug it in. (Verified by compiling real firmware for the board, not yet tested on physical hardware.)
+- **Safer Seeed XIAO ESP32-C5 sketches when porting from XIAO C6:** The XIAO ESP32-C5 board card now warns your agent not to copy XIAO C6's `GPIO14` antenna-switch code, since `GPIO14` belongs to the C5's USB port.
+- **In-repo release notes:** Added `CHANGELOG.md` at the root of the repository so plain-English release notes live right beside the code.
+
+**How to update:** Run `hardwire update` in your terminal, press the in-app **Update** button, or run `git pull` if you run from a source checkout.
+
+**Desktop AppImages:** Both Ubuntu 22.04 AppImages (`amd64` and `aarch64`), their `.zsync` files, and `SHA256SUMS` are unchanged from `v1.1.13` because the AppImage is a thin desktop tray launcher that installs the latest tagged Hardwire release via `uv` and updates to `v1.1.28` when you click **Update** (or run `hardwire update`).
+
+<details>
+<summary>Technical details for developers</summary>
+
+#### Changes since `v1.1.27`
+- **Heltec WiFi LoRa 32 V4 board manifest (`0c46b92`, `aedb83f`, `hardwire/boards/esp32-s3.json`):**
+  - Added `heltec-lora32-v4` (`ESP32-S3R2`, 16 MB flash, 2 MB PSRAM, native `303a:1001` USB, `"sim": null`, `128x64` SSD1315/SSD1306 I2C OLED) for V4.2 and V4.3 (`863` to `928 MHz` model), including Arduino (`PSRAM=enabled`, `CDCOnBoot=cdc`) and PlatformIO (`-DARDUINO_USB_CDC_ON_BOOT=1`) settings, `GPIO36` active-low OLED power clarification, `V4 R8` (`ESP32-S3R8`) distinction, and 868 MHz factory auto-TX warning (hold `PRG` while plugging in).
+  - Documented SX1262 `DIO2` TX/RX RF-path switching separately from FEM mode pins (`GPIO5` on V4.3 KCT8103L for TX PA / RX LNA vs bypass; `GPIO46` on V4.2 GC1109 for TX full PA vs bypass), `GPIO7`+`GPIO2` power and V4.2/V4.3 detection, and verified RadioLib 8.0.0 setup lines.
+- **Seeed XIAO ESP32-C5 `GPIO14` USB trap (`0c46b92`, `hardwire/boards/esp32-c5.json`):**
+  - Added a warning on `xiao-esp32-c5` not to drive `GPIO14` from XIAO ESP32-C6 antenna-switch examples because `GPIO14` is part of the C5 USB port.
+- **In-repo changelog (`d416d6f`, `CHANGELOG.md`):**
+  - Added `CHANGELOG.md` starting from `v1.1.27` and updated it with this `v1.1.28` entry in the release commit.
+
+#### Tested scope
+- Verified on Linux `x86_64` with schema validation (138 boards loaded), board and update unit tests (`test_boards`, `test_wrong_images`, `test_waveshare_amoled`, `test_esp32_c3_supermini`, `test_the_two_tools`, `test_an_elf_file`, `test_from_source_to_board`, `test_a_new_version`), KiCad Python and Node.js suites (`tests/test_kicad.py` and `tests/test_kicad.mjs`: 24 cases / 311 components + 45 fail-closed controls PASS), and real firmware builds for `heltec-lora32-v4` with Arduino-ESP32 `3.3.11`, RadioLib `8.0.0`, and PlatformIO `9.0.0`. Full 4 Python + 5 Node.js runtime suites also passed on the unchanged `v1.1.27` Python/JS runtime baseline, with byte-identical MCP `tools/list` (`2357` compact chars, zero new dependencies, zero `hardwire/chat.py` changes).
+- Compile-only verification for `heltec-lora32-v4`: not yet tested on physical Heltec WiFi LoRa 32 V4 hardware.
+
+</details>
+
 ## [v1.1.27](https://github.com/Keven-Crick/hardwire/releases/tag/v1.1.27) (2026-12-31): Stock ESPHome SEN66 and SEN0466 fixes, fault switches, and named slider labels
 
 Big thanks to `@MartyEarthy` for sharing real ESPHome `2026.12.2` frame captures and testing the SEN66 recovery check!
