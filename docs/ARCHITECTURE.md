@@ -281,6 +281,13 @@ checks the arguments itself and says what is wrong with them.
 `static/enclosure.js` builds a case around the parts of the wiring plan. The user sees it in the 3D view. An agent gets the same one from the verb `wiring`: `enclosure_preview` checks it and
 returns a picture of it, and `enclosure_export` also saves it in the project folder.
 
+`mounting` in the enclosure of the plan says where the four screws are:
+
+- `board-holes`: they go through the holes at the corners of the board and hold it, so the case is hardly larger than the board.
+- `corners`: each has a post in a corner of the case, and the board lies between them. This leaves room for plugs at the edges of the board.
+- `auto`, the default: the case is made with `board-holes` and checked. If the board doesn't have four such holes, or something is wrong with the screws, such as a display in their way, it is
+  made again with `corners`, and `mounting_reason` in the answer says why. Whoever asks for `board-holes` hears about the same problems as issues, with what to change.
+
 For an agent, `static/enclosure_job.js` runs that code where nobody looks at it:
 
 1. in Node.js, if this computer has version 22.7 or newer. Then no page has to be open.
