@@ -28,7 +28,7 @@ const LENGTHS = [6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 30, 35, 40, 45, 50, 55, 6
 const LEVER = 12; // how far a screw can be from the walls at its corner of the case. Beyond that the lid can gape there
 const PLAY = 0.1; // between a board that the screws go through and the posts above it. Its display has as much to the lid, so whoever presses on that doesn't press only on the glass
 const POCKET = 2.4; // how much further in the wall reaches at a USB socket. It holds the sleeve of the plug, so the cable doesn't pull at the solder
-const WEB = 1; // what stays of it around the socket itself, if the sleeve still gets near enough to that
+const WEB = 1; // what stays of it around the socket itself, if the sleeve still gets near enough to that and the nozzle can print it
 const NEAR = 0.35; // that is: a USB-C plug is 6.65 long and its socket 6.2 deep, give or take 0.1 and 0.2, so one that stops further out may lose contact
 const REACH = 12; // how far behind the wall a socket can be, or a button. Beyond that nothing gets there
 const GIVE = 0.9; // of what is around a plug: few are as wide as the standard allows, and the opening for one also goes through a post, up to 0.8 mm from the screw
@@ -204,6 +204,7 @@ export function fit(parts, wants = {}) {
   const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], lane = 0, collared = false } = wants;
   const { lid: loose, room: usual, thin, nozzle } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
+  const frail = (mm) => mm < 1.5 * nozzle - 0.001; // a slicer leaves out a wall that is thinner than one line, and into less than one and a half it presses two
   const lost = []; // what the plan wants and doesn't get: [{ field, message, level }, ...]
   const take = (kind, anchors) =>
     (wants[kind] ?? []).map((it, i) => ({ ...it, field: `enclosure.${kind}.${i}` })).filter(({ id, field, part }) => {
@@ -224,9 +225,7 @@ export function fit(parts, wants = {}) {
   const [grip, need] = [own ? melts(own) / 2 : inserts ? melted : tapped, SCREWS[thread][4]];
   if (own && own < bore + 0.5) lost.push({ check: 'screws', field: 'enclosure.inserts', message: `An insert for ${thread} is wider than ${mm(own)} mm. This is how wide it is outside, not its thread` });
   const post = Math.max(2 * grip + 3.4, 2 * cone + 1.2); // the side of what a screw goes into
-  // The radius of a collar around a head that lies above the floor, if its post is too thin there for this nozzle. A slicer leaves out a wall that is thinner than one line, and into less than one and a half it
-  // presses two. With the collar two have room
-  const collar = post / 2 - head < 1.5 * nozzle - 0.001 ? head + thin : 0;
+  const collar = frail(post / 2 - head) ? head + thin : 0; // the radius of a collar around a head that lies above the floor, if its post is too thin there. It has room for two lines
   const flank = Math.max(post / 2, collared ? collar : 0); // how far a post reaches into the room from the middle of its screw
   const loud = bays.some(({ vent }) => vent); // is there a loudspeaker? Then its plug is in the socket of the board
   const all = parts.map((part) => new Place(loud && part.loud ? { ...part, boxes: [...part.boxes, part.loud], low: Math.min(part.low, part.loud[2]) } : part));
@@ -712,7 +711,7 @@ export function fit(parts, wants = {}) {
   }
   for (const { cut, own, sleeve, away, deep, floor } of openings) {
     if (deep) {
-      cut(away > POCKET - WEB + NEAR ? sleeve : own, -POCKET - 0.5, WEB - POCKET);
+      cut(away > POCKET - WEB + NEAR || frail(WEB) ? sleeve : own, -POCKET - 0.5, WEB - POCKET);
       cut(sleeve, WEB - POCKET, wall + 1);
     } else cut(away > 0.6 && sleeve ? sleeve : own, -0.5, floor ? wall - floor : wall + 1);
   }
