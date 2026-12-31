@@ -3372,6 +3372,7 @@ const ART = {
   'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,
   ssd1306: oled, sh1106, st7735, 'st7735-large': st7735Large, st7789, ili9341: (m) => touchscreen(m, { glass: [50, 69.2, 41], picture: [43.2, 57.6, 38.1] }), gc9a01, 'gc9a01-touch': roundTouch, ssd1680: epaper, ssd1681: epaper, inmp441: microphone, 'pdm-mic': pdmMicrophone, max98357a: amplifier, speaker, lcd1602: lcd, lcd2004: lcd, 'lcd1602-i2c': lcd, 'lcd2004-i2c': lcd, '7seg-1': sevenSegments, '7seg-4': sevenSegments, tm1637: clockDisplay,
   bme280, 'bme280-6pin': bme280,
+  sht40: (m) => breakout(m, '#1b1d22', 'SHT40', 1.5, () => m.window({ kind: 'air', x: m.w / 2, y: m.d * 0.58, w: 9, d: 6, up: m.top + 1 })),
   mpu6050: (m) => breakout(m, '#143f8a', 'MPU6050', 4, () => m.lamp(3.4, 8, '#5fe08a', always).grains([7, 7.4, 1], [14.4, 7.4, 1], [6.6, 11.6], [14.6, 12])),
   ads1115: (m) => breakout(m, '#143f8a', 'ADS1115', 3, () => m.grains([9.4, 9, 1], [18.6, 9, 1], [9.4, 12.4], [18.6, 12.4])),
   // its laser and its receiver are 3 mm apart and look out in cones of 35 and 25 degrees (data sheet), which the hole in a lid stays clear of
