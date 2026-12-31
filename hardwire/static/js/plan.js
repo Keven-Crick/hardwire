@@ -110,6 +110,6 @@ export const circuitOf = (plan, id) => netlistOf(new Circuit(plan), { board: boa
 // One line about a part, for people and for agents. One that is soldered to its board isn't in parts.json, so it brings its chip along.
 export function describe(spec) {
   const { type, chip, size, count, address, common, active, feed, dead, i2c } = spec;
-  const bare = i2c?.unpulled?.length && `no pull-up on ${i2c.unpulled.join(' and ')}: add 4.7k resistors to Vcc, because those in the chip (20 to 50k) are weak`;
+  const bare = i2c?.unpulled?.length && `no pull-up on ${i2c.unpulled.join(' and ')}: add 4.7k resistors to Vcc, because those in the chip are weak`;
   return [chip ?? TYPES[type].chip ?? (TYPES[type].own ? spec.name : TYPES[type].name), size, count && `${count} pixels`, address && `I2C ${address}`, common && `common ${common}`, active && `on when ${active}`, takesTouch(spec) && 'touch', dead ? 'has no power' : feed && `on while ${feed} is high`, bare].filter(Boolean).join(', ');
 }

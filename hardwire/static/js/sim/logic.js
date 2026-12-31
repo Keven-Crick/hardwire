@@ -440,7 +440,7 @@ export function summary(trace, { decode = 'pwm', mode = 0, baud = trace.baud } =
     else if (!total && channels.slice(0, 2).some(n => !signals[n].edges && !signals[n].level)) warning = 'Bus held low';
     else if (weak.length) { // enough for 100 kHz on short wires. A program that asks for that can get a little more
       const tooFast = khz > 110 ? `, too weak for ${khz} kHz` : '';
-      warning = [warning, `Only the weak pull-ups in the chip (20 to 50k) on ${weak.join(' and ')}${tooFast}. Add 4.7k resistors to Vcc`].filter(Boolean).join('. ');
+      warning = [warning, `Only the weak pull-ups in the chip on ${weak.join(' and ')}${tooFast}. Add 4.7k resistors to Vcc`].filter(Boolean).join('. ');
     }
   }
   return { channels, start_ns: times[0], end_ns, wrapped, reconstructed, signals, decode, events, total, omitted: total - events.length, errors, first_error, warning: warning || undefined };

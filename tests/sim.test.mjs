@@ -1816,8 +1816,8 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     [false, /^No pull-up on A4 and A5$/, { specs: bare }],
     [false, /^No pull-up on A5$/, { specs: wired('uno', ['A4', 'A5'], ['A4', '5V']) }],
     [false, /^Bus held low$/, { specs: wired('uno', ['A4', 'A5'], ['A4', 'GND'], ['A5', '5V']), pullUps: true }], // far stronger than the one in the chip
-    [true, /^Only the weak pull-ups in the chip .* on A4 and A5\. Add 4\.7k/, { specs: bare, pullUps: true }],
-    [true, /^Only the weak pull-ups in the chip .* on A4 and A5, too weak for 400 kHz\. Add 4\.7k/, { specs: bare, pullUps: true, rate: 12 }],
+    [true, /^Only the weak pull-ups in the chip on A4 and A5\. Add 4\.7k/, { specs: bare, pullUps: true }],
+    [true, /^Only the weak pull-ups in the chip on A4 and A5, too weak for 400 kHz\. Add 4\.7k/, { specs: bare, pullUps: true, rate: 12 }],
     [true, /^undefined$/, { specs: wired('uno', ['A4', 'A5'], ['A4', '5V'], ['A5', '5V']) }],
     [true, /^undefined$/, {}], // the SEN0466 has them
   ]) {
@@ -1826,7 +1826,7 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     if (works) assert.deepEqual([ram, bus.first_error.address], [first.ram, 0x55], `${warning}: only the sensor that isn't there is missing`);
     else assert.deepEqual([ram[15] & 0xf8, bus.total, bus.signals.A4.level & bus.signals.A5.level], [0x20, 0, 0], `${warning}: a NACK, and nothing on the wires`);
   }
-  assert.match(describe(bare[0]), /^Sensirion SEN66, I2C 0x6B, no pull-up on A4 and A5: add 4\.7k .* \(20 to 50k\)/);
+  assert.match(describe(bare[0]), /^Sensirion SEN66, I2C 0x6B, no pull-up on A4 and A5: add 4\.7k resistors to Vcc, because those in the chip are weak$/);
   assert.equal(describe(wiredParts[0]), 'Sensirion SEN66, I2C 0x6B');
 
   // Moved by hand, as digitalWrite() and pinMode() do it: the pull-up in the chip goes off first, and only then the pin pulls its wire low.
