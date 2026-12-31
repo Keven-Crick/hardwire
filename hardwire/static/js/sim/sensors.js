@@ -108,6 +108,36 @@ export class Bme280 extends Sensor {
   }
 }
 
+// ---- BMP280: temperature and pressure ------------------------------------------------------------
+//
+// The same Bosch design as the BME280, without humidity. Its chip id (0xD0) is 0x58, where the BME280 has 0x60.
+// It has no humidity control (0xF2) and no humidity data (0xFD, 0xFE), and no humidity calibration (0xA1, 0xE1 to 0xE7).
+// Those registers are reserved: writes do nothing, and they read as 0. The temperature and pressure calibration, the compensation,
+// and the modes, oversampling, standby and filter of 0xF4 and 0xF5 are those of the BME280 model.
+
+export class Bmp280 extends Bme280 {
+  now = { temperature: 22.5, pressure: 1013 };
+
+  reset() {
+    super.reset();
+    this.values[0xd0] = 0x58;
+    this.values[0xa1] = 0;
+    this.values.fill(0, 0xe1, 0xe8);
+    this.values[0xfd] = 0;
+    this.values[0xfe] = 0;
+  }
+
+  put(register, byte) {
+    if (register !== 0xf2) super.put(register, byte);
+  }
+
+  measure() {
+    super.measure();
+    this.values[0xfd] = 0;
+    this.values[0xfe] = 0;
+  }
+}
+
 // ---- MPU-6050: how it is tilted, and how fast it turns -----------------------------------------
 
 const GYRO = [131, 65.5, 32.8, 16.4]; // steps per degree and second, for each range

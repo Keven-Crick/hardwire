@@ -1144,6 +1144,15 @@
       "settings": {"address": ["0x76", "0x77"]},
       "notes": {"CSB": "Open or high for I2C", "SDO": "Sets the address: open or GND is 0x76, VCC is 0x77"}
     },
+    "bmp280": {
+      "kind": "sensor", "name": "BMP280 pressure sensor", "chip": "BMP280", "called": "bmp280", "mm": [15.3, 11.5], "holes": [[12.6, 3, 2.8]], "solder": "headers",
+      "rows": [[1.3, 10, "right", "VCC GND SCL SDA CSB SDO"]],
+      "pins": {"VCC": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda", "CSB": "in", "SDO": "in"}, "also": {"VIN": "VCC"},
+      "takes": [1.8, 3.6], "ma": 1, "max": 3.6, "pullups": ["SCL", "SDA"],
+      "settings": {"address": ["0x76", "0x77"]},
+      "about": ["Measures air pressure and temperature. It is like the BME280, but without humidity.", "Its chip id is 0x58, so a library for the BME280, which looks for 0x60, does not take it."],
+      "notes": {"CSB": "Open or high for I2C", "SDO": "Sets the address: open or GND is 0x76, VCC is 0x77"}
+    },
     "mpu6050": {
       "kind": "sensor", "name": "MPU-6050 motion sensor", "chip": "MPU-6050", "called": "mpu-?6050|gy-?521", "mm": [21.2, 16.4], "holes": [[3, 13.4, 3], [18.2, 13.4, 3]], "solder": "headers",
       "rows": [[1.71, 1.6, "right", "VCC GND SCL SDA XDA XCL AD0 INT"]],
