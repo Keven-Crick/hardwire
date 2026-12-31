@@ -255,7 +255,7 @@ export function fit(parts, wants = {}) {
   // Those that metal in this area is too close to. Above and below the board it only has to keep out of their own area, because around that the copper of the board is closer to them anyway
   const near = (area) => {
     const beside = board && !meets(area, board.area([0, 0, board.part.w, board.part.d]));
-    return aerials().filter((aerial) => meets(area, beside ? grown(aerial, AERIAL) : aerial));
+    return aerials().filter((aerial) => meets(area, beside ? grown(aerial, AERIAL - 0.01) : aerial)); // exactly that far away is enough, whatever the last digit says
   };
 
   // The screws can go through the holes of the board. Then they hold it, too, and the case is hardly larger than the board. Else each has a post in a corner of the case, and the board lies between them
