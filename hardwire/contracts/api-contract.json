@@ -179,7 +179,7 @@
       "hint": "compile a project",
       "does": "Compile a project folder for a board. The framework is recognised by its files: platformio.ini, an ESP-IDF or Pico SDK CMakeLists.txt, or an .ino sketch in a folder of the same name. What changes often in a sketch, such as the design of a screen, belongs in a .cpp file of its own: the build after a change then takes half as long.",
       "arguments": {"type": "object", "required": ["path"], "additionalProperties": false, "properties": {"path": {"type": "string", "description": "project folder, relative to the folder of the chat"}, "device": {"type": "string", "description": "build for this device or sim:<board>; default: the board of this chat"}, "board": {"type": "string", "description": "build for a board that is not here: its id"}, "libraries": {"type": "array", "maxItems": 20, "items": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9 _.,()@+'-]{0,99}$"}, "description": "Arduino libraries to install first, by their name in the Library Manager, such as Adafruit SSD1306. For PlatformIO write them into platformio.ini as lib_deps"}, "framework": {"enum": ["arduino", "platformio", "esp-idf", "pico-sdk"]}}},
-      "returns": "{artifact, memory, seconds}. memory: how much flash and RAM the program needs. On failure the first compiler error, any additional diagnostics, the last lines and the path of the full log.",
+      "returns": "{artifact, file, memory, seconds}. file: the same image in the project folder, for another use than flash; if it couldn't be put there, note says why. memory: how much flash and RAM the program needs. On failure the first compiler error, any additional diagnostics, the last lines and the path of the full log.",
       "stoppable": true
     },
     "flash": {

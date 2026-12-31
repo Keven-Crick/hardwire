@@ -1845,7 +1845,7 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   ]) {
     const { ram, bus } = runProbe({}, false, options);
     assert.match(String(bus.warning), warning);
-    if (works) assert.deepEqual([ram, bus.first_error.address], [first.ram, 0x55], `${warning}: only the sensor that isn't there is missing`);
+    if (works) assert.deepEqual([ram, bus.first_error.address], [first.ram, '0x55'], `${warning}: only the sensor that isn't there is missing`);
     else assert.deepEqual([ram[15] & 0xf8, bus.total, bus.signals.A4.level & bus.signals.A5.level], [0x20, 0, 0], `${warning}: a NACK, and nothing on the wires`);
   }
 
@@ -1865,7 +1865,7 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     for (const low of [0, 0, SDA, 0, SDA, 0, 0, SDA]) hold(SCL | low, low, SCL | low); // 0x6B, to write
     hold(SCL, 0, SCL, SDA | SCL, SDA, 0); // its answer, and stop
     const { events, warning } = summary(analyzer.finish(), { decode: 'i2c' });
-    assert.deepEqual([events.length, events[1].address, events[1].ack], [3, 0x6b, 'ACK']);
+    assert.deepEqual([events.length, events[1].address, events[1].ack], [3, '0x6B', 'ACK']);
     assert.match(warning, /^Only the weak pull-ups/);
   }
 

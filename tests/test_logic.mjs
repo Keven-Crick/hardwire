@@ -77,7 +77,7 @@ const uno = rig('uno');
 const oled = uno.take(3, 'i2c');
 assert.deepEqual(oled.channels, ['A4', 'A5']);
 assert.deepEqual(oled.events.slice(0, 2).map(e => e.type), ['START', 'ADDRESS']);
-assert.deepEqual(oled.events[1], {type:'ADDRESS', t_ns:454500, end_ns:474500, address:0x3c, direction:'WRITE', ack:'ACK', hz:400000, pc:'0x00000584'});
+assert.deepEqual(oled.events[1], {type:'ADDRESS', t_ns:454500, end_ns:474500, address:'0x3C', direction:'WRITE', ack:'ACK', hz:400000, pc:'0x00000584'});
 assert.deepEqual(oled.events.slice(2, 28).map(e => e.byte), [0,0xae,0xd5,0x80,0xa8,0x3f,0xd3,0,0x40,0x8d,0x14,0x20,0,0xa1,0xc8,0xda,0x12,0x81,0xcf,0xd9,0xf1,0xdb,0x40,0xa4,0xa6,0xaf]);
 assert.ok(oled.events.slice(2,28).every(e => e.ack === 'ACK'));
 assert.equal(oled.events[28].type, 'STOP');
@@ -100,11 +100,11 @@ assert.deepEqual(weather.channels,['GP4','GP5']);
 assert.deepEqual(weather.reconstructed, []); // GP4/GP5 are moved by firmware, not the I2C controller
 const bme = weather.events;
 assert.deepEqual(bme.slice(0,5).map(e => e.type), ['START','ADDRESS','DATA','RESTART','ADDRESS']);
-assert.deepEqual([bme[1].address,bme[1].direction,bme[2].byte,bme[4].address,bme[4].direction],[0x76,'WRITE',0x88,0x76,'READ']);
+assert.deepEqual([bme[1].address,bme[1].direction,bme[2].byte,bme[4].address,bme[4].direction],['0x76','WRITE',0x88,'0x76','READ']);
 assert.deepEqual(bme.slice(5,31).map(e => e.byte),[112,107,67,103,24,252,125,142,67,214,208,11,39,11,140,0,249,255,140,60,248,198,112,23,0,75]);
 assert.ok(bme.slice(5,30).every(e => e.ack === 'ACK'));
 assert.deepEqual([bme[30].ack,bme[30].last],['NACK',true]); // the end of a read
-assert.deepEqual([bme.filter(isError),weather.first_error.address,weather.errors],[[weather.first_error],0x48,1]); // which is no error, but nobody is at 0x48
+assert.deepEqual([bme.filter(isError),weather.first_error.address,weather.errors],[[weather.first_error],'0x48',1]); // which is no error, but nobody is at 0x48
 assert.equal(bme[31].type,'STOP');
 assert.match(bme[1].pc, /^0x1000[0-9a-f]{4}$/);
 sample('pico-bme280',weather);
@@ -200,10 +200,10 @@ for (const [id, pair] of [['esp32',[95,111]],['esp32-c3',[0,66]],['esp32-c6',[12
   xfer(0x55);
   xfer(0x56,(at,value)=>cpu.poke(at,value));
   board.drive('GPIO4',!board.pin.GPIO4.line);
-  const trace = capture.finish(), report = summary(trace,{decode:'i2c'}), at = address => report.events.find(e=>e.type==='ADDRESS' && e.address===address);
+  const trace = capture.finish(), report = summary(trace,{decode:'i2c'}), at = address => report.events.find(e=>e.type==='ADDRESS' && Number(e.address)===address);
   assert.equal(report.errors,2);
   assert.equal(at(0x3c).ack,'ACK');
-  assert.equal(report.first_error.address,0x55);
+  assert.equal(report.first_error.address,'0x55');
   assert.equal(report.first_error.ack,'NACK');
   for (const e of [at(0x3c),report.first_error]) assert.deepEqual([e.pc,e.calls],[name(0x3c),[0x38,0x1c,0].map(name)]);
   sample('esp32-c6-i2c-nack',{trace,...report});
@@ -237,14 +237,14 @@ for (const [id, pair] of [['esp32',[95,111]],['esp32-c3',[0,66]],['esp32-c6',[12
 
 reject('hardware NACK without SSD1306', () => {
   const missing = rig('uno',0,'oled').take(1,'i2c',['A4','A5']);
-  assert.equal(missing.first_error.address,0x3c);
+  assert.equal(missing.first_error.address,'0x3C');
   assert.equal(missing.first_error.ack,'NACK');
   assert.equal(missing.first_error.pc,'0x00000584');
   sample('uno-missing',missing);
 });
 reject('bit-banged NACK without BME280', () => {
   const missing = rig('pico',3,'air').take(50,'i2c',['GP4','GP5']);
-  assert.equal(missing.first_error.address,0x76);
+  assert.equal(missing.first_error.address,'0x76');
   assert.equal(missing.first_error.ack,'NACK');
   assert.match(missing.first_error.pc, /^0x1000[0-9a-f]{4}$/);
 });
@@ -277,7 +277,7 @@ for (const [key, values] of Object.entries({
     return summary(capture.finish(),{decode:'i2c'});
   };
   const {channels,first_error,warning} = nack(100000);
-  assert.deepEqual([channels,first_error.address,first_error.ack,warning],[['D4','D5'],0x3c,'NACK',undefined]);
+  assert.deepEqual([channels,first_error.address,first_error.ack,warning],[['D4','D5'],'0x3C','NACK',undefined]);
   reject('a window that ends right after a NACK',()=>assert.equal(nack(5000).warning,'Incomplete transaction'));
   // The same on wires that a program moves by itself: [time, SDA | SCL << 1] of what comes after the NACK at 95 us.
   const after = (more,end_ns=500000) => {

@@ -27,7 +27,7 @@ import urllib.request
 from . import __version__, adapters, bench, boards, chat, contract, crashes, probe, schema, skills, verbs, websocket, wiring
 from .agents import Agents
 from .contract import File, Refused, is_far
-from .mcp_server import MCP_VERSIONS, about, failed
+from .mcp_server import MCP_VERSIONS, WHO, about, failed
 from .media import MAX_FILE, PICTURES, picture, write_private
 from .probe import Devices
 from .rea import Rea
@@ -280,7 +280,8 @@ class App:
         return self.chats[id]
 
     def add_chat(self, cwd, agent, parent=None, title=None, target=None, config=None, can_prompt=True, kind=None):
-        self.agents.get(agent)
+        if kind is None:                            # a guest can be any program
+            self.agents.get(agent)
         row = {"id": secrets.token_hex(8), "parent": parent and parent.id, "can_prompt": can_prompt, "title": title and chat.short(title, 80),
                "agent": agent, "cwd": cwd, "target": target, "status": "ready", "activity": "", "model": None, "effort": None, "queued": [], "updated_at": now(), "turn_started_at": None}
         new = self.chats[row["id"]] = (kind or chat.Chat)(self, row, {"config": dict(config or {}), "named": "user" if title else None})
@@ -288,17 +289,20 @@ class App:
         return new
 
     def guest(self, who):
-        """The chat of an agent that comes in through `hardwire mcp`. who: the _meta of its call, with the folder it works in and the name of its program"""
-        cwd, client = (str((who if isinstance(who, dict) else {}).get("hardwire/" + k) or "") for k in ("cwd", "client"))
+        """The chat of an agent that comes in through `hardwire mcp`. who: the _meta of its call, with the folder it works in and what its program says about itself"""
+        who = who if isinstance(who, dict) else {}
+        cwd, program = str(who.get("hardwire/cwd") or ""), who.get(WHO)
         if not pathlib.Path(cwd).is_absolute() or not pathlib.Path(cwd).is_dir():
             raise Refused("not_found", "There is no folder %s." % cwd, 404)
         cwd = str(pathlib.Path(cwd).resolve())
+        name, title = (chat.short(str(program.get(k) or "") if isinstance(program, dict) else "", 60) for k in ("name", "title"))
+        # one of our agents has its picture in the list, any other program just its name
+        agent = next((a["id"] for a in self.agents.list() if a["kind"] == "cli" and a["id"] in ("%s %s" % (name, title)).lower()), name or "Another program")
         with self.lock:                             # its first two calls can come at once
             guest = next((c for c in list(self.chats.values()) if isinstance(c, Guest) and c.row["cwd"] == cwd), None)
             if guest is None:
-                agent = next((a["id"] for a in self.agents.list() if a["kind"] == "cli" and a["id"] in client.lower()), "claude")       # for its picture in the list. Beside it stands the name of the program
                 guest = self.add_chat(cwd, agent, title="%s (hardwire mcp)" % (pathlib.Path(cwd).name or cwd), can_prompt=False, kind=Guest)
-        guest.row["model"] = chat.short(client, 60) or "Another program"
+        guest.row.update(agent=agent, model=title or name or "Another program")         # several programs can work in one folder
         return guest
 
     def give_way(self):

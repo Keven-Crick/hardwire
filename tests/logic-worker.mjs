@@ -18,7 +18,7 @@ globalThis.postMessage = data => {
   if (data.t === 'fault') throw new Error(data.message);
   if (data.t !== 'logic') return;
   if (data.id === 1) {
-    assert.equal(data.result.events[1].address,60);
+    assert.equal(data.result.events[1].address,'0x3C');
     assert.equal(data.result.events[1].ack,'ACK');
     assert.equal(data.result.vcd, undefined);
     console.log('ok   worker summary', JSON.stringify(data.result.events.slice(0,2)));

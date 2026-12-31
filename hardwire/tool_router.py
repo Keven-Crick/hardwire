@@ -265,7 +265,7 @@ class Jobs:
             raise Refused(row["error"]["code"], row["error"]["message"], **about, **{k: v for k, v in row["error"].items() if k not in ("code", "message")})
         result = {**about, **row["result"]}
         shown = [("image/png", result.pop("png"))] if "png" in result else []
-        room, large = MOST_SHOWN if self.app.agents.get(chat.row["agent"])["kind"] == "cli" else math.inf, []
+        room, large = MOST_SHOWN if self.app.agents.rows.get(chat.row["agent"], {"kind": "cli"})["kind"] == "cli" else math.inf, []        # a guest can be a program that isn't in there
         for file in map(self.app.media.find, result.get("pictures", [])):       # kept files, by their id
             if file and file["mime"] in PICTURES.values():
                 if file["size"] > room:

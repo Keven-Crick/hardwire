@@ -7,6 +7,7 @@ import { boardOf, circuitOf, describe, partsOf } from './plan.js';
 import { SerialLog } from './serial-log.js';
 import { Signals } from './signals.js';
 import { BENCHES, PART_TYPES, ROLE, ROLES } from './sim/bench.js';
+import { numbers } from './sim/glass.js';
 import { OWN } from './sim/own-parts.js';
 import { readImage } from './sim/image.js';
 import { CARDPUTER_MODIFIERS, cardputerTextSteps, parseCardputerKeys } from './sim/keyboard.js';
@@ -651,11 +652,10 @@ export class VirtualBoard {
       const others = [...this.parts.values()].filter((other) => other.type.kind === 'screen' && takesTouch(other.spec)).map((other) => other.id);
       throw new Error(`There is no display ${name} with a touch panel that is wired up. This board has ${others.join(', ') || 'none'}.`);
     }
-    if (!part.look) throw new Error(`${part.id} shows nothing yet.`);
-    const { w, h } = part.look;
+    const [w, h] = part.look ? [part.look.w, part.look.h] : numbers(part.spec.size); // before a program draws, nothing has turned the picture
     for (const [x, y] of [from, to]) if (x >= w || y >= h) throw new Error(`[${x}, ${y}] is outside of the picture. ${part.id} has ${w}x${h} pixels.`);
     const place = (share) => [w, h].map((size, i) => (from[i] + (to[i] - from[i]) * share + 0.5) / size);
-    const start = this.tick.seconds;
+    const start = this.tick?.seconds ?? 0;
     try {
       for (let share = 0; share < 1; share = ((this.tick.seconds - start) * 1000) / ms) {
         this.touch(part.id, place(share));

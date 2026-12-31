@@ -83,12 +83,22 @@ def build(call):
     else:
         raise Refused("which_board", "Which board is it for? This chat has none yet.", problems=[{"field": "board", "message": "is missing", "accepted": "board id, see find"}])
     started = time.monotonic()
-    artifact, memory = compiled(call, board)
-    return {"artifact": artifact, "memory": memory, "seconds": round(time.monotonic() - started, 1)}
+    folder, artifact, memory = compiled(call, board)
+    result = {"artifact": artifact, "memory": memory, "seconds": round(time.monotonic() - started, 1)}
+    # idf.py doesn't clean a folder build that it hasn't made, and then it doesn't change the chip either
+    place = "firmware" if (call.args.get("framework") or adapters.framework(folder)) == "esp-idf" else "build"
+    try:
+        data = call.app.store.image(artifact["id"])
+        file = call.path(str(folder / place / artifact["name"]), attached=False)
+        file.parent.mkdir(exist_ok=True)
+        file.write_bytes(data)
+        return {**result, "file": file.relative_to(call.folder).as_posix()}
+    except (OSError, Refused) as e:                 # flash works all the same
+        return {**result, "note": "The image could not be put into the project: %s" % e}
 
 
 def compiled(call, board):
-    """Build the project at path -> (the artifact, how much memory it needs)"""
+    """Build the project at path -> (its folder, the artifact, how much memory it needs)"""
     if call.device == "sim:" + board["id"]:         # QEMU has no USB port, for example, so there a sketch has to send Serial to the pins
         board = {**board, "build": {**board["build"], **(board.get("sim") or {}).get("build", {})}}
     folder = call.path(call.args["path"], attached=False)       # a build leaves files there
@@ -103,7 +113,7 @@ def compiled(call, board):
             names = [d.relative_to(call.folder).as_posix() for d in inside]
             raise Refused("which_project", "There are several projects: %s." % ", ".join(names), problems=[{"field": "path", "message": "say which one", "accepted": names}])
         folder = inside[0]
-    return adapters.build(call, folder, board, call.args.get("framework"))
+    return folder, *adapters.build(call, folder, board, call.args.get("framework"))
 
 
 def flash(call):
@@ -117,7 +127,7 @@ def flash(call):
         raise Refused("invalid_arguments", "offset is only for an image file. An artifact and a project know their own.", problems=[{"field": "offset", "message": "goes only with an image file"}])
     if project:
         call.tell(stoppable=True)                   # until something gets written
-        artifact, more["memory"] = compiled(call, board)
+        _, artifact, more["memory"] = compiled(call, board)
         if not call.last_step():
             return None
         call.tell()

@@ -38,11 +38,13 @@ MCP_VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"]
 JOIN = "mcp.json"                                   # in the data folder, as long as a Hardwire has it: where that listens, and the token that lets this in
 USUAL_PORT = 8766
 TOKEN = "HARDWIRE_MCP_TOKEN"
+WHO = "io.modelcontextprotocol/clientInfo"          # in the _meta of a message: what the program that sends it says about itself
 MAX_JSON = 8 << 20
 PATIENCE = 10                                       # seconds for a Hardwire that starts or ends at this moment
 LONGEST = 120                                       # seconds for an answer. A call that takes longer comes back after 50 with the number of its job
 HOW = ("Hardwire works with microcontroller boards: it builds, flashes, reads and debugs real ones on USB and virtual ones, checks and draws wiring plans, and knows which parts the user owns. "
-       "Paths are relative to the project folder, %s. For a picture of the wiring, a 3D model or the parts, see find(\"verb:render\").")
+       "Paths are relative to the project folder, %s. For a picture of the wiring, a 3D model or the parts, see find(\"verb:render\"). "
+       "If a part of a virtual board doesn't answer, see find(\"verb:logic\"): it follows I2C, SPI, UART and PWM from the wire back to the line of code.")
 
 
 class Gone(Exception):
@@ -214,12 +216,13 @@ class Server:
                 self.there, self.after = None, time.monotonic() + PATIENCE
                 own.close()
 
-    def about_us(self):
-        return {} if self.far else {"_meta": {"hardwire/cwd": str(self.cwd), "hardwire/client": self.client}}
+    def about_us(self, client):
+        """What goes along with a call: whose it is, and the folder. A far Hardwire has its own"""
+        return {"_meta": {WHO: client, **({} if self.far else {"hardwire/cwd": str(self.cwd)})}}
 
-    def call(self, params):
+    def call(self, params, client):
         """tools/call -> its result. Only the name and the arguments go on, so nobody can choose another folder from outside."""
-        params = {"name": params.get("name"), "arguments": params.get("arguments") or {}, **self.about_us()}
+        params = {"name": params.get("name"), "arguments": params.get("arguments") or {}, **self.about_us(client)}
         try:
             while True:
                 there = self.link()
@@ -243,22 +246,22 @@ class Server:
         params = (m.get("params") or {}) if method else None
         if not isinstance(method, str) or not isinstance(params, dict) or not isinstance(id, (str, int, type(None))):
             return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Send one JSON-RPC request."}}
+        meta = params.get("_meta")
+        # since version 2026-07-28 every message says which program it is from, before that only initialize
+        self.client = client = (meta.get(WHO) if isinstance(meta, dict) else None) or params.get("clientInfo") or self.client
         if "id" not in m:
             asked = params.get("requestId")
             if method == "notifications/cancelled" and asked in self.open and self.there:
-                self.there.cancel(self.about_us())
+                self.there.cancel(self.about_us(client))
             return None
         if method == "tools/call":
             self.open.append(id)
             try:
-                result = self.call(params)          # also if it was cancelled meanwhile: a program ignores what it doesn't wait for any more
+                result = self.call(params, client)  # also if it was cancelled meanwhile: a program ignores what it doesn't wait for any more
             finally:
                 self.open.remove(id)
         else:
             result = about(method, params, self.tools)
-        if method == "initialize":
-            info = params.get("clientInfo") if isinstance(params.get("clientInfo"), dict) else {}
-            self.client = str(info.get("title") or info.get("name") or "")[:60] or None
         if method in ("initialize", "server/discover"):
             result["instructions"] = HOW % (self.cwd if not self.far else "where that Hardwire runs")
         if result is None:

@@ -11,7 +11,7 @@ const source = e => line(e.caller ?? e.where); // the user's own line, or else t
 const label = e => {
   let text;
   if (e.type === 'SPI') text = hex(e.mosi) + (e.miso === undefined ? '' : ' / ' + hex(e.miso));
-  else if (e.type === 'ADDRESS') text = `${hex(e.address)} ${e.direction} ${e.ack}`;
+  else if (e.type === 'ADDRESS') text = `${e.address} ${e.direction} ${e.ack}`;
   else if (e.type === 'DATA') text = `${hex(e.byte)} ${e.ack}`;
   else if (e.type === 'DUMMY') text = `DUMMY ×${e.dummy_bits}`;
   else text = e.type === 'UART' ? hex(e.byte) : e.type;

@@ -111,7 +111,7 @@ Everything is in `~/.hardwire` (or `HARDWIRE_HOME`), readable only by the user.
 | `hardwire.sqlite3` | chats, their logs, settings |
 | `inventory.sqlite3` | the parts the user owns, and lists. A file of its own, so a long import never waits for a chat, or a chat for it |
 | `media/ab/<sha256>.<ending>` | attached files, pictures of parts, datasheets. Of a photo above 2 MB also a smaller copy, which the page makes for the agent |
-| `artifacts/` | the latest 40 firmware images, with their ELF files |
+| `artifacts/` | the latest 40 firmware images, with their ELF files. The verb `build` also puts its image into the project: into `build/`, or with ESP-IDF into `firmware/`, because `idf.py` neither cleans nor changes the chip if there is a `build` folder that it hasn't made |
 | `keys.json` | API keys |
 | `boards/`, `registers/` | the user's own board and register files |
 | `history/` | what our own agent needs to go on with a chat |

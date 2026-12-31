@@ -3,6 +3,7 @@
 // Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT
 const CAP = 65536;
 const hex = address => `0x${address.toString(16).padStart(8, '0')}`;
+const onBus = address => `0x${address.toString(16).toUpperCase().padStart(2, '0')}`; // as a wiring plan and a data sheet have it
 const integer = (n, lo, hi, what) => {
   if (!Number.isInteger(n) || n < lo || n > hi) throw new Error(`${what}: expected ${lo} to ${hi}`);
 };
@@ -309,7 +310,7 @@ function i2c({ times, masks, paths, end_ns, reconstructed = [] }, emit) {
       if (!bits) { first = t_ns; from = paths[i]; }
       if (++bits <= 8) value = (value << 1) | (m & 1);
       else {
-        const data = address ? { type: 'ADDRESS', address: value >> 1, direction: value & 1 ? 'READ' : 'WRITE' } : { type: 'DATA', byte: value, ...(isRead && m & 1 && { last: true }) };
+        const data = address ? { type: 'ADDRESS', address: onBus(value >> 1), direction: value & 1 ? 'READ' : 'WRITE' } : { type: 'DATA', byte: value, ...(isRead && m & 1 && { last: true }) };
         if (t_ns > first) emit({ t_ns: first, end_ns: t_ns, ...data, ack: m & 1 ? 'NACK' : 'ACK', hz: Math.round(8e9 / (t_ns - first)) }, paths[i] ?? from);
         // Nobody answers. Some chips leave it at that, without a STOP, so it is over when the lines have rested for as long as the address took.
         rest = address && m & 1 ? t_ns - first : Infinity;

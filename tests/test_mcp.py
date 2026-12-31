@@ -252,6 +252,10 @@ class Mcp(unittest.TestCase):
         said = [e["data"] for e in app.store.events(guest.id)]
         self.assertEqual([(d["sessionUpdate"], d["status"]) for d in said], [("tool_call", "in_progress"), ("tool_call_update", "completed")])
         self.assertEqual(said[0]["title"], "inventory_upsert")
+        # since version 2026-07-28 nobody says hello, and each message has the name of its program. One that Hardwire doesn't know is there under its own name
+        for program, shown in (({"name": "codex-mcp-client", "title": "Codex", "version": "0.180.0"}, ("codex", "Codex")), ({"name": "cursor-vscode", "version": "1.0.0"}, ("cursor-vscode", "cursor-vscode"))):
+            c.ask("tools/call", {"name": "find", "arguments": {"query": "boards"}, "_meta": {mcp_server.WHO: program}})
+            self.assertEqual((guest.row["agent"], guest.row["model"]), shown)
 
         # the virtual board of this agent runs in the page that is open. A page opens a chat that is at work by itself
         class Page:
@@ -296,6 +300,35 @@ class Mcp(unittest.TestCase):
         self.assertEqual(c.run("inventory_search", query="bme280")[1]["parts"][0]["qty"], 3)
         self.assertEqual([chat.id for chat in again.chats.values() if isinstance(chat, Guest)], [guest.id])        # and it is the same chat as before
         self.assertEqual(c.end(), 0)
+
+    @unittest.skipIf(os.name == "nt", "needs a program that is a script")
+    def test_image_of_a_build(self):
+        """The image that Hardwire flashes is in the project, too, without what the core of the ESP32 fills it up with. idf.py wouldn't go on with a folder build that it hasn't made."""
+        bin, image = self.tmp / "bin", ROOT / "hardwire" / "static" / "firmware" / "esp32-s3-face.bin"
+        bin.mkdir()
+        for name in ("arduino-cli", "idf.py"):
+            (bin / name).write_text("""#!%s
+import pathlib, sys
+place = {"--output-dir", "-B"} & {*sys.argv}
+if place:
+    out = pathlib.Path(sys.argv[sys.argv.index(place.pop()) + 1])
+    out.mkdir(parents=True, exist_ok=True)
+    for name in ("blink.ino.merged.bin", "merged.bin"):
+        (out / name).write_bytes(pathlib.Path(%r).read_bytes().ljust(8 << 20, b"\\xff"))
+    (out / "blink.elf").touch()
+""" % (sys.executable, str(image)))
+            (bin / name).chmod(0o755)
+        for name, file in (("blink", "blink.ino"), ("clock", "CMakeLists.txt")):
+            (self.project / name).mkdir()
+            (self.project / name / file).touch()
+        c = self.client("--data", self.data, "--cwd", self.project, PATH="%s%s%s" % (bin, os.pathsep, os.environ["PATH"]))
+        for name, file in (("blink", "blink/build/blink-xiao-esp32-s3.bin"), ("clock", "clock/firmware/clock-xiao-esp32-s3.bin")):
+            done = c.run("build", path=name, board="xiao-esp32-s3")[1]
+            self.assertEqual(done.get("file"), file, done)
+            data = (self.project / file).read_bytes()
+            self.assertEqual((len(data), hashlib.sha256(data).hexdigest()), (done["artifact"]["size"], done["artifact"]["sha256"]))
+            self.assertLess(len(data), 8 << 20)
+        self.assertFalse((self.project / "clock" / "build").exists())
 
     def test_pictures(self):
         self.ask_no_shop()

@@ -62,6 +62,9 @@ The agent works in the folder where the program starts `hardwire mcp`. `--cwd DI
 
 There are two tools, `find` and `run`, so they take little room in the model's memory. `find` looks things up, such as a board, a pin or a command. `run` does something.
 
+After a `build`, the image is in the project, too, such as `build/blink-uno.hex`: for you, or for another program than `flash`. In an ESP-IDF project it is in `firmware/`, because
+`idf.py` doesn't go on with a `build` folder that it hasn't made.
+
 ### Pictures
 
 `run` with `render` gives the agent an image, so a model that can see checks its own work:
