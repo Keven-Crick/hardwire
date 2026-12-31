@@ -278,6 +278,16 @@ for (const [key, values] of Object.entries({
   const {channels,first_error,warning} = nack(100000);
   assert.deepEqual([channels,first_error.address,first_error.ack,warning],[['D4','D5'],0x3c,'NACK',undefined]);
   reject('a window that ends right after a NACK',()=>assert.equal(nack(5000).warning,'Incomplete transaction'));
+  // The same on wires that a program moves by itself: [time, SDA | SCL << 1] of what comes after the NACK at 95 us.
+  const after = (more,end_ns=500000) => {
+    const edges = [[0,3],[5000,2],...[0,1,1,1,1,0,0,0,1].flatMap((bit,i)=>[[10000*(i+1),bit],[10000*(i+1)+5000,bit|2]]),...more];
+    const {events,warning} = summary({paths:[],channels:['SDA','SCL'],times:edges.map(e=>e[0]),masks:edges.map(e=>e[1]),end_ns},{decode:'i2c'});
+    assert.deepEqual(events.slice(0,2).map(e=>e.ack ?? e.type),['START','NACK']);
+    return warning;
+  };
+  for (const more of [[],[[101000,1],[106000,3]]]) assert.equal(after(more),undefined);
+  for (const [name,...late] of [['ends early',[],101000],['ends with both lines low',[[101000,1],[499000,0]]],['ends with SCL low',[[101000,1]]],['changes just before the end',[[101000,1],[499000,3]]]])
+    reject(`a bus at rest that ${name}`,()=>assert.equal(after(...late),'Incomplete transaction'));
   assert.deepEqual(new Logic(still(),[],{channels:['GPIO21','D5']}).channels,['LED','D5']);
   reject('a pin that the board does not have',()=>assert.throws(()=>new Logic(still(),[],{channels:['GPIO21','GPIO46']}),/no pin GPIO46\. Choose from D0, D1, .*LED, BOOT$/));
   reject('two names of one pin',()=>assert.throws(()=>new Logic(still(),[],{channels:['GPIO21','LED']}),/distinct/));

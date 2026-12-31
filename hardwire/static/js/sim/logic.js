@@ -288,10 +288,11 @@ export class Logic {
 }
 
 // emit(event, path): and whose doing it is.
-function i2c({ times, masks, paths, end_ns }, emit) {
-  let active = false, address = false, value = 0, bits = 0, first, from, over = Infinity;
+function i2c({ times, masks, paths, end_ns, reconstructed = [] }, emit) {
+  let active = false, address = false, value = 0, bits = 0, first, from, last = times[0], rest = Infinity;
   for (let i = 1; i < times.length; i++) {
     const m = masks[i], prev = masks[i - 1], t_ns = times[i];
+    if ((prev ^ m) & 3) last = t_ns;
     if ((prev & m & 2) && ((prev ^ m) & 1)) {
       if (m & 1) {
         if (active) emit({ t_ns, type: 'STOP' }, paths[i]);
@@ -308,13 +309,17 @@ function i2c({ times, masks, paths, end_ns }, emit) {
         const data = address ? { type: 'ADDRESS', address: value >> 1, direction: value & 1 ? 'READ' : 'WRITE' } : { type: 'DATA', byte: value };
         if (t_ns > first) emit({ t_ns: first, end_ns: t_ns, ...data, ack: m & 1 ? 'NACK' : 'ACK', hz: Math.round(8e9 / (t_ns - first)) }, paths[i] ?? from);
         // Nobody answers. Some chips leave it at that, without a STOP, so it is over when the lines have rested for as long as the address took.
-        over = address && m & 1 ? 2 * t_ns - first : Infinity;
+        rest = address && m & 1 ? t_ns - first : Infinity;
         address = false;
         bits = value = 0;
       }
     }
   }
-  return active && (address || bits || end_ns < over) ? 'Incomplete transaction' : null;
+  // At rest both lines are high. But the bytes of an I2C unit are drawn with SCL low at the end, whatever comes next, so there only SDA counts.
+  const high = reconstructed.some(l => l.bus === 'i2c') ? 1 : 3;
+  // One more bit can be SCL that was let go after the NACK.
+  const isOver = !address && bits < 2 && (masks.at(-1) & high) === high && end_ns - last >= rest;
+  return active && !isOver ? 'Incomplete transaction' : null;
 }
 
 function spi({ times, masks, paths, channels, sync, dummies = [] }, emit, mode) {
