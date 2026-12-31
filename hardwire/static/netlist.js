@@ -71,7 +71,8 @@ export function sizeOf(part) {
 // [{ pin, x, y, row, bare, screw, cable, pad }] in mm from the far left corner, as seen from above. Pins that share a name are numbered: GND.1, GND.2.
 // row counts the rows of parts.json. bare: a pin that sticks out, on a board that otherwise has sockets. screw: a terminal on top, not a pin. cable: what fits
 // there if jumper wires don't.
-// Pads that take a soldered wire have no place here; the 3D model says where they are. pad: one on the back of a board that has pins, too.
+// pad: only for what the plan leads there, mostly a battery. It is a pad on the back of a board that has pins, too, or a contact of its socket for a battery.
+// Pads that take a soldered wire have no place here; the 3D model says where they are.
 export function places(part) {
   const t = typeOf(part);
   if (t.columns) {
@@ -99,7 +100,7 @@ export function places(part) {
   }
   if (!rows) return Object.keys(t.pins).map((pin) => ({ pin }));
   const spots = rows.flatMap(([x, y, way, names, step = PITCH, kind], row) =>
-    names.split(' ').map((pin, i) => ({ pin, x: x + (way === 'right' ? i * step : 0), y: y + (way === 'down' ? i * step : 0), row, bare: kind === 'pins', screw: kind === 'screws', cable: step === PITCH ? undefined : t.cable })),
+    names.split(' ').map((pin, i) => ({ pin, x: x + (way === 'right' ? i * step : 0), y: y + (way === 'down' ? i * step : 0), row, bare: kind === 'pins', screw: kind === 'screws', pad: kind === 'battery', cable: kind === 'battery' ? `${t.plug} cable, 2 wires with loose ends` : step === PITCH ? undefined : t.cable })),
   );
   const total = Map.groupBy(spots, (s) => s.pin);
   const pads = Object.keys(t.pads ?? {}).map((pin) => ({ pin, pad: true }));
@@ -189,6 +190,18 @@ export class Circuit {
     return this.#levels.get(this.#root(node(end)));
   }
 
+  // The same if a part gets its power on this net, but only through a contact: that of a switch, a button or a relay
+  switched(end) {
+    const net = this.net(end);
+    if (!net.some((n) => this.role(n) === 'power') || net.some((n) => this.role(n) === 'io')) return undefined;
+    for (const n of net) {
+      for (const pair of this.parts.get(partOf(n)).type.closes ?? []) {
+        const level = pair.includes(pinOf(n)) && this.level(`${partOf(n)}:${pair[+(pair[0] === pinOf(n))]}`);
+        if (level?.volts) return level;
+      }
+    }
+  }
+
   // The same as net(), and on through resistors and level shifters up to the next supply or ground
   reach(end) {
     const seen = new Set(this.net(end));
@@ -269,7 +282,7 @@ export function describe(plan) {
   const colors = new Map(); // of the signals that have no usual one
   return plan.wires.map((wire) => {
     const { from, to, note } = wire;
-    const level = c.level(from) ?? c.level(to);
+    const level = c.level(from) ?? c.level(to) ?? c.switched(from);
     const all = c.reach(from);
     const users = all.filter((n) => !['board', 'breadboard', 'small'].includes(c.kind(n)) && !['power', 'ground', 'none'].includes(c.role(n)));
     const [role, words, usual] = (!level && CARRIES.find(([r]) => users.some((n) => c.role(n) === r))) || [];

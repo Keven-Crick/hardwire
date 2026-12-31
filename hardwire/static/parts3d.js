@@ -511,6 +511,7 @@ export class Model {
   // its glass can be above the board, the likeliest first, if its maker isn't sure. Then `up` is above all of them
   aerials = []; // [x0, y0, x1, y1]: where the board sends and receives. Its case keeps batteries and magnets away from there
   loud = null; // [x0, y0, from, x1, y1, to]: the plug of a loudspeaker and its wires, if one is in the case
+  plugs = []; // { row, box }: the same for the plug in a socket of this row, if the plan uses it
   round = 0; // radius, if it is round
   covered = false; // a display of its own lies over its pins, so in a case the wires come out below it
   proud = []; // [x0, y0, from, x1, y1, to] of what sticks out of a case, such as the cap of a knob. Wires and names on the desk keep clear of it too
@@ -533,7 +534,9 @@ export class Model {
     this.boxed = boxed;
     [this.w, this.d] = sizeOf(part);
     this.holes = screwHoles(part);
-    this.spots = places(part).filter((s) => s.x !== undefined);
+    const all = places(part).filter((s) => s.x !== undefined);
+    this.spots = all.filter((s) => !s.pad);
+    this.contacts = all.filter((s) => s.pad); // of its socket for a battery
     this.floor = plugged ? 2.5 : 1.8; // underside of the circuit board
     this.top = this.floor + THICK;
     (ART[part.type] ?? ART.module)(this);
@@ -581,7 +584,7 @@ export class Model {
     if (type.own && part.mm?.[2]) boxes.push([0, 0, 0, w, d, part.mm[2]]); // nobody knows its shape, so all of that stays free
     return {
       id: part.id, kind: type.kind, guessed: !!type.own && !part.model_mm && !part.mm?.[2], w, d, under, round, sheet: [x0, y0, x1, y1], boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
-      edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, loud: this.loud && lying(this.loud), spots: this.spots.map(({ x, y }) => [x, y]),
+      edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, loud: this.loud && lying(this.loud), plugs: this.plugs.map(({ row, box }) => ({ row, box: lying(box) })), spots: this.spots.map(({ x, y }) => [x, y]),
     };
   }
 
@@ -959,7 +962,7 @@ export class Model {
       const [w, d] = lie ? [2.5, 1.1] : [1.1, 2.5];
       this.trim(new BoxGeometry(w, 0.06, d), gold(), x, y, this.floor - 0.03);
       if (this.boxed) this.trim(new SphereGeometry(0.5, 20, 8, 0, 2 * Math.PI, Math.PI / 2, Math.PI / 2).scale(w / 1.2, 1.3, d / 1.2), tin(), x, y, this.floor - 0.05, 0, 0.3);
-      this.pins.push({ pin, pad: true, ...(this.boxed ? { x, y, up: this.floor - 0.7, way: [0, 0] } : { x: this.w / 2 + 2.54 * (i - (all.length - 1) / 2), y: this.d, up: this.floor - 0.9, way: [0, 1] }) });
+      this.pins.push({ pin, pad: true, low: true, ...(this.boxed ? { x, y, up: this.floor - 0.7, way: [0, 0] } : { x: this.w / 2 + 2.54 * (i - (all.length - 1) / 2), y: this.d, up: this.floor - 0.9, way: [0, 1] }) });
     });
     return this;
   }
@@ -1903,7 +1906,9 @@ function mkr(m) {
     },
   }).stack();
   m.ports().push(12.6, 17.8, '#eceded', 3.6).chip(12.9, 26.4, 7, 7, { text: 'SAMD21' }).chip(5, 7.8, 4.4, 4.4, { legs: 0 }).box(17.6, 14.2, 4, 4, 2, inductor(), { round: 0.4 });
-  m.box(3.5, 14.9, 5.8, 8.3, 5.8, plastic('#e8e0cb')).box(1, 14.9, 1, 6, 3.8, paint('#1a1917', 0.9), { up: m.top + 1, round: 0 }); // for a battery
+  m.box(3.5, 15.4, 5.8, 7.9, 5.8, plastic('#e8e0cb')).box(1, 15.4, 1, 6, 3.8, paint('#1a1917', 0.9), { up: m.top + 1, round: 0 }); // for a battery. Its plug comes from the left
+  m.plugs.push({ row: m.contacts[0].row, box: [-4.4, 12.4, m.top + 0.4, 0.6, 18.4, m.top + 5.4] });
+  for (const s of m.contacts) m.pins.push({ ...s, x: m.boxed ? -1.6 : 0.4, up: m.top + 2.9, way: [-1, 0] });
   m.box(22.6, 9.1, 4.2, 7, 2.9, plastic('#e8e0cb')).box(24.65, 9.1, 0.2, 5.4, 1.5, paint('#1a1917', 0.9), { up: m.top + 0.7, round: 0 }); // for I2C
   m.box(12.2, 52.3, 9, 14.4, 0.8, plastic('#1a1c1f'), { round: 0.05 }).box(12.2, 50, 8.4, 9, 2.2, lid(), { up: m.top + 0.8, round: 0.3 }).box(12.2, 57.2, 8.6, 3.6, 0.9, plastic('#e6e7e8'), { up: m.top + 0.8, round: 0.1 }).aerial(12.2, 57.2, 8.6, 3.6);
   m.decal(12.2, 50, 7.4, 7.8, m.top + 3, (ink) => (ink.box(0, 0, 7.4, 7.8, CHALK, 0.3), ink.text('u-blox', 3.7, 1.8, 1.4, { color: '#23262b', weight: 700 }), ink.text('NINA-W102', 3.7, 6.2, 1.1, { color: '#23262b' })));
@@ -2276,6 +2281,16 @@ function nucleo(m) {
   m.lamp(52, 30, '#5fe08a', pinIs('D13')).lamp(60, 6, '#ff5a5a', always).regulator(46, 15, 5, 3.4, 1.5).grains([26, 10, 1], [26, 14, 1], [40, 18], [28, 46], [42, 46], [28, 64], [42, 64], [30, 48.4, 1]);
 }
 
+// A battery at the socket on the back of a board: its wires leave the plug at (x, y). On a desk nobody sees that, so there they come out from under an edge, from (u, v) on, that way
+function battery(m, x, y, [u, v, way]) {
+  const [a, b] = m.contacts;
+  m.contacts.forEach((s, i) => {
+    const side = i - 0.5;
+    const at = m.boxed ? { x: x + side * (b.x - a.x), y: y + side * (b.y - a.y), way: [0, 0] } : { x: u + (way[0] ? 0 : 2 * side), y: v + (way[0] ? 2 * side : 0), way };
+    m.pins.push({ ...s, ...at, up: m.floor - 0.9, low: true });
+  });
+}
+
 // Something on the back of a board. A case keeps batteries away from it
 const onBack = (m, x, y, w, d, h, material) => m.box(x, y, w, d, h, material, { up: m.floor - h });
 const SOCKET = () => plastic('#e3dcc8');
@@ -2307,8 +2322,9 @@ function tdisplay(m) {
   m.pcb('#121417', { radius: 1, labels: false, silk: (ink) => ink.text('LILYGO', 12.75, 2.7, 2.3, { weight: 700 }) });
   m.box(12.75, 29.2, 25.5, 49.8, 1.5, paint('#08090b', 0.16), { round: 0.2 }).screen(12.75, 27.24, 22.7, 42.7, m.top + 1.55, { sharp: false });
   m.ports().aerial(12.75, 3.3, 15.5, 6.6).push(3.95, 58.4, '#e8e9ea', 3.4).push(21.9, 58.4, '#e8e9ea', 3.4).box(-0.2, 50.5, 1.2, 3.4, 1.2, plastic('#2a2c30'), { up: m.floor - 1.7 });
-  const [battery, cable] = m.plugged ? [2.4, 2.4] : [3.5, 2.8]; // a breadboard has no room for them: there it would stand on its sockets
-  onBack(m, 12.85, 57.8, 7, 5.1, battery, SOCKET()).claim(new BoxGeometry(4.5, battery - 0.2, 2.5), 12.85, 54, m.floor - battery / 2); // with a plug in it
+  const [high, cable] = m.plugged ? [2.4, 2.4] : [3.5, 2.8]; // a breadboard has no room for them: there it would stand on its sockets
+  onBack(m, 12.85, 57.8, 7, 5.1, high, SOCKET()).claim(new BoxGeometry(4.5, high - 0.2, 2.5), 12.85, 54, m.floor - high / 2); // with a plug in it
+  battery(m, 12.85, 52.4, [20.6, m.d, [0, 1]]);
   onBack(m, 4.2, 57.7, 6.3, 5.6, cable, SOCKET()); // for a Qwiic cable, which comes from the near edge
   onBack(m, 1.6, 50.4, 2.4, 4.6, 1.8, steel()); // the button at the edge
   onBack(m, 12.05, 18.7, 7, 7, 0.85, CHIP());
@@ -2343,6 +2359,8 @@ function waveshareWide(m) {
   standoffs(m, 2.6, 6);
   m.box(42.4, 30, 21.4, 17, 3, lid(), { up: m.floor - 3 }).box(51.6, 7.4, 15.3, 14, 1.9, steel(), { up: m.floor - 1.9 }).box(8.3, 15.5, 16.6, 13.2, 2.4, lid(), { up: m.floor - 2.4 }).aerial(2.6, 15.5, 5.4, 13.2);
   for (const [x, y, w, d, h] of [[80.4, 3.8, 6.1, 5, 3.3], [74.3, 55.9, 7, 6, 3.6], [11.8, 55.4, 5.4, 5.3, 3.3], [60, 29.9, 6.1, 19, 2], [25.5, 29.8, 6.2, 11.6, 2]]) onBack(m, x, y, w, d, h, SOCKET()); // SPK, BAT, RTC, the display and a camera
+  m.plugs.push({ row: m.contacts[0].row, box: [72.05, 50.4, m.floor - 3.4, 76.55, 52.9, m.floor] });
+  battery(m, 74.3, 50.1, [81, m.d, [0, 1]]);
   for (const [x, y, size, h] of [[87, 49, 7, 2.8], [65.8, 13.2, 4.5, 2], [55.4, 45.2, 4.5, 2]]) onBack(m, x, y, size, size, h, inductor());
   onBack(m, 64.2, 9.1, 5.1, 2.6, 2.2, CHIP()); // a diode
   for (const x of [23, 31.35, 39.7]) onBack(m, x, 2, 4.5, 3.3, 1.8, steel()); // POWER, BOOT and RESET
@@ -2371,6 +2389,8 @@ function waveshareLarge(m) {
   standoffs(m, 2.6, 6);
   m.box(106.2, 50.2, 22, 19, 3, lid(), { up: m.floor - 3 }).box(79.3, 87, 16.6, 15.5, 1.9, steel(), { up: m.floor - 1.9 }).box(31, 12, 13.2, 16.6, 2.4, lid(), { up: m.floor - 2.4 }).aerial(30.7, 2.6, 13.2, 5.2);
   for (const [x, y, w, d, h] of [[130.5, 4.6, 8, 7.9, 6.5], [56.4, 5.4, 7.7, 5.2, 3.3], [15.8, 3, 6.4, 4, 4.5], [81.8, 24.9, 19.9, 6, 2], [79.7, 45, 19.2, 6, 2], [126.2, 36.6, 6.8, 4.3, 2.1]]) onBack(m, x, y, w, d, h, SOCKET()); // SPK, BAT, C6-UART, a camera, the display
+  m.plugs.push({ row: m.contacts[0].row, box: [54.15, 8, m.floor - 3.1, 58.65, 10.5, m.floor] });
+  battery(m, 56.4, 10.8, [65, 0, [0, -1]]);
   for (const [x, y, w, d, h] of [[17.5, 36.3, 6.8, 7.3, 2.8], [133.2, 73.8, 5.1, 9.8, 2.2], [84.6, 61, 2.6, 5.1, 2.2], [76.1, 68.9, 5.1, 2.6, 2.2], [125.8, 56.6, 4.4, 4, 2], [68.5, 68.9, 4, 4.4, 2]]) onBack(m, x, y, w, d, h, inductor());
   for (const [x, y] of [[126.3, 75.3], [139.4, 64]]) onBack(m, x, y, 5, 5, 1.75, CHIP());
   for (const y of [11.3, 20.1]) onBack(m, 160.4, y, 4, 5.2, 3.3, steel()); // RESET and BOOT
@@ -2398,7 +2418,10 @@ function es3c35p(m) {
   m.screen(x, 48.12, 49.3, 73.95, m.top, { sharp: false, glass: [3.7, 4.2], spare: 0.7 }); // not in the middle of its glass: the border at the USB socket is wider
   m.window({ kind: 'mic', x: 44.7, y: 3.9, r: 1, up: m.floor + THICK });
   for (const at of [18.59, 38.29, 84.59]) onBack(m, 2.61, at, 4.21, 11.83, 3.39, SOCKET()); // IO, I2C and UART. Their plugs come from the left
+  for (const [row, at] of [18.59, 38.29, 84.59].entries()) m.plugs.push({ row, box: [-5, at - 3.4, m.floor - 3.3, 0.5, at + 3.4, m.floor] });
+  for (const s of m.spots) m.pins.push({ ...s, up: m.floor - 1.7, way: [-1, 0] });
   onBack(m, 5.17, 60.73, 4.21, 9.35, 3.41, SOCKET()).claim(new BoxGeometry(2.5, 3.2, 4.4), 8.52, 60.73, m.floor - 1.75); // BAT, with a plug in it
+  battery(m, 10.1, 60.73, [0, 71.5, [-1, 0]]);
   onBack(m, 51.92, 74.37, 3.59, 7.27, 4.7, SOCKET()); // SPEAKER. Its plug comes from below
   m.loud = [50.2, 71.9, m.floor - 8.5, 53.6, 76.8, m.floor - 4.7];
   onBack(m, 44.64, 30.89, 14.66, 15.35, 1.89, steel()); // the SD card
@@ -2472,6 +2495,7 @@ function amoled(m) {
   m.box(m.w - 0.05, y + 1.1, 0.2, 9, 3.2, paint('#050506', 0.9), { up: 5.8, round: 0 });
   m.pads = true;
   for (const s of m.spots) m.pins.push({ ...s, y: 0, up: 3.2, way: [0, -1] }); // the pads are inside, near the far edge
+  m.contacts.forEach((s, i) => m.pins.push({ ...s, x: 0, y: 26.3 - 2 * i, up: 3.2, way: [-1, 0] })); // and so is the socket for a battery, near the left one
 }
 
 // At the far end is a double row of sockets, at the near one the USB socket and below it the one for a cable

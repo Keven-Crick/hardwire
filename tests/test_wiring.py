@@ -53,6 +53,7 @@ TANK, PUMP = [{"id": "rel", "type": "relay"}, {"id": "psu", "type": "supply"}], 
 CHARGER, CELL = {"id": "chg", "type": "tp4056"}, {"id": "cell", "type": "supply", "volts": 3.7}
 MINI_C3, DIODE = {"id": "mcu", "type": "esp32-c3-supermini"}, {"id": "d", "type": "module", "name": "Schottky diode", "pins": ["A contact", "K contact"]}
 CHARGED = ["chg:OUT+ mcu:VSYS", "chg:OUT- mcu:GND", "cell:+ chg:BAT+", "cell:- chg:BAT-"]
+MKR, IN_SOCKET = {"id": "mcu", "type": "mkr-wifi-1010"}, ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]             # a board with a socket for a battery
 FILL = ["mcu:VBUS rel:VCC", "mcu:GND rel:GND", "mcu:GP15 rel:IN", "psu:+ rel:COM"]
 CHIP = {"id": "timer", "type": "chip", "name": "NE555", "ma": 6, "on": "bb:9b.f", "turn": 270, "pins": ["1 ground", "2 in", "3 out", "4 in", "5 none", "6 in", "7 out", "8 power"]}
 PORTS = {"id": "mcu", "type": "board", "name": "Board with ports", "logic": 3.3, "gives": {"VDD": 3.3}, "pins": ["P0.13 io", "P0.26 io", "P0.27 io", "P0.26 io", "P1.2 io", "OUT.A io", "P0.a io", "VDD supply", "GND.1 ground", "GND.2 ground"]}
@@ -99,7 +100,9 @@ FAULTS = {
     "a charger whose protection is bridged": (([PICO, CHARGER, CELL], CHARGED + ["cell:- mcu:GND"], "wires.3", "BAT- and OUT- of chg are joined"), ([PICO, CHARGER, CELL], CHARGED)),
     "a battery at the 5 V that come from USB": (([MINI_C3, CHARGER], ["chg:OUT+ mcu:5V", "chg:OUT- mcu:GND"], "wires.0", "still works with 3.4 V, a Schottky diode"), ([MINI_C3, CHARGER, DIODE], ["chg:OUT+ d:A", "d:K mcu:5V", "chg:OUT- mcu:GND"])),
     "a battery beside the pin for it": (([PICO, CHARGER], ["chg:OUT+ mcu:VBUS", "chg:OUT- mcu:GND"], "wires.0", "Wire OUT+ of chg to VSYS of mcu instead"), ([PICO, CHARGER], CHARGED[:2])),
-    "a battery at the 5 V of a board with a charger": (([BREAD, XIAO, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "Wire + of cell to BAT+ of mcu instead"), ([BREAD, XIAO, CELL], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"])),       # pads on its back
+    "a battery at the 5 V of a board with a charger": (([BREAD, XIAO, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "Wire + of cell to BAT+ of mcu instead"), ([BREAD, XIAO, CELL], IN_SOCKET)),       # pads on its back
+    "a battery the wrong way round in its socket": (([MKR, CELL], ["cell:+ mcu:BAT-", "cell:- mcu:BAT+"], "wires.0", "short circuit"), ([MKR, CELL], IN_SOCKET)),
+    "one of the two wires in the plug of a battery": (([MKR, CELL], IN_SOCKET[:1], "parts.1", "Wire - of cell to BAT- of mcu"), ([MKR, CELL], IN_SOCKET)),
     "12 V on a pin that gives 5 V": (([MINI_C3, {**CELL, "volts": 12}], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "(5 V). Put a converter to 5 V in between"), ([UNO, {**CELL, "volts": 12}], ["cell:+ mcu:VIN", "cell:- mcu:GND"])),
     "SDA and SCL swapped": (([PICO, OLED], I2C[:2] + ["mcu:GP5 oled:SDA", "mcu:GP4 oled:SCL"], "wires.3", "are swapped"), ([PICO, OLED], I2C)),
     "two equal addresses": (([PICO, OLED, {**OLED, "id": "two"}], I2C + [w.replace("oled", "two") for w in I2C], "parts.2", "address 0x3C"),
@@ -117,6 +120,7 @@ FAULTS = {
                               ([PICO, {"id": "k", "type": "potentiometer"}], ["mcu:3V3 k:VCC", "mcu:GND k:GND", "mcu:GP26 k:OUT"])),
 }
 WARNINGS = {
+    "a battery where the board gives its voltage": ([{**MKR, "type": "waveshare-p4-touch-lcd-7b"}, CELL], ["cell:+ mcu:BAT", "cell:- mcu:GND"], "wires.0", "Wire + of cell to BAT+ of mcu instead"),
     "I2C without pull-ups": ([PICO, {"id": "x", "type": "module", "name": "Bare sensor", "takes": [1.8, 3.6], "pins": ["VCC power", "GND ground", "SDA i2c-sda", "SCL i2c-scl"]}],
                              [w.replace("oled", "x") for w in I2C], "wires.2", "no pull-up"),
     "LED without a resistor": ([PICO, LED, {**LED, "id": "good"}, R], ["mcu:GP6 led:A", "led:C mcu:GND", "mcu:GP7 good:A", "good:C r:1", "r:2 mcu:GND"], "parts.1", "no resistor"),
@@ -420,8 +424,9 @@ class Checks(unittest.TestCase):
         odd = {**CHIP, "id": "odd", "type": "board", "mm": [10.16, 10], "on": "bb:20t.e", "turn": 90, "pins": ["IN in", "4 in", "3 out", "GND ground", "2 in", "1 in"]}
         plans = [wiring.read(ROOT / "examples" / "desk-station" / "wiring.json")[0], wiring.complete(plan([BREAD, UNO, CHIP, odd], TIMER + ["mcu:D3 odd:4", "mcu:D4 odd:3", "mcu:D5 odd:2", "mcu:D6 odd:1", "mcu:GND odd:GND"]))[0],
                  wiring.complete(plan([BREAD, PICO, {**AMP, "on": "bb"}, SPEAKER], SOUND))[0],              # its screw terminals stay out of the breadboard
-                 wiring.complete(plan([BREAD, XIAO, CELL], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]))[0]]    # and so do pads. One of them is GND
-        script = """import { Circuit, places, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
+                 wiring.complete(plan([BREAD, XIAO, CELL], IN_SOCKET))[0],                                  # and so do pads. One of them is GND
+                 wiring.complete(plan([BREAD, {**MKR, "type": "lilygo-t-display-s3", "on": "bb"}, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]))[0]]        # and the socket for a battery
+        script = """import { Circuit, describe, places, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
             globalThis.document = { createElement: () => ({ getContext: () => ink }) };
             const { Model } = await import(%s);
@@ -430,10 +435,10 @@ class Checks(unittest.TestCase):
               const [{ pins }, there] = [new Model(r), new Map(places(r).filter((p) => p.x !== undefined).map((p) => [p.pin, p]))];
               return pins.flatMap((a, i) => pins.slice(i + 1).filter((b) => there.has(a.pin) && there.has(b.pin) && long(a, b) < Math.min(2.54, long(there.get(a.pin), there.get(b.pin))) - 0.05).map((b) => `${a.pin} and ${b.pin} of ${r.type}`));
             });
-            console.log(JSON.stringify({ close, sizes: rows.map((r) => sizeOf(r)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(new Circuit({ parts: [r], wires: [] }).parts.get(r.id).roles)),
+            console.log(JSON.stringify({ close, colors: describe(plans.at(-1)).map(({ color }) => color), sizes: rows.map((r) => sizeOf(r)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(new Circuit({ parts: [r], wires: [] }).parts.get(r.id).roles)),
               nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % tuple(json.dumps((ROOT / "hardwire" / "static" / name).as_uri()) for name in ("netlist.js", "parts3d.js"))
         page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "whole": whole, "plans": plans})], capture_output=True, text=True, check=True).stdout)
-        self.assertEqual(page["close"], [])
+        self.assertEqual((page["close"], page["colors"]), ([], ["red", "red", "black"]))                       # plus of a battery stays red behind a switch
         for row, size, places, roles in zip(rows, page["sizes"], page["places"], page["roles"]):
             part = wiring.Part(row, 0)
             self.assertEqual(part.size or size, size, row)
@@ -469,12 +474,13 @@ class Checks(unittest.TestCase):
         builds["with a charger and its battery"] = [{"id": "mcu", "type": "esp32-c3-supermini"}, CHARGER]
         builds["with a charger, a display and a cable, but no place for a battery"] = [PICO, CHARGER, OLED, {"id": "basil", "type": "soil-moisture"}]
         builds["with a battery on the back of its board"] = [{"id": "mcu", "type": "xiao-esp32-s3"}, CELL, SWITCH]
-        wires = {"with a relay for a motor and a battery": ["bat:+ vent:COM", "vent:NO fan:+", "fan:- bat:-"], "with a battery on the back of its board": ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]}
+        builds["with a battery in the socket of its board"] = [MKR, CELL]
+        wires = {"with a relay for a motor and a battery": ["bat:+ vent:COM", "vent:NO fan:+", "fan:- bat:-"], "with a battery in the socket of its board": IN_SOCKET, "with a battery on the back of its board": ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]}
         cables = {"with two cables": ["basil", "mint"], "with a relay and a power supply": ["vent", "psu"], "with a relay for a motor and a battery": ["fan"], "with a pump and a strip outside": ["pump", "strip"],
                   "with a charger, a display and a cable, but no place for a battery": ["basil"]}
         wishes = {"with a battery and small screws": {"space": [30, 40, 6], "screws": "M2", "ring": True}, "with thick walls and no inserts": {"wall": 4, "room": 0.6, "inserts": False}, "with small screws through a board that is turned": {"screws": "M2", "inserts": False},
                   "with a pump and a strip outside": {"outside": [{"part": "pump", "cable": 5}, {"part": "strip"}]}, "with a charger and its battery": {"bays": [{"id": "battery", "w": 34.5, "d": 56, "h": 10.3}]},
-                  "with a battery on the back of its board": {"bays": [{"id": "battery", "w": 20, "d": 30, "h": 6}]}}
+                  **{name: {"bays": [{"id": "battery", "w": 20, "d": 30, "h": 6}]} for name in ("with a battery on the back of its board", "with a battery in the socket of its board")}}
         plans = {name: wiring.complete({**plan(parts, wires.get(name, [])), "title": name, "enclosure": wishes.get(name, {})})[0] for name, parts in builds.items()}
         script = """import { readFileSync, writeFileSync } from 'node:fs';
             const [parts3d, enclosure, folder] = process.argv.slice(1);
@@ -510,7 +516,9 @@ class Checks(unittest.TestCase):
                 self.assertEqual(problems, [])
             done = subprocess.run(["node", "--input-type=module", "-e", script, (static / "parts3d.js").as_uri(), (static / "enclosure.js").as_uri(), folder], input=json.dumps(plans), capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
-            for name, made in json.loads(done.stdout).items():
+            cases = json.loads(done.stdout)
+            self.assertGreater(cases["with a battery in the socket of its board"]["size"][0], cases["mkr-wifi-1010"]["size"][0] + 4)     # its plug sticks out there
+            for name, made in cases.items():
                 with self.subTest(name):
                     faces = stl.triangles((pathlib.Path(folder) / (name + ".stl")).read_bytes())
                     size, state, *more = stl.report(faces)

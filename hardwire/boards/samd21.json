@@ -29,7 +29,15 @@
       "id": "mkr-wifi-1010", "name": "Arduino MKR WiFi 1010", "aliases": ["mkr1010", "mkrwifi1010"], "usb": [{"id": "2341:8054", "is": "app"}, {"id": "2341:0054", "is": "bootloader"}],
       "build": {"arduino": {"fqbn": "arduino:samd:mkrwifi1010"}, "platformio": {"platform": "atmelsam", "board": "mkrwifi1010"}},
       "pins": {"LED": "6", "I2C SDA": "11", "I2C SCL": "12", "SPI MOSI": "8", "SPI MISO": "10", "SPI SCK": "9"},
-      "facts": ["Wi-Fi 2.4 GHz and Bluetooth LE through a NINA-W102 module, charger for a LiPo battery."]
+      "facts": [
+        "Wi-Fi 2.4 GHz and Bluetooth LE through a NINA-W102 module, charger for a LiPo battery.",
+        "Its battery socket takes one LiPo cell of 3.7 V, 1024 mAh or more, with a JST PH plug (2.0 mm), and charges it with at least 512 mA. Plus is the contact nearer to the USB socket. Cells are sold both ways round: compare before you plug one in."
+      ],
+      "sources": [
+        "https://docs.arduino.cc/hardware/mkr-wifi-1010/",
+        "https://docs.arduino.cc/resources/datasheets/ABX00023-datasheet.pdf",
+        "https://docs.arduino.cc/resources/schematics/ABX00023-schematics.pdf"
+      ]
     },
     {
       "id": "xiao-samd21", "name": "Seeed XIAO SAMD21", "aliases": ["seeeduino xiao", "xiao m0"], "usb": [{"id": "2886:802f", "is": "app"}, {"id": "2886:002f", "is": "bootloader"}],

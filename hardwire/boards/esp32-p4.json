@@ -85,7 +85,8 @@
       "facts": [
         "Two microphones (ES7210), loudspeaker output (ES8311), SD slot, battery charger, camera connector, and an ESP32-C6 for Wi-Fi and Bluetooth.",
         "Flash and print through the connector USB TO UART. The other one is the fast USB port of the chip. Waveshare recommends ESP-IDF: idf.py add-dependency waveshare/esp32_p4_wifi6_touch_lcd_4_3 sets up screen, touch, sound and SD card.",
-        "Older ones have a chip of revision 1.3, newer ones 3.2."
+        "Older ones have a chip of revision 1.3, newer ones 3.2.",
+        "Its battery socket is on the back and takes one LiPo cell of 3.7 V with an MX1.25 plug. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in."
       ],
       "traps": [
         "The backlight works the other way round: GPIO26 low is brightest, high is dark.",
@@ -112,7 +113,8 @@
       "facts": [
         "CAN and RS485, two microphones (ES7210), loudspeaker output (ES8311), SD slot, battery charger, camera connector, and an ESP32-C6 for Wi-Fi and Bluetooth.",
         "Flash through USB TO UART or USB. In an Arduino sketch, Serial prints to USB TO UART, HWCDCSerial to USB. Waveshare recommends ESP-IDF: idf.py add-dependency waveshare/esp32_p4_wifi6_touch_lcd_7b sets up screen, touch, sound and SD card.",
-        "Older ones have a chip of revision 1.3, newer ones 3.2."
+        "Older ones have a chip of revision 1.3, newer ones 3.2.",
+        "Its battery socket is on the back and takes one LiPo cell of 3.7 V with an MX1.25 plug. The pin BAT is the same line. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in."
       ],
       "traps": [
         "The backlight works the other way round: GPIO32 low is brightest, high is dark.",

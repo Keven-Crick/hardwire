@@ -4,7 +4,7 @@
 //
 // x goes right, y towards you and z up, in mm, from the far left corner of the room inside. The case stands on z = 0.
 import { exactness, wallFor } from './bench.js';
-import { base as nameOnly, Circuit, hasPins, places as pinsOf, turned, TYPES } from './netlist.js';
+import { base as nameOnly, Circuit, hasPins, places as pinsOf, plugs as endsOf, turned, TYPES } from './netlist.js';
 import { Body, boxOf, circle, closed, rect, stl, volumeOf } from './solid.js';
 import { threeMf } from './threemf.js';
 
@@ -208,6 +208,7 @@ export const partsOutside = ({ parts, enclosure }) => (enclosure?.base ? [] : pa
 // cables: those that leave it, as [{ id, wide }, ...]. id: the part at its end or, of a cable to something that isn't in the plan, the relay that switches that. wide: how wide it is in mm
 // homeless: the batteries, which belong into it, but only the plan can say how large they are. If it has none, a charger stands for its own
 // pads: where a wire is soldered to the back of a board, as [part id, x, y]. What carries the board stays clear of it
+// plugged: the sockets for a cable or a battery that are in use, as "part id, row". Their plugs need room
 export function wishes(plan) {
   const [circuit, outside] = [new Circuit(plan), partsOutside(plan)];
   const cables = plan.parts.flatMap((part) => {
@@ -223,14 +224,16 @@ export function wishes(plan) {
   const batteries = power.filter(({ type }) => type === 'supply');
   const homeless = (batteries.length ? batteries : power).map(({ id }) => id);
   const pads = plan.parts.flatMap(({ id, type }) => Object.entries(TYPES[type].pads ?? {}).filter(([pin]) => circuit.net(`${id}:${pin}`).length > 1).map(([, at]) => [id, ...at]));
-  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, cables, homeless, pads };
+  const hasSockets = plan.parts.some(({ type }) => TYPES[type].cable || TYPES[type].plug);
+  const plugged = hasSockets ? [...new Set(endsOf(plan).flat().filter(({ cable }) => cable).map(({ part, row }) => `${part}, ${row}`))] : [];
+  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, cables, homeless, pads, plugged };
 }
 
 // parts: the shape of each, from Model in parts3d.js. bench: the user's printer, see bench.js. The rest is what wishes() found. lane: mm to keep free along the far wall, because no wall had room for the
 // cables. collared: keep clear of the collars around the heads of the screws, because something was in their way. refused: { why the screws can't go through the board, wanted: does the plan insist on it },
 // if that was tried. stuck: why the display of the board can't be flush with the lid, if that was
 export function fit(parts, wants = {}) {
-  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], flush = false, stuck, lane = 0, collared = false } = wants;
+  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], plugged = [], flush = false, stuck, lane = 0, collared = false } = wants;
   const { lid: loose, room: usual, thin, nozzle } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
   const frail = (mm) => mm < 1.5 * nozzle - 0.001; // a slicer leaves out a wall that is thinner than one line, and into less than one and a half it presses two
@@ -259,7 +262,10 @@ export function fit(parts, wants = {}) {
   const collar = frail(post / 2 - head) ? head + thin : 0; // the radius of a collar around a head that lies above the floor, if its post is too thin there. It has room for two lines
   const flank = Math.max(post / 2, collared ? collar : 0); // how far a post reaches into the room from the middle of its screw
   const loud = bays.some(({ vent }) => vent); // is there a loudspeaker? Then its plug is in the socket of the board
-  const all = parts.map((part) => new Place(loud && part.loud ? { ...part, boxes: [...part.boxes, part.loud], low: Math.min(part.low, part.loud[2]) } : part));
+  const all = parts.map((part) => {
+    const inUse = [...(loud && part.loud ? [part.loud] : []), ...(part.plugs ?? []).filter(({ row }) => plugged.includes(`${part.id}, ${row}`)).map(({ box }) => box)];
+    return new Place(inUse.length ? { ...part, boxes: [...part.boxes, ...inUse], low: Math.min(part.low, ...inUse.map((box) => box[2])) } : part);
+  });
   const board = all.find(({ part }) => part.kind === 'board');
   const shown = all.filter((p) => p !== board && p.part.front.length);
   const ported = all.filter((p) => p.part.kind !== 'board' && p.part.edge.length); // what has a socket of its own, such as a charger

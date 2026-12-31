@@ -154,9 +154,9 @@ def boxes(t, w, d):
 
 
 def screws(t, size):
-    """Pins that are terminals on top of the part, so they stay out of a breadboard"""
+    """Pins that stay out of a breadboard: terminals on top of the part, and the contacts of its socket for a battery"""
     rows = t.get("rows") or ()
-    return {pin for row in (rows[size] if isinstance(rows, dict) else rows) if row[5:] == ["screws"] for pin in row[3].split()}
+    return {pin for row in (rows[size] if isinstance(rows, dict) else rows) if row[5:] in (["screws"], ["battery"]) for pin in row[3].split()}
 
 
 class Part:
@@ -513,7 +513,7 @@ class Circuit:
                                        if low[0] == 0 else "joins two different voltages: %s (%g V) and %s (%g V)%s" % (name(high[1]), high[0], name(low[1]), low[0], self.way_out(low, high))))
             return
         if la and lb and la[0] and la[1][0] != lb[1][0]:
-            self.shorts.append(problem(field, "joins two supplies: %s and %s. Never have both switched on" % (name(la[1]), name(lb[1])), "warning"))
+            self.shorts.append(problem(field, "joins two supplies: %s and %s. Never have both switched on%s" % (name(la[1]), name(lb[1]), self.way_out(la, lb)), "warning"))
         self.nets.join(a, b)
         if la or lb:
             self.levels[self.nets.root(a)] = la or lb
@@ -532,7 +532,7 @@ class Circuit:
         convert = "Put a converter to %g V in between" % own
         if volts > own:
             return ". " + convert
-        if left < 3.3:                                              # no battery that a board could run on
+        if volts == own or left < 3.3:                              # below that it is no battery that a board could run on
             return ""
         diode = " or, if the regulator of %s still works with %.2g V, a Schottky diode: a module with the pins A and K, both contact" % (id, left)
         return ". With USB plugged in, its %g V would flow back into %s. %s%s" % (own, other[0], convert, diode if board.get("logic", 5) < left else "")
@@ -658,6 +658,12 @@ def protection(c, part):
     return next(((id, a) for end in ends for id, pin in c.net.get(end, ()) if c.role((id, pin)) == "contact" for a, b in c.parts[id].type.get("closes", ()) if c.parts[id].roles[b] == "ground"), None)
 
 
+def beside(c, part):
+    """The contact or pad of a board that the - of this battery belongs to, because its + is at the one beside it, or None. Both of its wires are in one plug."""
+    ends = {c.nets.root((part.id, pin)) for pin, role in part.roles.items() if role == "supply"}
+    return next(((p.id, "BAT-") for p in c.parts.values() if "BAT-" in p.type.get("same", ()) and c.nets.root((p.id, "BAT+")) in ends), None)
+
+
 def connected(c):
     """Ground, power and the other pins that a part can't do without"""
     board = next((p for p in c.parts.values() if p.kind == "board"), None)
@@ -688,7 +694,7 @@ def connected(c):
                 if c.nets.root(n) in told or c.nets.root(n) in islands:         # the same missing wire, or one that nobody misses
                     continue
                 told.add(c.nets.root(n))
-                yield problem(c.field.get(n, part.field), "%s has no common ground with %s. Wire %s to %s" % (part.id, board.id, name(n), name(home)))
+                yield problem(c.field.get(n, part.field), "%s has no common ground with %s. Wire %s to %s" % (part.id, board.id, name(n), name(beside(c, part) or home)))
             elif pin not in wired and role == "power":
                 yield problem(part.field, "%s has no power. Wire its %s to a supply" % (part.id, pin))
             elif pin not in wired and role != "ground":
@@ -1131,7 +1137,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "holes", "pads", "settings", "takes", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if k in t}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "holes", "pads", "plug", "plus", "settings", "takes", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if k in t}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}

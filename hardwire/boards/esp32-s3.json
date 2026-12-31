@@ -71,7 +71,8 @@
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 170x320, with its touch panel", "left": "the button at GPIO0", "right": "the button at GPIO14"}},
       "screen": {"driver": "ST7789", "w": 320, "h": 170, "bus": "parallel8"},
       "pins": {"screen power": "15", "backlight": "38", "screen D0 to D7": "39, 40, 41, 42, 45, 46, 47, 48", "screen WR": "8", "screen RD": "9", "screen DC": "7", "screen CS": "6", "screen reset": "5", "left button": "0", "right button": "14", "battery voltage": "4", "I2C SDA": "18", "I2C SCL": "17"},
-      "facts": ["Some versions have a touch panel on the same I2C pins, with interrupt on GPIO16 and reset on GPIO21.", "In an Arduino sketch for this board, Serial is the USB port."],
+      "facts": ["Some versions have a touch panel on the same I2C pins, with interrupt on GPIO16 and reset on GPIO21.", "In an Arduino sketch for this board, Serial is the USB port.",
+        "Its battery socket takes one LiPo cell of 3.7 V with a JST 1.25 mm plug and charges it with up to 580 mA. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in."],
       "traps": ["The T-Display-S3 AMOLED, Long and Pro are other boards: their screens are on SPI or QSPI, with other pins. lookup finds them at github.com/Xinyuan-LilyGO.",
         "Set GPIO15 high first. On battery the screen has no power without it.", "The screen has an 8-bit bus, not SPI. Most example code for ST7789 screens doesn't fit.",
         "The screen shows columns 35 to 204 of its driver. In Arduino_GFX: Arduino_ST7789(bus, 5, 0, true, 170, 320, 35, 0, 35, 0).",
@@ -151,7 +152,9 @@
       },
       "facts": [
         "Touch screen, loudspeaker and microphone (ES8311), RGB LED, SD slot, battery charger. With the settings of this card, Serial is the USB port in an Arduino sketch.",
-        "Its I2C socket has 3.3 V, ground, SCL and SDA, in this order from contact 1. The socket for other parts has 3.3 V, ground, GPIO46 and GPIO45."
+        "Its I2C socket has 3.3 V, ground, SCL and SDA, in this order from contact 1. The socket for other parts has 3.3 V, ground, GPIO46 and GPIO45.",
+        "The UART socket has 5 V, ground, TX (GPIO43) and RX (GPIO44), from contact 1. Its 5 V come from USB. On battery there is only the voltage of the battery.",
+        "Its battery socket takes one LiPo cell of 3.7 V with a JST 1.25 mm plug and charges it with about 290 mA. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in."
       ],
       "traps": [
         "Use the panel init table for this board. QSPI uses 0x02 for commands and 0x32 for pixels. The display ID can read all ones.",
@@ -275,7 +278,8 @@
       },
       "facts": [
         "In a case, with battery charger (AXP2101), motion sensor (QMI8658), clock (PCF85063), microphone and loudspeaker (ES8311) and SD slot. In an Arduino sketch for this board, Serial is the USB port.",
-        "Two versions. The one sold since May 2026 has the screen driver CO5300 and the touch chip CST820 at 0x15. The one before has SH8601 and FT3168 at 0x38. A scan of the I2C bus tells which one it is."
+        "Two versions. The one sold since May 2026 has the screen driver CO5300 and the touch chip CST820 at 0x15. The one before has SH8601 and FT3168 at 0x38. A scan of the I2C bus tells which one it is.",
+        "The battery socket is inside its case and takes one LiPo cell of 3.7 V with an MX1.25 plug. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in."
       ],
       "traps": [
         "The screen only keeps whole blocks of 2x2 pixels at even columns and rows. Thin lines and small text without a background don't appear. Draw into an Arduino_Canvas and call flush(), or with LVGL round each area to even coordinates.",

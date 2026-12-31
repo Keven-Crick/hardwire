@@ -771,9 +771,9 @@ export class Desk {
   // Where a wire is plugged in or soldered on, where it leaves that and which way, and how the plug stands there
   plugAt(spot) {
     const model = this.placed.get(spot.part);
-    const { x, y, up, way, pad } = model.at.get(spot.pin);
+    const { x, y, up, way, pad, low } = model.at.get(spot.pin);
     if (model.boxed) {
-      const down = pad || model.over || model.covered; // what hangs in the lid has its wires below, and so have a board behind its own display and a pad on the back
+      const down = low || model.over || model.covered; // what hangs in the lid has its wires below, and so have a board behind its own display and what is on the back of one
       const point = model.group.localToWorld(new Vector3(x, down && model.board ? model.floor - 0.4 : up, y));
       const out = UP.clone().multiplyScalar(down ? -1 : 1);
       const socket = down && model.board && model.bulk.find(([x0, y0, from, x1, y1, to]) => Math.min(x - x0, x1 - x, y - y0, y1 - y) > 1.5 && from < model.floor - 0.4 && to > model.floor - 0.4); // for a cable: the wire comes out of it
