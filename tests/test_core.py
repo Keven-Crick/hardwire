@@ -13,6 +13,7 @@ import contextlib
 import hashlib
 import http.client
 import http.server
+import importlib
 import io
 import itertools
 import json
@@ -38,7 +39,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hardwire import acp, adapters, agents, bench, boards, chat, contract, crashes, enricher, outside, probe, programs, schema, tool_router, updates, verbs      # noqa: E402
+from hardwire import acp, adapters, agents, bench, boards, chat, contract, crashes, enricher, outside, probe, programs, rpc, schema, tool_router, updates, verbs      # noqa: E402
 from hardwire.contract import Refused   # noqa: E402
 from hardwire.server import App         # noqa: E402
 from hardwire.store import Store        # noqa: E402
@@ -746,7 +747,8 @@ class Hardwire(unittest.TestCase):
 
     def test_stop_and_queue(self):
         """What the user writes during a turn joins it: after the tool that runs, or in the middle of an answer. Until then it can be taken back, or sent at once,
-        which stops the turn but not a flash that is writing. A turn that Hardwire's own end cut off is closed."""
+        which stops the turn but not a flash that is writing. A turn that Hardwire's own end cut off is closed. What is taken back while it is just being offered never
+        reaches the agent, and what is taken back after it broke off an answer doesn't cost the answer."""
         begun, go_on, asked = threading.Event(), threading.Event(), []
         self.addCleanup(go_on.set)
 
@@ -771,6 +773,13 @@ class Hardwire(unittest.TestCase):
         id = self.chat("sim:uno")
         self.page.send("prompt", session=id, prompt=text("first"))
         self.assertTrue(begun.wait(30))
+        offered, offer, later = threading.Event(), threading.Event(), rpc.Program.later
+        self.addCleanup(offer.set)
+        self.enterContext(mock.patch.object(rpc.Program, "later", lambda *args: offered.set() or offer.wait(30) and later(*args)))
+        self.page.send("prompt", session=id, prompt=text("early"))
+        self.assertTrue(offered.wait(30))
+        self.assertEqual(self.page.do("DELETE", "/api/sessions/%s/queued/%s" % (id, waiting("early")[0]["id"])), {"prompt": text("early")})
+        offer.set()
         self.page.send("prompt", session=id, prompt=text("second"))
         self.page.send("prompt", session=id, prompt=text("wrong"))
         wrong = "/api/sessions/%s/queued/%s" % (id, waiting("second", "wrong")[1]["id"])
@@ -780,6 +789,7 @@ class Hardwire(unittest.TestCase):
         go_on.set()
         self.assertTrue(begun.wait(30))
         self.assertEqual([m["role"] for m in asked[-1][-3:]], ["assistant", "tool", "user"])
+        self.assertNotIn("early", json.dumps(asked[-1]))
         begun.clear()
         self.page.send("prompt", session=id, prompt=text("third"))
         self.assertTrue(begun.wait(30))
@@ -795,6 +805,7 @@ class Hardwire(unittest.TestCase):
         self.assertEqual([self.page.event("prompt", id)["prompt"] for _ in range(2)], [text("fifth"), text("fourth")])
         self.assertEqual(self.page.event("stop", id), {"stopReason": "end_turn"})
         self.assertIn("did not break off flash. It went on and is done.", json.dumps(asked[-1]))
+        self.assertEqual(self.app.chat(id).agent.waiting, {})
         begun.clear()
         go_on.clear()
         self.page.send("prompt", session=id, prompt=text("last"))
@@ -820,6 +831,50 @@ class Hardwire(unittest.TestCase):
             agent = starting.get(timeout=30)
             self.page.do("DELETE", "/api/sessions/" + id)
             self.assertIsNotNone(agent.p.poll())
+
+        # Our own agent, in this process, so that a message can be taken back at the very moment when it has broken off an answer
+        given = {"HARDWIRE_KEY": KEY, "HARDWIRE_URL": self.model.url, "HARDWIRE_HISTORY": str(self.tmp / "history"), "HARDWIRE_MEDIA": str(self.tmp)}
+        with mock.patch.object(sys, "argv", ["agent_loop.py", "local"]), mock.patch.dict(os.environ, given):
+            loop = importlib.import_module("hardwire.agent_loop")
+        self.enterContext(mock.patch.object(loop, "send", lambda message: shown.set() if "agent_message_chunk" in json.dumps(message) else None))
+        shown, session, heard = threading.Event(), loop.Session({"cwd": str(self.project)}), []
+        ask = session.ask
+
+        def taken_back(history):
+            try:
+                return ask(history)
+            finally:
+                session.forget(7)
+
+        def broken_off(*said):
+            shown.clear()
+            for piece in said:
+                yield piece
+                shown.wait(30)
+            session.steer(7, text("wrong"))
+            yield " never seen"
+        session.ask = taken_back
+        for said, more in (((), []), (("Half of",), [{"role": "assistant", "content": "Half of"}, {"role": "user", "content": loop.GO_ON}])):
+            answers, session.history = [broken_off(*said), " an answer"], []
+            self.model.say = lambda messages: heard.append(messages) or answers.pop(0)
+            session.begin(text("first"))
+            self.assertEqual(session.prompt(), "end_turn")
+            self.assertEqual(heard[-1][1:], [{"role": "user", "content": "first"}, *more])
+
+        # What the user writes after a tool has shown a picture joins that message, in each of the three formats
+        call, picture, sees = {"id": "call-1"}, {"picture": "aGk=", "mime": "image/png"}, loop.Model("m", "m", sees=True)
+        session.model = sees
+        for wire, kind in ((loop.Completions, "text"), (loop.Responses, "input_text"), (loop.Messages, "text")):
+            session.wire = wire(None, "", {})
+            before = session.history = session.wire.results([(call, "Here", [picture], False)], sees)
+            session.begin(text("More"))
+            session.take_in()
+            self.assertEqual(session.history, [*before[:-1], {**before[-1], "content": [*before[-1]["content"], {"type": kind, "text": "More"}]}])
+        session.wire, session.history = loop.Completions(None, "", {}), []
+        for word in ("One", "Two"):
+            session.begin(text(word))
+            session.take_in()
+        self.assertEqual(session.history, [{"role": "user", "content": "One\n\nTwo"}])
 
     def test_helpers(self):
         """An agent starts two helpers and ends its turn. One of them starts another. Each is a chat below the one that started it, and what they

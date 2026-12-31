@@ -64,13 +64,17 @@ class Program:
 
     def later(self, method, params, done, asked):
         """As call, but nobody waits here. done(answer) is called between what the program tells before and after it; None: it has ended.
-        asked(id) is called before the question goes out."""
+        asked(id) is called before the question goes out, and can still stop it by raising."""
         with self.turn:
             self.count += 1
             id = self.count
             self.waiting[id] = types.SimpleNamespace(put=lambda answer: self.waiting.pop(id, None) and done(answer))
-        asked(id)
-        self._send({"id": id, "method": method, "params": params})
+        try:
+            asked(id)
+            self._send({"id": id, "method": method, "params": params})
+        except BaseException:
+            self.waiting.pop(id, None)
+            raise
 
     def give_up(self, id):
         """Let call end now, with an RpcError."""

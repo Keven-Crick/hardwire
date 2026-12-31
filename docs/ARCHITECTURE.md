@@ -70,8 +70,9 @@ refresh and reconnect are the same code. "Worked for 14 s" and every drawer are 
 
 **A message during a turn steers it.** Hardwire offers it to the agent with `_session/steering`, an extension of ACP that our own
 agent, Claude's adapter and Codex's adapter announce in `initialize`. Our own takes it in after the tools that run, before it asks the
-model again. If the model is only thinking or writing, that answer ends there, and what it has written stays in the conversation. The
-log has the message where the agent said that it took it. With other agents it waits for the end of the turn.
+model again. If the model is only thinking or writing, that answer ends there, and what it has written stays in the conversation. If
+the message is taken back at that moment, the model goes on with its answer. The log has the message where the agent said that it took
+it. With other agents it waits for the end of the turn.
 
 **A chat has one queue.** Messages that no agent has taken in yet, model changes and agent changes wait there, in order. A message that
 waits can be taken back or sent now, which stops the turn. Stop sends ACP `session/cancel` and stops the builds and monitors of that

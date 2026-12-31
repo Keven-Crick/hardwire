@@ -184,16 +184,19 @@ class Chat:
 
     def take_back(self, id):
         """-> what was in it"""
-        message = self._waiting(id)
-        if message.asked and not message.answered.is_set():
-            with contextlib.suppress(Refused):      # it has just ended
-                self.agent.tell("$/cancel_request", {"requestId": message.asked})
+        while True:
+            with self.lock:
+                message, agent = self._waiting(id), self.agent
+                asked = message.asked
+                if asked is None or message.answered.is_set():      # the agent doesn't have it, and can't get it while we hold the lock
+                    self.work.remove(("prompt", message))
+                    self.show()
+                    return message.blocks
+            if agent:
+                with contextlib.suppress(Refused):  # it has just ended
+                    agent.tell("$/cancel_request", {"requestId": asked})
             if not message.answered.wait(5):
                 raise Refused("busy", "The agent is just taking this message in.", 409)
-        with self.lock:
-            self.work.remove(("prompt", self._waiting(id)))
-            self.show()
-        return message.blocks
 
     def _steer(self):
         """Offer what waits to the agent at work, if it takes messages in during a turn. Behind another change, such as of the model, a message waits for that.
@@ -210,11 +213,14 @@ class Chat:
                     m.answered.clear()
                     offers.append(m)
             agent, acp = self.agent, self.kept["acp"]
+
+        def asked(m, id):
+            with self.lock:                         # at once, so that take_back finds it either still here or already asked
+                self._waiting(m.id).asked = id
         for m in offers:                            # without the lock: the agent may not read on before we have heard what it says
             question = {"sessionId": acp, "prompt": self._for_agent(m.blocks), "_meta": {"steering": {"idleBehavior": "promptRequired"}}}
             try:
-                self._waiting(m.id)
-                agent.later(STEER, question, functools.partial(self._steered, m), functools.partial(setattr, m, "asked"))
+                agent.later(STEER, question, functools.partial(self._steered, m), functools.partial(asked, m))
             except Refused:                         # the user has taken it back, or the agent has just ended
                 m.answered.set()
 
@@ -231,9 +237,10 @@ class Chat:
     def _at_work(self, _):
         """The agent has got the prompt. What the user said while it was on its way comes after it."""
         with self.lock:
-            self.at_work, stopped = self.turn, self.stopping
-        if stopped:
-            self.agent.tell("session/cancel", {"sessionId": self.kept["acp"]})
+            self.at_work, stopped, agent = self.turn, self.stopping, self.agent
+        if stopped and agent:
+            with contextlib.suppress(Refused):      # it has just ended, which is as good
+                agent.tell("session/cancel", {"sessionId": self.kept["acp"]})
         self._steer()
 
     def add(self, kind, value=None, first=False):

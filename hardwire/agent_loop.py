@@ -37,6 +37,7 @@ Go on until the task is done, then say briefly what you did and what you saw. If
 SHORTEN = """This conversation is getting too long, so it will go on with only your summary of it. Write that summary now, for \
 yourself: what the user wants, in the user's words; what is done, with paths, pins, ids and results; what is left; what did not \
 work and why. Use no tools."""
+GO_ON = "(Your answer was broken off. Go on exactly where it stopped, without repeating anything.)"
 LONGEST_ANSWER, FULL = 32000, 0.8                   # tokens; the part of the model's window that may be used before the conversation is shortened
 MOST_LINES, MOST_TEXT = 500, 24000                  # of a file in one go
 FILES = [
@@ -176,6 +177,20 @@ def parse(arguments):
     except json.JSONDecodeError as e:
         return None, "The arguments are not valid JSON. %s, right after: %s" % (e.msg, arguments[max(0, e.pos - 60):e.pos])
     return (value, None) if isinstance(value, dict) else (None, "The arguments are not a JSON object.")
+
+
+def join(history, message):
+    """-> the history with this message of the user. After another one of role user, such as Anthropic's tool results or a picture from a tool, it becomes a part of that,
+    because some models want user and assistant to take turns. The content is a list of parts, but in Chat Completions it can also be a text."""
+    last = history[-1] if history else {}
+    if last.get("role") != "user":
+        return [*history, message]
+    both = [last["content"], message["content"]]
+    if all(isinstance(c, str) for c in both):
+        content = "\n\n".join(both)
+    else:
+        content = [part for c in both for part in ([{"type": "text", "text": c}] if isinstance(c, str) else c)]
+    return [*history[:-1], {**last, "content": content}]
 
 
 # The three formats. Each has models(), user(blocks), results(done), said(text) and stream(). stream yields ("text" | "thought", piece),
@@ -580,15 +595,16 @@ class Session:
     # a turn
 
     def take_in(self):
-        """What the user has written joins the conversation, as one message, because some models want user and assistant to take turns."""
+        """What the user has written joins the conversation. -> whether there was anything"""
         with self.lock:
             new = [b for prompt in self.inbox.values() for block in prompt for b in self.read_block(block)]
             if new:
-                self.history.append(self.wire.user(new, self.model))
+                self.history = join(self.history, self.wire.user(new, self.model))
             for id in self.inbox:
                 if id is not None:
                     send({"id": id, "result": {"outcome": "injected"}})
             self.inbox = {}
+            return bool(new)
 
     def prompt(self):
         try:
@@ -599,15 +615,18 @@ class Session:
                 try:
                     answer = self.ask(self.history)
                 except Stopped:
-                    if self.open:                   # not the turn was stopped, only this answer, for a new message
-                        continue
-                    raise
+                    if not self.open:
+                        raise
+                    # Not the turn was stopped, only this answer, for a new message. If the user has taken that back, the model goes on with its answer
+                    if not self.take_in() and self.history[-1].get("role") == "assistant":
+                        self.history.append(self.wire.user([{"text": GO_ON}], self.model))
+                    continue
                 self.history += answer.items
                 self.show_use(answer.used)
                 if answer.reason != "end":
                     return {"length": "max_tokens"}.get(answer.reason, answer.reason)
                 if not answer.calls:
-                    if self.inbox:
+                    if self.take_in():
                         continue
                     if not "".join(t for item in answer.items for t in texts(item)).strip():
                         self.update(sessionUpdate="notice", severity="warning", title="The model ended its turn without a word.",
@@ -644,8 +663,8 @@ class Session:
         except StopIteration as end:
             return end.value
         except Stopped:                             # keep what it had said, so that the conversation makes sense when it goes on
-            if not quiet:
-                self.history.append(self.wire.said(said.strip() or ("(The user wrote more before this answer.)" if self.open else "(The user stopped this answer.)")))
+            if not quiet and (said.strip() or not self.open):
+                self.history.append(self.wire.said(said.strip() or "(The user stopped this answer.)"))
             raise
         finally:
             with self.lock:
@@ -657,7 +676,7 @@ class Session:
         id = secrets.token_hex(4)
         self.update(sessionUpdate="compaction_update", compactionId=id, status="in_progress")
         try:
-            items = self.ask([*self.history, self.wire.user([{"text": SHORTEN}], self.model)], quiet=True).items
+            items = self.ask(join(self.history, self.wire.user([{"text": SHORTEN}], self.model)), quiet=True).items
         except (Stopped, Wrong) as e:
             self.update(sessionUpdate="compaction_update", compactionId=id, status="cancelled" if isinstance(e, Stopped) else "failed", error=str(e) or None)
             raise
