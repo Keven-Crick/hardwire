@@ -331,7 +331,7 @@ class Live:
         self.line, until = websocket.Client(), time.monotonic() + CONNECT
         if self.closed:
             self.line.close()
-        self.line.connect(url.replace("http", "ws", 1), headers(self.place), until)
+        self.line.connect(url, headers(self.place), until)
         return until
 
     def _until(self, until, test):
@@ -820,7 +820,7 @@ def look(place, seconds=2.0):
     live = find(r"realtime|omni|live|moshi", others) or next((m for m in others if m != speaks), None)
     line = websocket.Client()
     try:
-        line.connect("%s/realtime?model=%s" % (url.replace("http", "ws", 1), urllib.parse.quote(live or "")), headers(place), until)
+        line.connect("%s/realtime?model=%s" % (url, urllib.parse.quote(live or "")), headers(place), until)
         hello = {}
         while live and hello.get("type") != "session.created" and time.monotonic() < until:
             hello = json.loads(line.next(until - time.monotonic()) or "{}")

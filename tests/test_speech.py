@@ -325,6 +325,11 @@ class Speech(unittest.TestCase):
             with self.subTest(url), mock.patch.object(socket, "getaddrinfo", side_effect=AssertionError("it has connected")):
                 for do in (lambda p: Live(p, Wish("", []), Ear()), lambda p: speech.transcribe(p, tone(500), 24000), lambda p: list(Mouth(p).say("Hi."))):
                     self.refused("invalid_arguments", do, Place("qwen", KEY, url))
+        line = websocket.Client()
+        self.addCleanup(line.release)
+        for url in ("wss://a.com/v1", "ftp://a.com/v1", "//a.com/v1"):
+            with self.subTest(url), mock.patch.object(socket, "getaddrinfo", side_effect=AssertionError("it has connected")), self.assertRaises(OSError):
+                line.connect(url, {}, time.monotonic() + 1)
 
     def test_the_line_breaks(self):
         def ends(who, code, do, **patch):
@@ -429,6 +434,7 @@ class Speech(unittest.TestCase):
                     self.assertIn("certificate", self.refused("unreachable", do))
                 with mock.patch.dict(os.environ, {"SSL_CERT_FILE": pem}):
                     self.assertEqual(speech.transcribe(self.place("openai"), tone(500), 24000), "Switch on the light.")
+                    Live(Place("local", KEY, "HTTPS://localhost:%d/v1" % door.getsockname()[1]), Wish("", []), Ear()).close()      # nothing here answers without TLS
                     with self.call("openai", hands="hold") as (live, ear, line):
                         self.fake.plan.append([("say", "Long", 60000)])
                         live.speech(True)

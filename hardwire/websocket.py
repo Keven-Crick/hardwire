@@ -109,10 +109,12 @@ class Client:
     # from the one thread
 
     def connect(self, url, headers, until):
-        """until: by time.monotonic()"""
+        """url: with http or https, as everywhere else in Hardwire. until: by time.monotonic()"""
         u = urllib.parse.urlsplit(url)
-        is_safe = u.scheme == "wss"
-        port, way = u.port or (443 if is_safe else 80), proxy(u.hostname, "https" if is_safe else "http")
+        if u.scheme not in ("http", "https"):       # never take it for one without TLS: the key would go out in plain text
+            raise OSError("That is no address with http or https")
+        is_safe = u.scheme == "https"
+        port, way = u.port or (443 if is_safe else 80), proxy(u.hostname, u.scheme)
         self._dial(*(way or (u.hostname, port)), until)
         if way:
             host = "[%s]" % u.hostname if ":" in u.hostname else u.hostname
