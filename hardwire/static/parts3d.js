@@ -3224,6 +3224,7 @@ function shifter(m) {
 }
 
 function supply(m) {
+  if (m.part.mm) return cell(m, ...m.part.mm);
   m.top = 0.4;
   m.box(17, 10, 34, 20, 14, plastic('#17181b'), { round: 1.6 }).claim(new BoxGeometry(12, 8, 4), 17, 21.4, m.top + 4);
   terminal(m, m.spots, [17, 21.4, 12, 4, 8], 1);
@@ -3232,6 +3233,34 @@ function supply(m) {
     m.decal(s.x, 24.6, 3, 2, 0.05, (ink) => ink.text(s.pin === '-' ? '\u2212' : s.pin, 1.5, 1, 1.9, { color: '#8a9099' }));
     m.claim(new CylinderGeometry(1.5, 1.5, 0.3, 32), s.x, 21.4, 8.45).pins.push({ ...s, y: 23.4, up: 3.4, way: [0, 1] });
   }
+}
+
+// A battery in a case, as large as its place there: see cellsIn() in enclosure.js. Round cells lie in a holder. Any other is a LiPo: a soft pouch, folded at its far end over the small circuit board that guards
+// it, with yellow tape around that. There its two wires come out
+function cell(m, w, d, h) {
+  [m.w, m.d, m.top] = [w, d, 0];
+  const end = Math.min(5, 0.16 * d);
+  const isRound = /18650|21700|(^|[^a-z])aaa?(?![a-z])/i.test(`${m.part.id} ${m.part.name}`);
+  const out = (isRound ? 0.5 : 0.7) * h; // how high its wires come out
+  if (isRound) {
+    m.box(w / 2, d / 2, w, d, out, plastic(), { round: 0.6 });
+    const n = Math.max(1, Math.round(w / h)); // so many lie beside each other
+    const r = 0.46 * Math.min(h, w / n);
+    for (let i = 0; i < n; i++) {
+      const [x, way] = [((i + 0.5) * w) / n, i % 2 ? 1 : -1]; // every other one the other way round
+      m.solid(new CylinderGeometry(r, r, d - 2 * end, 40).rotateX(Math.PI / 2), paint('#2f6f52', 0.36), x, d / 2, h - r);
+      m.solid(new CylinderGeometry(0.3 * r, 0.3 * r, 1.2, 24).rotateX(Math.PI / 2), tin(), x, d / 2 + way * (d / 2 - end + 0.6), h - r);
+    }
+  } else {
+    m.box(w / 2, (d + end) / 2, w, d - end, h, paint('#b4b8bd', 0.4, 0.75), { round: Math.min(2.4, 0.4 * h) });
+    m.box(w / 2, end / 2 + 0.3, w - 1, end, out, paint('#c08a1e', 0.34), { round: 0.4 });
+    m.decal(w / 2, (d + end) / 2, w - 4, Math.min(16, d - end - 4), h, (ink) => {
+      const size = Math.min(5, 0.17 * w);
+      if (m.part.volts) ink.text(`${m.part.volts} V`, w / 2 - 2, 0.3 * Math.min(16, d - end - 4), size, { weight: 700, color: '#26292e', font: SANS });
+      ink.text(`${m.part.mm.map((n) => +n.toFixed(1)).join(' \u00d7 ')} mm`, w / 2 - 2, 0.75 * Math.min(16, d - end - 4), 0.5 * size, { color: '#4a4e55', font: SANS });
+    });
+  }
+  if (!m.part.loose) for (const [pin, x] of [['+', -2], ['-', 2]]) m.pins.push({ pin, x: w / 2 + x, y: end / 2, up: out, way: [0, 0] });
 }
 
 // Its holes are real ones, with the springs in them that hold a wire

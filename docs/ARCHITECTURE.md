@@ -285,6 +285,7 @@ returns a picture of it, and `enclosure_export` also saves it in the project fol
 **What lies inside:** all parts of the plan except breadboards. These stay outside, each at the end of a cable with a notch of its own: a servo, a motor, a soil sensor, a power supply that isn't a battery, and what
 `outside` in the enclosure names. The USB socket of the board is at the near wall. A part with a socket of its own, such as the LiPo charger, lies at the far wall, as high as the board needs it, because base and lid meet at the
 middle of both sockets. Nobody but the plan knows how large a battery is, so it needs a place in `bays`. If a board has a socket for a battery and the plan uses it, there is room for the plug as well.
+The 3D view shows the battery in that place, with its two wires.
 
 `mounting` in the enclosure of the plan says where the four screws are:
 

@@ -204,6 +204,32 @@ export function partsInside({ parts, enclosure }) {
 // Those that stay outside of it
 export const partsOutside = ({ parts, enclosure }) => (enclosure?.base ? [] : parts.filter((part) => isBuiltIn(part) && isOutside(part, enclosure)));
 
+const isCharger = ({ type }) => TYPES[type].kind === 'power' && type !== 'supply';
+
+// The batteries of a plan that belong into its case
+const batteriesOf = ({ parts, enclosure }) => parts.filter((part) => part.type === 'supply' && !isOutside(part, enclosure));
+
+// The batteries in a case from fit(), each in a bay -> { cells: [[part, place], ...], whole: the plan with all of them, as large as their bays: mm is the short side, the long one and the height }. Those of the
+// plan come first. In a bay that is called a battery and is left over lies one that the plan doesn't name. It belongs to a charger that has none, or else nobody knows where its wires go.
+export function cellsIn(plan, { bays = [] }) {
+  const free = bays.filter(({ bay }) => !bay.vent).sort((a, b) => isBattery(b.bay) - isBattery(a.bay));
+  const found = batteriesOf(plan).slice(0, free.length).map((part) => [part, free.shift()]);
+  const [circuit, wires] = [new Circuit(plan), []];
+  const chargers = plan.parts.filter((part) => isCharger(part) && !isOutside(part, plan.enclosure) && circuit.net(`${part.id}:BAT+`).length < 2);
+  for (const place of free.filter(({ bay }) => isBattery(bay))) {
+    const { id } = place.bay;
+    const charger = chargers.shift();
+    if (charger) wires.push({ from: `${id}:+`, to: `${charger.id}:BAT+` }, { from: `${id}:-`, to: `${charger.id}:BAT-` });
+    found.push([{ id, type: 'supply', ...(charger ? { volts: charger.volts } : { loose: true, note: 'The wiring plan doesn\u2019t say where its wires go' }) }, place]);
+  }
+  const cells = found.map(([part, place]) => {
+    const { w, d, boxes: [[, , , , , h]] } = place.part;
+    return [{ name: 'Battery', ...part, mm: [Math.min(w, d), Math.max(w, d), h] }, { ...place, turn: (place.turn + (w > d ? 90 : 0)) % 360 }];
+  });
+  const parts = new Map([...plan.parts, ...cells.map(([part]) => part)].map((part) => [part.id, part]));
+  return { cells, whole: { ...plan, parts: [...parts.values()], wires: [...plan.wires, ...wires] } };
+}
+
 // What the plan says about its case.
 // cables: those that leave it, as [{ id, wide }, ...]. id: the part at its end or, of a cable to something that isn't in the plan, the relay that switches that. wide: how wide it is in mm
 // homeless: the batteries, which belong into it, but only the plan can say how large they are. If it has none, a charger stands for its own
@@ -221,7 +247,7 @@ export function wishes(plan) {
     return { id: part.id, wide: said ?? (isOut && closes ? null : lead) ?? 1.5 * (0.3 + Math.sqrt(wires / 0.75)) }; // as many wires in a bundle, each of them 1.5 wide
   });
   const power = plan.parts.filter((part) => TYPES[part.type].kind === 'power' && !outside.includes(part));
-  const batteries = power.filter(({ type }) => type === 'supply');
+  const batteries = batteriesOf(plan);
   const homeless = (batteries.length ? batteries : power).map(({ id }) => id);
   const pads = plan.parts.flatMap(({ id, type }) => Object.entries(TYPES[type].pads ?? {}).filter(([pin]) => circuit.net(`${id}:${pin}`).length > 1).map(([, at]) => [id, ...at]));
   const hasSockets = plan.parts.some(({ type }) => TYPES[type].cable || TYPES[type].plug);
@@ -674,7 +700,7 @@ export function fit(parts, wants = {}) {
     places: new Map(all.map((p) => [p.part.id, p])), seam, inside,
     size: [W + 2 * wall, L + 2 * wall, top], room: [W, L],
     screws: { at: screws, thread, heads, long, start, insert: inserts ? bush : 0, wide: own || (inserts ? INSERTS[thread] : 0), shaft: shaft - 0.3, head: head - 0.2, sunk, from: upper, hold, end: upper + depth, good: [0, deepest].map((by) => lengths.filter((l) => start + l + by >= hold - 0.01)).find((some) => some.length) },
-    exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn, rooms, gates, lost, missing, mounting: bolted ? 'board-holes' : 'corners', why: refused?.why,
+    exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn, rooms, gates, lost, missing, bays: cells, mounting: bolted ? 'board-holes' : 'corners', why: refused?.why,
   };
   // If the plan leaves it open, they go through the board only if nothing speaks against it
   const against = bolted && mounting === 'auto' && checked(made).issues.find(({ check }) => check === 'screws');
@@ -962,13 +988,13 @@ export function checked(made, bed = null) {
 }
 
 // The wires of the finished device: [[pin, pin], ...]. What a breadboard joined is soldered together, each net with as little wire as possible.
-// pins: where every pin is, [{ part, pin, x, y, z, outside: is its part beside the case, pad: is it on the back of a board }, ...]. A pad only gets a wire that the plan leads to it, if another pin will do.
+// pins: where every pin is, [{ part, pin, x, y, z, outside: is its part beside the case, pad: is it on the back of a board }, ...]. A wire that the plan leads to a pad ends there, and a pad gets no other one if another pin will do.
 export function soldered(plan, pins) {
   const c = new Circuit(plan);
   const wires = [];
   const nameIn = ({ part, pin }) => c.parts.get(part).type.same?.[pin] ?? nameOnly(pin); // pins with the same name are joined in the part, and so are those that are the same
   const asked = new Set(plan.wires.flatMap(({ from, to }) => [`${from} ${to}`, `${to} ${from}`]));
-  const roundabout = (a, b) => (a.pad || b.pad) && !asked.has(`${a.part}:${a.pin} ${b.part}:${b.pin}`);
+  const toPad = (a, b) => (a.pad || b.pad ? (asked.has(`${a.part}:${a.pin} ${b.part}:${b.pin}`) ? -1e3 : 1e3) : 0);
   for (const net of Map.groupBy(pins, ({ part, pin }) => c.net(`${part}:${pin}`)).values()) {
     const rest = [...Map.groupBy(net, (at) => `${at.part}:${nameIn(at)}`).values()];
     const joined = rest.splice(Math.max(0, rest.findIndex(([{ part }]) => c.kind(`${part}:`) === 'board')), 1)[0];
@@ -978,7 +1004,7 @@ export function soldered(plan, pins) {
       rest.forEach((some, i) => {
         for (const b of some) {
           for (const a of joined) {
-            const long = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) + 12 * (used.get(a) ?? 0) + (a.outside && b.outside ? 1e4 : 0) + (roundabout(a, b) ? 1e3 : 0); // each cable goes into the case
+            const long = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) + 12 * (used.get(a) ?? 0) + (a.outside && b.outside ? 1e4 : 0) + toPad(a, b); // each cable goes into the case
             if (!best || long < best.long) best = { long, a, b, i };
           }
         }

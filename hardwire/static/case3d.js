@@ -14,8 +14,8 @@ export class Case {
   #own = [];
   #layers = []; // [thing, how far it moves up when the case opens]
 
-  // models: a boxed Model for each part. fit: from fit() or given() in enclosure.js
-  constructor(models, fit) {
+  // models: a boxed Model for each part. fit: from fit() or given() in enclosure.js. cells: the batteries, as [[Model, place], ...]
+  constructor(models, fit, cells = []) {
     this.fit = fit;
     const { places, size: [w, d, h], room, base, lid, beside, screws, seam, inside, turn } = fit;
     this.size = [w, d, h];
@@ -26,8 +26,7 @@ export class Case {
     const down = screws ? screws.start + screws.long + 3 : 0;
     const [board, front] = [down + Math.max(far, seam), down + seam + 2.4 * far];
     const above = beside ? 0 : front + far + (inside - seam);
-    for (const { part } of models) {
-      const place = places.get(part.id);
+    for (const [{ part }, place] of [...models.map((model) => [model, places.get(model.part.id)]), ...cells]) {
       const over = place.part.front.length > 0 && place.part.kind !== 'board';
       const [x, y] = this.#onDesk(place.x, place.y);
       this.places.set(part.id, { part, x, y, up: place.z, turn: (place.turn + turn) % 360, over, lift: over ? front : board });

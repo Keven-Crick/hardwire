@@ -11,7 +11,7 @@ import { attempt, button, h, iconButton, notify, openMenu, segmented } from './j
 import { icon } from './js/icons.js';
 import { remember, remembered, state, watch } from './js/store.js';
 import { Case } from './case3d.js';
-import { fit, given, partsInside, partsOutside, wishes } from './enclosure.js';
+import { cellsIn, fit, given, partsInside, partsOutside, wishes } from './enclosure.js';
 import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, isError, nameOf, partOf, pinOf, placeOf, plugs, turned, WIRE_COLORS } from './netlist.js';
 import { bareWire, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
 import { boxOf, surfaceIn } from './solid.js';
@@ -281,14 +281,9 @@ export class Desk {
     const files = inside.length && plan.enclosure?.base ? this.filesOf(plan) : {}; // until they are here, everything stays on the desk
     const open = +(this.casing === 'exploded');
     if (inside.length && files) {
-      const models = inside.map((part) => this.modelFor(part, 'boxed', before));
-      const shapes = models.map((model) => model.shape);
-      this.case = new Case(models, files.base ? given(shapes, plan.enclosure, files) : fit(shapes, { ...wishes(plan), bench: state.settings.bench }));
+      this.fill((shapes) => (files.base ? given(shapes, plan.enclosure, files) : fit(shapes, { ...wishes(plan), bench: state.settings.bench })), open, before);
       this.case.clear(this.casing === 'translucent');
-      this.case.spread(open);
       this.scene.add(this.case.group);
-      for (const model of models) this.placed.set(model.part.id, this.put(model, this.case.places.get(model.part.id)));
-      this.layBeside(partsOutside(plan).map((part) => this.modelFor(part, 'beside', before)));
     } else if (plan) {
       const desk = arrange(plan);
       for (const [id, place] of desk) this.placed.set(id, this.put(this.modelFor(place.part, place.on ? 'plugged' : '', before), place));
@@ -326,6 +321,35 @@ export class Desk {
         this.controls.target.lerpVectors(opened.target, closed.target, t);
       }, 720, late);
     } else this.touched = false;
+  }
+
+  // Makes the case, and puts everything into it or beside it. shell: what enclosure.js makes around the shapes of the parts
+  fill(shell, open = 0, before = new Map()) {
+    const { plan } = this;
+    const models = partsInside(plan).map((part) => this.modelFor(part, 'boxed', before));
+    const made = shell(models.map((model) => model.shape));
+    const { cells, whole } = cellsIn(plan, made);
+    const batteries = cells.map(([part, place]) => [this.modelFor(part, 'boxed', before), place]);
+    this.circuit = new Circuit(whole);
+    this.case = new Case(models, made, batteries);
+    this.case.spread(open);
+    for (const model of models) this.placed.set(model.part.id, this.put(model, this.case.places.get(model.part.id)));
+    this.layBeside(partsOutside(plan).map((part) => this.modelFor(part, 'beside', before)));
+    for (const [model] of batteries) this.layCell(model);
+  }
+
+  // A battery fits into its bay either way round. It lies so that its wires are short
+  layCell(model) {
+    const place = this.case.places.get(model.part.id);
+    const put = (turn) => this.put(model, Object.assign(place, { turn: turn % 360 }));
+    const long = () => {
+      const mine = this.case.wires(this.circuit.plan, this.placed).filter((ends) => ends.some(({ part }) => part === model.part.id));
+      return mine.reduce((sum, [a, b]) => sum + Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z), 0);
+    };
+    this.placed.set(model.part.id, put(place.turn));
+    const one = long();
+    put(place.turn + 180);
+    if (long() > one - 1) put(place.turn + 180);
   }
 
   // state: plugged into a breadboard, boxed in a case, beside it, or '' on the desk
@@ -608,8 +632,8 @@ export class Desk {
 
   // The wires of the finished device
   solder() {
-    const mine = this.case.wires(this.plan, this.placed);
-    const { plan } = this;
+    const { plan } = this.circuit; // with the batteries that have a place in the case
+    const mine = this.case.wires(plan, this.placed);
     const told = describe({ ...plan, wires: [...plan.wires, ...mine.map(([a, b]) => ({ from: `${a.part}:${a.pin}`, to: `${b.part}:${b.pin}` }))] }).slice(plan.wires.length); // on the same nets as before
     this.layWires(told, mine);
   }
@@ -908,7 +932,7 @@ export class Desk {
   }
 
   get partsById() {
-    return new Map(this.plan.parts.map((part) => [part.id, part]));
+    return new Map(this.circuit.plan.parts.map((part) => [part.id, part]));
   }
 
   // ---- Drawing -----------------------------------------------------------------------------

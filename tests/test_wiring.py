@@ -639,23 +639,22 @@ class Checks(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_wires_in_a_case(self):
         """No wire in a case goes through a part, a wall or the lid, neither closed nor open. If there is no way for one, it is only a dashed guide, and says so. That goes for a case that an agent made, too, wherever
-        its parts are."""
+        its parts are. A battery fills its bay, and its wires end where the plan leads them. If the plan has none, it is that of the charger."""
         plans = {name: json.loads((ROOT / "examples" / name / "wiring.json").read_text(encoding="utf-8")) for name in ("pocket-synth", "desk-station", "thirsty-plant/gemini-4-neon")}
         plans["a strip outside"] = {**plan([PICO, {**STRIP, "count": 30}], ["mcu:VBUS strip:VCC", "mcu:GND strip:GND", "mcu:GP2 strip:DIN"]), "enclosure": {"outside": [{"part": "strip"}]}}   # with pins at both ends
-        plans["a battery behind a switch"] = plan([XIAO, BREAD, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"])     # to a pad on the back of the board
+        plans["a battery behind a switch"] = {**plan([XIAO, BREAD, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]), "enclosure": {"bays": [{"id": "battery", "w": 30, "d": 20, "h": 6}]}}     # to a pad on the back of the board
+        plans["a battery in its socket"] = {**plan([MKR, CELL], IN_SOCKET), "enclosure": {"bays": [{"id": "battery", "w": 34, "d": 62, "h": 5}]}}         # a pin GND of this board is nearer
+        plans["a charger"] = {**plan([PICO, CHARGER, OLED], CHARGED[:2]), "enclosure": {"bays": [{"id": "battery", "w": 20, "d": 30, "h": 6}]}}
         plans = {name: wiring.complete(data)[0] for name, data in {**plans, "two rooms": plan([PICO, OLED], I2C)}.items()}
         script = """const [at, plans] = process.argv.slice(1);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
             Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => ink }) }, matchMedia: () => ({ matches: true }) });
-            const [{ Desk }, { Case }, { fit, given, partsInside, partsOutside, wishes }, { Circuit }, { Body, rect }, { Box3, Group, Raycaster, Vector3 }] = await Promise.all(['workbench3d', 'case3d', 'enclosure', 'netlist', 'solid', 'vendor/three'].map((name) => import(`${at}/${name}.js`)));
+            const [{ Desk }, { fit, given, wishes }, { Body, rect }, { Box3, Group, Raycaster, Vector3 }] = await Promise.all(['workbench3d', 'enclosure', 'solid', 'vendor/three'].map((name) => import(`${at}/${name}.js`)));
             // the 3D view with a plan in its case, but without a page
             const encased = (plan, shell = (shapes) => fit(shapes, wishes(plan))) => {
-              const desk = Object.assign(Object.create(Desk.prototype), { plan, circuit: new Circuit(plan), placed: new Map(), models: new Map(), wires: [], tips: {}, coats: {}, scene: new Group(), light() {} });
-              const models = partsInside(plan).map((part) => desk.modelFor(part, 'boxed', new Map()));
-              desk.case = new Case(models, shell(models.map((model) => model.shape)));
+              const desk = Object.assign(Object.create(Desk.prototype), { plan, placed: new Map(), models: new Map(), wires: [], tips: {}, coats: {}, scene: new Group(), light() {} });
+              desk.fill(shell);
               desk.case.clear(true); // both sides of its walls count
-              for (const model of models) desk.placed.set(model.part.id, desk.put(model, desk.case.places.get(model.part.id)));
-              desk.layBeside(partsOutside(plan).map((part) => desk.modelFor(part, 'beside', new Map())));
               desk.solder();
               return desk;
             };
@@ -676,9 +675,13 @@ class Checks(unittest.TestCase):
               const sides = position.count / (rings + 1);
               return Array.from({ length: rings + 1 }, (_, i) => Array.from({ length: sides }, (_, k) => new Vector3().fromBufferAttribute(position, i * sides + k)).reduce((sum, p) => sum.add(p)).divideScalar(sides));
             };
+            const cells = (desk) => [...desk.placed.values()].filter(({ part, boxed }) => boxed && part.type === 'supply').map(({ part: { id }, body }) => {
+              const ends = desk.wires.map(({ from, to }) => [from, to]).filter((pair) => pair.some((end) => end.startsWith(`${id}:`)));
+              return [id, body.getSize(new Vector3()).toArray().map(Math.round), ends.map((pair) => pair.toSorted().join(' ')).sort()];
+            });
             const look = (desk) => {
               const [guides, wires] = [true, false].map((yes) => desk.wires.filter((wire) => !!wire.isGuide === yes));
-              return { through: wires.flatMap((wire) => hits(desk, drawn(wire)).map((what) => `${wire.id}: ${what}`)), guides: guides.length, said: desk.wires.filter((wire) => /dashed/.test(wire.note)).length, wires: desk.wires.length, stems: desk.wires.every(({ ends }) => ends.every(({ point, leaves }) => leaves.distanceTo(point) > 0.8)) };
+              return { through: wires.flatMap((wire) => hits(desk, drawn(wire)).map((what) => `${wire.id}: ${what}`)), guides: guides.length, said: desk.wires.filter((wire) => /dashed/.test(wire.note)).length, wires: desk.wires.length, cells: cells(desk), stems: desk.wires.every(({ ends }) => ends.every(({ point, leaves }) => leaves.distanceTo(point) > 0.8)) };
             };
             const { 'two rooms': rooms, ...builds } = JSON.parse(plans);
             const out = {};
@@ -709,7 +712,10 @@ class Checks(unittest.TestCase):
         for name, one in seen.items():
             with self.subTest(name):
                 guides = 4 if name in ("two rooms", "pins in the floor", "under the case", "a metre apart") else 0
-                self.assertEqual(one, {"through": [], "guides": guides, "said": guides, "stems": True, "wires": {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15, "a strip outside": 3, "a battery behind a switch": 1}.get(name.split(",")[0], 4)})
+                many = {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15, "a strip outside": 3, "a battery behind a switch": 3, "a battery in its socket": 2}
+                cells = {"a battery behind a switch": [["cell", [30, 6, 20], ["cell:+ s:COM", "cell:- mcu:BAT-"]]], "a battery in its socket": [["cell", [34, 5, 62], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]]],
+                         "a charger": [["battery", [20, 6, 30], ["battery:+ chg:BAT+", "battery:- chg:BAT-"]]]}
+                self.assertEqual(one, {"through": [], "guides": guides, "said": guides, "stems": True, "wires": many.get(name.split(",")[0], 4), "cells": cells.get(name.split(",")[0], [])})
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_shopping_list(self):
