@@ -649,7 +649,7 @@ def lookup(call):
     if ours := {b["id"]: b for name in names for b in enricher.known_boards(name)}:
         found = {"boards": [{"name": b["name"], "card": "board:" + id, "documents": boards.papers(b)} for id, b in ours.items()][:2], **{k: v for k, v in found.items() if k != "note"}}
     urls, before = [secure(url) for url in a.get("image_urls", ())], len(problems)
-    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
         ids = pool.map(lambda i: attempt("image_urls.%d" % i, "Opening " + urls[i], enricher.picture_from, urls[i], media, 1600, True), range(len(urls)))
         shown += [(id, url) for id, url in zip(ids, urls) if id]
     problems[before:] = sorted(problems[before:], key=lambda p: p["field"])

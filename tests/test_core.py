@@ -1233,7 +1233,7 @@ os.execv(sys.argv[2], sys.argv[2:])"""
             self.assertIn(wanted, self.tool(id, "find", {"query": query})[1][0]["text"])
         for query in ("verb:build verb:flash board:unknown", "verb:build, flash", "verb:build flash a sketch"):
             self.assertRegex(self.tool(id, "find", {"query": query})[1][0]["text"], r"(?s)^build: Compile.*\n\nflash: Put a program")
-        self.assertRegex(self.tool(id, "find", {"query": "verb:lookup"})[1][0]["text"], r"(?s)\n- image_urls \(array of string, up to 3\).*\n  - name \(required, string, up to 60 characters\)")
+        self.assertRegex(self.tool(id, "find", {"query": "verb:lookup"})[1][0]["text"], r"(?s)\n- image_urls \(array of string, up to 4\).*\n  - name \(required, string, up to 60 characters\)")
         self.assertRegex(self.tool(id, "find", {"query": "verb:inventory_upsert"})[1][0]["text"], r"(?s)\n- parts \(required, array of object\).*\n  - category \(one of board, sensor")
         self.assertEqual(self.mcp(id, "tools/list", {}, Authorization="Bearer wrong"), 401)
         self.assertEqual(self.mcp(id, "tools/list", {}, Origin=self.app.url), 403)          # a web page
@@ -2646,7 +2646,7 @@ class Lookup(unittest.TestCase):
                 with self.subTest(fields):
                     self.assertIn("is not on the public internet", self.look(**fields)[0]["message"])
         self.assertEqual({urllib.parse.urlsplit(url).hostname for url in self.asked}, {"cdn.example"})
-        self.assertEqual(self.look(image_urls=["https://cdn.example/a.png"] * 4)[0]["code"], "invalid_arguments")
+        self.assertEqual(self.look(image_urls=["https://cdn.example/a.png"] * 5)[0]["code"], "invalid_arguments")
 
     def test_a_datasheet(self):
         """Its text is read without pdftotext, which most computers don't have. An agent finds the place of some words in it, and can read on from there."""
