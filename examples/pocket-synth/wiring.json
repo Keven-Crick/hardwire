@@ -9,7 +9,7 @@
     {"id": "voice", "type": "button", "size": "12mm", "color": "yellow"},
     {"id": "amp", "type": "max98357a"},
     {"id": "speaker", "type": "speaker"},
-    {"id": "splice", "type": "module", "name": "Insulated solder splice", "mm": [4, 6], "pins": ["V contact", "V contact", "V contact"], "note": "Join all three wires under heat shrink."}
+    {"id": "splice", "type": "module", "name": "Insulated solder splice", "mm": [4, 6, 4], "pins": ["V contact", "V contact", "V contact"], "note": "Join all three wires under heat shrink."}
   ],
   "wires": [
     {"from": "mcu:GP4", "to": "oled:SDA"},

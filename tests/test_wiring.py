@@ -399,7 +399,7 @@ class Checks(unittest.TestCase):
         """netlist.js draws what wiring.py checks, so both have to agree on where a pin is and what it is joined to."""
         rows = [{"id": "x", "type": kind, **({"size": size} if size else {}), **({"count": 16} if "count" in t.get("settings", {}) else {})}
                 for kind, t in wiring.TYPES.items() if not t.get("own") for size in t.get("settings", {}).get("size", [None])]
-        rows += [{**own, "id": "x"} for own in (SENSOR, OWN, PORTS, CHIP, {**CHIP, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30]})]
+        rows += [{**own, "id": "x"} for own in (SENSOR, OWN, PORTS, CHIP, {**CHIP, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30, 12]})]
         # JavaScript would put pins that are numbers first and in order, if it could
         odd = {**CHIP, "id": "odd", "type": "board", "mm": [10.16, 10], "on": "bb:20t.e", "turn": 90, "pins": ["IN in", "4 in", "3 out", "GND ground", "2 in", "1 in"]}
         plans = [wiring.read(ROOT / "examples" / "desk-station" / "wiring.json")[0], wiring.complete(plan([BREAD, UNO, CHIP, odd], TIMER + ["mcu:D3 odd:4", "mcu:D4 odd:3", "mcu:D5 odd:2", "mcu:D6 odd:1", "mcu:GND odd:GND"]))[0],
@@ -1121,6 +1121,32 @@ class Verb(unittest.TestCase):
         for said, is_new in (("v20.19.0", False), ("v22.6.0", False), ("v22.7.0", True), ("v24.0.0", True), ("", False)):
             with self.subTest(said), mock.patch.object(wiring.probe, "locate", lambda name: name), mock.patch.object(wiring.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=said)):
                 self.assertEqual(wiring.nodejs(), "node" if is_new else None)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_case_has_room_for_a_part_of_the_users_own(self):
+        """Only the plan can say how high it is. If it doesn't, the case is made for a flat board, and the agent hears that."""
+        spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
+        stl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stl)
+        ask, room = agent(self, self.folder), {}
+        for kind in ("module", "chip", "board"):
+            for mm in ([43, 21], [43, 21, 14]):
+                own = {**BOOST, "type": kind, "mm": mm}
+                _, answer = ask(plan=plan([PICO, own], ["mcu:VBUS up:IN", "mcu:GND up:GND"]), enclosure_export="case.3mf")
+                about, lid = answer["enclosure"], dict(stl.parts(self.folder / "case.3mf"))["lid"]
+                (x, y, _), (w, d, _) = stl.box(lid)
+                right, near, up = about["places"]["up"]
+                _, roof = crossings(lid, 2, x + w / 2 - right, y + d / 2 - near)[:2]                 # the lid lies on its outside, turned over from left to right
+                room[kind, len(mm)] = about["size"][2] - roof - up
+                self.assertEqual([(p["check"], p["level"], "how high up is" in p["message"]) for p in about["issues"]], [("height", "warning", True)] if len(mm) == 2 else [], about)
+                self.assertEqual(json.loads((self.folder / "wiring.json").read_text(encoding="utf-8"))["parts"][1]["mm"], mm)
+        for kind in ("module", "chip", "board"):
+            self.assertLess(room[kind, 2], 14)
+            self.assertGreaterEqual(room[kind, 3], 14)
+            self.assertLess(room[kind, 3], 16)
+        (self.folder / "own.stl").write_bytes(BINARY)                                               # says how high it is by itself
+        _, answer = ask(plan=plan([PICO, {**BOOST, "model": "own.stl"}], ["mcu:VBUS up:IN", "mcu:GND up:GND"]), enclosure_preview=False)
+        self.assertEqual(answer["enclosure"]["issues"], [])
 
     def test_serves_models_from_the_project_folder_only(self):
         (self.folder / "case.glb").write_bytes(b"glTF")

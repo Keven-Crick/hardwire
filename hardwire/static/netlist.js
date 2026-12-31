@@ -61,7 +61,7 @@ export const screwHoles = (part) => sized(typeOf(part).holes, part) ?? [];
 // Width and depth in mm
 export function sizeOf(part) {
   const t = typeOf(part);
-  if (t.mm) return sized(t.mm, part);
+  if (t.mm) return sized(t.mm, part).slice(0, 2); // one of the user's own can also say how high it is
   if (!t.own) return pixelsOf(part).mm;
   const n = t.order.length;
   if (t.dip) return [n >= 24 ? 17.78 : 10.16, Math.ceil(n / 2) * PITCH];
