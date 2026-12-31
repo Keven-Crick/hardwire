@@ -135,14 +135,21 @@ class Chat:
 
     # work
 
-    def prompt(self, blocks):
+    def prompt(self, blocks, now=False):
+        """now: this doesn't wait for the end of the turn. It stops the turn and comes before the messages that wait."""
         if not self.row["can_prompt"]:
             raise Refused("not_possible", "This agent runs inside another program. You can read along, but not write to it.", 409)
         for b in blocks:
             if b["type"] == "resource_link" and b.get("uri", "").startswith("/") and not self.app.media.find(b["uri"].rsplit("/", 1)[1]):
                 raise Refused("not_found", "The attached file %s is not there any more. Attach it again." % (b.get("name") or b["uri"]), 404)
         self.row["archived"] = False                # whoever writes to it wants it back
-        self.add("prompt", blocks)
+        with self.lock:
+            if not now or not self.busy:
+                return self.add("prompt", blocks)
+            self.work = collections.deque([*(w for w in self.work if w[0] != "prompt"), ("prompt", blocks), *(w for w in self.work if w[0] == "prompt")])
+            if self.turn is not None:
+                self.cancel()
+            self.show()
 
     def add(self, kind, value=None, first=False):
         with self.lock:

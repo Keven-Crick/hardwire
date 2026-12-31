@@ -312,7 +312,7 @@ class App:
         self.chat(m["session"]).leave(page)
 
     def on_prompt(self, page, m):
-        self.chat(m["session"]).prompt(m["prompt"])
+        self.chat(m["session"]).prompt(m["prompt"], m.get("now", False))
 
     def on_cancel(self, page, m):
         self.chat(m["session"]).cancel()
