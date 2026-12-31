@@ -25,7 +25,7 @@
       "event": {
         "type": "object", "required": ["t", "session", "seq", "at", "kind", "data"],
         "description": "One entry of the saved log of a chat, in order, only for sessions this page has opened. The chat is a pure function of these. See event_kinds.",
-        "properties": {"t": {"const": "event"}, "session": {"type": "string"}, "seq": {"type": "integer", "minimum": 1}, "at": {"type": "integer"}, "kind": {"enum": ["prompt", "acp", "permission", "permission_result", "stop", "error", "agent", "target"]}, "data": {"type": "object"}}
+        "properties": {"t": {"const": "event"}, "session": {"type": "string"}, "seq": {"type": "integer", "minimum": 1}, "at": {"type": "integer"}, "kind": {"enum": ["prompt", "acp", "permission", "permission_result", "stop", "error", "agent", "target", "voice"]}, "data": {"type": "object"}}
       },
       "session": {"type": "object", "required": ["t", "session"], "description": "A sidebar row is new or changed.", "properties": {"t": {"const": "session"}, "session": {"$ref": "#/$defs/session"}}},
       "session_removed": {"type": "object", "required": ["t", "id"], "properties": {"t": {"const": "session_removed"}, "id": {"type": "string"}}},
@@ -54,7 +54,8 @@
       "stop": "{stopReason}: end_turn, max_tokens, max_turn_requests, refusal or cancelled. The turn is over. Its time is this entry's at minus that of the prompt that began it.",
       "error": "{message, code?, sign_in?: agent id}. The turn or the agent failed. sign_in means that the agent needs a sign-in.",
       "agent": "{agent, name}. From here on another agent answers. It got a short summary of the chat so far.",
-      "target": "{target, name}. From here on the chat works on another board."
+      "target": "{target, name}. From here on the chat works on another board.",
+      "voice": "{who: 'user'|'voice', text}. Said in a voice call, by the user or by the live voice of a provider. It belongs to no turn, and can come in the middle of one."
     },
 
     "sim_ops": {
@@ -271,7 +272,7 @@
   },
 
   "$defs": {
-    "prompt": {"type": "array", "minItems": 1, "maxItems": 40, "description": "ACP content blocks: {type:'text', text} and {type:'resource_link', uri, name}. A uri is /api/attachments/<id>, or file:///<absolute path> for an @ mention.", "items": {"type": "object", "required": ["type"], "properties": {"type": {"enum": ["text", "resource_link"]}, "text": {"type": "string", "maxLength": 400000}, "uri": {"type": "string", "pattern": "^(/api/attachments/[0-9a-f]{64}|file:///.+)$"}, "name": {"type": "string"}, "mimeType": {"type": ["string", "null"]}, "size": {"type": ["integer", "null"]}, "small": {"type": "string", "pattern": "^/api/attachments/[0-9a-f]{64}$", "description": "a smaller copy of a large photo. The agent sees that one, and gets the path of the other"}}}},
+    "prompt": {"type": "array", "minItems": 1, "maxItems": 40, "description": "ACP content blocks: {type:'text', text} and {type:'resource_link', uri, name}. A uri is /api/attachments/<id>, or file:///<absolute path> for an @ mention.", "items": {"type": "object", "required": ["type"], "properties": {"type": {"enum": ["text", "resource_link"]}, "text": {"type": "string", "maxLength": 400000}, "uri": {"type": "string", "pattern": "^(/api/attachments/[0-9a-f]{64}|file:///.+)$"}, "name": {"type": "string"}, "mimeType": {"type": ["string", "null"]}, "size": {"type": ["integer", "null"]}, "small": {"type": "string", "pattern": "^/api/attachments/[0-9a-f]{64}$", "description": "a smaller copy of a large photo. The agent sees that one, and gets the path of the other"}, "voice": {"enum": ["aloud", "relayed"], "description": "only from a voice call. aloud: the user said this text, and the answer is read aloud. relayed: Hardwire's live voice has put into words what the user wants"}}}},
     "problem": {"type": "object", "required": ["field", "message"], "properties": {"field": {"type": "string", "description": "path of the value, such as wires.3.to"}, "message": {"type": "string"}, "accepted": {}, "level": {"enum": ["error", "warning"], "description": "default error"}}},
     "error": {
       "type": "object", "required": ["code", "message"],

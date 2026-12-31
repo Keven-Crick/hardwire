@@ -15,7 +15,7 @@ export class Composer {
   sending = new Set(); // chats whose message is on its way
   mentions = new Map(); // name after an @ -> address of the file
 
-  // actions: { send(chat, blocks, now), sendNow(id), stop(), config(id, value), switchAgent(id), thread() }. thread() is null without a chat.
+  // actions: { send(chat, blocks, now), sendNow(id), stop(), config(id, value), switchAgent(id), thread(), calls }. thread() is null without a chat. calls: see voice.js
   constructor(actions) {
     this.actions = actions;
 
@@ -44,6 +44,7 @@ export class Composer {
           iconButton('clip', 'Attach files', () => this.picker.click()),
           iconButton('slash', 'Commands', () => this.type('/')),
           this.mic,
+          this.actions.calls.button,
           this.stopButton,
           this.sendButton,
         ),

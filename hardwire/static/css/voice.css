@@ -1,0 +1,277 @@
+/* A call with the chat: the strip above the message box, what was said in the conversation, and the page in the settings. */
+
+.icon-button.hang-up {
+  background: color-mix(in srgb, var(--red) 13%, transparent);
+  color: var(--red);
+
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--red) 22%, transparent);
+    color: var(--red);
+  }
+}
+
+/* ---- The strip ---- */
+
+.call {
+  display: grid;
+  grid-template: "ring head tools" auto "ring words tools" auto / auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 6px 4px 12px 8px;
+}
+.call-ring {
+  --size: 44px;
+
+  position: relative;
+  grid-area: ring;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  color: var(--accent);
+  touch-action: none; /* a finger that is held down doesn't scroll */
+  user-select: none;
+  -webkit-touch-callout: none;
+
+  &:disabled {
+    opacity: 1;
+  }
+  .call:not(.is-hold) & {
+    pointer-events: none; /* then it only shows something */
+  }
+  i {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    transition: color 200ms var(--ease);
+  }
+  /* The line keeps its place, and what is heard fills it from the middle */
+  i:first-child {
+    border: 2px solid currentColor;
+    opacity: calc(0.4 + 0.6 * var(--level, 0));
+    transform: scale(calc(0.7 + 0.3 * var(--level, 0)));
+  }
+  i:last-child {
+    background: currentColor;
+    opacity: calc(0.12 + 0.3 * var(--level, 0));
+    transform: scale(calc(0.26 + 0.5 * var(--level, 0)));
+  }
+  .call.is-live:not([data-mood="speaking"]) & {
+    color: var(--red); /* a live microphone */
+  }
+  .call:is([data-mood="muted"], [data-mood="hold"], [data-mood="connecting"], [data-mood="over"]) & {
+    color: var(--muted);
+  }
+  .call.is-hold & {
+    cursor: pointer;
+  }
+  .call.is-hold &:hover {
+    background: var(--lift-1);
+  }
+  &[data-held="true"] {
+    background: color-mix(in srgb, var(--red) 13%, transparent) !important;
+  }
+}
+.call-head {
+  display: flex;
+  grid-area: head;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--fs-2);
+  line-height: 18px;
+
+  b {
+    flex: none;
+    font-size: var(--fs-4);
+    font-weight: 600;
+  }
+  .pill {
+    flex: none;
+  }
+  > .clip {
+    color: var(--muted);
+  }
+  .call[data-mood="needs_you"] & b {
+    color: var(--amber);
+  }
+}
+.call-words {
+  grid-area: words;
+  min-width: 0;
+  color: var(--prose);
+  font-size: var(--fs-3);
+  line-height: 18px;
+}
+/* The words pass by in one line, and fade where it ends */
+.call-line {
+  min-height: 18px;
+  overflow: hidden;
+  white-space: pre;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
+
+  &.passed {
+    mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent);
+  }
+  span:last-child {
+    padding-right: 22px;
+    color: var(--dim);
+  }
+  &.note {
+    color: var(--muted);
+    white-space: normal;
+    mask: none;
+  }
+  .call[data-mood="needs_you"] & {
+    color: var(--text);
+  }
+  .call[data-mood="over"] & {
+    display: none;
+  }
+}
+.call-trouble:empty {
+  display: none;
+}
+.call-tools {
+  display: flex;
+  grid-area: tools;
+  align-items: center;
+  gap: 6px;
+
+  .icon-button {
+    border-radius: 999px;
+  }
+  .call.is-live & > .icon-button:first-child {
+    color: var(--red); /* a live microphone */
+  }
+}
+.call[data-mood="over"] {
+  grid-template-areas: "head head tools" "words words tools";
+
+  .call-ring {
+    display: none;
+  }
+}
+
+@container chat (max-width: 520px) {
+  .call {
+    grid-template-areas: "ring head tools" "words words words";
+    row-gap: 6px;
+    padding: 2px 4px 10px;
+  }
+  .call-ring {
+    --size: 36px;
+  }
+  .call-tools {
+    gap: 0;
+  }
+  .call-head {
+    flex-wrap: wrap;
+    gap: 0 8px;
+
+    > .clip {
+      max-width: 100%;
+    }
+  }
+  .call[data-mood="over"] {
+    grid-template-areas: "head head head" "words words words" "tools tools tools";
+  }
+}
+
+/* In a narrow chat the name of the model needs the room. The strip has a button to hang up, too, during a call nobody dictates, and a command stands only at the
+   beginning of a message. With even less room, whoever types while the agent works wants to send that, not to call */
+@container chat (max-width: 480px) {
+  .composer-tools :is(.hang-up, [aria-label="Speak"]:disabled),
+  .composer:has(textarea:not(:placeholder-shown)) [aria-label="Commands"] {
+    display: none;
+  }
+}
+@container chat (max-width: 380px) {
+  .composer-tools [aria-label="Commands"],
+  .composer:has(textarea:not(:placeholder-shown)):has(.stop:not([hidden])) .call-button {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-ring i:first-child {
+    transform: scale(0.86);
+    opacity: calc(0.3 + 0.7 * var(--level, 0));
+  }
+  .call-ring i:last-child {
+    transform: scale(0.5);
+    opacity: calc(0.08 + 0.72 * var(--level, 0));
+  }
+}
+
+/* ---- In the conversation ---- */
+
+/* Said in a call. Quieter than a message, and on the side of whoever has said it */
+.thread .spoken {
+  display: flex;
+  align-self: flex-start;
+  gap: 8px;
+  max-width: 78%;
+  color: var(--muted);
+  font-size: var(--fs-3);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+
+  .icon {
+    flex: none;
+    margin-top: 3px;
+    color: var(--dim);
+  }
+  &[data-who="user"] {
+    flex-direction: row-reverse;
+    align-self: flex-end;
+  }
+  & + & {
+    margin-top: -5px;
+  }
+}
+.thread .by-voice {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 10px;
+  color: var(--dim);
+  font-size: var(--fs-2);
+
+  .message & .icon {
+    width: 11px;
+    height: 11px;
+  }
+}
+
+/* ---- Settings ---- */
+
+.voice-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  align-items: start;
+  gap: 12px 16px;
+  margin: 2px 0 14px 22px;
+
+  select {
+    width: 100%;
+  }
+  output {
+    float: right;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="range"] {
+    width: 100%;
+    min-height: max(34px, var(--hit));
+    margin: 0;
+  }
+  .fine {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .voice-form {
+    margin-left: 0;
+  }
+}

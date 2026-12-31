@@ -9,6 +9,7 @@ import { codeBlock, plain, renderMarkdown } from './markdown.js';
 import { helperCount, openChatMenu, rename, statusOf } from './rail.js';
 import { agentName, currentSession, deviceById, helpersOf, isReady, isVirtual, sessionById, state, targetName, watch } from './store.js';
 import { ThreadView } from './thread.js';
+import { Calls } from './voice.js';
 
 const IDEAS = [
   ['bulb', 'Make the LED breathe, and let the knob set how fast'],
@@ -26,6 +27,13 @@ export class Chat {
   // actions: { openRail(), toggleWork(), launch({ prompt }), settings(section, agent) }
   constructor(actions) {
     this.actions = actions;
+    this.calls = new Calls({
+      begins: () => {
+        window.speechSynthesis?.cancel();
+        this.composer.voice?.abort(); // one can't dictate and talk at the same time
+      },
+      changed: () => (this.composer.mic.disabled = this.calls.isOn),
+    });
     this.composer = new Composer({
       send: (chat, blocks, now) => this.send(chat, blocks, now),
       sendNow: (id) => send({ op: 'send_now', session: state.session, id }),
@@ -33,7 +41,9 @@ export class Chat {
       config: (configId, value) => send({ op: 'config', session: state.session, configId, value }),
       switchAgent: (agent) => attempt(() => api.changeSession(state.session, { agent })),
       thread: () => this.thread,
+      calls: this.calls,
     });
+    this.composer.box.before(this.calls.element);
 
     this.title = h('h1');
     this.parent = h('button', { type: 'button', title: 'Back to the chat that started this one', onclick: () => openChat(currentSession().parent) });
@@ -113,7 +123,7 @@ export class Chat {
     this.composer.refresh();
     this.toEnd.hidden = !this.view || this.view.end.on;
     const isWorking = !!this.thread?.turn;
-    if (this.wasWorking && !isWorking && state.settings.voice_out) speak(this.thread.lastText);
+    if (this.wasWorking && !isWorking && state.settings.voice_out && !this.calls.isOn) speak(this.thread.lastText);
     this.wasWorking = isWorking;
   }
 
@@ -178,15 +188,21 @@ export class Chat {
   // To the chat it was written in, which may not be the one on screen any more.
   // now: it stops the turn and goes first.
   async send(chat, prompt, now = false) {
-    window.speechSynthesis?.cancel();
+    this.quiet();
     if (chat === 'new') return this.actions.launch({ prompt });
     if (chat === state.session) this.view?.end.toEnd();
     return send({ op: 'prompt', session: chat, prompt, now });
   }
 
   stop() {
-    window.speechSynthesis?.cancel();
+    this.quiet();
     send({ op: 'cancel', session: state.session });
+  }
+
+  // Ends what is being read aloud, in a call too.
+  quiet() {
+    if (this.calls.isOn) this.calls.quiet();
+    else window.speechSynthesis?.cancel();
   }
 
   // The next thing is to write to the agent. Not on a phone, where the keyboard would cover what it says.

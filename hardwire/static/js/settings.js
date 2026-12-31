@@ -3,15 +3,17 @@
 import { exactness, FILAMENTS, NOZZLES, PRINTERS, REGIONS, TOOLS, wallFor } from '../bench.js';
 import { api } from './api.js';
 import { boardFacts } from './boards.js';
-import { attempt, button, copyButton, dot, fill, h, howToGet, openDialog, refill, segmented } from './dom.js';
+import { attempt, button, copyButton, dot, fill, h, howToGet, keep, openDialog, refill, segmented } from './dom.js';
 import { icon, mark } from './icons.js';
 import { remember, remembered, set, state, watch } from './store.js';
 import { leave, lookForUpdate } from './updates.js';
+import { browserVoices, KINDS } from './voice.js';
 
 const SECTIONS = [
   ['agents', 'Agents', 'key'],
   ['bench', 'My Bench', 'wrench'],
   ['boards', 'Boards and tools', 'cpu'],
+  ['voice', 'Voice', 'call'],
   ['preferences', 'Preferences', 'sliders'],
   ['about', 'About', 'info'],
 ];
@@ -331,21 +333,165 @@ function boardsPage(page) {
   };
 }
 
-// ---- Preferences ---------------------------------------------------------------------------
+// ---- Voice ---------------------------------------------------------------------------------
 
-function preferencesPage(page) {
-  const languages = [['', 'Like the browser'], ['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['de-DE', 'Deutsch'], ['es-ES', 'Español'], ['fr-FR', 'Français'], ['it-IT', 'Italiano'], ['nl-NL', 'Nederlands'], ['pl-PL', 'Polski'], ['pt-BR', 'Português'], ['ja-JP', '日本語'], ['ko-KR', '한국어'], ['zh-CN', '中文']];
+const LANGUAGES = [['', 'Like the browser'], ['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['de-DE', 'Deutsch'], ['es-ES', 'Español'], ['fr-FR', 'Français'], ['it-IT', 'Italiano'], ['nl-NL', 'Nederlands'], ['pl-PL', 'Polski'], ['pt-BR', 'Português'], ['ja-JP', '日本語'], ['ko-KR', '한국어'], ['zh-CN', '中文']];
+
+function voicePage(page) {
+  const list = h('div.settings-rows');
+  const rows = new Map();
+  let calls = null; // the answer of GET /api/voice
+  const draw = () => {
+    for (const { id, name } of [{ id: 'all', name: 'All agents' }, ...state.agents]) {
+      if (id !== 'all' && !calls.agents[id]) continue;
+      if (!rows.has(id)) rows.set(id, new CallRow(id, name, change));
+      rows.get(id).update(calls);
+    }
+    fill(list, [...rows.values()].map((row) => row.element));
+  };
+  const change = (agent, wish) =>
+    attempt(async () => {
+      calls = await api.changeVoice(agent, wish);
+      draw();
+    });
+  // A key or a local server may have come just now. So look again whenever you come back to this page.
+  const look = async () => {
+    try {
+      calls = await api.voice();
+      if (page.contains(list)) draw();
+    } catch (error) {
+      if (!calls) fill(list, setting('Calls can’t be set up now', error.message, button('Look again', look)));
+    }
+  };
   page.replaceChildren(
     h(
       'section',
-      head('Voice'),
+      head('In the message box'),
       h(
         'div.settings-rows',
         setting('Speak instead of typing', 'Shows a microphone in the message box. Your browser turns speech into text; Chrome and Edge do that on their maker’s servers.', toggle('voice_in', 'Speak instead of typing')),
-        setting('Language you speak', null, pick('Language you speak', languages, remembered('voiceLanguage', ''), (value) => remember('voiceLanguage', value))),
-        setting('Read answers aloud', 'Without the code.', toggle('voice_out', 'Read answers aloud')),
+        setting('Language you speak', 'For calls too.', pick('Language you speak', LANGUAGES, remembered('voiceLanguage', ''), (value) => remember('voiceLanguage', value))),
+        setting('Read answers aloud', 'Without the code. Not during a call, which has a voice of its own.', toggle('voice_out', 'Read answers aloud')),
       ),
     ),
+    h(
+      'section',
+      head('Calls', 'Talk with a chat: press the telephone in its message box. How that goes depends on its agent.'),
+      h('p', h('b', KINDS.realtime), ': one model hears and speaks by itself, and gives the work to the agent. ', h('b', KINDS.loop), ': what you say is turned into text, the agent answers, and its answer is read aloud.'),
+      h('p', 'What you say goes to whoever hears it, and an answer to whoever reads it aloud, as each row tells. A live voice also gets the last part of the chat, even if the agent is a model on this computer. If this browser hears you, Chrome and Edge send that to their maker, unless they already have your language on this computer. The microphone is on only during a call.'),
+      list,
+    ),
+  );
+  fill(list, h('div.setting', h('div', h('b', dot('working'), 'Looking who can hear and speak'))));
+  look();
+  const voicesCame = () => calls && draw();
+  addEventListener('focus', look);
+  window.speechSynthesis?.addEventListener?.('voiceschanged', voicesCame);
+  return () => {
+    removeEventListener('focus', look);
+    window.speechSynthesis?.removeEventListener?.('voiceschanged', voicesCame);
+  };
+}
+
+const FALLBACKS = { stop: 'End the call and say why', browser: 'Go on with this browser’s voice' };
+
+// How the calls of one agent go, or of all that have no choice of their own. change(agent, wish) sends what the user has chosen.
+class CallRow {
+  isOpen = false;
+
+  constructor(id, name, change) {
+    Object.assign(this, { id, name, change });
+    this.element = h('div.agent-setting');
+  }
+
+  // A row that would look the same stays, so another one can't take away the menu that is open in it.
+  update({ all, agents, speakers }) {
+    this.speakers = speakers;
+    this.all = all;
+    this.isAll = this.id === 'all';
+    this.now = this.isAll ? all : agents[this.id];
+    this.draw();
+  }
+
+  draw() {
+    keep(this.element, [this.now, this.all.chosen, this.speakers, this.isOpen, browserVoices().length], () => {
+      const { way, ways, chosen } = this.now;
+      const isOpenChoice = this.isAll && !chosen.way; // then each agent has its own
+      const better = ways.slice(0, Math.max(0, ways.findIndex((one) => one.way === way))).find((one) => !one.ready);
+      const missed = ways.find((one) => one.way === chosen.way && !one.ready) ?? better;
+      const open = button(this.isOpen ? 'Close' : 'Change', () => {
+        this.isOpen = !this.isOpen;
+        this.draw();
+      }, { 'aria-expanded': String(this.isOpen), 'aria-label': `${this.isOpen ? 'Close' : 'Change'} the calls of ${this.name}` });
+      return [
+        h('div.setting', h('div', h('b', this.isAll ? icon('call', 15) : mark(this.id, 15), this.name, !isOpenChoice && pill(way.startsWith('realtime') ? 'ok' : 'on', KINDS[way.split(':')[0]])), h('p', isOpenChoice ? 'Each one has the live voice that belongs to it, or else the first one that is ready. Choose one here, and it talks for all of them.' : this.how()), missed && !isOpenChoice && !this.isOpen && h('p', `${this.nameOf(missed.way)} isn’t ready: ${missed.why}`)), h('div.setting-end', open)),
+        this.isOpen && this.form(),
+      ];
+    });
+  }
+
+  nameOf(way) {
+    const [kind, id] = way.split(':');
+    return `${KINDS[kind]} with ${id === 'browser' ? 'this browser' : this.speakers[id].name}`;
+  }
+
+  // Who does what of a way: { hears, speaks, voices, speed }. The browser takes what the speaker can't do.
+  parts(way) {
+    const [kind, id] = way.split(':');
+    const { name, realtime, loop } = this.speakers[id];
+    if (kind === 'realtime') return { ...realtime, hears: name, speaks: name };
+    const isBrowser = id === 'browser';
+    return { ...loop, hears: loop.hears && !isBrowser ? name : null, speaks: loop.speaks && !isBrowser ? name : null };
+  }
+
+  // In a sentence, with the voice
+  how() {
+    const { way, voice, speed } = this.now;
+    const { hears, speaks, model } = this.parts(way);
+    const sound = [voice && `voice ${voice}`, speed !== 1 && `${speed}\u00d7`].filter(Boolean).join(', ');
+    const end = sound ? `, ${sound}.` : '.';
+    if (model) return `${hears} hears and speaks with ${model}${end}`;
+    return hears === speaks ? `${hears ?? 'This browser'} hears you and reads the answers aloud${end}` : `${hears ?? 'This browser'} hears you, ${speaks ?? 'this browser'} reads the answers aloud${end}`;
+  }
+
+  form() {
+    const { way, ways, chosen } = this.now;
+    const { speaks, voices, speed } = this.parts(way);
+    const change = (wish) => this.change(this.id, wish);
+    const field = (label, control) => h('label.label', label, control);
+    const names = speaks ? voices.map((name) => [name, name]) : browserVoices().map(({ name, lang }) => [name, `${name} (${lang})`]);
+    const everyone = this.isAll ? {} : this.all.chosen;
+    const usual = everyone.voice && !chosen.way ? `As for all agents (${this.now.voice})` : speaks && voices[0] ? `The usual one (${voices[0]})` : 'The usual one';
+    const kind = pick('Kind of call', [['', this.isAll ? 'The one that belongs to each agent' : everyone.way ? `As for all agents (${this.nameOf(everyone.way)})` : 'The best one that is ready'], ...ways.map((one) => [one.way, this.nameOf(one.way)])], chosen.way ?? '', (value) => change({ way: value || null, voice: null, speed: null })); // another speaker has other voices
+    for (const one of ways) if (!one.ready) kind.querySelector(`[value="${one.way}"]`).disabled = true;
+    const isOpenChoice = this.isAll && !chosen.way; // then voices and speeds differ from agent to agent
+    const slow = speed && !isOpenChoice && h('input', {
+      type: 'range', min: speed[0], max: speed[1], step: 0.05, value: this.now.speed, 'aria-label': 'Speed',
+      oninput: () => show(),
+      onchange: () => change({ speed: +slow.value }),
+    });
+    const said = h('output');
+    const show = () => {
+      said.textContent = `${+(+slow.value).toFixed(2)}\u00d7`;
+      slow.style.setProperty('--at', `${((slow.value - speed[0]) / (speed[1] - speed[0])) * 100}%`);
+    };
+    if (slow) show();
+    const missing = Map.groupBy(ways.filter((one) => !one.ready), (one) => one.why);
+    return h(
+      'div.voice-form',
+      field('Kind of call', kind),
+      !isOpenChoice && field('Voice', pick('Voice', [['', usual], ...names], chosen.voice ?? '', (value) => change({ voice: value || null }))),
+      slow && h('label.label', h('span', 'Speed', said), slow),
+      field('If the provider can’t be reached', pick('If the provider can’t be reached', [!this.isAll && ['', `As for all agents (${FALLBACKS[everyone.fallback ?? 'stop'].toLowerCase()})`], ...Object.entries(FALLBACKS)].filter(Boolean), chosen.fallback ?? (this.isAll ? 'stop' : ''), (value) => change({ fallback: value || null }))),
+      [...missing].map(([why, those]) => h('p.fine', `${those.map((one) => this.nameOf(one.way)).join(', ')}: ${why}`)),
+    );
+  }
+}
+
+// ---- Preferences ---------------------------------------------------------------------------
+
+function preferencesPage(page) {
+  page.replaceChildren(
     h(
       'section',
       head('Helpers', 'Agents that an agent starts for a part of its work.'),
@@ -410,4 +556,4 @@ function aboutPage(page) {
   return watch('update leaving trouble settings online', draw);
 }
 
-const PAGES = { agents: agentsPage, bench: benchPage, boards: boardsPage, preferences: preferencesPage, about: aboutPage };
+const PAGES = { agents: agentsPage, bench: benchPage, boards: boardsPage, voice: voicePage, preferences: preferencesPage, about: aboutPage };

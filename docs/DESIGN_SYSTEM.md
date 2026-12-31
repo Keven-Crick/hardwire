@@ -8,6 +8,7 @@ There is no framework and no build step: change a file and reload.
 | `css/tokens.css` | colours, sizes, type, base elements. Start here |
 | `css/ui.css` | controls that every tab shares: buttons, fields, menus, sheets, marks |
 | `css/shell.css` `chat.css` `screen.css` `dialogs.css` | the frame, the chat, the Virtual Screen with its logic analyzer, launch menu and settings |
+| `css/voice.css` | voice calls: the strip above the message box, what was said, the settings |
 | `css/wifi-panel.css` | the panel of the virtual Wi-Fi, which is in a shadow root |
 | `js/dom.js` | builds those controls, and writes numbers and times |
 | `js/icons.js` | icons and provider marks |
@@ -99,6 +100,25 @@ something changes all the time. So make a button once and change what is in it. 
 
 Wrap what can fail in `attempt(async () => ...)`. It shows the server's own message. `howToGet(text)` turns the server's hint about a missing program
 into a link or a command to copy.
+
+## Calls
+
+A call is not dictation. The microphone in the message box types, the telephone beside it calls. `js/voice.js` holds all of it, and a call looks like this:
+
+| Part | Rule |
+|---|---|
+| Strip | above the message box, on black, without a box around it. It is there only during a call, or after one that broke off, to say why. In a narrow chat its button to hang up is the only one, because the name of the model needs the room |
+| Ring | goes with the real level: the microphone, or the voice while it speaks. Nothing heard, nothing moves. The browser's own voice gives no level, so the ring moves once with each word. With `prefers-reduced-motion` it gets brighter instead of larger |
+| Colour | `--red` as long as somebody can hear the microphone, platinum while the voice speaks, grey if it is muted or waits for the key, `--amber` for the words "Needs you" |
+| State | one word: Connecting, Listening, Thinking, Working, Speaking, Muted, Hold to talk, Needs you, Call ended. It says Speaking exactly as long as something is audible |
+| Badge | `Native Realtime` or `Voice Loop`, and beside it whose voice it is |
+| Line | the words that are heard or said right now. They pass by in one line, and those still to come are `--dim`. A question, a hint or an error may take more lines |
+| Screen readers | hear of a new state once it has lasted a moment, and of an error at once. The words aren't read out, because the voice says them |
+
+Hold to talk works with the space bar wherever that has no other meaning, and with the ring under a mouse or a finger. Whatever ends a call also lets go of the microphone:
+`letGo()` in `js/voice.js` is the one place that does it.
+
+In the chat, what was said in a call is a quiet line on the side of whoever said it. A message to the agent that came out of a call looks like any other and says so beside its time.
 
 ## Words
 

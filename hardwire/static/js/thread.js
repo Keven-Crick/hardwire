@@ -46,6 +46,10 @@ export class Thread {
       this.add({ type: 'rule', text: `${data.name} answers from here` });
     } else if (kind === 'target') {
       this.add({ type: 'rule', text: data.target ? `On ${data.name} from here` : 'No board from here' });
+    } else if (kind === 'voice') {
+      const item = { type: 'voice', at, ...data };
+      this.items.push(item); // not add(): what the agent is doing goes on around it
+      this.touch(item);
     }
     this.onChange();
   }
@@ -54,7 +58,7 @@ export class Thread {
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': {
         if (u.content.type !== 'text') return void this.add({ type: 'media', block: u.content });
-        const last = this.items.at(-1);
+        const { last } = this;
         const same = last?.type === 'text' && (!u.messageId || last.messageId === u.messageId);
         const item = same ? last : this.add({ type: 'text', messageId: u.messageId, text: '' });
         item.text += u.content.text;
@@ -105,7 +109,7 @@ export class Thread {
 
   // The open group of thoughts and tool calls, or a new one if text came since.
   work() {
-    const last = this.items.at(-1);
+    const { last } = this;
     return last?.type === 'work' ? last : this.add({ type: 'work', rows: [] });
   }
 
@@ -118,7 +122,7 @@ export class Thread {
   }
 
   closeWork() {
-    const last = this.items.at(-1);
+    const { last } = this;
     if (last?.type !== 'work' || last.until) return;
     last.until = this.at;
     this.touch(last);
@@ -134,12 +138,17 @@ export class Thread {
       this.touch(tool.work);
     }
     this.turn = null;
-    const last = this.items.at(-1);
+    const { last } = this;
     if (last?.type === 'text') this.touch(Object.assign(last, { final: true }));
   }
 
   touch(item) {
     this.onChange(item);
+  }
+
+  // Where the agent is. What is said in a call can come in the middle of an answer and doesn't end it.
+  get last() {
+    return this.items.findLast((item) => item.type !== 'voice');
   }
 
   get lastText() {
@@ -218,9 +227,8 @@ export class ThreadView {
   }
 
   tick() {
-    const { turn, items } = this.thread;
+    const { turn, last } = this.thread;
     const { status, turn_started_at: since } = this.actions.session() ?? {};
-    const last = items.at(-1);
     const waits = status === 'waiting' && (turn ? 'Waiting until another helper is done' : 'Waiting for its helpers');
     const asks = status === 'needs_you' || (last?.type === 'permission' && !last.outcome); // two messages say so, and either can come first
     // An open group shows its own timer. Text that is still arriving speaks for itself.
@@ -247,9 +255,16 @@ const DRAW = {
     const files = item.blocks.filter((b) => b.type === 'resource_link' && !isPicture(b) && !isMention(b)).map((b) => h('span.file-chip', { title: b.uri }, icon('file', 13), b.name ?? b.uri.split('/').pop()));
     const body = h('div.prose');
     renderMarkdown(body, text);
+    const [how, why] = { aloud: ['Said aloud', 'You said this in a call'], relayed: ['Passed on by the voice', 'The voice you talked with has put this into words'] }[item.blocks.find((b) => b.voice)?.voice] ?? [];
     return {
-      element: h('article.message.user', pictures.length > 0 && h('div.shots', { dataset: { count: pictures.length } }, pictures), files.length > 0 && h('div.files', files), text && body, h('footer', h('time', clock(item.at)))),
+      element: h('article.message.user', pictures.length > 0 && h('div.shots', { dataset: { count: pictures.length } }, pictures), files.length > 0 && h('div.files', files), text && body, h('footer', how && h('span.by-voice', { title: why }, icon('call', 11), how), h('time', clock(item.at)))),
     };
+  },
+
+  // Said in a call, and not a message to the agent
+  voice({ who, text }) {
+    const isUser = who === 'user';
+    return { element: h('p.spoken', { ariaLive: 'off', dataset: { who } }, icon(isUser ? 'mic' : 'speaker', 13), h('span.sr', isUser ? 'You said:' : 'The voice said:'), h('span', text)) };
   },
 
   // What helpers have answered, each in a block of its own. The first line of it says who, and how it ended.

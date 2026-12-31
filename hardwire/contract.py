@@ -1,9 +1,10 @@
-"""Loads the contract: api-contract.json, plus <name>-api.json of each part that has its own routes, verbs or messages.
+"""Loads the contract: api-contract.json, plus <name>-api.json of each part that has its own routes, verbs, messages or WebSockets.
 
-Those files have the same shape and are merged. The code for <name>-api.json is hardwire/<name>.py with two tables:
+Those files have the same shape and are merged. The code for <name>-api.json is hardwire/<name>.py with these tables:
 
     ROUTES = {"GET /api/inventory": f}      f(request) -> dict or File
     VERBS = {"inventory_search": f}         f(call) -> dict
+    SOCKETS = {"/ws/voice": f}              f(app, page, read), until the page or f itself is done with it
 
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 from __future__ import annotations
@@ -58,10 +59,10 @@ def usage(name, verb):
 
 def load():
     """-> (the whole contract, names of the parts)"""
-    whole, parts = json.loads((FOLDER / "api-contract.json").read_text(encoding="utf-8")), []
+    whole, parts = {"sockets": {}, **json.loads((FOLDER / "api-contract.json").read_text(encoding="utf-8"))}, []
     for path in sorted(FOLDER.glob("*-api.json")):
         part = json.loads(path.read_text(encoding="utf-8"))
-        for section in ("rest", "verbs", "$defs"):
+        for section in ("rest", "sockets", "verbs", "$defs"):
             join(whole[section], part.get(section, {}), path.name)
         join(whole["ws"]["from_server"], part.get("ws", {}).get("from_server", {}), path.name)
         parts.append(path.name.removesuffix("-api.json"))

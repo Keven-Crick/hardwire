@@ -62,6 +62,9 @@ export const api = {
   login: (id, method) => request('POST', `/api/agents/${q(id)}/login`, { method_id: method }),
   logout: (id) => request('POST', `/api/agents/${q(id)}/logout`),
   saveSettings: (settings) => request('PUT', '/api/settings', settings),
+  voice: () => request('GET', '/api/voice'),
+  changeVoice: (agent, change) => request('PUT', `/api/voice/${q(agent)}`, change),
+  call: () => new WebSocket(`ws://${location.host}/ws/voice`), // one for each call. What goes over it is in contracts/voice-api.json
   lookForUpdate: () => request('GET', '/api/update'),
   leave: (how) => request('POST', `/api/${how}`, {}), // update, restart or stop
 

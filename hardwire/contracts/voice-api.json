@@ -1,0 +1,99 @@
+{
+  "about": "Voice calls: talking with the agent of a chat. Merged into api-contract.json. The code is hardwire/voice.py, hardwire/speech.py and static/js/voice.js. A call is a WebSocket of its own, see sockets. There are two kinds. realtime: a provider's live voice hears and speaks by itself, and gives work to the agent of the chat with the tools below. loop: speech is turned into text, the agent of the chat answers, and its answer is read aloud. No key and no address of a provider ever reaches the page.",
+
+  "rest": {
+    "GET /api/voice": {"does": "How a call goes in the chats of each agent, and who can hear and speak. Looks which of it the user's local servers can do, so it can take 2 seconds.", "returns": {"$ref": "#/$defs/voice"}},
+    "PUT /api/voice/{agent}": {
+      "does": "Choose how calls go in the chats of this agent, or of every agent without a choice of its own: then agent is all. null takes a choice back.",
+      "body": {"type": "object", "additionalProperties": false, "properties": {
+        "way": {"type": ["string", "null"], "pattern": "^(realtime|loop):[a-z]+$", "description": "one of ways"},
+        "voice": {"type": ["string", "null"], "minLength": 1, "maxLength": 120},
+        "speed": {"type": ["number", "null"], "minimum": 0.25, "maximum": 4},
+        "fallback": {"enum": ["stop", "browser", null], "description": "if a provider can't be reached or refuses when a call begins. stop, which is the usual: the call ends and says why. browser: it goes on as loop:browser and says so. A call that breaks off later always ends"}
+      }},
+      "returns": {"$ref": "#/$defs/voice"}
+    }
+  },
+
+  "sockets": {
+    "/ws/voice": {
+      "about": "One call. The page connects, sends start and gets ready, or error. Text messages are JSON. Binary messages are sound, 16-bit little-endian PCM with one channel: from the page what the microphone hears, at the rate in ready, 20 to 100 ms at a time; to the page what has to be played, at the rate of the last sound message. Whoever closes the socket ends the call. The same rules for Host, Origin and cookie as for /ws. Only one call per chat: a new one ends the one before.",
+
+      "from_page": {
+        "start": {
+          "type": "object", "required": ["op", "session", "hands", "can"], "additionalProperties": false,
+          "description": "The first message, and only once. The page already has the microphone by then.",
+          "properties": {
+            "op": {"const": "start"}, "session": {"type": "string", "description": "the chat"},
+            "way": {"type": "string", "pattern": "^(realtime|loop):[a-z]+$", "description": "only for this call, instead of the one from the settings"},
+            "language": {"type": "string", "maxLength": 35, "pattern": "^[A-Za-z0-9-]*$", "description": "BCP 47, such as de-DE. Empty: the user hasn't chosen one"},
+            "hands": {"$ref": "#/$defs/voice_hands"},
+            "can": {"type": "object", "required": ["hears", "speaks"], "additionalProperties": false, "description": "what this browser can do by itself: SpeechRecognition, speechSynthesis", "properties": {"hears": {"type": "boolean"}, "speaks": {"type": "boolean"}}}
+          }
+        },
+        "hands": {"type": "object", "required": ["op", "hands"], "additionalProperties": false, "description": "The user has changed it during the call.", "properties": {"op": {"const": "hands"}, "hands": {"$ref": "#/$defs/voice_hands"}}},
+        "speech": {"type": "object", "required": ["op", "on"], "additionalProperties": false, "description": "on: the user begins to speak, and the sound that follows is what they say, from 300 ms before this moment on. off: they have finished. Sent if ready.ends is page, and with hands: hold for every kind of call. Otherwise the provider finds out by itself.", "properties": {"op": {"const": "speech"}, "on": {"type": "boolean"}}},
+        "said": {"type": "object", "required": ["op", "text"], "additionalProperties": false, "description": "What the browser has understood, once the user has finished. Only if ready.hears is browser.", "properties": {"op": {"const": "said"}, "text": {"type": "string", "pattern": "\\S", "maxLength": 20000}}},
+        "cut": {"type": "object", "required": ["op", "item", "ms"], "additionalProperties": false, "description": "The page has stopped playing this item, after so many ms of it were heard, and has thrown away everything that waited. Either because of hush, or because the user talks over it or has pressed a key. The agent of the chat goes on.", "properties": {"op": {"const": "cut"}, "item": {"type": "string", "maxLength": 200}, "ms": {"type": "integer", "minimum": 0}}},
+        "played": {"type": "object", "required": ["op", "item"], "additionalProperties": false, "description": "This item was heard to its end.", "properties": {"op": {"const": "played"}, "item": {"type": "string", "maxLength": 200}}}
+      },
+
+      "from_server": {
+        "ready": {
+          "type": "object", "required": ["t", "way", "speaker", "voice", "speed", "rate", "hears", "speaks", "ends", "notice"],
+          "description": "The call has begun. It can come once more if the call had to begin again as loop:browser, see fallback.",
+          "properties": {
+            "t": {"const": "ready"}, "way": {"type": "string", "description": "such as realtime:openai. The part before the colon is what the badge says: Native Realtime or Voice Loop"},
+            "speaker": {"type": "string", "description": "its name for people, such as OpenAI or This browser"},
+            "voice": {"type": ["string", "null"], "description": "null: the usual one"}, "speed": {"type": "number"},
+            "rate": {"type": "integer", "description": "samples a second that the page has to send"},
+            "hears": {"enum": ["provider", "browser"], "description": "provider: send sound. browser: use SpeechRecognition and send said"},
+            "speaks": {"enum": ["provider", "browser"], "description": "provider: sound comes. browser: say comes"},
+            "ends": {"enum": ["provider", "page"], "description": "who finds out when the user begins and has finished. provider: send sound all the time, silence too. page: send speech, and sound only in between"},
+            "notice": {"type": ["string", "null"], "description": "a sentence for the user, such as why the browser speaks instead of the provider"}
+          }
+        },
+        "state": {"type": "object", "required": ["t", "state", "activity"], "description": "What goes on apart from the sound. The page itself knows three more: Connecting until ready, Speaking as long as something is audible, Muted.", "properties": {"t": {"const": "state"}, "state": {"enum": ["listening", "thinking", "working", "needs_you"], "description": "thinking: an answer to what the user said is on its way. working: the agent of the chat is at work. needs_you: it has a question that is answered on the page"}, "activity": {"type": "string", "description": "what it does, or its question. Else empty"}}},
+        "heard": {"type": "object", "required": ["t", "text", "final"], "description": "What the user has said so far, all of it each time.", "properties": {"t": {"const": "heard"}, "text": {"type": "string"}, "final": {"type": "boolean"}}},
+        "words": {"type": "object", "required": ["t", "item", "text"], "description": "The words of an item so far, all of them each time. Show them while that item is audible.", "properties": {"t": {"const": "words"}, "item": {"type": "string"}, "text": {"type": "string"}}},
+        "sound": {"type": "object", "required": ["t", "item", "rate", "last"], "description": "last false: the binary messages after this are the sound of this item. last true: that was all of it. Items are played one after the other.", "properties": {"t": {"const": "sound"}, "item": {"type": "string"}, "rate": {"type": "integer"}, "last": {"type": "boolean"}}},
+        "say": {"type": "object", "required": ["t", "item", "text"], "description": "Read this aloud with the browser's own voice, after what waits already. It is an item like any other. Only if ready.speaks is browser.", "properties": {"t": {"const": "say"}, "item": {"type": "string"}, "text": {"type": "string"}}},
+        "hush": {"type": "object", "required": ["t"], "description": "The user speaks. Be silent at once and forget what waits. Answer with cut if something was playing.", "properties": {"t": {"const": "hush"}}},
+        "error": {"type": "object", "required": ["t", "error"], "description": "The call is over, and the server closes the socket. code: no_key, key_refused, no_access, rate_limited, unreachable, lost, too_long, idle, elsewhere, not_supported, not_found, invalid_arguments or bug.", "properties": {"t": {"const": "error"}, "error": {"$ref": "#/$defs/error"}}}
+      },
+      "max_message": 262144
+    }
+  },
+
+  "$defs": {
+    "voice_hands": {"enum": ["free", "hold"], "description": "free: it listens all the time. hold: only while the user holds the space bar or the button"},
+    "voice": {
+      "type": "object", "required": ["all", "agents", "speakers"],
+      "properties": {
+        "all": {"$ref": "#/$defs/voice_agent", "description": "what counts for every agent without a choice of its own. If chosen.way is null, each has the voice that belongs to it, or else the first that is ready"},
+        "agents": {"type": "object", "description": "by the id of the agent, all of them", "additionalProperties": {"$ref": "#/$defs/voice_agent"}},
+        "speakers": {"type": "object", "description": "by id: openai, xai, google, qwen, ollama, lmstudio, local, browser", "additionalProperties": {"$ref": "#/$defs/voice_speaker"}}
+      }
+    },
+    "voice_agent": {
+      "type": "object", "required": ["way", "voice", "speed", "ways", "chosen"],
+      "properties": {
+        "way": {"type": "string", "description": "how the next call goes, as things are now: realtime:<speaker> or loop:<speaker>"},
+        "voice": {"type": ["string", "null"], "description": "the voice of the next call. null: the usual one of the browser or the server"},
+        "speed": {"type": "number"},
+        "ways": {"type": "array", "description": "what the user can choose, best first. loop:browser is always one of them", "items": {"type": "object", "required": ["way", "ready", "why"], "properties": {"way": {"type": "string"}, "ready": {"type": "boolean"}, "why": {"type": ["string", "null"], "description": "why it isn't ready, for people, such as that a key is missing"}}}},
+        "chosen": {"type": "object", "required": ["way", "voice", "speed", "fallback"], "description": "by the user, for this agent alone. null: as for all, and there: Hardwire chooses", "properties": {"way": {"type": ["string", "null"]}, "voice": {"type": ["string", "null"]}, "speed": {"type": ["number", "null"]}, "fallback": {"enum": ["stop", "browser", null]}}}
+      }
+    },
+    "voice_speaker": {
+      "type": "object", "required": ["name", "realtime", "loop"],
+      "properties": {
+        "name": {"type": "string"},
+        "realtime": {"type": ["object", "null"], "required": ["model", "voices", "speed"], "description": "null: it has no live voice", "properties": {"model": {"type": "string"}, "voices": {"$ref": "#/$defs/voice_names"}, "speed": {"$ref": "#/$defs/voice_speed"}}},
+        "loop": {"type": ["object", "null"], "required": ["hears", "speaks", "voices", "speed"], "description": "null: it can neither hear nor speak. hears and speaks are models. If one of them is null, the browser does that part", "properties": {"hears": {"type": ["string", "null"]}, "speaks": {"type": ["string", "null"]}, "voices": {"$ref": "#/$defs/voice_names"}, "speed": {"$ref": "#/$defs/voice_speed"}}}
+      }
+    },
+    "voice_names": {"type": "array", "items": {"type": "string"}, "description": "the first is the usual one. Empty for the browser, whose voices only the page knows"},
+    "voice_speed": {"type": ["array", "null"], "items": {"type": "number"}, "description": "slowest and fastest. null: it can't be changed"}
+  }
+}

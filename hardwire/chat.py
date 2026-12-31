@@ -41,6 +41,7 @@ have to be bought."""
 HELPER = """You are a helper in Hardwire, a local workbench for microcontroller boards. The tools find and run do everything with a board. \
 Your last message goes to the agent that gave you this task, not to the user. Other helpers may work in the same folder, so change only \
 what your task gives you. A board called sim:... is virtual; say when a result comes from it."""
+ALOUD = "\n(The user said this aloud and will hear your answer: keep it short and plain, without tables or code.)"
 UNNAMED = "New chat"
 POLITE = re.compile(r"^(?:(?:hi|hey|hello|ok|okay|so|please)(?: there)?\b[\s,:-]*|(?:can|could|would|will) you\s+|i(?:['’]d like| would like| want| need)(?: you)?(?: to)?\s+|(?:help me|let['’]?s)\s+(?:to\s+)?)+"
                     r"|[\s,]*\b(?:please|thanks|thank you)$", re.I)
@@ -114,6 +115,7 @@ class Chat:
         self.at_work, self.went_on = None, []       # the turn that the agent has got; what a stop could not end, for the agent to hear
         self.helpers = []                           # jobs of the helpers it started whose end it hasn't heard yet. Until then it isn't done
         self.questions, self.inner, self.gone, self.offered = {}, {}, False, None
+        self.ears = []                              # who else hears the log as it grows, f(message): a voice call
 
     # the log and the sidebar row
 
@@ -122,9 +124,16 @@ class Chat:
             if self.gone:                           # deleted, or Hardwire is ending
                 return {"seq": 0, "at": now()}
             message = self.app.store.append(self.id, kind, data)
-            for page in self.pages:
-                page.send(message)
+            for tell in [*(page.send for page in self.pages), *self.ears]:
+                tell(message)
             return message
+
+    def talked(self, who, text):
+        """The user (who: user) or Hardwire's live voice (voice) has said this in a call. The agent hears of it with the next message."""
+        with self.lock:
+            self.log("voice", {"who": who, "text": text})
+            self.kept["talk"] = [*(self.kept.get("talk") or [])[-30:], "%s: %s" % ("The user" if who == "user" else "The voice", text)]
+            self.show()
 
     def show(self, **changes):
         with self.lock:
@@ -360,7 +369,9 @@ class Chat:
         brief = HELPER if self.row["parent"] else BRIEF + (OWNED % owned if owned else "") + (TERMINAL if self.app.agents.get(self.row["agent"])["kind"] == "cli" else "")
         first = [] if self.kept["briefed"] else [brief, self._story(entry["seq"])]
         desk = bench.words(self.app.settings()["bench"])
-        blocks = [*({"type": "text", "text": t} for t in [*first, *went_on, desk if first or desk != self.kept["bench"] else None, news or (boards if first else None)] if t), *self._for_agent(blocks)]
+        talk, self.kept["talk"] = self.kept.get("talk"), None
+        since = "(Since then the user has talked with Hardwire's voice:\n%s)" % "\n".join(talk) if talk and not first else None        # at first it is in the story
+        blocks = [*({"type": "text", "text": t} for t in [*first, *went_on, since, desk if first or desk != self.kept["bench"] else None, news or (boards if first else None)] if t), *self._for_agent(blocks)]
         self.kept["bench"] = desk
         self.kept["briefed"] = True
         reason = "cancelled"
@@ -391,7 +402,7 @@ class Chat:
         out = []
         for b in blocks:
             if b["type"] == "text":
-                out.append({"type": "text", "text": b["text"]})
+                out.append({"type": "text", "text": b["text"] + (ALOUD if b.get("voice") == "aloud" else "")})
                 continue
             file = self.app.media.find(b["uri"].rsplit("/", 1)[1]) if b["uri"].startswith("/") else None
             name, seen = b.get("name") or b["uri"].rsplit("/", 1)[1], file and self.app.media.find((b.get("small") or "").rpartition("/")[2]) or file
@@ -417,6 +428,8 @@ class Chat:
                 break
             if e["kind"] == "prompt":
                 parts.append({"agent": "The task was: ", "helpers": ""}.get(e["data"].get("from"), "The user wrote: ") + text_of(e["data"]["prompt"]))
+            elif e["kind"] == "voice":
+                parts.append("%s: %s" % ("The user said aloud" if e["data"]["who"] == "user" else "Hardwire's voice answered", e["data"]["text"]))
             elif kind == "tool_call":
                 parts.append("The agent used a tool: %s." % short(update.get("title") or "", 200))
         if not parts:

@@ -169,10 +169,10 @@ export function threadFor(id) {
   return thread;
 }
 
-// Has nobody written to this chat? False if this page doesn't know its log.
+// Has nobody written to this chat or talked in it? False if this page doesn't know its log.
 export function isBlank(id) {
   const thread = threads.get(id);
-  return !!thread?.seq && !thread.items.some((item) => item.type === 'user');
+  return !!thread?.seq && !thread.items.some((item) => item.type === 'user' || item.type === 'voice');
 }
 
 // The page follows the chat on screen, and every chat at work: its agent may want to use its virtual board.

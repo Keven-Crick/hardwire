@@ -53,14 +53,19 @@ class Page:
     """An open browser page. What it gets waits in a queue, so that a slow page holds up nobody."""
 
     def __init__(self, sock):
-        self.sock, self.out = sock, queue.Queue(20000)
+        self.sock, self.out, self.is_leaving = sock, queue.Queue(20000), False
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        threading.Thread(target=self._write, daemon=True).start()
+        self.writer = threading.Thread(target=self._write, daemon=True)
+        self.writer.start()
 
     def send(self, message):
         self.put(websocket.TEXT, json.dumps(message, ensure_ascii=False).encode())
 
     def put(self, kind, data):
+        if kind == websocket.CLOSE:                 # once: whoever says goodbye first gets the other one as the answer, and a browser takes a third as an error
+            if self.is_leaving:
+                return
+            self.is_leaving = True
         try:
             self.out.put_nowait(websocket.frame(kind, data))
         except queue.Full:                          # it doesn't read any more; when it comes back it gets what it missed
@@ -70,6 +75,13 @@ class Page:
         with contextlib.suppress(OSError):
             while (data := self.out.get()) is not None:
                 self.sock.sendall(data)
+
+    def finish(self):
+        """Say goodbye, once everything before that is out."""
+        self.put(websocket.CLOSE, (1000).to_bytes(2, "big"))
+        with contextlib.suppress(queue.Full):
+            self.out.put_nowait(None)
+        self.writer.join(2)
 
     def close(self):
         with contextlib.suppress(OSError):
@@ -112,6 +124,7 @@ class App:
         self.outside = {p.id: p for p in (self.rea, Sculta(self))}
         self.jobs = Jobs(self, self.contract, {name: do for table in (verbs.VERBS, *(getattr(p, "VERBS", {}) for p in self.parts)) for name, do in table.items()})
         self.routes = routes(self.contract, {name: do for table in (ROUTES, *(getattr(p, "ROUTES", {}) for p in self.parts)) for name, do in table.items()})
+        self.sockets = {"/ws": follow, **{path: talk for p in self.parts for path, talk in getattr(p, "SOCKETS", {}).items()}}
         self.http.app, self.port = self, self.http.server_address[1]
         self.url, self.hosts = "http://127.0.0.1:%d" % self.port, ("127.0.0.1:%d" % self.port, "localhost:%d" % self.port)
         self.csp = self.contract["access"]["csp"].split(". ")[0].replace("<port>", str(self.port))
@@ -437,7 +450,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path, query = url.path, dict(urllib.parse.parse_qsl(url.query, keep_blank_values=True))
         if path == "/mcp":
             return self.mcp(app, origin)
-        if origin is not None and origin != "http://" + hosts[0].lower() or origin is None and (self.command != "GET" or path == "/ws"):
+        if origin is not None and origin != "http://" + hosts[0].lower() or origin is None and (self.command != "GET" or path in app.sockets):
             raise Refused("other_origin", "Only the Hardwire page may do this.", 403)
         inside = any(hmac.compare_digest(c.strip().encode(), ours) for c in (self.headers.get("Cookie") or "").split(";") for ours in app.cookies)
         if path == "/" and "token" in query:
@@ -446,8 +459,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/":
                 return self.reply(401, NO_KEY.encode(), TYPES[".html"])
             raise Refused("no_access", "Open the link that Hardwire printed in your terminal.", 401)
-        if path == "/ws":
-            return self.websocket(app)
+        if path in app.sockets:
+            return self.websocket(app, app.sockets[path])
         if self.command == "GET" and path == "/":   # with the cookie again: its name has the port in it, and since the last start that may be another one
             return self.reply(200, (STATIC / "index.html").read_bytes(), TYPES[".html"], Set_Cookie=app.set_cookie)
         if self.command == "GET" and path.startswith("/static/"):
@@ -506,7 +519,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             more["Cache_Control"] = "private, max-age=31536000, immutable"
         self.reply(200, data, f.type, **more)
 
-    def websocket(self, app):
+    def websocket(self, app, talk):
         key = self.headers.get("Sec-WebSocket-Key")
         if self.headers.get("Upgrade", "").lower() != "websocket" or not key:
             raise Refused("invalid_arguments", "This address is for a WebSocket.")
@@ -516,15 +529,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.connection.settimeout(None)
         self.close_connection, page = True, Page(self.connection)
-        page.send({"t": "hello", "epoch": app.store.epoch, "version": __version__})
-        app.pages.add(page)
         try:
-            for text in websocket.messages(self.rfile.read, page.put, app.contract["ws"]["max_message"]):
-                app.hear(page, text)
+            talk(app, page, self.rfile.read)
         finally:
-            app.pages.discard(page)
-            for session in list(app.chats.values()):
-                session.leave(page)
             page.close()
 
     def mcp(self, app, origin):
@@ -553,6 +560,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if result is None:
             return self.reply(404, {"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": "There is no method %s." % m["method"]}})
         self.reply(200, {"jsonrpc": "2.0", "id": m["id"], "result": {"resultType": "complete", **result}})
+
+
+def follow(app, page, read):
+    """/ws: the page hears everything that goes on, and says what the user does."""
+    page.send({"t": "hello", "epoch": app.store.epoch, "version": __version__})
+    app.pages.add(page)
+    try:
+        for text in websocket.messages(read, page.put, app.contract["ws"]["max_message"]):
+            app.hear(page, text)
+    finally:
+        app.pages.discard(page)
+        for session in list(app.chats.values()):
+            session.leave(page)
 
 
 # the routes, f(request) -> dict or File

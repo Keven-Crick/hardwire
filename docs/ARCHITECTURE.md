@@ -30,6 +30,8 @@ This page describes the design. [Status](#status) says what has been run so far.
 | `db.py` | SQLite for many agents at once |
 | `media.py` | attached files and pictures, each stored once |
 | `chat.py` | one chat: its agent program, its queue, its questions to the user |
+| `voice.py` | [voice calls](#voice-calls): what goes on between the page, the voice and the chat |
+| `speech.py` | how each provider hears and speaks, and what of an answer can be said aloud |
 | `acp.py`, `rpc.py` | the Agent Client Protocol, and the JSON-RPC under it |
 | `agents.py` | which agents there are, where they are, whether they are signed in |
 | `agent_loop.py` | our own small ACP agent, for API keys and local models |
@@ -144,6 +146,27 @@ serial port of that board.
 If your CLI is already signed in, it just works. If not, Hardwire asks Codex or Antigravity to start its own sign-in, or shows
 the command to run in a terminal. Hardwire never reads, copies or refreshes a CLI's credentials, and it doesn't install CLIs.
 A CLI doesn't get the API keys of other providers from your environment.
+
+## Voice calls
+
+The telephone in the message box calls the chat. Each call is a WebSocket of its own, `/ws/voice`; what goes over it is in `contracts/voice-api.json`. There are two kinds:
+
+| | Who hears and speaks | What the agent of the chat gets |
+|---|---|---|
+| Native Realtime | a live voice: one model of OpenAI, xAI, Google or Qwen, or of a local server that has `/v1/realtime` | what the live voice asks for. It has three tools: `ask_agent`, `chat_status` and `stop_agent`. What comes out of a turn is told to it, and it tells the user |
+| Voice Loop | speech to text and text to speech of one of them, or the browser | what the user said, as a message. Its answer is read aloud, sentence by sentence, without code, tables and addresses |
+
+**Any voice goes with any agent.** Hardwire takes the live voice that belongs to the agent, such as xAI for Grok Build, else the first one with a saved key, else a loop with the agent's own
+server, else the browser. Settings can say otherwise, for all agents or for one. The button says who it will be before you press it.
+
+**Talking over it** silences the voice in the page at once. OpenAI and xAI are then told how much of the answer was heard. In a loop, a word such as stop ends the turn. Anything else goes to the
+agent as a message: it can steer the turn, and a build or a flash goes on.
+
+**The chat has all of it.** What the user and a live voice say is logged as `voice`, an answer that was cut off only up to there, and the agent gets it with its next message. A question of the
+agent, such as whether it may erase a board, is answered on the page and never by voice, because anybody in the room could say yes.
+
+**A call that goes wrong ends and says why:** a refused key, too many requests, a line that breaks, a microphone that is gone. It goes on with the browser's voice only if Settings allow that,
+and only at its beginning. After ten minutes without a word it ends too, because a live voice costs money by the minute.
 
 ## Two tools for the model
 
@@ -392,9 +415,14 @@ When an `.elf` file is present, agents and the Logic panel can also jump from an
 - "Open in" below a case starts a slicer that Hardwire has found itself. The page can only choose one of those, and hand over a .3mf file with nothing in it but the case:
   one with settings could bring a script along that the slicer runs. The file goes into the folder of the chat.
 - Keys are in a file that only you can read. They never go to the page, the log or an agent that doesn't need them.
+- In a call, the sound goes from the page to Hardwire, and from there to whoever hears it. The page gets neither a key nor an address, and can only choose among the ways that Hardwire offers.
+  The addresses of OpenAI, xAI and Google are fixed in `speech.py`, and those of Qwen and of local servers are the ones in Settings. Cloud providers are reached over TLS only. No redirect is
+  followed, and no address in an answer is ever fetched. A live voice also gets the last 4,000 characters of the chat, the names of your boards and what the agent answers, even if that agent
+  is a model on your own computer. If the browser itself hears, the sound doesn't go to Hardwire: Chrome and Edge send it to their maker, unless they have your language on your computer.
 - The virtual Wi-Fi has no way out: it is a part of the emulator, not a proxy. A page that a program serves there is shown in a sandboxed frame, as text with a few plain tags.
-- The microphone of your computer is on only while you have switched it on for a virtual microphone, and goes off as soon as that one is out of sight or its
-  program stops. The virtual chip in the page hears it, and nobody else.
+- The microphone of your computer is on only during a call, while you dictate, or while you have switched it on for a virtual microphone. A call belongs to one chat: if you open another one
+  or close the page, it ends and the microphone is off. The one for a virtual microphone goes off as soon as that one is out of sight or its program stops, and only the virtual chip in the
+  page hears it.
 - Looking up a part sends its name to The Pi Hut, Pimoroni, AZ-Delivery, Wikipedia and Wikimedia Commons, and to M5Stack or LILYGO for their own products.
   Nothing else is sent. A switch in Settings turns it off.
 - Once a day it asks GitHub for the number of the latest release, unless you turn that off. It takes nothing else from the answer: the address of the new
@@ -432,6 +460,7 @@ It has not been run on macOS or Windows. A row that doesn't name 1.1 is from an 
 | Browsers | Chromium on Linux; Firefox 162 and WebKit 27.2, the engine of Safari, on macOS: virtual Uno and Pico with display and button, every tab. Firefox 162 and WebKitGTK 2.52.6 on Linux: the first start, every dialog, the 3D view with two builds and their cases, the build guide, the parts, and all demos of the Uno, Nano, Mega, Pico, Pico W, Pico 2, of the ESP32-S3 and C3 as DevKit and as XIAO, and of the XIAO CH32X035 | Safari itself, phones; in Firefox and WebKit, what is new in 1.1 |
 | Agents | Codex, with GPT-6.3 Astra and GPT-6 Luna, from one request each: planned the wiring, wrote and built the program, turned the knobs, pressed the button and read the screen of the virtual board, on the Uno and on the ESP32-C3; found and fixed the cause of a crash; read a PDF invoice into the parts list; let helpers write and test two programs on two virtual boards at once; said what is in an unknown flash dump; took a game from an open-source project on GitHub, fitted it to the Uno and kept its licence. With GPT-6.2 Sol, from "I keep forgetting to water my plant. Make me something cute that tells me when it's thirsty." and nothing else: chose the parts, wired, programmed and tested a gadget on the virtual XIAO ESP32-S3, and then moved it to Waveshare's AMOLED board, once to the virtual one and twice to a real one. Claude with Opus 5.6 and Antigravity with Gemini 4 Neon did the same, from the same two messages, on the virtual XIAO and on the real AMOLED board. Claude, with Opus 5.5 on macOS: the first of these tasks, on the virtual Pico. The real Grok Build, 2.0.30 from its maker's script and 1.0.121 from npm, but with a scripted model in place of Grok: a whole task on the virtual Uno, from the plan to a picture of the display, then another model, a stop, a crash and a restart of Hardwire. Grok Build 2.0.30 with Grok 4.7 itself: the sentence about the plant on the virtual XIAO ESP32-S3, where it built three times, dried the soil, looked at its own screen five times and was done after 6 minutes; a small face for the desk that shows how warm and how humid it is, in 4 minutes, moved to the virtual AMOLED board in another 4; what is in a photo; a helper; a stop; and going on in the same session after a restart of Hardwire. And a blinking LED on the virtual Uno in 75 seconds, for which it installed the missing core by itself | what Grok made on a real board |
 | API keys, local models | our agent against a scripted model server (including OpenRouter, DeepSeek and Qwen / Alibaba Cloud Bailian presets: `/models` discovery, streaming tool calls with `reasoning_content`, `401` key rejection, and Qwen HTTPS `base_url` override and fail-closed validation); with a real Ollama 0.40.26 the list of models, the start of an answer, and a clear error when the server ended in the middle of it. Muse Glimmer 1.5 with 30 billion parameters, on a test version of our own model server: the first task above, on the virtual Uno, from one message. OpenRouter's own server refused a wrong key, and the page said so | a real API key (including live paid DeepSeek or Alibaba Cloud Bailian keys) |
+| Voice calls | new, on Linux (x86-64), with sentences that a synthetic voice had spoken and an agent with a scripted model. With real keys: the live voices of xAI (`grok-voice-latest`), Google (`gemini-live-1`) and OpenAI (`gpt-realtime-2.1-mini`) heard the sentence, gave it to the agent, told its answer, and went silent when they were talked over. Their first sound came 0.5 to 2.7 seconds after the end of the sentence. Their text to speech and speech to text worked, too. The voice of xAI also from the page, in Chromium. Without a key, in Chrome 158: its own speech recognition and voice, hands-free and with the space bar, and the word stop in the middle of an answer. With a made-up key, OpenAI, xAI, Google and Qwen said no, and Hardwire said that the key was refused. Qwen and a local server with a live voice: against a scripted provider | Qwen with a real key; `gpt-realtime-2.1`, which calls with OpenAI use; a real local server that can hear and speak; a real microphone beside real loudspeakers, where the voice comes back in; Edge, Safari, Firefox and phones; macOS and Windows |
 | Building | arduino-cli for AVR, RP2040, RP2350, ESP32 (versions 3.3.11, 3.3.12 and 4.0.0 of its core), ESP8266, STM32 and nRF54L15, with libraries; PlatformIO for the Uno, the ESP32-C3, the ESP32-S3, the micro:bit V2, the XIAO SAMD21 and the XIAO RP2040; ESP-IDF 6.1.1 for the S3, C2, C3, C5, C61, H4, P4 and S31; Pico SDK 2.2.0 for the Pico and the Pico 2. The programs then ran on virtual boards, except the ones for chips that have none, such as the C2, H4 and S31, and the ones from PlatformIO for the Uno | ESP-IDF 5 |
 | `.elf` files | on Linux (x86-64): dropped on the page in Chromium, programs for the virtual Uno, Mega, Pico, Pico 2, ESP32-C3 and S3 ran, and after a reload the one on the Uno ran again. By `flash`: on the virtual C6 in QEMU, on the ESP32 when it still ran there, and on the STM32F4 Discovery in Renode. Files for another processor or chip, damaged ones and the usual one of an ESP32, which has no boot loader in it, were refused with the reason | a real board; macOS, Windows; for nRF52840, SAMD21, RA4M1, Teensy and CH32V the image was only compared with that of objcopy, not run |
 | STM32WB07 | without the chip, on Linux (x86-64): the `.elf`, `.hex` and `.bin` file of ST's UART example for the Nucleo-WB07CC gave the same image, and a Bluetooth program of 227 KB passed the check before a flash. Files that are too large, and an `.elf` for another address or processor, were refused. probe-rs 0.32 and st-flash 1.9 understood their commands and then looked for a debug probe. OpenOCD 0.12 loaded its scripts for the chip. Hardwire found STM32CubeProgrammer 2.24, whose help has every option that it uses | a real chip: flashing, reading, erasing and debugging it |
@@ -478,7 +507,8 @@ On every flashed board we checked the entire flash against a saved backup before
 
 ### The tests
 
-`python3 tests/test_core.py`, the same for `test_wiring.py`, `test_inventory_concurrency.py` and `test_kicad.py`, and `node tests/sim.test.mjs`, the same for
-`test_analog_mna.mjs`, `test_logic.mjs`, `logic-worker.mjs` and `test_kicad.mjs`. They need no board and no network. `test_kicad.py` also asks KiCad itself if `KICAD_CLI` names its program `kicad-cli`.
+`python3 tests/test_core.py`, the same for `test_wiring.py`, `test_inventory_concurrency.py`, `test_voice.py`, `test_speech.py` and `test_kicad.py`, and `node tests/sim.test.mjs`, the same for
+`test_analog_mna.mjs`, `test_logic.mjs`, `logic-worker.mjs` and `test_kicad.mjs`. They need no board and no network. `python3 tests/fake_voices.py PORT` is the scripted provider of `test_speech.py` by itself: a local server that hears, answers with a tone and has a live
+voice. `test_kicad.py` also asks KiCad itself if `KICAD_CLI` names its program `kicad-cli`.
 `node tests/test_wifi_espnow.mjs FOLDER` runs the programs that `tests/build_radio.sh FOLDER` has built with arduino-cli.
 | VL53L0X ToF distance sensor | I2C 0x29 register model (paged bank 0xFF, NVM strobe, single/continuous/timed ranging, out-of-range 8190, default offset 0 mm because measured offsets varied between units (two boards: +7.16 mm and −6.20 mm at 200 mm; set offset to match the board), distance-dependent Gaussian noise (sigma = 1.58 + 0.0000056 × d² mm, scaled by the noise control), runtime 0x8A address change) on virtual ESP32-C3 checked in Node.js (contributed by `@juice1492`, tested with Pololu 1.3.1 and Adafruit 1.2.5 sketches) | a real sensor; XSHUT and GPIO1 pins, real NVM/SPAD calibration and non-fixed signal/ambient rates |
