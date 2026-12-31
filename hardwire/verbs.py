@@ -455,7 +455,10 @@ def debug(call):
             if action == "step":
                 chip.ask("step")
             if action == "registers":
-                return {"registers": dict(re.findall(r"\(\d+\) (\S+) \(/\d+\): (0x[0-9a-fA-F]+)", chip.ask("reg"))), "halted": True}
+                text = chip.ask("reg")
+                if board["arch"] == "riscv32":      # there OpenOCD only reads a register when somebody asks for it by name
+                    text = chip.ask("set all {}; foreach r {%s} {catch {append all \\n [reg $r]}}; set all" % " ".join(re.findall(r"\(\d+\) (\S+) \(/", text)))
+                return {"registers": dict(re.findall(r"(\S+) \(/\d+\): (0x[0-9a-fA-F]+)", text)), "halted": True}
             return {"halted": action != "resume"}
         finally:
             with contextlib.suppress(Refused):

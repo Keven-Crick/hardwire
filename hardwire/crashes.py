@@ -3,6 +3,7 @@
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 from __future__ import annotations
 
+import bisect
 import os
 import pathlib
 import re
@@ -20,6 +21,7 @@ SIGNS = [(re.compile(pattern, re.M), meaning) for pattern, meaning in (
     (r"assert failed: (.+)", "a check in the program failed: %s"),
     (r"stack overflow in task (\S+)", "the task %s needs a bigger stack"),
     (r"Stack canary watchpoint triggered \(([^)]*)\)", "the task %s needs a bigger stack"),
+    (r'panic\'ed \(Stack protection fault\)[\s\S]*?Detected in task "([^"]+)"', "the task %s needs a bigger stack"),         # RISC-V chips that watch the stack pointer
     (r"Stack smashing protect failure", "something was written past the end of an array on the stack"),
     (r"abort\(\) was called at PC (0x[0-9a-f]+)", "the program called abort() at %s"),
     (r"Core\s+\d+ panic'ed \(Double exception\)", "the processor stopped: Double exception. Mostly a stack was full, because of a function that calls itself or a big array"),
@@ -79,7 +81,7 @@ def explain(text, arch, elf):
 
 
 def from_stack(text, elf):
-    """RISC-V chips print their stack instead of a backtrace. A script of ours finds the calls in it."""
+    """RISC-V chips print their stack instead of a backtrace. A script of ours finds the calls in it, with way_back()."""
     fd, name = tempfile.mkstemp(suffix=".txt")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -142,6 +144,40 @@ def unwind_table(elf):
             table += at, how[0] | 2 * (at in edges), *how[1:]
         last = how
     return struct.pack("<%dI" % len(table), *table)
+
+
+def way_back(table, text, is_call):
+    """The calls that led to a crash of a RISC-V chip, the innermost first, from the registers and the piece of stack that it prints. table: from unwind_table().
+    is_call: whether an address is right behind a call. A few functions don't say how they go back, such as those in the ROM. Behind one of them the next such address on the
+    stack counts, and that can be a leftover of an earlier call."""
+    crash = re.search(r"^MEPC\s*:\s*0x(\w+)\s+RA\s*:\s*0x(\w+)\s+SP\s*:\s*0x(\w+)[\s\S]*?S0/FP\s*:\s*0x(\w+)[\s\S]*?^Stack memory:\s*\n((?:[0-9a-f]{8}: .*\n?)+)", text, re.M)
+    if not crash:
+        return []
+    pc, ra, sp, fp = (int(x, 16) for x in crash.groups()[:4])
+    stack = {int(row[:8], 16) + 4 * i: int(w, 16) for row in crash[5].splitlines() for i, w in enumerate(re.findall(r"0x([0-9a-f]{8})", row))}
+    rows = list(struct.iter_unpack("<4I", table))
+    starts, calls = [row[0] for row in rows], [pc]
+    row = lambda address: bisect.bisect_right(starts, address) - 1
+    begin = lambda address: next((i for i in range(row(address), -1, -1) if rows[i][1] & 2), None)          # of its function
+    while len(calls) < 250:
+        i = row(calls[-1])
+        size, back, kept = rows[i][1:] if i >= 0 else UNKNOWN
+        if size < UNKNOWN[0]:
+            sp = (fp if size & 1 else sp) + (size >> 2)
+            to, fp = stack.get(sp - back) if back else ra, stack.get(sp - kept, 0) if kept else fp
+            if to is None and begin(ra) != begin(pc):
+                to = ra                             # a big array is between, and the function has called nothing yet
+            if not to and back:
+                break                               # here the task begins, or the piece of stack ends
+        else:
+            to = ra
+        if not is_call(to):
+            sp, to = next(((at + 4, w) for at, w in sorted(stack.items()) if at >= sp and is_call(w)), (sp, 0))
+            if not to:
+                break
+        calls.append(to - 1)
+        ra = 0                                      # only the innermost one can still have its way back there
+    return list(dict.fromkeys(calls))               # a recursion says the same all the way
 
 
 def _safe_file(raw_path, root):

@@ -20,6 +20,7 @@ import subprocess
 import sys
 
 from tools import elf_path, file_path, need, tool, usage
+from hardwire.crashes import unwind_table, way_back
 
 Section = collections.namedtuple("Section", "name kind flags address offset size link")
 Symbol = collections.namedtuple("Symbol", "address size name kind section")
@@ -333,20 +334,16 @@ def after_call(elf, address):
 
 def stack(elf, path):
     """A crashed ESP32-C3 or C6 prints its registers and a piece of the stack. Each function that waits for another one has left the address
-    there at which it goes on."""
+    there at which it goes on, and the compiler has written down where."""
     text = path.read_text(errors="replace")
     if elf.chip in ("esp32", "esp32-s3", "avr"):
         sys.exit("The %s has its return addresses in another form. An ESP32 or S3 prints a line Backtrace: give its addresses to elf.py at." % elf.chip)
-    words = [int(w, 16) for row in re.findall(r"^[0-9a-f]{8}: ((?:0x[0-9a-f]{8}[ \t]*)+)", text, re.M) for w in row.split()]
-    if not words:
-        sys.exit("%s has no stack memory: lines such as 3fc978f0: 0x00000000 0x42002b84" % path)
-    pc = re.search(r"MEPC\s*:\s*0x([0-9a-f]{8})\s+RA\s*:\s*0x([0-9a-f]{8})", text)
-    first = [int(pc[1], 16), int(pc[2], 16) - 1] if pc else []
-    calls = first + [w - 1 for w in words if after_call(elf, w)]
-    calls = [a for i, a in enumerate(calls) if a not in calls[:i]][:25]
+    calls = way_back(unwind_table(elf.path), text, lambda address: after_call(elf, address))[:25]
+    if not calls:
+        sys.exit("%s needs the registers of the crash, from MEPC on, and below them lines such as 3fc978f0: 0x00000000 0x42002b84" % path)
     finder = need(elf.chip, "addr2line")
     rows = subprocess.run([finder, "-pfiaC", "-e", str(elf.path), *map(hex, calls)], stdout=subprocess.PIPE, text=True, errors="replace").stdout.splitlines()
-    print("The crash first, then who called it. The deeper in the list, the more often there is a leftover of an earlier call.")
+    print("The crash first, then who called it. Behind a function in the ROM or in a closed library there can be a leftover of an earlier call.")
     print("\n".join(re.sub(r"^0x[0-9a-f]+: ", "", r) for r in rows if "?? " not in r))
 
 

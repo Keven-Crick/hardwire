@@ -365,6 +365,8 @@ monitor recognises a crash and returns the reason, with function and line. For m
 
 **On a virtual board that runs in QEMU** there are no watchdogs. A program that hangs or overwrites its stack simply goes silent there.
 
+**It goes silent, without a message and without a restart.** With Arduino on a chip with one core (C3, C5, C6, H2, S2) no watchdog notices a task without a pause. If its priority is higher than that of loop(), it blocks everything. debug with halt and then registers shows where it hangs: give pc to `elf.py at ID`.
+
 **It restarts without any message.** Look at the line `rst:0x... (...)` after the restart. 0x1: power was gone. 0x3, 0xc: the program restarted itself. 0x5: it came from deep sleep. 0x7, 0x8, 0x9, 0x10: a watchdog; the program hung, or overwrote so much that it couldn't even print. 0xf: brownout.
 
 **To find memory that gets overwritten:** call heap_caps_check_integrity_all(true) in several places. The first one that complains lies behind the culprit. uxTaskGetStackHighWaterMark(NULL) says how many bytes of the stack were never used.

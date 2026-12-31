@@ -1488,8 +1488,20 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                  "the processor stopped: InstrFetchProhibited", ["0x420023e2", "0xfffffffd", "0x420029e9"]),
                 ("E (685108) task_wdt: esp_task_wdt_reset(707): tGausrku  nMoetd iftoautnido\nn\n Error: Core  1 panic'ed (Unhandled debug exception). \nDebug exception reason: Stack canary watchpoint "
                  "triggered (loopTask) \nCore  1 register dump:\nPC      : 0x4202751f  PS      : 0x00060236  \n\nBacktrace: 0x4202751c:0x3fce6f50 0x42002145:0x3fce6f70\n",
-                 "the task loopTask needs a bigger stack", ["0x4202751f", "0x42002145"])):
+                 "the task loopTask needs a bigger stack", ["0x4202751f", "0x42002145"]),
+                ("Guru Meditation Error: Core  0 panic'ed (Stack protection fault). \n\nDetected in task \"digger\" at 0x42000030\nStack pointer: 0x3fc94540\nStack bounds: 0x3fc9458c - 0x3fc94f80\n\n"      # an ESP32-C3
+                 "Core  0 register dump:\nMEPC    : 0x42000048  RA      : 0x42000060  SP      : 0x3fc94540  \n", "the task digger needs a bigger stack", ["0x42000048", "0x4200005e"])):
             self.assertEqual(crashes.explain(words, "xtensa", None), {"reason": reason, "where": where})
+        # A RISC-V chip prints a piece of its stack instead. 0x42000250 is a leftover there. check() has a frame of 16 bytes, work() one of 32, and the function from 0x42000300 on says nothing
+        table = struct.pack("<16I", 0x42000100, 16 * 4 + 2, 4, 0, 0x42000200, 32 * 4 + 2, 4, 0, 0x42000300, 0xFFFFFFFE, 0, 0, 0x42000400, 0xFFFFFFFE, 0, 0)
+        stack = [0x42000250, 0, 0, 0x42000210, 0x42000250, 0, 0, 0, 0, 0, 0, 0x42000330, 7, 0x42000220, 0, 0]
+        for pc, ra, words, calls in ((0x42000110, 0x42000120, stack, [0x42000110, 0x4200020F, 0x4200032F, 0x4200021F]),
+                                     (0, 0x42000330, stack[-4:], [0, 0x4200032F, 0x4200021F]),             # a call to NULL: only the register says from where
+                                     (0x42000110, 0x42000210, [0], [0x42000110, 0x4200020F]),              # so big an array that the way back isn't in the piece
+                                     (0x42000110, 0x42000120, [0], [0x42000110])):                         # the same, but the register has the way back of another call by now
+            said = "MEPC    : 0x%08x  RA      : 0x%08x  SP      : 0x3fc90000  \nS0/FP   : 0x00000000  \n\nStack memory:\n%s" % (
+                pc, ra, "".join("%08x: %s \n" % (0x3FC90000 + i * 4, " ".join("0x%08x" % w for w in words[i:i + 8])) for i in range(0, len(words), 8)))
+            self.assertEqual([hex(a) for a in crashes.way_back(table, said, {0x42000120, 0x42000210, 0x42000220, 0x42000250, 0x42000330}.__contains__)], [hex(a) for a in calls])
 
     @unittest.skipIf(os.name == "nt", "needs a program that is a script")
     def test_a_new_version(self):
@@ -1983,6 +1995,10 @@ while c := sys.stdin.read(1):
         sys.exit(print("ended", file=out))
     if words.startswith("mdw"):
         failed, answer = (0, "0x3fc00000: 0000002a 0000002b ") if stopped else (1, "")
+    if words == "reg":
+        answer = "(1) ra (/32)\\n(32) pc (/32)\\n(2034) dpc (/32): 0x42000001"
+    if words.startswith("set all"):
+        answer = "".join("\\n%%s (/32): 0x4200000%%d" %% (name, i) for i, name in enumerate(re.findall("foreach r {(.*?)}", words)[0].split(), 1))
     if words == "[target current] curstate":
         answer = "halted" if stopped else "running"
     elif not words.startswith("foreach"):
@@ -2005,7 +2021,11 @@ while c := sys.stdin.read(1):
         self.assertEqual(debug("halt"), ({"halted": True}, ["began", "halt"]))
         self.assertEqual(debug(**read), (words, ["mdw"]))
         self.assertIn("debug has stopped the chip", self.page.run("monitor", {"device": device, "seconds": 0.1})["note"])
+        self.assertEqual(debug("registers")[0], {"registers": {"dpc": "0x42000001"}, "halted": True})
         self.assertEqual(debug("resume"), ({"halted": False}, ["resume", "ended"]))
+        self.page.run("probe", {"device": device, "board": "xiao-esp32-c3"})      # on RISC-V OpenOCD lists all registers too, but only reads those that somebody names
+        self.assertEqual(debug("registers")[0], {"registers": {"ra": "0x42000001", "pc": "0x42000002", "dpc": "0x42000003"}, "halted": True})
+        debug("resume")
         debug("halt")
         with mock.patch.object(adapters, "dump", side_effect=Refused("dump_failed", "No chip.")):
             self.page.run("dump", {"device": device, "path": "all.bin"}, self.chat(device))
