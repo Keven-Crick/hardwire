@@ -248,6 +248,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 | **Waveshare ESP32-S3-Touch-AMOLED-1.75** | `sim:waveshare-s3-amoled-1-75` | CO5300 466x466 圆形（QSPI） | CST9217 触摸屏（0x5A，GPIO15/14，INT GPIO11，RST GPIO40）、AXP2101（0x34）、TCA9554（0x20）、BOOT 按键（不仿真 ES8311、ES7210、QMI8658、PCF85063 与 microSD） |
 | **Waveshare ESP32-S3-Touch-AMOLED-1.8** | `sim:waveshare-s3-amoled-1-8` | CO5300 368x448（QSPI） | CST820 触摸屏、TCA9554 / AXP2101 屏幕控制、BOOT 按键 |
 | **Waveshare ESP32-S3-Touch-AMOLED-1.43** | `sim:waveshare-s3-amoled-1-43` | CO5300 466x466 圆形（QSPI） | FT3168 触摸屏、BOOT 按键 |
+| **Waveshare ESP32-S3-LCD-1.85** | `sim:waveshare-s3-lcd-1-85` | ST77916 360x360 圆形（QSPI） | BOOT 按键、扬声器（I2S） |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.41** | `sim:waveshare-s3-amoled-2-41` | RM690B0 450x600（QSPI） | FT6336 触摸屏、TCA9554 屏幕供电、BOOT 按键 |
 | **Waveshare ESP32-C6-LCD-1.47** | `sim:waveshare-c6-lcd-1-47` | ST7789 172x320（SPI） | WS2812 RGB LED、BOOT 按键 |
 | **Hosyond ES3C35P** | `sim:hosyond-es3c35p` | ST77922 320x480（QSPI） | ST77922 自带触摸屏（0x55，轮询读取）、扬声器、麦克风、WS2812 RGB LED、BOOT 按键（0x18 上的 ES8311 仅应答；不仿真触摸中断、TE、电池与 SD） |

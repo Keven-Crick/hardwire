@@ -37,6 +37,7 @@ export const PANELS = {
       '466x466': { ram: [472, 466], at: [6, 0], corner: 233 },
     },
   },
+  st77916: { ram: [360, 360], inverted: true, corner: 180, id: 0x0004fe },
   st77922: { ram: [320, 480], inverted: true, bits: { 1: 16, 2: 18, 3: 24 } },
 };
 

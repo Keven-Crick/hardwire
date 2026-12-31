@@ -40,6 +40,7 @@ export const PART_TYPES = {
   gc9107: { kind: 'screen', name: 'TFT' },
   rm690b0: { kind: 'screen', name: 'AMOLED' },
   co5300: { kind: 'screen', name: 'AMOLED' },
+  st77916: { kind: 'screen', name: 'TFT' },
   st77922: { kind: 'screen', name: 'TFT' },
   ssd1680: { kind: 'screen', name: 'E-paper', stays: true },
   ssd1681: { kind: 'screen', name: 'E-paper', stays: true },
@@ -663,6 +664,14 @@ export const BENCHES = {
     psram: { size: 8 * MB, lines: 8 },
     print: '1.75',
     top: ['5V', 'GND', '3V3', 'RX', 'TX', '17', '18', '16'], // 8-pin header H2
+    bottom: [],
+  },
+  'waveshare-s3-lcd-1-85': {
+    ...s3Complete,
+    name: 'Waveshare ESP32-S3-LCD-1.85',
+    psram: { size: 8 * MB, lines: 8 },
+    print: 'LCD-1.85',
+    top: ['5V', 'GND', '3V3', 'TX', 'RX'], // its plugs. The rest is taken by what is on the board
     bottom: [],
   },
   'hosyond-es3c35p': {

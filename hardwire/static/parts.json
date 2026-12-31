@@ -630,6 +630,14 @@
       "notes": {"5V": "USB VBUS, not powered by the battery", "GPIO19": "USB D-", "GPIO20": "USB D+", "GPIO7": "May be wired to the touch interrupt", "GPIO0": "BOOT button"},
       "about": ["The two double rows on the back have pins 1.27 mm apart. Leave GPIO19 and GPIO20 for USB and GPIO38 to GPIO41 for the SD card.", "From pin 1, J8 (I2C) has SCL, SDA, 3V3, GND and J10 (UART) has RX, TX, 3V3, GND. J1 pin 4 only supplies 5V with USB connected."]
     },
+    "waveshare-s3-lcd-1-85": {
+      "kind": "board", "name": "Waveshare ESP32-S3-LCD-1.85", "chip": "ESP32-S3", "mm": [50, 48], "usb": "USB-C", "usb_at": [["c", 25, 48, "near"]], "solder": "wires",
+      "rows": [[22.5, 3, "right", "3V3 GND GPIO43 GPIO44 5V", 1.25]], "labels": {"GPIO43": "TXD", "GPIO44": "RXD"}, "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": 3.3}, "takes": {"5V": [4.5, 5.5]},
+      "also": {"TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"}, "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
+      "notes": {"GPIO43": "Flickers while the board starts"},
+      "about": ["Round display, two loudspeakers and an SD slot are wired inside and need no wires here.", "Its sockets take plugs with small pitch, not jumper wires. Where they are on the back isn't drawn here."]
+    },
     "hosyond-es3c35p": {
       "kind": "board", "name": "Hosyond ES3C35P", "chip": "ESP32-S3", "mm": [54.5, 101.5], "usb": "USB-C",
       "holes": [[3.3, 3.49, 3.2], [51.2, 3.49, 3.2], [3.3, 97.98, 3.2], [51.2, 97.98, 3.2]], "sideways": true,

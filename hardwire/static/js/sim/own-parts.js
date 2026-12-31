@@ -169,6 +169,20 @@ export const OWN = {
     boot('GPIO0'),
   ],
 
+  // Sold with and without a touch panel. This is the one without.
+  'waveshare-s3-lcd-1-85': [
+    {
+      id: 'expander', type: 'i2c-switches', chip: 'TCA9554', address: '0x20', starts: { 0: 0xff, 1: 0xff, 3: 0xff }, pins: { SDA: 'GPIO11', SCL: 'GPIO10' },
+      wires: { '@reset': { register: 1, bit: 1, input: 3 } },
+    },
+    {
+      id: 'screen', type: 'st77916', chip: 'ST77916', size: '360x360',
+      pins: { SCK: 'GPIO40', CS: 'GPIO21', D0: 'GPIO46', D1: 'GPIO45', D2: 'GPIO42', D3: 'GPIO41', RST: '@reset', BL: 'GPIO5' },
+    },
+    { id: 'speaker', type: 'max98357a', name: 'Loudspeaker', chip: 'PCM5101 and amplifier', pins: { LRC: 'GPIO38', BCLK: 'GPIO48', DIN: 'GPIO47' } },
+    boot('GPIO0'),
+  ],
+
   // Display and touch panel are one chip. Its sound chip answers on I2C, and here two parts of their own take the sound.
   'hosyond-es3c35p': [
     { id: 'codec', type: 'i2c-switches', chip: 'ES8311', address: '0x18', starts: { 0xfd: 0x83, 0xfe: 0x11, 0xff: 0x01 }, pins: { SDA: 'GPIO38', SCL: 'GPIO39' } },
