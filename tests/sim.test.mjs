@@ -6,7 +6,7 @@ import { Vl53l0x } from '../hardwire/static/js/sim/sensors.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { partsOf } from '../hardwire/static/js/plan.js';
+import { describe, partsOf } from '../hardwire/static/js/plan.js';
 import { SerialLog } from '../hardwire/static/js/serial-log.js';
 import { Signals } from '../hardwire/static/js/signals.js';
 import { Avr } from '../hardwire/static/js/sim/avr.js';
@@ -17,6 +17,7 @@ import { Esp32 } from '../hardwire/static/js/sim/esp32.js';
 import { cleanInputs } from '../hardwire/static/js/sim/i2c-chip.js';
 import { readImage } from '../hardwire/static/js/sim/image.js';
 import { CARDPUTER_KEYS, cardputerTextSteps, parseCardputerKeys } from '../hardwire/static/js/sim/keyboard.js';
+import { Logic, summary } from '../hardwire/static/js/sim/logic.js';
 import { OWN } from '../hardwire/static/js/sim/own-parts.js';
 import { connect } from '../hardwire/static/js/sim/parts.js';
 import { Pico } from '../hardwire/static/js/sim/pico.js';
@@ -1686,7 +1687,7 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     parts: [
       { id: 'mcu', type: 'uno' },
       { id: 'sen66', type: 'module', name: 'Sensirion SEN66', address: '0x6B', sim: 'sim/sen66.js', pins: ['VDD power', 'GND ground', 'SDA i2c-sda', 'SCL i2c-scl'] },
-      { id: 'sen0466', type: 'module', name: 'DFRobot SEN0466', address: '0x74', sim: 'sim/sen0466.js', pins: ['VCC power', 'GND ground', 'SDA i2c-sda', 'SCL i2c-scl'] },
+      { id: 'sen0466', type: 'module', name: 'DFRobot SEN0466', address: '0x74', sim: 'sim/sen0466.js', pullups: ['SDA', 'SCL'], pins: ['VCC power', 'GND ground', 'SDA i2c-sda', 'SCL i2c-scl'] }, // enough for both
     ],
     wires: ['mcu:3V3 sen66:VDD', 'mcu:GND sen66:GND', 'mcu:A4 sen66:SDA', 'mcu:A5 sen66:SCL', 'mcu:5V sen0466:VCC', 'mcu:GND sen0466:GND', 'mcu:A4 sen0466:SDA', 'mcu:A5 sen0466:SCL'].map((w) => {
       const [from, to] = w.split(' ');
@@ -1699,7 +1700,7 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
 
   // Real ATmega328P hardware TWI program: SEN66 serial (0xD033), name (0xD014), version (0xD100), start (0x0021),
   // data-ready (0x0202 repeated START), all 9 measured values (0x0300, 27 bytes); SEN0466 CO (0x86) + temp (0x87); absent 0x55 NACK.
-  const [TWBR, TWSR, TWDR, TWCR, RAM] = [0xb8, 0xb9, 0xbb, 0xbc, 0x100];
+  const [DDRC, PORTC, TWBR, TWSR, TWDR, TWCR, RAM] = [0x27, 0x28, 0xb8, 0xb9, 0xbb, 0xbc, 0x100];
   const put = (address, value) => [0xe080 | ((value & 0xf0) << 4) | (value & 0x0f), 0x9380, address];
   const wait = [0x9180, TWCR, 0xff87, 0xcffc];
   const start = [...put(TWCR, 0xa4), ...wait];
@@ -1712,7 +1713,6 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   const dfCoReq = [0x00, 0xff, 0x01, 0x86, 0, 0, 0, 0, 0, 0x79];
   const dfTempReq = [0x00, 0xff, 0x01, 0x87, 0, 0, 0, 0, 0, 0x78];
   const prog = [
-    ...put(TWBR, 72),
     // 1) SEN66 Serial (0xD033) first 15 bytes (5 words: "SIMULATED\0") -> RAM+0..14; status -> RAM+15
     ...start, ...send((0x6b << 1) | 0), ...status(RAM + 15), ...send(0xd0), ...send(0x33), ...stop,
     ...start, ...send((0x6b << 1) | 1), ...recvMany(15, RAM + 0), ...stop,
@@ -1749,14 +1749,16 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     return vals;
   };
   const decodeText = (buf) => decodeWords(buf).flatMap((w) => [w >> 8, w & 0xff]).filter(Boolean).map((c) => String.fromCharCode(c)).join('');
-  const runProbe = (updates = {}, cutSen66 = false) => {
-    const code = Uint16Array.from(prog);
-    const board = new Avr(BENCHES.uno, new Uint8Array(code.buffer), { registers: JSON.parse(file(BENCHES.uno.engine.registers)) });
-    const attached = Object.fromEntries(wiredParts.map((spec) => [spec.id, connect(board, spec, modules[spec.id])]));
+  // pullUps: the weak ones in the chip, which Wire.begin() switches on. rate: 72 is 100 kHz, 12 is 400 kHz.
+  const unoWith = (code) => new Avr(BENCHES.uno, new Uint8Array(Uint16Array.from(code).buffer), { registers: JSON.parse(file(BENCHES.uno.engine.registers)) });
+  const runProbe = (updates = {}, cutSen66 = false, { specs = wiredParts, pullUps = false, rate = 72 } = {}) => {
+    const board = unoWith([...put(PORTC, pullUps ? 0x30 : 0), ...put(TWBR, rate), ...prog]);
+    const attached = Object.fromEntries(specs.map((spec) => [spec.id, connect(board, spec, modules[spec.id])]));
     for (const [id, vals] of Object.entries(updates)) attached[id].set(vals);
     if (cutSen66) attached.sen66.power(false);
+    const analyzer = new Logic(board, specs, { decode: 'i2c', window_ms: 80 });
     board.run(0.08, Infinity);
-    return { ram: board.cpu.data.subarray(RAM, RAM + 77), attached };
+    return { ram: board.cpu.data.subarray(RAM, RAM + 77), attached, bus: summary(analyzer.finish(), { decode: 'i2c' }) };
   };
 
   const first = runProbe();
@@ -1802,6 +1804,82 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   // Negative control: unpowered custom I2C sensor NACKs its own address.
   const dark = runProbe({}, true);
   assert.equal(dark.ram[15] & 0xf8, 0x20, 'unpowered SEN66 NACKs 0x6B');
+
+  // Whether a bus works depends on what pulls up its wires. Here the SEN0466 has no pull-ups. resistors: [pin, where it leads to]
+  const wired = (type, [sda, scl], ...resistors) => {
+    const parts = [{ id: 'mcu', type }, ...plan.parts.slice(1).map(({ pullups, ...part }) => part), ...resistors.map((_, i) => ({ id: `r${i}`, type: 'resistor', value: '4.7k' }))];
+    const wires = plan.wires.map(({ from, to }) => ({ from: from.replace('A4', sda).replace('A5', scl), to }));
+    return partsOf({ parts, wires: [...wires, ...resistors.flatMap((ends, i) => ends.map((end, n) => ({ from: `r${i}:${n + 1}`, to: `mcu:${end}` })))] }, type).parts;
+  };
+  const bare = wired('uno', ['A4', 'A5']);
+  for (const [works, warning, options] of [
+    [false, /^No pull-up on A4 and A5$/, { specs: bare }],
+    [false, /^No pull-up on A5$/, { specs: wired('uno', ['A4', 'A5'], ['A4', '5V']) }],
+    [false, /^Bus held low$/, { specs: wired('uno', ['A4', 'A5'], ['A4', 'GND'], ['A5', '5V']), pullUps: true }], // far stronger than the one in the chip
+    [true, /^Only the weak pull-ups in the chip .* on A4 and A5\. Add 4\.7k/, { specs: bare, pullUps: true }],
+    [true, /^Only the weak pull-ups in the chip .* on A4 and A5, too weak for 400 kHz\. Add 4\.7k/, { specs: bare, pullUps: true, rate: 12 }],
+    [true, /^undefined$/, { specs: wired('uno', ['A4', 'A5'], ['A4', '5V'], ['A5', '5V']) }],
+    [true, /^undefined$/, {}], // the SEN0466 has them
+  ]) {
+    const { ram, bus } = runProbe({}, false, options);
+    assert.match(String(bus.warning), warning);
+    if (works) assert.deepEqual([ram, bus.first_error.address], [first.ram, 0x55], `${warning}: only the sensor that isn't there is missing`);
+    else assert.deepEqual([ram[15] & 0xf8, bus.total, bus.signals.A4.level & bus.signals.A5.level], [0x20, 0, 0], `${warning}: a NACK, and nothing on the wires`);
+  }
+  assert.match(describe(bare[0]), /^Sensirion SEN66, I2C 0x6B, no pull-up on A4 and A5: add 4\.7k .* \(20 to 50k\)/);
+  assert.equal(describe(wiredParts[0]), 'Sensirion SEN66, I2C 0x6B');
+
+  // Moved by hand, as digitalWrite() and pinMode() do it: the pull-up in the chip goes off first, and only then the pin pulls its wire low.
+  {
+    const [SDA, SCL, board] = [0x10, 0x20, unoWith([0xcfff])];
+    connect(board, bare[0], sen66Mod);
+    const analyzer = new Logic(board, bare, { decode: 'i2c', window_ms: 5 });
+    const hold = (...steps) => {
+      for (const low of steps) {
+        board.cpu.writeData(PORTC, 0x30 & ~low);
+        board.cpu.writeData(DDRC, low);
+        board.run(board.nanos / 1e9 + 5e-6, Infinity);
+      }
+    };
+    hold(0, SDA, SDA | SCL); // start
+    for (const low of [0, 0, SDA, 0, SDA, 0, 0, SDA]) hold(SCL | low, low, SCL | low); // 0x6B, to write
+    hold(SCL, 0, SCL, SDA | SCL, SDA, 0); // its answer, and stop
+    const { events, warning } = summary(analyzer.finish(), { decode: 'i2c' });
+    assert.deepEqual([events.length, events[1].address, events[1].ack], [3, 0x6b, 'ACK']);
+    assert.match(warning, /^Only the weak pull-ups/);
+  }
+
+  // The I2C unit of an ESP32-S3: on the bus of an AMOLED board, which has pull-ups for what is soldered to it, and on two free pins without and with those in the chip.
+  {
+    const id = 'waveshare-s3-amoled-1-8';
+    const { board } = new Bench(id, BENCHES['esp32-s3'].demos[0], { parts: OWN[id] });
+    board.run(0.3, Infinity);
+    const { cpu, unit: { I2C0: i2c, GPIO: gpio }, map: { pins: { signals } } } = board;
+    const write = (unit, register, value, n = 0) => cpu.poke(unit.block.base + unit.block.at(register, n) * 4, value);
+    for (const [sda, scl, pad, works, warning] of [
+      [15, 14, 0x1200, true, /^undefined$/],
+      [17, 18, 0x1200, false, /^No pull-up on GPIO17 and GPIO18$/],
+      [17, 18, 0x1300, true, /^Only the weak .* on GPIO17 and GPIO18\. /],
+    ]) {
+      const specs = wired(id, [`GPIO${sda}`, `GPIO${scl}`]).slice(0, 1);
+      connect(board, specs[0], sen66Mod);
+      for (const [n, signal] of [[sda, 'I2C0_SDA'], [scl, 'I2C0_SCL']]) {
+        write(gpio.mux, 'GPIO#', pad, n);
+        write(gpio, 'PIN#', 4, n); // open drain
+        write(gpio, 'FUNC#_OUT_SEL_CFG', signals[signal], n);
+      }
+      const analyzer = new Logic(board, specs, { decode: 'i2c', window_ms: 1 });
+      for (const [register, value] of [['SCL_LOW_PERIOD', 199], ['SCL_HIGH_PERIOD', 200], ['DATA', 0x6b << 1]]) write(i2c, register, value);
+      [0x3000, 0x901, 0x1000].forEach((command, n) => write(i2c, 'COMD#', command, n)); // start, a byte, stop
+      write(i2c, 'CTR', 0x30);
+      board.run(board.nanos / 1e9 + 0.001, Infinity);
+      const bus = summary(analyzer.finish(), { decode: 'i2c' });
+      assert.match(String(bus.warning), warning);
+      assert.deepEqual(bus.events.map(({ type, ack }) => ack ?? type), works ? ['START', 'ACK', 'STOP'] : []);
+      for (const n of [sda, scl]) write(gpio, 'FUNC#_OUT_SEL_CFG', signals.own, n);
+    }
+  }
+  console.log('ok   I2C pull-ups: none, those in the chip at 100 and 400 kHz and moved by hand, resistors, a module, and the bus of an AMOLED board');
 
   // Direct verification of the shipped SEN66 & SEN0466 examples in hardwire/skills/sensor-driver.md
   // against ESPHome 2026.12.2 dfrobot_sen0465_i2c frames (0x88 combined, 0x89 alarm ack, bytes 1..6 checksum,

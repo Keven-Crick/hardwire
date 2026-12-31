@@ -2,6 +2,7 @@
 import { Circuit, nameOf, partOf, pinOf, pixelsOf, typeOf, TYPES, wiredTo } from '../netlist.js';
 import { netlistOf } from './sim/analog-mna.js';
 import { BENCHES, PART_TYPES } from './sim/bench.js';
+import { OWN } from './sim/own-parts.js';
 import { takesTouch } from './sim/panels.js';
 
 const PASSIVE = ['breadboard', 'small', 'power']; // they only pass on what others do
@@ -55,10 +56,17 @@ export function partsOf(plan, id) {
     return Object.fromEntries(rolesOf(part).flatMap(([pin, role]) => (role === 'analog' ? [[pin, [0, high]]] : role === 'out' ? [[pin, high]] : [])));
   }
 
+  // On I2C everybody only pulls the wires low. What gets them high again is a resistor to a supply or a part that brings pull-ups along, as in wiring.py, or what is
+  // soldered to the board.
+  const soldered = new Set((OWN[id] ?? []).flatMap(({ pins: { SDA, SCL, T_SDA, T_SCL } }) => [SDA, SCL, T_SDA, T_SCL]));
+  const isPulledUp = (pin) => soldered.has(pin) || circuit.reach(`${board.id}:${pin}`).some((end) => circuit.level(end)?.volts > 0 || circuit.parts.get(partOf(end)).type.pullups?.includes(pinOf(end)));
+
+  // unpulled: those of the two that have none of this. Only the weak pull-up in the chip is left for them, if the program switches it on.
   function i2cOf(part, pins) {
     const find = (role) => rolesOf(part).find(([, r]) => r === role)?.[0];
     const [sda, scl] = [find('i2c-sda'), find('i2c-scl')];
-    return sda && scl ? { SDA: pins[sda], SCL: pins[scl] } : undefined;
+    const [SDA, SCL] = [pins[sda], pins[scl]];
+    return sda && scl ? { SDA, SCL, unpulled: [SDA, SCL].filter((pin) => chip.has(pin) && !isPulledUp(pin)) } : undefined;
   }
 
   function specOf(part) {
@@ -101,6 +109,7 @@ export const circuitOf = (plan, id) => netlistOf(new Circuit(plan), { board: boa
 
 // One line about a part, for people and for agents. One that is soldered to its board isn't in parts.json, so it brings its chip along.
 export function describe(spec) {
-  const { type, chip, size, count, address, common, active, feed, dead } = spec;
-  return [chip ?? TYPES[type].chip ?? (TYPES[type].own ? spec.name : TYPES[type].name), size, count && `${count} pixels`, address && `I2C ${address}`, common && `common ${common}`, active && `on when ${active}`, takesTouch(spec) && 'touch', dead ? 'has no power' : feed && `on while ${feed} is high`].filter(Boolean).join(', ');
+  const { type, chip, size, count, address, common, active, feed, dead, i2c } = spec;
+  const bare = i2c?.unpulled?.length && `no pull-up on ${i2c.unpulled.join(' and ')}: add 4.7k resistors to Vcc, because those in the chip (20 to 50k) are weak`;
+  return [chip ?? TYPES[type].chip ?? (TYPES[type].own ? spec.name : TYPES[type].name), size, count && `${count} pixels`, address && `I2C ${address}`, common && `common ${common}`, active && `on when ${active}`, takesTouch(spec) && 'touch', dead ? 'has no power' : feed && `on while ${feed} is high`, bare].filter(Boolean).join(', ');
 }

@@ -134,6 +134,7 @@ export class Logic {
     this.start = Math.round(board.nanos);
     this.end = this.start + window_ms * 1e6;
     this.bits = new Map(channels.map((n, i) => [n, 1 << i]));
+    this.bare = new Set(parts.flatMap(({ i2c }) => i2c?.unpulled ?? [])); // I2C wires that only the chip can pull up, see plan.js
     this.raw = new Ring(size, this.start, channels.reduce((m, n, i) => m | (!!board.pin[n].line << i), 0));
     this.lanes = new Map();
     this.off = channels.map((n, i) => {
@@ -178,6 +179,7 @@ export class Logic {
   i2c(sda, scl, at, period, value, ack, path) {
     const d = this.bits.get(sda) || 0, c = this.bits.get(scl) || 0;
     if (!(d | c) || at > this.end || !(period >= 4 && Number.isFinite(period))) return;
+    if ([sda, scl].some(n => this.bare.has(n) && !this.board.pin[n].line)) return; // nothing pulls it up, so it stays low, whatever the unit sends
     const r = this.lane('i2c', [d, c], at, d | c)?.edges;
     if (!r) return;
     path ??= this.path();
@@ -262,6 +264,10 @@ export class Logic {
     trace.wrapped ||= wrapped;
     trace.reconstructed = all.slice(1).map(l => ({ bus: l.kind, pins: this.channels.filter((_, i) => l.mask & (1 << i)) }));
     if (this.conflict) trace.conflict = true;
+    // SDA and SCL, if they are bare. weak: the chip pulls them up, or did, because they have been high. unpulled: nobody does.
+    const isUp = n => this.board.pullUp(this.board.pin[n]) || trace.masks.some(m => m & this.bits.get(n));
+    const { true: weak = [], false: unpulled = [] } = Object.groupBy(this.channels.slice(0, 2).filter(n => this.bare.has(n)), isUp);
+    Object.assign(trace, { weak, unpulled });
     // Some TFTs leave active-low CS asserted permanently. Synchronize only on a
     // known hardware word boundary; never assume a GPIO capture starts on bit 7.
     const clock = all.find(l => l.words && l.bits[0] === 1);
@@ -397,9 +403,10 @@ export function summary(trace, { decode = 'pwm', mode = 0, baud = trace.baud } =
     return [n, { ...signal, ...who(path) }];
   }));
   const events = [];
-  let total = 0, errors = 0, first_error;
+  let total = 0, errors = 0, fastest = 0, first_error;
   const emit = (what, path) => {
     const event = { ...what, ...who(path) };
+    if (event.hz > fastest) fastest = event.hz;
     if (event.type === 'FRAMING_ERROR' || (event.type === 'ADDRESS' && event.ack === 'NACK')) {
       first_error ??= event;
       errors++;
@@ -411,7 +418,15 @@ export function summary(trace, { decode = 'pwm', mode = 0, baud = trace.baud } =
   else if (decode === 'i2c') warning = i2c(trace, emit);
   else if (decode === 'spi') warning = spi(trace, emit, mode);
   else if (decode === 'uart') warning = uart(trace, emit, baud);
-  if (decode === 'i2c' && !total && channels.slice(0, 2).some(n => !signals[n].edges && !signals[n].level)) warning = 'Bus held low';
+  if (decode === 'i2c') {
+    const { weak = [], unpulled = [] } = trace, khz = Math.round(fastest / 1e3);
+    if (unpulled.length) warning = `No pull-up on ${unpulled.join(' and ')}`;
+    else if (!total && channels.slice(0, 2).some(n => !signals[n].edges && !signals[n].level)) warning = 'Bus held low';
+    else if (weak.length) { // enough for 100 kHz on short wires. A program that asks for that can get a little more
+      const tooFast = khz > 110 ? `, too weak for ${khz} kHz` : '';
+      warning = [warning, `Only the weak pull-ups in the chip (20 to 50k) on ${weak.join(' and ')}${tooFast}. Add 4.7k resistors to Vcc`].filter(Boolean).join('. ');
+    }
+  }
   return { channels, start_ns: times[0], end_ns, wrapped, reconstructed, signals, decode, events, total, omitted: total - events.length, errors, first_error, warning: warning || undefined };
 }
 

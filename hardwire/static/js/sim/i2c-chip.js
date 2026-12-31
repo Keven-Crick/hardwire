@@ -1,3 +1,5 @@
+import { ROLE } from './bench.js';
+
 // A chip on I2C that is a row of registers. The program writes the number of one, and then writes or reads from there on.
 // A subclass says what is special about some of them, in get() and put().
 export class I2cChip {
@@ -52,7 +54,9 @@ export function cleanInputs(raw) {
 export class CustomI2c {
   constructor(spec, mod) {
     this.spec = spec;
-    this.address = this.itsAddress = Number(spec.address);
+    this.itsAddress = Number(spec.address);
+    this.unpulled = spec.i2c?.unpulled ?? []; // wires that only the chip of the board can pull up, see plan.js
+    this.isOn = true;
     this.mod = mod;
     this.values = {};
     this.inputs = {};
@@ -63,12 +67,19 @@ export class CustomI2c {
     this.reply = null;
   }
 
+  // It answers while it has power and both wires get high. One that is low under the I2C unit of the chip has no pull-up, not even the weak
+  // one in the chip. A program that moves the wires by hand needs no such look: without a pull-up, they never say that something starts.
+  get address() {
+    const { board, unpulled } = this;
+    const isDown = (end) => !board.level(end) && board.role(board.pin[end]) === ROLE.i2c;
+    return this.isOn && !unpulled.some(isDown) ? this.itsAddress : null;
+  }
+
   attach(board, pins) {
     this.board = board;
     this.pins = pins;
-    const i2c = this.spec.i2c ?? { SDA: pins.SDA, SCL: pins.SCL };
-    if (i2c.SDA) board.pull(i2c.SDA, true);
-    if (i2c.SCL) board.pull(i2c.SCL, true);
+    const { SDA, SCL } = this.spec.i2c ?? pins;
+    for (const end of [SDA, SCL]) if (end && !this.unpulled.includes(end)) board.pull(end, true);
     const factory = typeof this.mod === 'function' ? this.mod : this.mod?.default ?? this.mod?.create ?? this.mod;
     const staticInputs = cleanInputs(this.mod?.inputs);
     for (const [k, cfg] of Object.entries(staticInputs)) this.values[k] = cfg.start;
@@ -87,7 +98,7 @@ export class CustomI2c {
     }
     this.inputs = Object.keys(staticInputs).length ? staticInputs : cleanInputs(this.device.inputs);
     for (const [k, cfg] of Object.entries(this.inputs)) this.values[k] ??= cfg.start;
-    if (i2c.SDA && i2c.SCL) board.i2c(i2c.SDA, i2c.SCL, this);
+    if (SDA && SCL) board.i2c(SDA, SCL, this);
   }
 
   set(values) {
@@ -97,7 +108,7 @@ export class CustomI2c {
   }
 
   power(isOn) {
-    this.address = isOn ? this.itsAddress : null;
+    this.isOn = isOn;
     this.writing = false;
     this.tx.length = 0;
     this.rx = null;
