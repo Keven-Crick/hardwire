@@ -17,9 +17,10 @@ export function exactness({ nozzle_mm: nozzle = USUAL.nozzle, filament = USUAL.f
   return { nozzle, lid: lid + more, room: room + more, thin: 2 * nozzle };
 }
 
-// The thickness of a wall that should have this many mm. Where base and lid meet, its halves stand beside each other, and each needs a line of its own. If nobody has said which nozzle it is, it stays
-// as it is.
+// The thickness of a wall that should have this many mm. Where base and lid meet, the rim of one stands beside the edge of the other. A slicer goes all around each of them, which makes two lines side by
+// side, and where there is less room it presses more plastic into it than fits. If the user has said which nozzle it is, the wall has whole lines of it.
 export function wallFor(mm, bench = {}) {
   const { nozzle, lid } = exactness(bench);
-  return bench.nozzle_mm ? inLines(Math.max(mm, 2 * nozzle + 2 * lid), nozzle) : mm;
+  const thick = Math.max(mm, 4 * nozzle + lid);
+  return bench.nozzle_mm ? inLines(thick, nozzle) : thick;
 }

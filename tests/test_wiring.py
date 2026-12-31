@@ -495,8 +495,8 @@ class Checks(unittest.TestCase):
         spec.loader.exec_module(stl)
         done = wiring.complete({**plan([PICO, OLED, BUTTON, {"id": "k", "type": "potentiometer"}], []), "title": "Radio <3 & \u266b"})[0]
         # what the user has, and then: thickness of the walls, gap of the lid, air around a part, and how base and lid lie. Of the last two beds one has no room for both, and one is too low for the lid
-        benches = [({}, 2.4, 0.2, 0.4, "unknown"), ({"nozzle_mm": 0.4, "filament": "PETG", "bed_mm": [256, 256, 256]}, 2.4, 0.25, 0.4, "beside"), ({"nozzle_mm": 0.8, "filament": "TPU", "bed_mm": [90, 150, 200]}, 3.2, 0.45, 0.6, "behind"),
-                   ({"nozzle_mm": 0.6, "filament": "ABS", "bed_mm": [140, 50, 200]}, 2.4, 0.35, 0.55, "turned"), ({"filament": "ASA", "bed_mm": [60, 60, 180]}, 2.4, 0.3, 0.5, "no room"), ({"bed_mm": [256, 256, 10]}, 2.4, 0.2, 0.4, "no room")]
+        benches = [({}, 2.4, 0.2, 0.4, "unknown"), ({"nozzle_mm": 0.4, "filament": "PETG", "bed_mm": [256, 256, 256]}, 2.4, 0.25, 0.4, "beside"), ({"nozzle_mm": 0.8, "filament": "TPU", "bed_mm": [90, 150, 200]}, 4, 0.45, 0.6, "behind"),
+                   ({"nozzle_mm": 0.6, "filament": "ABS", "bed_mm": [140, 50, 200]}, 3, 0.35, 0.55, "turned"), ({"filament": "ASA", "bed_mm": [60, 60, 180]}, 2.4, 0.3, 0.5, "no room"), ({"bed_mm": [256, 256, 10]}, 2.4, 0.2, 0.4, "no room")]
         script = """import { writeFileSync } from 'node:fs';
             const [parts3d, enclosure, folder, plan, benches] = process.argv.slice(1);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
@@ -538,6 +538,9 @@ class Checks(unittest.TestCase):
                         own = [tuple(corners[n] for n in t) for t in turns]
                         self.assertRegex(list(stl.report(own))[1], r"^Closed\. (?!0\.0)")                          # and its volume isn't below 0
                         boxes.append([f(c[k] for c in corners) for f in (min, max) for k in range(3)])
+                        axis = int(way == "turned")
+                        one, other = crossings(own, axis, (boxes[-1][1 - axis] + boxes[-1][4 - axis]) / 2, boxes[-1][5] - 0.5)[:2]
+                        self.assertGreaterEqual(other - one, 2 * bench.get("nozzle_mm", 0.4) - 0.01)     # near its upper edge is the rim, or what goes around it. A slicer puts a line on either side of that
                         faces += own
                     (x0, y0, z0, x1, y1, z1), (u0, v0, w0, u1, v1, w1) = boxes
                     self.assertEqual((z0, w0, x1 - x0 > y1 - y0), (0, 0, way == "turned"))                           # this case is deeper than it is wide
@@ -980,6 +983,7 @@ class Verb(unittest.TestCase):
         self.assertEqual([(p["check"], p["field"], p["accepted"]) for p in issues], [("screws", "enclosure.screw_length", [14])])
         about = look(remote, mounting="corners")
         self.assertEqual((about["size"][0], about["mounting"], about.get("mounting_reason"), about["issues"]), (75.3, "corners", None, []))
+        self.assertEqual(look(remote, wall=1.6)["size"][0], 59.2)                                    # walls of 1.85: thinner ones have no room for the rim
         for kind, why, field, accepted, insisted in (("pico", "M3 doesn\u2019t go through the holes of mcu: they are 2.1 mm wide, and it needs 3.1", "enclosure.screws", ["M2"], "board-holes"),
                                                      ("cyd", "The display of mcu and the screw at the far right are in each other\u2019s way", "enclosure.mounting", None, "board-holes"),
                                                      ("uno", "mcu doesn\u2019t have four screw holes that form a rectangle at its corners", "enclosure.mounting", ["auto", "corners"], "corners")):

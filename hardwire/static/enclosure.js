@@ -545,7 +545,7 @@ export function fit(parts, wants = {}) {
   const round = bolted ? Math.min(ROUND, 2 * gapTo(board.room())) : ROUND;
   const inner = (by) => rect(by, by, W - by, L - by, round - by, 40);
   const slope = (x, y) => between(0, BEVEL)(BEVEL - inset(x, y));
-  const half = wall / 2 + 0.1; // where the rim of the base begins, from outside
+  const half = (wall + loose) / 2; // where the rim of the base begins, from outside. So the edge of the lid, in front of it, is as thick as the rim
   // The rim, or the groove in the lid for it, which has `by` mm of air. Around corners that are hardly round it would be too thin. So with screws through the board it ends beside their posts, and there
   // both halves have whole walls
   const rim = (by) => {
