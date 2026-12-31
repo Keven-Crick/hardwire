@@ -323,7 +323,7 @@ def sizes(lines, kind, source):
             if len(size) == 2 and re.match(r"\d\d?\s?[x×]", value):           # the first can say how many: 4 x 2.1 mm mounting holes, 1 x 3.5" screen
                 if re.match(r".{0,40}?\bholes?\b", line[end:], re.I):
                     name, size = name or "holes", size[1:]
-                elif PACKED.search(name) or not name and re.match(r"1\s?[x×]", value):
+                elif PACKED.search(name) and not LENGTHS.search(name) or not (name or just_before.strip()) and re.match(r"1\s?[x×]", value) and re.match(r" ?[^\W\d_]", line[end:]):
                     continue
             same = called(name), tuple(sorted(round(mm) for mm, _ in size))
             if same in seen or not size[1:] and not LENGTHS.search(name):       # 3.5mm audio jack

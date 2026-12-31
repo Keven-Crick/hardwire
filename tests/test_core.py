@@ -2596,7 +2596,8 @@ class Lookup(unittest.TestCase):
                                # as Amazon, the makers of displays and shops write it
                                ('Item Dimensions L x W x H\t2.05"L x 1.18"W x 0.59"H', "Item Dimensions L x W x H", [52.07, 29.97, 14.99]), ("Item Diameter\t6 millimeters", "Item Diameter", [6.0]), ("Module size\t54.50(W)x101.50(H)x10.00(D)\tmm", "Module size", [54.5, 101.5, 10.0]),
                                ("Display size: 30.60（H）x 40.80（V）mm", "Display size", [30.6, 40.8]), ("Panel Size: 26.70 × 19.26 × 1.45 (mm)", "Panel Size", [26.7, 19.26, 1.45]), ("Size: 27*40.5*4.5（±0.2）mm", "Size", [27.0, 40.5, 4.5]), ("Size: 12.7mmx27mm", "Size", [12.7, 27.0]),
-                               ('Included Components\t1 x 3.5" screen, 1 x cable', None, None), ('1 x 3.5" screen', None, None)):
+                               ('Included Components\t1 x 3.5" screen, 1 x cable', None, None), ('1 x 3.5" screen', None, None),
+                               ("Component dimensions: 5 × 10 mm", "Component dimensions", [5.0, 10.0]), ("1 × 10 mm", None, [1.0, 10.0]), ("The strip is 1 x 10 mm wide", None, [1.0, 10.0])):
             with self.subTest(line):
                 found = enricher.sizes([line], "measured", "me")
                 self.assertEqual([(f.get("name"), f["mm"]) for f in found], [(name, mm)] if mm else [])
