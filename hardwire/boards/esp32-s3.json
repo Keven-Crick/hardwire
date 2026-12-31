@@ -72,7 +72,8 @@
       "screen": {"driver": "ST7789", "w": 320, "h": 170, "bus": "parallel8"},
       "pins": {"screen power": "15", "backlight": "38", "screen D0 to D7": "39, 40, 41, 42, 45, 46, 47, 48", "screen WR": "8", "screen RD": "9", "screen DC": "7", "screen CS": "6", "screen reset": "5", "left button": "0", "right button": "14", "battery voltage": "4", "I2C SDA": "18", "I2C SCL": "17"},
       "facts": ["Some versions have a touch panel on the same I2C pins, with interrupt on GPIO16 and reset on GPIO21.", "In an Arduino sketch for this board, Serial is the USB port."],
-      "traps": ["Set GPIO15 high first. On battery the screen has no power without it.", "The screen has an 8-bit bus, not SPI. Most example code for ST7789 screens doesn't fit.",
+      "traps": ["The T-Display-S3 AMOLED, Long and Pro are other boards: their screens are on SPI or QSPI, with other pins. lookup finds them at github.com/Xinyuan-LilyGO.",
+        "Set GPIO15 high first. On battery the screen has no power without it.", "The screen has an 8-bit bus, not SPI. Most example code for ST7789 screens doesn't fit.",
         "The screen shows columns 35 to 204 of its driver. In Arduino_GFX: Arduino_ST7789(bus, 5, 0, true, 170, 320, 35, 0, 35, 0).",
         "GPIO4 shows half of the battery's voltage, but only while USB is unplugged."],
       "sources": ["https://github.com/Xinyuan-LilyGO/T-Display-S3"]

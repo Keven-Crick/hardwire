@@ -658,10 +658,10 @@ def lookup(call):
             if mine := [r["id"] for r in parts.same_thing(enricher.only_part(asked))[:3]]:
                 found["yours"] = [{k: p[k] for k in ("id", "name", "specs", "datasheet_url") if p[k]} for p in parts.search(ids=mine)["parts"]]
     ours = {}
-    for b, more in [*enricher.known_boards(found.get("product", {}).get("title", "")), *((b, []) for b, _ in enricher.known_boards(asked))]:       # what it has asked for, the agent knows itself
-        ours.setdefault(b["id"], {"name": b["name"], **({"title_also_says": more} if more else {}), "card": "board:" + b["id"], "documents": boards.papers(b)})
+    for b, more in [*enricher.known_boards(found.get("product", {}).get("title", "")), *enricher.known_boards(asked)]:
+        ours.setdefault(b["id"], {"name": b["name"], **({"not_in_its_name": more} if more else {}), "card": "board:" + b["id"], "documents": boards.papers(b)})
     if ours:
-        found = {"boards": list(ours.values())[:2], **{k: v for k, v in found.items() if k != "note"}}
+        found = {"boards": list(ours.values())[:2], **{k: v for k, v in found.items() if k != "note" or all("not_in_its_name" in b for b in ours.values())}}
     urls, before = [enricher.direct(url) for url in a.get("image_urls", ())], len(problems)
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         ids = pool.map(lambda i: attempt("image_urls.%d" % i, "Opening " + urls[i], enricher.picture_from, urls[i], media, 1600, True), range(len(urls)))

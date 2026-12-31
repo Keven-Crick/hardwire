@@ -244,9 +244,15 @@ def fit(name, title):
     return share if mine <= its and share >= 0.5 else 0
 
 
+ABOUT_IT = re.compile(r"(?:gpio|io|d|data)\d*|pins?|num|q?spi|i2[cs]|uart|cs|s?clk|sck|rst|reset|mosi|miso|sda|scl|dc|signals?|init|config\w*|definitions?|assignments?|mapping|mounting|holes?|outline|wiring|"
+                      r"github|com|site|repository|official|sources?|code|examples?|h", re.I)          # what agents want to know about a board. No variant is called like that
+VARIANT = re.compile(r"pro|plus|max|mini|lite|long|sense|amoled|oled|ultra|se|slim|wide|air|adv(?:anced?)?|matter|reverse|v\d\w*", re.I)            # what makers call another board of the same family
+BESIDE_IT = re.compile(r"(?:shield|carrier|shell|case|enclosure|cover|holder|stand|mount|bracket|hat|cable|adapter|expansion)s?", re.I)
+
+
 def known_boards(text):
-    """-> [(board, words)]: the boards of Hardwire that a title or a search may be about, and what the text says beyond that name up to there. Often it is then another variant, or only a shield for
-    it. Its full name has to be there, or the number of its model, or an alias and the same chip: Hosyond also sells a 3.5 inch screen without one"""
+    """-> [(board, words)]: the boards of Hardwire that a title or a search may be about, and what the text says beyond that name up to there. Often it is then another variant. A shield for a board
+    isn't one. Its full name has to be there, or the number of its model, or an alias and the same chip: Hosyond also sells a 3.5 inch screen without one"""
     text = facts.head(only_part(text))          # not what a case is for
     ours, chip, found = words(text), facts.chip(text), {}
     for b in boards.all().values():
@@ -261,8 +267,11 @@ def known_boards(text):
         own, screen = [b["name"], *b["aliases"], b["chip"], b["chip"].partition("-")[0]], b.get("screen")
         if screen:                      # that it has one is no news
             own += ["display screen touch touchscreen lcd tft ips", "%(driver)s %(w)dx%(h)d %(h)dx%(w)d" % screen]
+        own += [line for line in b["facts"] + b.get("traps", []) if "other board" not in line]          # its card also describes the Sense. But the Long is another board, it says
         more = words(begins) - words(" ".join(own))
-        said.append((b, [w for w in dict.fromkeys(re.findall(r"\d+[.,]\d+\w*|[^\W_]+", begins)) if words(w) & more]))
+        those = [w for w in dict.fromkeys(re.findall(r"\d+[.,]\d+\w*|[^\W_]+", begins)) if words(w) & more and not ABOUT_IT.fullmatch(w)]
+        if not any(map(BESIDE_IT.fullmatch, those)):
+            said.append((b, those))
     return said
 
 

@@ -18,7 +18,7 @@ import threading
 import time
 import traceback
 
-from . import boards, schema, skills, wiring
+from . import boards, enricher, schema, skills, wiring
 from .contract import Refused, is_far
 from .media import PICTURES
 from .store import now
@@ -307,7 +307,12 @@ class Jobs:
         if kind == "part" and not rest or "parts" in said <= EMPTY:
             return wiring.listing()
         if kind == "board":
-            return boards.card(self.app, boards.find(rest), chat)
+            try:
+                board = boards.find(rest)
+            except Refused as e:                    # agents took the similar one for it, and told the user the pins of another board
+                others = "".join(" %s is not the %s." % (b["id"], " ".join(more)) for b, more in enricher.known_boards(rest) if more)
+                raise Refused("not_found", str(e) + others, 404, problems=e.error["problems"], fix={"name": "lookup", "arguments": {"query": rest[:200]}})
+            return boards.card(self.app, board, chat)
         if kind == "part":
             known = wiring.explain(re.split(r"[\s,]+", rest))
             return short({**known.pop("types"), **known})
@@ -334,7 +339,8 @@ class Jobs:
         rows += [("skill:" + n, s["title"], s["when"]) for n, s in skills.skills().items()]
         rows += [("skill:%s/%s" % (n, id), part["title"], "") for n, s in skills.skills().items() for id, part in s["sections"].items()]
         parts = [("part:" + kind, t["name"], " ".join([t.get("chip", ""), *t.get("about", ())])) for kind, t in wiring.TYPES.items() if t["kind"] != "board"]
-        best, note = ["%s  %s" % row for row in rank(query, rows, 12) + rank(query, parts, 8)], []
+        others = {"board:" + b["id"]: " ".join(filter(enricher.VARIANT.fullmatch, more)) for b, more in enricher.known_boards(query)}
+        best, note = ["%s  %s" % (ref, name) + (", not the " + others[ref] if others.get(ref) else "") for ref, name in rank(query, rows, 12) + rank(query, parts, 8)], []
         for program in self.app.outside.values():
             try:
                 best += program.beside(query)
@@ -342,7 +348,8 @@ class Jobs:
                 note.append("%s could help with this, but: %s %s" % (program.name, e, e.error.get("get", "")))
         if not best and not note:
             raise Refused("not_found", "Nothing matches %r." % query, 404, problems=[{"field": "query", "message": "matches nothing", "accepted": FINDS}])
-        if best and not any(row.startswith("verb:lookup ") for row in best):          # agents took this for a search of the web, and what it lacks they made up
+        if best and not best[0].startswith("verb:lookup "):         # agents took this for a search of the web, and what it lacks they made up
+            best = [row for row in best if not row.startswith("verb:lookup ")]
             best.append("verb:lookup  None of these is exactly it? Then Hardwire doesn't have it, but this finds it on the web: pages, PDFs and source files of its maker")
         return "\n".join([*(["Open one of these with find:", *best] if best else []), *note])
 

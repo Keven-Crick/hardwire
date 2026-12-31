@@ -1205,7 +1205,7 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                 ("run", {"name": "script", "arguments": {"name": "bare-metal/project.py", "args": ["build", "uno", ".", "-include/etc/passwd"]}}, "args", None),
                 ("run", {"name": "script", "arguments": {"name": "bare-metal/project.py", "args": ["build", "uno", ".", "@flags"]}}, "args", None),
                 ("run", {"name": "build", "arguments": {"path": "no such folder"}}, "path", None),
-                ("find", {"query": "board:esp32-s9"}, "board", None)):
+                ("find", {"query": "board:esp32-s9"}, "board", {"name": "lookup", "arguments": {"query": "esp32-s9"}})):
             with self.subTest(tool=tool, arguments=arguments):
                 failed, answer = self.tool(id, tool, arguments)
                 self.assertTrue(failed)
@@ -1213,7 +1213,7 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                 self.assertEqual(answer["error"].get("fix"), fix)
         said = self.tool(id, "find", {"query": "board:LilyGO T-Display-S3 AMOLED"})[1]["error"]          # an agent took the accepted one for it, and told the user the pins of another board
         self.assertEqual(said["problems"][0]["accepted"][0], "lilygo-t-display-s3")
-        self.assertRegex(said["message"], "lookup finds those.*is another board, and its pins can differ")
+        self.assertRegex(said["message"], "lookup finds those.*lilygo-t-display-s3 is not the AMOLED")
         shutil.copy(FIRMWARE / "uno-bench.hex", self.project / "a.hex")
         guess = {"ran": {"name": "flash", "arguments": {"path": "a.hex", "device": "sim:uno"}}}
         for tool, call, ran in (("run", {"name": "flash", "path": "a.hex"}, {}), ("run", {"name": "flash", "args": {"path": "a.hex"}}, {}), ("run", {"name": "flash", "arguments": '{"path": "a.hex"}'}, {}),
@@ -1233,7 +1233,10 @@ os.execv(sys.argv[2], sys.argv[2:])"""
             self.assertIn(wanted, "\n".join(self.tool(id, "find", {"query": query})[1][0]["text"].splitlines()[1:3]), query)
         for query, fields in (("B0BPLG57RN speaker", {"asin": "B0BPLG57RN"}), ("display pins (https://www.waveshare.com/esp32-s3-touch-lcd-3.5.htm), please", {"url": "https://www.waveshare.com/esp32-s3-touch-lcd-3.5.htm"})):
             self.assertIn('so call run with {"name":"lookup","arguments":%s}\n\nlookup: Find out' % json.dumps(fields, separators=(",", ":")), self.tool(id, "find", {"query": query})[1][0]["text"])
-        self.assertTrue(self.tool(id, "find", {"query": "Waveshare ESP32-S3-Touch-LCD-3.5 pinout"})[1][0]["text"].splitlines()[-1].startswith("verb:lookup "))         # else agents take this for all there is, and make up the rest
+        for query, first in (("LilyGO T-Display-S3 Long screen pins chip select", "board:lilygo-t-display-s3  LilyGO T-Display-S3, not the Long"), ("LilyGO T-Display-S3 battery voltage", "board:lilygo-t-display-s3  LilyGO T-Display-S3"),
+                             ("XIAO ESP32-S3 Sense camera", "board:xiao-esp32-s3  Seeed XIAO ESP32-S3")):
+            said = self.tool(id, "find", {"query": query})[1][0]["text"].splitlines()
+            self.assertEqual((said[1], ["verb:lookup" in line for line in said]), (first, [False] * (len(said) - 1) + [True]))         # else agents take this for all there is, and make up the rest
         for query, wanted in (("boards", "m5stack-cores3 (virtual, display 320x240 with touch)"), ("which boards are there", "uno (virtual)"), ("parts", "- display: ssd1306 (OLED display)"), ("part:soil,warp", '"unknown":"warp: '),
                               ("board:m5stack-cardputer", "- keyboard: 56-key 74HC138 matrix"), ("board:m5stack-cardputer", "Cardputer-Adv is another board: its keyboard chip (TCA8418)"),
                               ("board:m5stack-cardputer-adv", "- keyboard: 56-key TCA8418 I2C keyboard (0x34"), ("board:cardputer-adv", "ES8311 audio codec, BMI270 IMU")):
@@ -2757,7 +2760,11 @@ class Lookup(unittest.TestCase):
         address = "https://thepihut.com/products/seeed-xiao-esp32s3-sense"
         said, _ = self.look(url=address)
         self.assertEqual((said["product"]["title"], said["product"]["url"], address in self.asked), ("Seeed XIAO ESP32S3 Sense", address, False))
-        self.assertEqual([(b["card"], b["title_also_says"]) for b in said["boards"]], [("board:xiao-esp32-s3", ["Sense"])])          # another variant can have other pins
+        self.assertEqual([(b["card"], b.get("not_in_its_name")) for b in said["boards"]], [("board:xiao-esp32-s3", None)])          # its card describes the Sense, too
+        for query, boards in (("T-Display S3 AMOLED LCD_CS GPIO pins github", [("board:lilygo-t-display-s3", ["AMOLED"])]), ("LilyGO T-Display-S3 mounting holes", [("board:lilygo-t-display-s3", None)]), ("Arduino UNO Proto Shield", [])):
+            said, _ = self.look(query=query)
+            self.assertEqual([(b["card"], b.get("not_in_its_name")) for b in said.get("boards", [])], boards, query)
+            self.assertEqual("note" in said, boards[:1] != [("board:lilygo-t-display-s3", None)], query)            # nothing fits, unless it is that board
         for title, more in (("Hosyond ESP32-S3 Touchscreen Module, 3.5\" 320x480 IPS LCD EPS32 Display with WiFi", []), ("T-Display S3 AMOLED (RM67162)", ["AMOLED"])):           # that it has a display is no news, but which one is
             self.assertEqual([words for _, words in enricher.known_boards(title)], [more], title)
 
