@@ -514,7 +514,7 @@ class Checks(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
         stl = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stl)
-        done = wiring.complete({**plan([PICO, OLED, BUTTON, {"id": "k", "type": "potentiometer"}], []), "title": "Radio <3 & \u266b"})[0]
+        done = wiring.complete({**plan([PICO, OLED, BUTTON, {"id": "k", "type": "potentiometer"}], []), "title": "Radio <3 & \u266b", "enclosure": {"screw_head": "cap"}})[0]
         # what the user has, and then: thickness of the walls, gap of the lid, air around a part, and how base and lid lie. Of the last two beds one has no room for both, and one is too low for the lid
         benches = [({}, 2.4, 0.2, 0.4, "unknown"), ({"nozzle_mm": 0.4, "filament": "PETG", "bed_mm": [256, 256, 256]}, 2.4, 0.25, 0.4, "beside"), ({"nozzle_mm": 0.8, "filament": "TPU", "bed_mm": [90, 150, 200]}, 4, 0.45, 0.6, "behind"),
                    ({"nozzle_mm": 0.6, "filament": "ABS", "bed_mm": [140, 50, 200]}, 3, 0.35, 0.55, "turned"), ({"filament": "ASA", "bed_mm": [60, 60, 180]}, 2.4, 0.3, 0.5, "no room"), ({"bed_mm": [256, 256, 10]}, 2.4, 0.2, 0.4, "no room")]
@@ -531,7 +531,7 @@ class Checks(unittest.TestCase):
               for (const format of ['stl', '3mf']) writeFileSync(`${folder}/${i}.${format}`, new Uint8Array(printFile(made, title, 'both', format, bed)));
               const all = [...made.places].flatMap(([id, place]) => place.boxes().map((box) => [id, ...box]));
               const clash = all.flatMap(([a, x0, y0, x1, y1, z0, z1], i) => all.slice(i + 1).filter(([b, u0, v0, u1, v1, s0, s1]) => a !== b && x0 < u1 && u0 < x1 && y0 < v1 && v0 < y1 && z0 < s1 && s0 < z1));
-              return { wall: made.wall, lid: made.loose, room: made.air, fits: onBed(made, 'both', bed).fits, alone: ['base', 'lid'].map((which) => onBed(made, which, bed).fits), clash };
+              return { wall: made.wall, lid: made.loose, room: made.air, fits: onBed(made, 'both', bed).fits, alone: ['base', 'lid'].map((which) => onBed(made, which, bed).fits), clash, screw: made.screws.at[0] };
             })));"""
         core = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
         with tempfile.TemporaryDirectory() as folder:
@@ -564,6 +564,10 @@ class Checks(unittest.TestCase):
                         self.assertGreaterEqual(other - one, 2 * bench.get("nozzle_mm", 0.4) - 0.01)     # near its upper edge is the rim, or what goes around it. A slicer puts a line on either side of that
                         faces += own
                     (x0, y0, z0, x1, y1, z1), (u0, v0, w0, u1, v1, w1) = boxes
+                    right, down = (n + wall for n in made["screw"])                                                  # the screw at the far left, from the corner of the base
+                    x, y = (x0 + down, y0 + right) if way == "turned" else (x0 + right, y1 - down)
+                    one, other = [at for at in crossings(faces, 0, y, 2.6) if at > x][:2]                            # above the floor there is a wall beside its head
+                    self.assertGreaterEqual(other - one, 2 * bench.get("nozzle_mm", 0.4) - 0.03)                     # thinner than that, a slicer leaves it out or presses two lines into the room for one
                     self.assertEqual((z0, w0, x1 - x0 > y1 - y0), (0, 0, way == "turned"))                           # this case is deeper than it is wide
                     self.assertAlmostEqual(y0 - v1 if way == "behind" else u0 - x1, 8, 3)                             # room between them
                     low, high = [min(a, b) for a, b in zip(boxes[0][:3], boxes[1][:3])], [max(a, b) for a, b in zip(boxes[0][3:], boxes[1][3:])]

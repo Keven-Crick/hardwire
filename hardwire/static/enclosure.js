@@ -198,9 +198,10 @@ export function wishes(plan) {
 }
 
 // parts: the shape of each, from Model in parts3d.js. bench: the user's printer, see bench.js. The rest is what wishes() found. lane: mm to keep free along the far wall, because no wall had room for the
-// cables. refused: { why the screws can't go through the board, wanted: does the plan insist on it }, if that was tried
+// cables. collared: keep clear of the collars around the heads of the screws, because something was in their way. refused: { why the screws can't go through the board, wanted: does the plan insist on it },
+// if that was tried
 export function fit(parts, wants = {}) {
-  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], lane = 0 } = wants;
+  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], lane = 0, collared = false } = wants;
   const { lid: loose, room: usual, thin, nozzle } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
   const lost = []; // what the plan wants and doesn't get: [{ field, message, level }, ...]
@@ -223,6 +224,10 @@ export function fit(parts, wants = {}) {
   const [grip, need] = [own ? melts(own) / 2 : inserts ? melted : tapped, SCREWS[thread][4]];
   if (own && own < bore + 0.5) lost.push({ check: 'screws', field: 'enclosure.inserts', message: `An insert for ${thread} is wider than ${mm(own)} mm. This is how wide it is outside, not its thread` });
   const post = Math.max(2 * grip + 3.4, 2 * cone + 1.2); // the side of what a screw goes into
+  // The radius of a collar around a head that lies above the floor, if its post is too thin there for this nozzle. A slicer leaves out a wall that is thinner than one line, and into less than one and a half it
+  // presses two. With the collar two have room
+  const collar = post / 2 - head < 1.5 * nozzle - 0.001 ? head + thin : 0;
+  const flank = Math.max(post / 2, collared ? collar : 0); // how far a post reaches into the room from the middle of its screw
   const loud = bays.some(({ vent }) => vent); // is there a loudspeaker? Then its plug is in the socket of the board
   const all = parts.map((part) => new Place(loud && part.loud ? { ...part, boxes: [...part.boxes, part.loud], low: Math.min(part.low, part.loud[2]) } : part));
   const board = all.find(({ part }) => part.kind === 'board');
@@ -254,15 +259,15 @@ export function fit(parts, wants = {}) {
   };
 
   // The screws can go through the holes of the board. Then they hold it, too, and the case is hardly larger than the board. Else each has a post in a corner of the case, and the board lies between them
-  const inCorners = (why) => fit(parts, { ...wants, lane: 0, mounting: 'corners', refused: { why, wanted: mounting === 'board-holes' } });
+  const inCorners = (why) => fit(parts, { ...wants, lane: 0, collared: false, mounting: 'corners', refused: { why, wanted: mounting === 'board-holes' } });
   const bolted = mounting !== 'corners' && board ? cornerHoles(board.part) : null;
   if (mounting !== 'corners' && !bolted) return inCorners(board ? `${board.part.id} doesn\u2019t have four screw holes that form a rectangle at its corners` : 'There is no board in this case that the screws could go through');
   if (refused?.wanted) lost.push({ check: 'screws', field: 'enclosure.mounting', message: `${refused.why}. So the screws are in the corners of the case`, accepted: ['auto', 'corners'] });
-  let stand = post; // how far from the walls the post of a screw ends
+  let stand = post / 2 + flank; // how far from the walls the post of a screw ends
   if (bolted) {
     const [x0, y0, x1] = board.room();
     const end = board.area([0, 0, board.part.w, board.part.d])[3] + gap;
-    stand = post / 2 + Math.max(...bolted.map((hole) => board.at(...hole)).map(([x, y]) => Math.max(Math.min(x - x0, x1 - x) + air, Math.min(y - y0 + far, end - y))));
+    stand = flank + Math.max(...bolted.map((hole) => board.at(...hole)).map(([x, y]) => Math.max(Math.min(x - x0, x1 - x) + air, Math.min(y - y0 + far, end - y))));
   }
   const corner = stand + air;
 
@@ -287,7 +292,7 @@ export function fit(parts, wants = {}) {
   if (above) {
     const { w, d, holes } = board.part;
     const [x0, y0, x1, y1] = board.area([0, 0, w, d]);
-    const round = (hole) => (bolted?.includes(hole) ? post / 2 : hole[2] + 0.9); // the post at a hole
+    const round = (hole) => (bolted?.includes(hole) ? flank : hole[2] + 0.9); // the post at a hole
     const foot = Math.max(3, ...holes.map((hole) => Math.max(Math.min(hole[0], w - hole[0]), Math.min(hole[1], d - hole[1])) + round(hole))) + air + stout; // what carries the board at its corners
     const aerial = Math.max(0, ...aerials().map(([, from, , to]) => (from - y0 < AERIAL ? to - y0 : 0))); // how far one reaches from the far end
     for (let n = rest.length; n && !under.length; n--) {
@@ -562,6 +567,12 @@ export function fit(parts, wants = {}) {
   const lengths = LENGTHS.filter((l) => start + l <= upper + depth - 0.3);
   const long = wished ?? ((inserts && lengths.find((l) => start + l >= upper + need - 2)) || lengths.at(-1)); // in plain plastic a longer one holds better
   const sunk = between(0, deepest)(hold - start - long);
+  const rise = collar && Math.min(seam, sunk + (cap ? start + 0.75 * nozzle : head - shaft)); // where the collar ends: the head and its seat are below that
+  if (rise > FLOOR) {
+    const areas = screws.map(([x, y]) => [x - collar, y - collar, x + collar, y + collar]);
+    if (!collared && !areas.every((area) => free(grown(area, air), FLOOR, rise))) return fit(parts, { ...wants, collared: true });
+    rooms.push(...areas.map((area, i) => ({ of: corners[i], name: names[i], bolt: !!bolted, round: collar, box: [...area, 0, rise] })));
+  }
   const made = {
     places: new Map(all.map((p) => [p.part.id, p])), seam, inside,
     size: [W + 2 * wall, L + 2 * wall, top], room: [W, L],
@@ -596,6 +607,7 @@ export function fit(parts, wants = {}) {
     const [a, b] = posts[i];
     const area = (by) => rect(x ? a : by, y ? b : by, x ? W - by : a, y ? L - by : b, [0, 1, 2, 3].map((j) => (j === k ? post / 2 : by && j === (k + 2) % 4 ? Math.max(0, round - by) : 0)));
     base.add([area(0)], FLOOR - 1, Math.min(seam, lower));
+    if (rise > FLOOR) base.add([circle(...screws[i], collar)], FLOOR - 1, rise);
     lid.add([area(0)], Math.max(seam, upper), joined);
     if (lower > seam) base.add([area(loose)], seam, lower);
     if (upper < seam) lid.add([area(loose)], upper, seam);
