@@ -480,7 +480,7 @@
       "screen": {"driver": "SSD1306", "w": 128, "h": 64, "bus": "i2c"},
       "pins": {
         "LED": "35", "button": "0", "screen SDA": "17", "screen SCL": "18", "screen reset": "21", "power for the screen (on when low)": "36", "I2C SDA": "3", "I2C SCL": "4", "SPI MOSI": "10 (LoRa)", "SPI MISO": "11 (LoRa)", "SPI SCK": "9 (LoRa)", "SPI CS": "8 (LoRa)",
-        "LoRa reset": "12", "LoRa busy": "13", "LoRa DIO1": "14", "power for the LoRa amplifier (on when high)": "7", "LoRa amplifier (on when high)": "2", "LoRa amplifier (sends when high)": "5 (46 on V4.2)", "battery voltage": "1", "measure the battery (on when high)": "37",
+        "LoRa reset": "12", "LoRa busy": "13", "LoRa DIO1": "14", "power for the LoRa amplifier (on when high)": "7", "LoRa amplifier (on when high)": "2", "LoRa amplifier mode": "5 on V4.3, 46 on V4.2", "battery voltage": "1", "measure the battery (on when high)": "37",
         "power for the GNSS socket (on when low)": "34", "to the GNSS module": "38", "from the GNSS module": "39", "GNSS wake-up": "40", "GNSS pulse per second": "41", "GNSS reset": "42"
       },
       "facts": [
@@ -491,7 +491,8 @@
       "traps": [
         "Connect the LoRa antenna before the radio sends. Without it the amplifier can break. It is made for 863 to 928 MHz and adds to the power you set, up to 28 dBm. That is more than many countries allow.",
         "Heltec's factory program starts sending on 868 MHz by itself soon after the board gets power. In the US that is not a free band. Hold PRG while you plug it in: then it waits for your program and sends nothing.",
-        "Set GPIO7 and GPIO2 high before the radio starts: they switch its amplifier on. On V4.3, set GPIO5 high to send and low to receive. On V4.2 that is GPIO46. With GPIO7 high, GPIO2 as an input reads high on V4.3 and low on V4.2.",
+        "Set GPIO7 and GPIO2 high before the radio starts: they switch its amplifier on. To tell the versions apart, set GPIO7 high and read GPIO2 as an input: high is V4.3, low is V4.2.",
+        "The radio's own line DIO2 chooses between sending and receiving, and RadioLib sets it up. On V4.3, sending also needs GPIO5 high; while receiving, low adds gain. On V4.2, GPIO46 high sends at full power, low without the amplifier; receiving ignores it.",
         "In RadioLib: SX1262 radio = new Module(8, 14, 12, 13). Before begin(), radio.tcxoVoltage = RadioLibTCXOVoltage_t::Voltage1V8 (up to version 7 an argument of begin()). After it, radio.setRfSwitchPins(RADIOLIB_NC, 5), on V4.2 with 46.",
         "Give RadioLib's begin() your frequency. Without one it takes 434 MHz, which this board is not made for.",
         "In PlatformIO, add build_flags = -DARDUINO_USB_CDC_ON_BOOT=1 to platformio.ini. Without it, Serial prints to GPIO43 and 44 instead of the USB port.",
