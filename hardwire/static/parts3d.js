@@ -507,7 +507,7 @@ export class Model {
   pins = []; // { pin, x, y, up, way }: where a wire is plugged in, and which way it leaves
   pads = false; // wires are soldered on
   edge = []; // { kind, x, y, side, up, w, h, r }: sockets that a plug goes into from the side. (x, y) is the middle of the mouth
-  front = []; // { kind, x, y, w, d or r, up, sink?, body? }: what has to be seen, heard or pressed from above
+  front = []; // { kind, x, y, w, d or r, up, sink?, body? }: what has to be seen, heard or pressed from above, or has to see. sink: how far it goes into the lid. body: what of it does, if it is more than the opening
   aerials = []; // [x0, y0, x1, y1]: where the board sends and receives. Its case keeps batteries and magnets away from there
   loud = null; // [x0, y0, from, x1, y1, to]: the plug of a loudspeaker and its wires, if one is in the case
   round = 0; // radius, if it is round
@@ -3336,13 +3336,17 @@ function terminal(m, spots, [x, y, w, d, h], way, up = m.top) {
 }
 
 // HC-SR04: a blue board with two 16 mm ultrasonic transducers, T (transmitter) and R (receiver), and a 4-pin header at the front edge.
+// Its eyes are cans of 16 x 12 mm (data sheet of the TCT40-16), and their places are from photos of its back. In a case they end level with the outside, so that they don't hear the lid. On other versions of
+// it they are up to 0.7 mm closer together, so their openings are 1 mm wider
 function hcsr04(m) {
   m.pcb('#1d4fa3', { chip: [22.5, 12.5, 5] }).header();
   const silver = paint('#c9ccd1', 0.35, 0.8), mesh = paint('#8d9198', 0.6, 0.5);
-  for (const [x, mark] of [[11.6, 'T'], [33.4, 'R']]) {
-    m.rod(x, 8.6, 8, 12, silver, { up: m.top }).rod(x, 8.6, 7.2, 0.3, mesh, { up: m.top + 12 });
-    m.decal(x, 8.6, 6, 6, m.top + 12.31, (ink) => ink.text(mark, 3, 3.2, 3.2, { color: '#3a3d42' }));
+  for (const [x, mark] of [[9.5, 'T'], [35.5, 'R']]) {
+    m.rod(x, 10, 8, 12, silver, { up: m.top }).rod(x, 10, 7.2, 0.3, mesh, { up: m.top + 12 });
+    m.decal(x, 10, 6, 6, m.top + 12.31, (ink) => ink.text(mark, 3, 3.2, 3.2, { color: '#3a3d42' }));
+    m.window({ kind: 'eye', x, y: 10, r: 8.5, up: m.top + 12, sink: 1.8 });
   }
+  for (const [x, y, w, d] of [[40.5, 10, 8.7, 6.2], [22.5, 10, 8.7, 6.2], [3.9, 10.3, 6.2, 9.9]]) onBack(m, x, y, w, d, 1.75, CHIP());
 }
 
 const ART = {
@@ -3370,7 +3374,8 @@ const ART = {
   bme280, 'bme280-6pin': bme280,
   mpu6050: (m) => breakout(m, '#143f8a', 'MPU6050', 4, () => m.lamp(3.4, 8, '#5fe08a', always).grains([7, 7.4, 1], [14.4, 7.4, 1], [6.6, 11.6], [14.6, 12])),
   ads1115: (m) => breakout(m, '#143f8a', 'ADS1115', 3, () => m.grains([9.4, 9, 1], [18.6, 9, 1], [9.4, 12.4], [18.6, 12.4])),
-  vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1])),
+  // its laser and its receiver are 3 mm apart and look out in cones of 35 and 25 degrees (data sheet), which the hole in a lid stays clear of
+  vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1]).window({ kind: 'eye', x: m.w / 2, y: m.d * 0.58, r: 3, up: m.top + 1 })),
   hcsr04: hcsr04,
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
   'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'level-shifter': shifter, supply, tp4056, breadboard, 'breadboard-mini': breadboard,

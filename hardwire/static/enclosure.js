@@ -44,7 +44,7 @@ const NAMES = { c: 'USB-C', micro: 'Micro-USB', mini: 'Mini-USB', a: 'USB-A', 'a
 
 const SIDES = { far: [0, -1], near: [0, 1], left: [-1, 0], right: [1, 0] };
 const TO_NEAR = { near: 0, right: 90, far: 180, left: 270 }; // degrees clockwise that bring a side to the near wall
-const RANK = { window: 0, lamp: 1, mic: 2, key: 3, air: 3, speaker: 4 }; // from the far end to the near one, if there is a choice
+const RANK = { window: 0, eye: 0, lamp: 1, mic: 2, key: 3, air: 3, speaker: 4 }; // from the far end to the near one, if there is a choice
 
 // A part at its place. (x, y) is its middle, z the height of its underside.
 class Place {
@@ -678,7 +678,7 @@ export function fit(parts, wants = {}) {
   }
   for (const p of shown) {
     const { thick, round, w, d } = p.part;
-    if (pegs(lid, p, p.z + thick, joined, p.z - 1.2, joined).length > 1) continue;
+    if (pegs(lid, p, p.z + thick, joined, p.z - 1.2, joined).length > 1 || p.part.front.some(({ sink, body }) => sink && !body)) continue; // what sticks into its own opening needs no fence
     if (round && !p.part.modelHeight) {
       const from = Math.max(p.z + 0.3, inside - 5);
       lid.add([circle(...p.at(w / 2, round), round + air + fence), circle(...p.at(w / 2, round), round + air)], from, joined);
@@ -718,7 +718,7 @@ export function fit(parts, wants = {}) {
 
   // In the lid, for what is behind it
   for (const { p, f, x, y, w, d, glass, beside, framed, wider } of views) {
-    if (f.sink) lid.cut([rect(...grown(p.area(f.body), 0.25), 0.4)], seam, inside + f.sink);
+    if (f.body) lid.cut([rect(...grown(p.area(f.body), 0.25), 0.4)], seam, inside + f.sink);
     if (f.kind === 'window') {
       const pane = (by) => (f.r ? circle(x, y, f.r + 0.2 + by, 96) : rect(x - w / 2 - 0.2 - by, y - d / 2 - 0.2 - by, x + w / 2 + 0.2 + by, y + d / 2 + 0.2 + by, 0.4 + by, 32));
       if (framed) lid.add([pane(wider + 1.2)], (u, v) => between(glass, inside)(glass + beside(u, v) - 1.2), joined, [closed(pane(1.2))]);

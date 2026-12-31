@@ -1031,6 +1031,22 @@ class Verb(unittest.TestCase):
                 self.assertEqual((about["mounting"], first["check"], first["level"], first["field"], first.get("accepted"), why in first["message"]), (insisted, "screws", "error", field, accepted, True), about)
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_distance_sensor_looks_out_of_its_case(self):
+        """It measures what is in front of the case, and not the lid. The two eyes of an HC-SR04 go through that and end level with it, and the laser of a VL53L0X has a hole."""
+        spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
+        stl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stl)
+        about = agent(self, self.folder)(plan=plan([PICO, {"id": "far", "type": "hcsr04"}, {"id": "near", "type": "vl53l0x"}], []), enclosure_export="case.3mf")[1]["enclosure"]
+        self.assertEqual((about["issues"], {check for check, state in about["checks"].items() if state != "ok"}), ([], {"bed"}))
+        lid = dict(stl.parts(about["file"]))["lid"]
+        (left, low, _), (w, d, _) = stl.box(lid)
+        for id, eyes, shut in (("far", ((9.5, 10), (35.5, 10)), (22.5, 10)), ("near", ((10.95, 7.4), (13.95, 7.4)), (19.5, 9))):
+            (right, near, up), (wide, deep) = about["places"][id], wiring.TYPES[{"far": "hcsr04", "near": "vl53l0x"}[id]]["mm"]
+            through = lambda x, y: crossings(lid, 2, left + w / 2 - (right + x - wide / 2), low + d / 2 - near - (y - deep / 2))        # a place on the sensor. The lid lies on its face
+            self.assertEqual([through(*eye) for eye in eyes] + [through(*shut)], [[], [], [0, 2]], id)
+            self.assertEqual(id == "far", abs(up + 1.6 + 12 - about["size"][2]) < 0.5)               # its eyes are 12 mm high, on a board of 1.6
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_hangs_from_a_board_stays_clear_of_a_battery(self):
         """What is on the back of a board is as high as its maker says. That much higher the board lies above a battery below it, and above the floor of its case. The battery also gets a tenth of its own height, or
         half a mm, because it gets thicker with age. A flat part above a loudspeaker costs nothing, because wires go around it."""
