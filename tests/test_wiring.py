@@ -435,7 +435,8 @@ class Checks(unittest.TestCase):
         builds["with a battery and small screws"] = [PICO, {"id": "face", "type": "gc9a01"}, {**BUTTON, "size": "12mm"}, {"id": "k", "type": "potentiometer"}]
         builds["with thick walls and no inserts"] = [UNO, {"id": "lcd", "type": "lcd1602-i2c"}, {"id": "ring", "type": "neopixel-ring"}, LED, {"id": "bz", "type": "buzzer"}]
         builds["with two cables"] = [{**XIAO, "on": "bb"}, BREAD, OLED, *({"id": id, "type": "soil-moisture"} for id in ("basil", "mint"))]
-        wishes = {"with a battery and small screws": {"space": [30, 40, 6], "screws": "M2", "ring": True}, "with thick walls and no inserts": {"wall": 4, "room": 0.6, "inserts": False}}
+        builds["with small screws through a board that is turned"] = [{"id": "mcu", "type": "cyd"}]
+        wishes = {"with a battery and small screws": {"space": [30, 40, 6], "screws": "M2", "ring": True}, "with thick walls and no inserts": {"wall": 4, "room": 0.6, "inserts": False}, "with small screws through a board that is turned": {"screws": "M2", "inserts": False}}
         plans = {name: wiring.complete({**plan(parts, []), "title": name, "enclosure": wishes.get(name, {})})[0] for name, parts in builds.items()}
         script = """import { readFileSync, writeFileSync } from 'node:fs';
             const [parts3d, enclosure, folder] = process.argv.slice(1);
@@ -455,9 +456,11 @@ class Checks(unittest.TestCase):
               const again = name === 'a keychain' && given(shapes, { parts: Object.fromEntries(shapes.map(({ id }) => [id, [0, 0, 4]])), high: made.size[2] }, Object.fromEntries(['base', 'lid'].map((which) => [which, surfaceIn(printFile(made, name, which))])));
               const all = [...made.places].flatMap(([id, place]) => place.boxes().map((box) => [id, ...box]));
               const [w, d] = made.room;
+              const { mounting, issues } = checked(made);
               out[name] = {
+                mounting,
                 size: made.size, off: again ? Math.max(...apart(made).map((n, i) => Math.abs(n - apart(again)[i])), ...again.size.map((n, i) => (i < 2 ? 0 : Math.abs(n - made.size[i])))) : 0, clash: all.flatMap(([a, x0, y0, x1, y1, z0, z1], i) => all.slice(i + 1).filter(([b, u0, v0, u1, v1, s0, s1]) => a !== b && x0 < u1 && u0 < x1 && y0 < v1 && v0 < y1 && z0 < s1 && s0 < z1).map(([b]) => `${a} in ${b}`)),
-                wrong: checked(made).issues.filter(({ level }) => level === 'error').map(({ message }) => message), exits: [...made.exits.keys()], outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d || z0 < 2).map(([id]) => id),
+                wrong: issues.filter(({ level }) => level === 'error').map(({ message }) => message), exits: [...made.exits.keys()], outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d || z0 < 2).map(([id]) => id),
               };
             }
             console.log(JSON.stringify(out));"""
@@ -473,6 +476,7 @@ class Checks(unittest.TestCase):
                 with self.subTest(name):
                     size, state, *more = stl.report(stl.triangles((pathlib.Path(folder) / (name + ".stl")).read_bytes()))
                     self.assertEqual((state[:7], more, made["clash"], made["outside"], made["wrong"]), ("Closed.", [], [], [], []))
+                    self.assertEqual(made["mounting"], "board-holes" if name in ("hosyond-es3c35p", "with small screws through a board that is turned") else "corners")
                     self.assertLess(made["off"], 0.05)
                     if name in ("binary", "text"):
                         self.assertTrue(all(room > side for room, side in zip(made["size"], [42.25, 32, 21])), made)
@@ -930,6 +934,7 @@ class Verb(unittest.TestCase):
         where = {id: (x + w / 2 + right, y + d / 2 - near, up) for id, (right, near, up) in about["places"].items()}        # in the file y points away from you
         self.assertEqual({id: crossings(base, 2, *where[id][:2]) for id in ("battery", "magnet", "glow", "speaker")}, {"battery": [0, 2], "magnet": [0, 0.8], "glow": [0, 0.4], "speaker": []})       # plastic from there to there
         self.assertEqual(about["size"], [75.3, 109.8, 23])                                           # as wide and long as without them, and the battery isn't below the USB socket, so it is no thicker than it has to be
+        self.assertEqual((about["mounting"], "glow" in about["mounting_reason"]), ("corners", True))   # that thin place is where a screw through the board would be, so this case stays as it was
         self.assertEqual([len(crossings(base, 0, where["boot"][1] + by, where["boot"][2] + 0.5)) for by in (0, 6)], [2, 4])     # both sides of the left wall, and of the right one only beside the key
 
         before = file.read_bytes()
@@ -944,6 +949,42 @@ class Verb(unittest.TestCase):
             with self.subTest(name), self.assertRaises(Refused):
                 ask(enclosure_export=name)
         self.assertEqual(((self.folder / "mine.stl").read_bytes(), [*outside.iterdir()], [p.name for p in self.folder.parent.glob("*.3mf")]), (BINARY, [], []))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_screws_through_the_holes_of_a_board(self):
+        """A handheld that is hardly larger than its board: the four screws go through the holes of that and hold it. Where they can't, the case has a post in each corner and says why, and whoever insists on
+        them hears what to change."""
+        tools = ROOT / "hardwire" / "skills" / "print3d-enclosure"
+        spec = importlib.util.spec_from_file_location("stl", tools / "stl.py")
+        stl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stl)
+        ask = agent(self, self.folder, filament="PETG")
+        look = lambda kind, **case: ask(plan={**plan([{"id": "mcu", "type": kind}], []), "enclosure": case}, enclosure_export="case.3mf")[1]["enclosure"]
+        remote = "hosyond-es3c35p"
+        bays = [{"id": "battery", "w": 34, "d": 54, "h": 10}, {"id": "speaker", "w": 20, "d": 30, "h": 11.5, "vent": True}]
+        about = look(remote, bays=bays, pockets=[{"id": "magnet", "diameter": 14.1, "depth": 3}])
+        self.assertEqual((about["size"], about["mounting"], about["issues"], about["screws"]), ([60.3, 109.8, 24.5], "board-holes", [], {"count": 4, "thread": "M3", "length": 22, "insert": 5, "sunk": 0}))
+        self.assertEqual({check: state for check, state in about["checks"].items() if state != "ok"}, {"bed": "unknown"})
+        halves, (right, near, up), (wide, deep) = dict(stl.parts(about["file"])), about["places"]["mcu"], wiring.TYPES[remote]["mm"]
+        for x, y, _ in wiring.TYPES[remote]["holes"]:       # where the maker has drilled them
+            for half, way, hole, post in (("base", 1, [], [0.7, up]), ("lid", -1, [0, 0.8], [0, 7.3])):      # plastic from there to there: in the middle of the screw, and 2.5 mm beside that. The board lies between the two posts
+                (left, low, _), (w, d, _) = stl.box(halves[half])
+                at = lambda by: (left + w / 2 + way * (right + x - wide / 2 + by), low + d / 2 - near - (y - deep / 2))         # in the file y points away from you, and the lid lies on its face
+                self.assertEqual([crossings(halves[half], 2, *at(by)) for by in (0, 2.5)], [hole, post], (half, x, y))
+
+        issues = look(remote, mounting="board-holes", screw_length=16)["issues"]                     # they would come out at the front
+        self.assertEqual([(p["check"], p["field"], p["accepted"]) for p in issues], [("screws", "enclosure.screw_length", [12, 14])])
+        about = look(remote, mounting="corners")
+        self.assertEqual((about["size"][0], about["mounting"], about.get("mounting_reason"), about["issues"]), (75.3, "corners", None, []))
+        for kind, why, field, accepted, insisted in (("pico", "M3 doesn\u2019t go through the holes of mcu: they are 2.1 mm wide, and it needs 3.1", "enclosure.screws", ["M2"], "board-holes"),
+                                                     ("cyd", "The display of mcu and the screw at the far right are in each other\u2019s way", "enclosure.mounting", None, "board-holes"),
+                                                     ("uno", "mcu doesn\u2019t have four screw holes that form a rectangle at its corners", "enclosure.mounting", ["auto", "corners"], "corners")):
+            with self.subTest(kind):
+                about = look(kind)
+                self.assertEqual((about["mounting"], about["issues"], why in about["mounting_reason"]), ("corners", [], True), about)
+                about = look(kind, mounting="board-holes")
+                first = about["issues"][0]
+                self.assertEqual((about["mounting"], first["check"], first["level"], first["field"], first.get("accepted"), why in first["message"]), (insisted, "screws", "error", field, accepted, True), about)
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_the_page_makes_a_case_where_there_is_no_node(self):
