@@ -89,6 +89,16 @@ export const PART_TYPES = {
       noise: { name: 'Noise scale', min: 0, max: 10, step: 0.1, start: 1, unit: '×' },
     },
   },
+  hcsr04: {
+    kind: 'input',
+    name: 'Distance',
+    inputs: {
+      distance: { name: 'Distance', min: 0, max: 5000, step: 1, start: 250, unit: 'mm' },
+      offset: { name: 'Offset', min: -50, max: 50, step: 1, start: 0, unit: 'mm' },
+      noise: { name: 'Noise scale', min: 0, max: 10, step: 0.1, start: 1, unit: '×' },
+      temperature: { name: 'Air temperature', min: -10, max: 50, step: 0.5, start: 20, unit: '°C' },
+    },
+  },
   max98357a: { kind: 'lamp', name: 'Loudspeaker' },
   inmp441: microphone,
   'pdm-mic': microphone,

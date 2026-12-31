@@ -543,3 +543,86 @@ export class Vl53l0x extends Sensor {
     return this.bank()[register];
   }
 }
+
+// ---- HC-SR04: ultrasonic distance sensor ---------------------------------------------------------
+//
+// Four pins: VCC (5 V), TRIG, ECHO, GND. A high pulse of at least 10 us on TRIG starts a measurement.
+// After a short delay ECHO goes high for the time the sound needs to go to the target and back:
+// 2 x distance / speed of sound. Speed of sound is 343 m/s at 20 degrees C, and changes with the temperature control.
+// Below 20 mm or beyond 4000 mm, or with nothing to reflect the sound, ECHO stays high for about 38 ms, as on the real module.
+// The datasheet asks for at least 60 ms between triggers.
+
+const HCSR04_MIN_MM = 20;
+const HCSR04_MAX_MM = 4000;
+const HCSR04_TRIG_NS = 10_000; // 10 us
+const HCSR04_DELAY_NS = 450_000; // from the end of the trigger pulse until ECHO goes high
+const HCSR04_TIMEOUT_NS = 38_000_000; // ECHO high when no echo comes back
+const HCSR04_SPEED_20C = 343; // m/s at 20 degrees C
+// Ruler measurements from one HC-SR04 on a flat target at 20 degrees C, 50 to 1000 mm.
+// Noise is sigma = a + b x d^2 mm, as for the VL53L0X. The fit leaves out six short echoes at 1000 mm,
+// probably side reflections. The error at these distances ranged from -1.2 to +7.0 mm (average +3.7 mm)
+// without a steady trend, so the default offset stays at 0 mm. Set the offset control to match a unit.
+const HCSR04_NOISE_BASE_MM = 0.47;
+const HCSR04_NOISE_QUAD = 2.3e-6;
+
+export class Hcsr04 {
+  now = { distance: 250, offset: 0, noise: 1, temperature: 20 };
+  busy = false;
+  rose = null;
+
+  attach(board, { TRIG, ECHO }) {
+    this.board = board;
+    this.echo = ECHO;
+    board.drive(ECHO, false);
+    board.watch(TRIG, (level, at) => {
+      if (level === true) {
+        this.rose = at;
+      } else if (this.rose !== null) {
+        const width = at - this.rose;
+        this.rose = null;
+        if (width >= HCSR04_TRIG_NS && !this.busy) this.ping(board);
+      }
+    });
+  }
+
+  // Without power it neither listens nor answers.
+  power(isOn) {
+    this.off = !isOn;
+    if (!isOn) this.board.drive(this.echo, false);
+  }
+
+  set(values) {
+    this.now = { ...this.now, ...values };
+  }
+
+  speed() {
+    const t = Number(this.now.temperature ?? 20);
+    return HCSR04_SPEED_20C + 0.606 * ((Number.isFinite(t) ? t : 20) - 20); // m/s
+  }
+
+  // The distance the echo stands for, in mm, or null if no echo comes back.
+  reading() {
+    const distance = Number(this.now.distance ?? 250);
+    if (!(distance >= HCSR04_MIN_MM && distance <= HCSR04_MAX_MM)) return null;
+    const offset = Number(this.now.offset ?? 0);
+    const sigma = Math.max(0, Number(this.now.noise ?? 1)) * (HCSR04_NOISE_BASE_MM + HCSR04_NOISE_QUAD * distance * distance);
+    const mm = distance + offset + (sigma > 0 ? gaussian() * sigma : 0);
+    return mm > 0 ? mm : null;
+  }
+
+  ping(board) {
+    if (this.off) return;
+    this.busy = true;
+    const mm = this.reading();
+    // mm / speed: mm and m/s give milliseconds, so x 1e6 for ns, times 2 for the way there and back.
+    const high = mm === null ? HCSR04_TIMEOUT_NS : Math.round((2 * mm * 1e6) / this.speed());
+    board.later(HCSR04_DELAY_NS, () => {
+      if (this.off) return (this.busy = false);
+      board.drive(this.echo, true);
+      board.later(high, () => {
+        board.drive(this.echo, false);
+        this.busy = false;
+      });
+    });
+  }
+}
