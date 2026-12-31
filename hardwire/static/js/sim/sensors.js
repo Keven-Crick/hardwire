@@ -554,7 +554,7 @@ export class Vl53l0x extends Sensor {
 
 const HCSR04_MIN_MM = 20;
 const HCSR04_MAX_MM = 4000;
-const HCSR04_TRIG_NS = 10_000; // 10 us
+const HCSR04_TRIG_NS = 9_000; // 10 us, but a Pico that waits until its timer of whole microseconds is 10 further can be done almost 1 us earlier
 const HCSR04_DELAY_NS = 450_000; // from the end of the trigger pulse until ECHO goes high
 const HCSR04_TIMEOUT_NS = 38_000_000; // ECHO high when no echo comes back
 const HCSR04_SPEED_20C = 343; // m/s at 20 degrees C

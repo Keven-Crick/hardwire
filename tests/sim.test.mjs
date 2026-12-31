@@ -2399,6 +2399,7 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   sonar.set({ distance: 250 });
   assert.equal(ping(sonar, b, 5), null);
   assert.ok(ping(sonar, b, 10));
+  assert.ok(ping(sonar, b, 9.1), 'as short as busy_wait_us(10) on a Pico can be');
 
   // Offset shifts the distance.
   sonar.set({ distance: 400, offset: -12 });
