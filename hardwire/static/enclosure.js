@@ -609,9 +609,13 @@ export function fit(parts, wants = {}) {
     for (const [x, sx] of [[x0, 1], [x1, -1]]) {
       for (const [y, sy] of [[y0, 1], [y1, -1]]) {
         for (const [dx, dy] of [[a, -by], [-by, b]]) {
-          const ends = [[x - (dx > 0 ? sx * by : 0), x + sx * dx], [y - (dy > 0 ? sy * by : 0), y + sy * dy]].map((e) => e.sort((m, n) => m - n));
-          const [[u0, u1], [v0, v1]] = [ends[0].map(between(0, W)), ends[1].map(between(0, L))];
-          if (u1 - u0 > 0.5 && v1 - v0 > 0.5 && free([u0, v0, u1, v1], from, to)) body.add([rect(u0, v0, u1, v1)], from, to);
+          // Where something of the part sticks out over its edge, such as a radio, a shorter piece holds it as well
+          const area = [1, 0.7, 0.4].map((share) => {
+            const [ex, ey] = [[x - (dx > 0 ? sx * by : 0), x + sx * (dx > 0 ? share * dx : dx)], [y - (dy > 0 ? sy * by : 0), y + sy * (dy > 0 ? share * dy : dy)]].map((e) => e.sort((m, n) => m - n));
+            const [[u0, u1], [v0, v1]] = [ex.map(between(0, W)), ey.map(between(0, L))];
+            return u1 - u0 > 0.5 && v1 - v0 > 0.5 && free(grown([u0, v0, u1, v1], share < 1 ? air / 2 : 0), from, to) && [u0, v0, u1, v1];
+          }).find(Boolean);
+          if (area) body.add([rect(...area)], from, to);
         }
       }
     }
