@@ -287,9 +287,12 @@ export class Logic {
   }
 }
 
+// Did something go wrong here? The byte that ends a read didn't: whoever reads answers the last one with a NACK.
+export const isError = e => e.type === 'FRAMING_ERROR' || (e.ack === 'NACK' && !e.last);
+
 // emit(event, path): and whose doing it is.
 function i2c({ times, masks, paths, end_ns, reconstructed = [] }, emit) {
-  let active = false, address = false, value = 0, bits = 0, first, from, last = times[0], rest = Infinity;
+  let active = false, address = false, isRead = false, value = 0, bits = 0, first, from, last = times[0], rest = Infinity;
   for (let i = 1; i < times.length; i++) {
     const m = masks[i], prev = masks[i - 1], t_ns = times[i];
     if ((prev ^ m) & 3) last = t_ns;
@@ -306,10 +309,11 @@ function i2c({ times, masks, paths, end_ns, reconstructed = [] }, emit) {
       if (!bits) { first = t_ns; from = paths[i]; }
       if (++bits <= 8) value = (value << 1) | (m & 1);
       else {
-        const data = address ? { type: 'ADDRESS', address: value >> 1, direction: value & 1 ? 'READ' : 'WRITE' } : { type: 'DATA', byte: value };
+        const data = address ? { type: 'ADDRESS', address: value >> 1, direction: value & 1 ? 'READ' : 'WRITE' } : { type: 'DATA', byte: value, ...(isRead && m & 1 && { last: true }) };
         if (t_ns > first) emit({ t_ns: first, end_ns: t_ns, ...data, ack: m & 1 ? 'NACK' : 'ACK', hz: Math.round(8e9 / (t_ns - first)) }, paths[i] ?? from);
         // Nobody answers. Some chips leave it at that, without a STOP, so it is over when the lines have rested for as long as the address took.
         rest = address && m & 1 ? t_ns - first : Infinity;
+        if (address) isRead = !!(value & 1);
         address = false;
         bits = value = 0;
       }
@@ -423,7 +427,7 @@ export function summary(trace, { decode = 'pwm', mode = 0, baud = trace.baud } =
   const emit = (what, path) => {
     const event = { ...what, ...who(path) };
     if (event.hz > fastest) fastest = event.hz;
-    if (event.type === 'FRAMING_ERROR' || (event.type === 'ADDRESS' && event.ack === 'NACK')) {
+    if (isError(event)) {
       first_error ??= event;
       errors++;
     }

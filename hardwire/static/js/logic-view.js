@@ -1,12 +1,11 @@
 // A capture is immutable. Scrolling, measuring and exporting never interrupt the board.
 import { api } from './api.js';
 import { h, openDialog } from './dom.js';
-import { probes, summary, vcd } from './sim/logic.js';
+import { isError, probes, summary, vcd } from './sim/logic.js';
 
 const colors = ['#65ecc0', '#8dc5ff', '#ffc174', '#f897cb', '#b6a3ff', '#e5e889', '#87e4f3', '#ff9376'];
 const hex = n => '0x' + n.toString(16).toUpperCase().padStart(2, '0');
 const time = ns => Math.abs(ns) < 1000 ? `${Math.round(ns)} ns` : `${+(ns / 1000).toFixed(3)} µs`;
-const isError = e => e.ack === 'NACK' || e.type === 'FRAMING_ERROR';
 const line = where => where?.replace(/^.*\s+at\s+/, ''); // without the name of the function
 const source = e => line(e.caller ?? e.where); // the user's own line, or else the one that touched the hardware
 const label = e => {
@@ -171,16 +170,21 @@ export function openLogic(board) {
         }
         ctx.lineTo(w, level(i - 1)); ctx.stroke();
       });
-      let prior = gutter;
-      for (const e of result.events) {
-        const at = x(e.t_ns);
-        if (at > w) break;
-        if (at < prior) continue;
-        const text = label(e), length = ctx.measureText(text).width + 14;
-        ctx.fillStyle = e.ack === 'NACK' || e.type === 'FRAMING_ERROR' ? '#83313d' : e.type === 'DUMMY' ? '#2c2d35' : '#193946';
-        ctx.beginPath(); ctx.roundRect(at, 29, length, 21, 6); ctx.fill();
-        ctx.fillStyle = '#fff'; ctx.fillText(text, at + 7, 43);
-        prior = at + length + 3;
+      const taken = []; // from where to where there is a label already
+      for (const errors of [true, false]) { // they go first, or the START in front of one would cover it
+        let prior = gutter;
+        for (const e of result.events) {
+          const at = x(e.t_ns);
+          if (at > w) break;
+          if (at < prior || isError(e) !== errors) continue;
+          const text = label(e), length = ctx.measureText(text).width + 14;
+          if (taken.some(([from, to]) => at < to && at + length + 3 > from)) continue;
+          ctx.fillStyle = errors ? '#83313d' : e.type === 'DUMMY' ? '#2c2d35' : '#193946';
+          ctx.beginPath(); ctx.roundRect(at, 29, length, 21, 6); ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.fillText(text, at + 7, 43);
+          prior = at + length + 3;
+          taken.push([at, prior]);
+        }
       }
       for (const t of cursors) if (x(t) >= gutter) stroke('#fff', x(t), 0, x(t), h);
     }

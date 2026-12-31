@@ -12,7 +12,7 @@ const CHIPS = { avr: Avr, rp2040: Pico, rp2350: Pico, esp32: Esp32 };
 const file = (url) => readFileSync(new URL(`../hardwire${url.replace(/^\/api\/registers\/(.+)/, '/registers/$1.json')}`, import.meta.url));
 const planOf = (demo) => JSON.parse(file(demo.plan));
 import {RISCV, THUMB} from '../hardwire/static/js/sim/calls.js';
-import {Logic, probes, Ring, summary, vcd} from '../hardwire/static/js/sim/logic.js';
+import {isError, Logic, probes, Ring, summary, vcd} from '../hardwire/static/js/sim/logic.js';
 import {writeFileSync} from 'node:fs';
 function rig(id, index = 0, remove) {
   const bench = BENCHES[id], demo = bench.demos[index];
@@ -103,7 +103,8 @@ assert.deepEqual(bme.slice(0,5).map(e => e.type), ['START','ADDRESS','DATA','RES
 assert.deepEqual([bme[1].address,bme[1].direction,bme[2].byte,bme[4].address,bme[4].direction],[0x76,'WRITE',0x88,0x76,'READ']);
 assert.deepEqual(bme.slice(5,31).map(e => e.byte),[112,107,67,103,24,252,125,142,67,214,208,11,39,11,140,0,249,255,140,60,248,198,112,23,0,75]);
 assert.ok(bme.slice(5,30).every(e => e.ack === 'ACK'));
-assert.equal(bme[30].ack,'NACK');
+assert.deepEqual([bme[30].ack,bme[30].last],['NACK',true]); // the end of a read
+assert.deepEqual([bme.filter(isError),weather.first_error.address,weather.errors],[[weather.first_error],0x48,1]); // which is no error, but nobody is at 0x48
 assert.equal(bme[31].type,'STOP');
 assert.match(bme[1].pc, /^0x1000[0-9a-f]{4}$/);
 sample('pico-bme280',weather);
@@ -288,6 +289,16 @@ for (const [key, values] of Object.entries({
   for (const more of [[],[[101000,1],[106000,3]]]) assert.equal(after(more),undefined);
   for (const [name,...late] of [['ends early',[],101000],['ends with both lines low',[[101000,1],[499000,0]]],['ends with SCL low',[[101000,1]]],['changes just before the end',[[101000,1],[499000,3]]]])
     reject(`a bus at rest that ${name}`,()=>assert.equal(after(...late),'Incomplete transaction'));
+  // Whoever reads ends with a NACK. A written byte that the part doesn't take is an error.
+  const end = (address) => {
+    const board = still(), capture = new Logic(board,[],{channels:['GPIO5','GPIO6'],decode:'i2c',window_ms:1});
+    ['start',address,0x10,'stop'].forEach((value,i)=>capture.i2c('D4','D5',100000*i,10000,value,value===address));
+    board.nanos = 500000;
+    const {errors,first_error,events} = summary(capture.finish(),{decode:'i2c'});
+    return [errors,first_error?.byte,events[2].ack,events[2].last];
+  };
+  assert.deepEqual(end(0x79),[0,undefined,'NACK',true]);
+  reject('a byte that the part refuses',()=>assert.deepEqual(end(0x78),[1,0x10,'NACK',undefined]));
   assert.deepEqual(new Logic(still(),[],{channels:['GPIO21','D5']}).channels,['LED','D5']);
   reject('a pin that the board does not have',()=>assert.throws(()=>new Logic(still(),[],{channels:['GPIO21','GPIO46']}),/no pin GPIO46\. Choose from D0, D1, .*LED, BOOT$/));
   reject('two names of one pin',()=>assert.throws(()=>new Logic(still(),[],{channels:['GPIO21','LED']}),/distinct/));
