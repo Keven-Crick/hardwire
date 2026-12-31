@@ -180,28 +180,39 @@ function inRows(places, wide, air, apart, corner, far, near) {
 
 // ---- The case ------------------------------------------------------------------------------
 
-// Which parts of a plan go into a case. A breadboard is only for trying things out, and a power supply stays outside, as does what measures somewhere else. None, if the board is sold in a case of its own.
+// Which parts of a plan go into a case. A breadboard is only for trying things out, and a power supply stays outside, as does what works somewhere else. None, if the board is sold in a case of its own.
 // In a case that an agent made lie the parts that it names.
 export function partsInside({ parts, enclosure: { base, parts: named } = {} }) {
   if (base) return parts.filter(({ id }) => named[id]);
   return parts.some((part) => TYPES[part.type].cased) ? [] : parts.filter((part) => !['breadboard', 'power'].includes(TYPES[part.type].kind) && !TYPES[part.type].outside && hasPins(part));
 }
 
-// Those that stay outside of it, each at the end of a cable
-export const partsOutside = ({ parts, enclosure }) => (enclosure?.base ? [] : parts.filter((part) => TYPES[part.type].outside));
+// Is this power supply a battery? Then it belongs into the case
+const isBattery = ({ id, name = '' }) => /^(?!.*solar).*(batt?er|akku|18650|21700|(^|[^a-z])(li-?(po|ion|fepo)|(batt?|cells?|aaa?)(?![a-z])))/i.test(`${id} ${name}`);
 
-// What the plan says about its case. cables: the parts at the end of one, and how many of its wires are in use
+// Those that stay outside of it, each at the end of a cable
+export const partsOutside = ({ parts, enclosure }) => (enclosure?.base ? [] : parts.filter((part) => TYPES[part.type].outside && !(TYPES[part.type].kind === 'power' && isBattery(part))));
+
+// What the plan says about its case.
+// cables: those that leave it, as [{ id, wide }, ...]. id: the part at its end or, of a cable to something that isn't in the plan, the relay that switches that. wide: how wide it is in mm
+// homeless: what belongs into it, but only the plan can say where: a battery, because nobody else knows how large it is, and a charger, which needs a wall for its socket
 export function wishes(plan) {
-  const circuit = new Circuit(plan);
-  const cables = partsOutside(plan).map(({ id, type }) => ({ id, wires: Object.keys(TYPES[type].pins).filter((pin) => circuit.net(`${id}:${pin}`).length > 1).length }));
-  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, cables };
+  const [circuit, outside] = [new Circuit(plan), partsOutside(plan)];
+  const cables = plan.parts.flatMap((part) => {
+    const { closes, lead, pins } = TYPES[part.type];
+    const isWired = (pin) => circuit.net(`${part.id}:${pin}`).length > 1;
+    if (!outside.includes(part) && !(lead && closes && !closes.some((pair) => pair.every(isWired)))) return [];
+    return { id: part.id, wide: lead ?? 1.5 * (0.3 + Math.sqrt(Object.keys(pins).filter(isWired).length / 0.75)) }; // as many wires in a bundle, each of them 1.5 wide
+  });
+  const homeless = plan.parts.filter((part) => TYPES[part.type].kind === 'power' && !outside.includes(part)).map(({ id }) => id);
+  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, cables, homeless };
 }
 
 // parts: the shape of each, from Model in parts3d.js. bench: the user's printer, see bench.js. The rest is what wishes() found. lane: mm to keep free along the far wall, because no wall had room for the
 // cables. collared: keep clear of the collars around the heads of the screws, because something was in their way. refused: { why the screws can't go through the board, wanted: does the plan insist on it },
 // if that was tried
 export function fit(parts, wants = {}) {
-  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], lane = 0, collared = false } = wants;
+  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], lane = 0, collared = false } = wants;
   const { lid: loose, room: usual, thin, nozzle } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
   const frail = (mm) => mm < 1.5 * nozzle - 0.001; // a slicer leaves out a wall that is thinner than one line, and into less than one and a half it presses two
@@ -214,6 +225,8 @@ export function fit(parts, wants = {}) {
     });
   const bays = take('bays', parts);
   const [pockets, cutouts] = ['pockets', 'cutouts'].map((kind) => take(kind, [...parts, ...bays]));
+  const missing = homeless.length > bays.length + (space ? 1 : 0) ? homeless : [];
+  if (missing.length) lost.push({ field: 'enclosure.bays', message: `There is no place in this case for ${missing.join(' and ')}. Keep one free with bays, as large as it is`, level: 'warning' });
   const stout = Math.max(fence, ...bays.map((bay) => bay.wall ?? 0)); // the thickest fence
   const apart = Math.max(APART, 2 * usual + stout);
   const [shaft, cone, tapped, melted] = SCREWS[thread].map((wide) => wide / 2);
@@ -315,8 +328,8 @@ export function fit(parts, wants = {}) {
   // The room inside: the size that takes the least plastic. A bay that counts from the middle of it can need more
   const off = ({ bay }, k) => (bay?.at && !bay.part ? Math.abs(turned(bay.at, seen)[k]) : 0);
   const [widths, depths] = [[...shown, ...hidden, ...fixed], fixed].map((some, k) => some.map((p) => p.room()[k + 2] - p.room()[k] + 2 * (air + off(p, k))));
-  const cable = Math.max(2.1, ...cables.map(({ wires }) => 0.75 * (0.3 + Math.sqrt(wires / 0.75)) + 0.2)); // radius of the opening for one
-  const reach = cables.length * (cable + 1.8); // half of the wall that all of them take
+  const bores = cables.map(({ wide }) => Math.max(2.1, wide / 2 + 0.2)); // radius of the opening for each
+  const [cable, reach] = [Math.max(0, ...bores), bores.reduce((sum, r) => sum + r + 1.8, 0)]; // of the widest, and half of the wall that all of them take
   const least = Math.ceil(2 * Math.max(...widths, 2 * stand + 6, lane && 2 * (stand + reach) + 1, board ? board.room()[2] - board.room()[0] + 2 * (bolted ? air : corner) : 0)) / 2;
   let best = null;
   for (let wide = least; wide <= least + 40; wide += 2) {
@@ -360,7 +373,7 @@ export function fit(parts, wants = {}) {
   }
   const main = sockets.find((s) => s.out[1] === 1);
   const clear = (s) => Math.max(s.h + 0.7, SLEEVES[s.kind]?.[1] ?? 0) / 2; // of the opening for a socket
-  if (board) board.z = Math.max(board.z, bolted && cap ? start + 2 : 0, ...sockets.map((s) => FLOOR + 0.3 + clear(s) - s.z));
+  if (board) board.z = Math.max(board.z, bolted && cap ? start + 2 : 0, ...sockets.map((s) => FLOOR + 0.3 + Math.max(clear(s), s === main ? cable : 0) - s.z)); // a cable goes through the wall as high as that one
   const face = (p) => Math.max(p.part.modelHeight ?? 0, p.part.front[0].z - (p.part.front[0].sink ?? 0)); // the height of a part up to the inside of the lid
   let inside = Math.max(FLOOR + 8, ...inBase.flatMap((p) => p.boxes().map((b) => b[5] + 1)), ...shown.map((p) => FLOOR + face(p) - p.part.low + 1), ...sockets.map((s) => board.z + s.z + clear(s) + 0.8));
   for (const p of shown) {
@@ -369,6 +382,7 @@ export function fit(parts, wants = {}) {
     }
   }
   if (main) inside = Math.max(inside, board.z + main.z + Math.max(bolted ? 0 : need + 0.8 - LID, cables.length && cable + 0.8)); // the screws need that much, or a cable
+  else if (cables.length) inside = Math.max(inside, FLOOR + 0.3 + cable + 5);
   if (bolted) inside = Math.max(inside, board.z + board.part.thick + PLAY + need + 0.8 - LID);
   inside = Math.ceil(inside * 10) / 10; // height of the lid's inside
   const top = inside + LID;
@@ -494,13 +508,13 @@ export function fit(parts, wants = {}) {
     if (!found && lane && bolted) return inCorners('There is no wall with room for the cables');
     if (!found && lane) throw new Error('There is no wall with room for the cables.');
     if (!found) return fit(parts, { ...wants, lane: 8 });
-    cables.forEach(({ id }, i) => exits.push({ id, out: found.out, at: piece(found.out, found.mid + (2 * i + 1) * (cable + 1.8) - reach, 0, 0, 0).slice(0, 2) }));
+    cables.forEach(({ id }, i) => exits.push({ id, r: bores[i], out: found.out, at: piece(found.out, found.mid + bores.slice(0, i).reduce((sum, r) => sum + 2 * (r + 1.8), bores[i] + 1.8) - reach, 0, 0, 0).slice(0, 2) }));
   }
 
   // All that goes through a wall. height: of its middle, own: width, height and the radius of its corners, mid: its middle along the wall, away: from it to the wall
   const gates = [
     ...sockets.map((s) => ({ ...s, part: board, name: `the ${NAMES[s.kind]} socket of ${board.part.id}`, height: board.z + s.z, own: [s.w + 0.7, s.h + 0.7, Math.min(s.r + 0.35, (s.h + 0.7) / 2)], sleeve: SLEEVES[s.kind], deep: !!pocket && s.out[1] === 1 && isUsb(s) })),
-    ...exits.map((e) => ({ ...e, name: `the cable of ${e.id}`, height: seam, own: [2 * cable, 2 * cable, cable] })),
+    ...exits.map((e) => ({ ...e, name: `the cable of ${e.id}`, height: seam, own: [2 * e.r, 2 * e.r, e.r] })),
     ...doors,
   ].map((gate) => {
     const { at: [x, y], out } = gate;
@@ -576,7 +590,7 @@ export function fit(parts, wants = {}) {
     places: new Map(all.map((p) => [p.part.id, p])), seam, inside,
     size: [W + 2 * wall, L + 2 * wall, top], room: [W, L],
     screws: { at: screws, thread, heads, long, start, insert: inserts ? need - 1 : 0, wide: own || (inserts ? INSERTS[thread] : 0), shaft: shaft - 0.3, head: head - 0.2, sunk, from: upper, hold, end: upper + depth, good: [0, deepest].map((by) => lengths.filter((l) => start + l + by >= hold - 0.01)).find((some) => some.length) },
-    exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn, rooms, gates, lost, mounting: bolted ? 'board-holes' : 'corners', why: refused?.why,
+    exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn, rooms, gates, lost, missing, mounting: bolted ? 'board-holes' : 'corners', why: refused?.why,
   };
   // If the plan leaves it open, they go through the board only if nothing speaks against it
   const against = bolted && mounting === 'auto' && checked(made).issues.find(({ check }) => check === 'screws');

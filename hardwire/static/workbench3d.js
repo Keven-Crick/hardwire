@@ -662,8 +662,9 @@ export class Desk {
   }
 
   offer() {
-    const { screws, lid, exits } = this.case.fit;
-    const outside = [...exits.keys()].map((id) => nameOf(this.circuit.parts.get(id).part));
+    const { screws, lid, exits, missing = [] } = this.case.fit;
+    const [outside, homeless] = [[...exits.keys()], missing].map((ids) => ids.map((id) => this.circuit.parts.get(id).part));
+    const names = (parts, supply) => parts.map((part) => (supply && part.type === 'supply' ? (part.name ?? supply) : nameOf(part))).join(', ');
     const above = screws ? [...this.case.places.values()].filter(({ over }) => over).map(({ part }) => nameOf(part)) : []; // in a case that an agent made they can be anywhere
     const grams = Math.ceil(this.case.grams);
     const [w, d] = this.case.onBed('both', state.settings.bench.bed_mm).size.map(Math.ceil);
@@ -675,7 +676,8 @@ export class Desk {
       !state.slicers.length && { heading: 'Install OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, and a button here opens the case in it' },
       screws && { heading: `You also need 4 ${screws.heads === 'cap' ? 'cap head' : 'countersunk'} screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}, ${screws.wide} mm wide outside` : ''}` },
       above.length && { heading: `In the lid: ${above.length > 4 ? count(above.length, 'part') : above.join(', ')}. Fix each there with a drop of hot glue at its edge, or it falls out when you turn the lid over` },
-      outside.length && { heading: `Cable of ${outside.join(', ')}: lay it into its notch before you close the lid. A cable tie around it, inside, keeps it from being pulled out` },
+      homeless.length && { heading: `There is no place in this case for ${names(homeless, 'your battery')}. Tell your agent how large it is, so that it can keep one free` },
+      outside.length && { heading: `${outside.length > 1 ? 'Cables' : 'Cable'} of ${names(outside)}: lay ${outside.length > 1 ? 'each' : 'it'} into its notch before you close the lid. A cable tie around it, inside, keeps it from being pulled out` },
     ].filter(Boolean), { align: 'end' });
   }
 

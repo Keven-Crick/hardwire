@@ -36,6 +36,8 @@
     "down": "a board that comes with its pins soldered on, pointing down. A case needs room for them",
     "own_wires": "it comes with wires of its own, so it needs no jumper wires",
     "cased": "a board that is sold in a case of its own",
+    "outside": "it stays outside of the printed case, at the end of a cable",
+    "lead": "how wide the cable is that goes through the wall of the printed case, in mm. Without it: as wide as its wires. A part inside with contacts that close has such a cable to what they switch, unless the plan wires them",
     "floats": "pins that must not meet a supply or ground",
     "pair": "two of them can share the wire of their data, if this pin is high on one and low on the other",
     "driver": "a pin of a board is too weak for it. This type goes in between",
@@ -1319,8 +1321,10 @@
       "pins": {"VCC": "power", "GND": "ground", "IN": "in", "NO": "contact", "COM": "contact", "NC": "contact"}, "also": {"SIG": "IN", "S": "IN"},
       "takes": [4.5, 5.5], "ma": 75, "needs": ["VCC", "GND", "IN"], "closes": [["COM", "NO"], ["COM", "NC"]],
       "settings": {"active": ["low", "high"]},
+      "lead": 6.2,
       "notes": {"NO": "Joined to COM while the relay is on", "NC": "Joined to COM while the relay is off"},
-      "about": ["Mains voltage on its screws can kill. Practise with a 5 V or 12 V load."]
+      "about": ["Mains voltage on its screws can kill. Practise with a 5 V or 12 V load.",
+                "The printed case has a notch for the cable of what it switches, unless the plan wires its contacts. It is meant for low voltage: a case from a 3D printer is no protection against mains voltage."]
     },
 
     "resistor": {
@@ -1341,9 +1345,10 @@
       "notes": {"LV": "The lower voltage, such as 3.3 V", "HV": "The higher voltage, such as 5 V"}
     },
     "supply": {
-      "kind": "power", "name": "Power supply", "mm": [34, 24], "rows": [[14.46, 22.6, "right", "+ -", 5.08]],
+      "kind": "power", "name": "Power supply", "mm": [34, 24], "outside": true, "lead": 6.2, "rows": [[14.46, 22.6, "right", "+ -", 5.08]],
       "pins": {"+": "supply", "-": "ground"}, "also": {"GND": "-", "VCC": "+"}, "needs": ["+", "-"], "gives": {"+": [5, 2000]},
-      "settings": {"volts": {"default": 5}}
+      "settings": {"volts": {"default": 5}},
+      "about": ["It stays outside of the printed case. Its cable goes through a notch between base and lid, so lay it in before you close the case. A battery belongs inside: call it one in the plan, and keep a place free for it."]
     },
     "tp4056": {
       "kind": "power", "name": "TP4056 LiPo charger", "chip": "TP4056", "called": "\\btp-?4056\\b|\\blipo[ -]?charger\\b",
