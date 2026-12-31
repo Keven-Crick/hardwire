@@ -8,7 +8,7 @@ const HIGH = 2 ** 32;
 const RESETS = 2; // the bit that resets a unit, in its register in PCR
 const UNITS = {
   UART0: 'UART0', UART1: 'UART1', I2C0: 'I2C0', I2C: 'I2C0', I2C1: 'I2C1', RMT: 'RMT', LEDC: 'LEDC', TIMERGROUP0: 'TIMG0', TIMERGROUP1: 'TIMG1', SYSTIMER: 'SYSTIMER', SARADC: 'APB_SARADC', USB_DEVICE: 'USB_DEVICE', GDMA: 'DMA', SPI2: 'SPI2',
-  SHA: 'SHA', AES: 'AES', I2S: 'I2S0', TWAI0: 'TWAI0', TWAI1: 'TWAI1', PCNT: 'PCNT', PWM: 'MCPWM0',
+  SHA: 'SHA', AES: 'AES', RSA: 'RSA', I2S: 'I2S0', TWAI0: 'TWAI0', TWAI1: 'TWAI1', PCNT: 'PCNT', PWM: 'MCPWM0',
 };
 
 // All clocks and resets.

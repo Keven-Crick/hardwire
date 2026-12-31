@@ -358,13 +358,13 @@ image, executed instruction by instruction.
 |---|---|
 | the page (avr8js) | Arduino Uno, Nano and Mega |
 | the page (rp2350js, with our own Arm processor) | Raspberry Pi Pico, Pico 2, Pico W and Pico 2 W; XIAO RP2040 and RP2350, Waveshare RP2040-Zero, Adafruit Feather RP2040 |
-| the page (our own engine, from the real boot ROM on) | ESP32, S3, C3 and C6: processor with its cores, memory, timers, flash, serial ports, pins, SPI, I2C, analog inputs, PWM, NeoPixels, SHA and AES; on the ESP32, S3 and C3 also [Wi-Fi inside the page](#wi-fi-inside-the-page); on the S3, C3 and C6 also the serial port on USB (`HWCDC`); on the S3 and C3 also sound over I2S; on the S3 also displays on 8 lines, PDM microphones and the motor unit MCPWM |
+| the page (our own engine, from the real boot ROM on) | ESP32, S3, C3 and C6: processor with its cores, memory, timers, flash, serial ports, pins, SPI, I2C, analog inputs, PWM, NeoPixels, SHA, AES and RSA; on the ESP32, S3 and C3 also [Wi-Fi inside the page](#wi-fi-inside-the-page); on the S3, C3 and C6 also the serial port on USB (`HWCDC`); on the S3 and C3 also sound over I2S; on the S3 also displays on 8 lines, PDM microphones and the motor unit MCPWM |
 | the page (our own engine) | XIAO CH32X035: processor with its interrupt controller, timers, DMA, serial ports, pins, SPI, I2C, analog inputs, PWM, NeoPixels |
 | Espressif's QEMU, if installed | ESP32-C5, C61, H2, P4: processor, memory, timers, flash, serial port |
 | Renode, if installed | STM32F4 Discovery: processor, memory, timers, serial port |
 
 No virtual board has Bluetooth, Thread or Zigbee, and apart from the ESP32, S3 and C3 none has Wi-Fi: a program that switches on what is missing stops with a message that says so. The ESP32
-boards also lack cameras, displays on an RGB bus, touch pins, SD cards on SDMMC and USB as a device. The ESP32-C6 also lacks I2S0, MCPWM0 and the LP core. The first ESP32 has no I2S, DAC, PSRAM, pulse counter and MCPWM either, and there
+boards also lack cameras, displays on an RGB bus, touch pins, SD cards on SDMMC and USB as a device. The ESP32-C6 also lacks I2S0, MCPWM0, the unit for elliptic curves (ECC) and the LP core, so ESP-IDF programs with HTTPS need `CONFIG_MBEDTLS_HARDWARE_ECC=n` there. The first ESP32 has no I2S, DAC, PSRAM, pulse counter and MCPWM either, and there
 only the clock ends a deep sleep, not a button. A program that waits for one of these hangs or starts again.
 
 Each `flash` and each change of the wiring starts a virtual board with an empty memory. What a program has stored with `Preferences`, `EEPROM` or LittleFS is gone

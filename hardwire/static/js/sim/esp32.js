@@ -16,6 +16,7 @@ import { Mcpwm } from './esp32/mcpwm.js';
 import { Gpio } from './esp32/pins.js';
 import { Ledc, Rmt } from './esp32/pulses.js';
 import { Console, Uart, UsbSerial } from './esp32/serial.js';
+import { Rsa } from './esp32/rsa.js';
 import { Sha } from './esp32/sha.js';
 import { Dma, Spi } from './esp32/spi.js';
 import { AnalogBus, Efuse, Interrupts, Random, Rtc, System } from './esp32/system.js';
@@ -31,7 +32,7 @@ const MB = 0x100000;
 const UNITS = {
   SYSTEM: System, INTERRUPT_CORE0: Interrupts, GPIO: Gpio, RTC_CNTL: Rtc, EFUSE: Efuse, RNG: Random, I2C_ANA_MST: AnalogBus, EXTMEM: Cache, SPI1: FlashPort, SYSTIMER: SysTimer, TIMG0: TimerGroup, TIMG1: TimerGroup,
   UART0: Uart, UART1: Uart, UART2: Uart, USB_DEVICE: UsbSerial, SHA: Sha, DMA: Dma, SPI2: Spi, SPI3: Spi, I2C0: I2c, I2C1: I2c, I2S0: I2s, I2S1: I2s, APB_SARADC: Adc, LEDC: Ledc, RMT: Rmt,
-  AES: Aes, WIFI: Wifi,
+  AES: Aes, RSA: Rsa, WIFI: Wifi,
   MCPWM0: Mcpwm, MCPWM1: Mcpwm,
 };
 const SAME = { I2C0: 'I2C_EXT0', I2C1: 'I2C_EXT1', APB_SARADC: 'APB_ADC' }; // units whose interrupt has another name
