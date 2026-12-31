@@ -19,7 +19,6 @@
     "With ESP-IDF, a chip before revision 3 needs CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y in sdkconfig.defaults.",
     "GPIO34 to 38 are read when the chip starts. GPIO35 low at that moment means boot loader, and that only works with GPIO36 high.",
     "Some groups of pins get their voltage from a regulator in the chip, which the program has to turn on.",
-    "In an Arduino sketch for the general ESP32-P4, Serial prints to GPIO37 and 38. To print over the chip's own USB port, use HWCDCSerial instead of Serial.",
     "On the virtual P4 temperatureRead() crashes.",
     "On the virtual P4 a program stops with 'Illegal instruction' as soon as it prints a decimal number, with print(x, 2), String(x) or %f. That is a fault of QEMU, not of the program. Print whole numbers there, such as x * 100."
   ],

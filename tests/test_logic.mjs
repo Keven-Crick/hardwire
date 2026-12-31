@@ -265,6 +265,23 @@ for (const [key, values] of Object.entries({
   channels:[[],['A4','A4'],['GP0'],['A6'],['D20'],['GND'],['__proto__'],['@net'],['A4',null],['d9'],['A4',{}],'A4',null,uno.board.bench.pins.slice(0,9)],
   mode:[-1,4,1.5,'1'],baud:[0,10000001,NaN,'9600'],window_ms:[0,-1,2001,1.2,Infinity],decode:['can','SPI',null]
 })) for (const bad of values) reject(`${key}=${JSON.stringify(bad)}`,()=>assert.throws(()=>new Logic(uno.board,uno.parts,{[key]:bad}),/Choose|expected|decoder/));
+{
+  // The numbers of the chip work on a board that has other names for its pins. And a chip that gives up after a NACK sends no STOP.
+  const bench = BENCHES['xiao-esp32-s3'], still = () => ({bench,nanos:0,pin:Object.fromEntries(bench.pins.map(n=>[n,{line:1,edges:[]}]))});
+  const nack = (rest) => {
+    const board = still(), capture = new Logic(board,[],{channels:['GPIO5','GPIO6'],decode:'i2c',window_ms:1});
+    capture.i2c('D4','D5',0,10000,'start');
+    capture.i2c('D4','D5',10000,10000,0x78,false);
+    board.nanos = 100000+rest;
+    return summary(capture.finish(),{decode:'i2c'});
+  };
+  const {channels,first_error,warning} = nack(100000);
+  assert.deepEqual([channels,first_error.address,first_error.ack,warning],[['D4','D5'],0x3c,'NACK',undefined]);
+  reject('a window that ends right after a NACK',()=>assert.equal(nack(5000).warning,'Incomplete transaction'));
+  assert.deepEqual(new Logic(still(),[],{channels:['GPIO21','D5']}).channels,['LED','D5']);
+  reject('a pin that the board does not have',()=>assert.throws(()=>new Logic(still(),[],{channels:['GPIO21','GPIO46']}),/no pin GPIO46\. Choose from D0, D1, .*LED, BOOT$/));
+  reject('two names of one pin',()=>assert.throws(()=>new Logic(still(),[],{channels:['GPIO21','LED']}),/distinct/));
+}
 for (const decode of ['i2c','spi']) reject(`incomplete ${decode} pins`,()=>assert.throws(()=>new Logic(uno.board,uno.parts,{decode,channels:['A4']}),/enough/));
 const held = new Ring(32,0,0);
 reject('stuck-low I2C',()=>{

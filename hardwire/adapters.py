@@ -727,6 +727,10 @@ def flash(call, board, row, image):
 
 # looking inside a chip
 
+# Nobody else can connect to OpenOCD, and we talk to it over stdin. Version 0.12.0 calls these commands gdb_port and so on, newer ones gdb port
+PORTS = "foreach {who where} {gdb disabled telnet disabled tcl pipe} {if {[catch {$who port $where}]} {${who}_port $where}}"
+
+
 class Debugger:
     """OpenOCD on a real chip. It has to stay as long as the chip is stopped: meanwhile it uses registers of the program for itself, and only before the chip goes on
     it puts back what was in them."""
@@ -742,7 +746,7 @@ class Debugger:
             which = ["adapter serial " + number] if number else []
         for script in board["debug"]["openocd"]:
             argv += ["-f", script]
-        for command in (*which, "gdb_port disabled", "telnet_port disabled", "tcl_port pipe", "init"):
+        for command in (*which, PORTS, "init"):
             argv += ["-c", command]
         self.log = call.app.folder / "logs" / ("%s %s.txt" % (time.strftime("%Y-%m-%d %H%M%S"), call.row["id"]))
         self.log.write_text("$ %s\n" % MAC.sub("(hidden)", " ".join(argv)), encoding="utf-8")
@@ -775,7 +779,7 @@ class Debugger:
         why = next((x for x in lines if x.startswith("Error")), lines[-1])[:600]
         if "LIBUSB_ERROR_ACCESS" in text:
             rules = pathlib.Path(self.p.args[0]).resolve().parents[1] / "share/openocd/contrib/60-openocd.rules"
-            why = "You may not use the debug port of this board. On Linux: sudo cp %s /etc/udev/rules.d/, then plug the board in again." % shlex.quote(str(rules) if rules.exists() else rules.name)
+            why = "You may not use the debug port of this board. On Linux: sudo cp %s /etc/udev/rules.d/ && sudo udevadm control --reload-rules, then plug the board in again." % shlex.quote(str(rules) if rules.exists() else rules.name)
         raise Refused("debug_failed", why, 409, last_lines=[x[:300] for x in lines[-12:]], log=str(self.log))
 
     def stopped(self):

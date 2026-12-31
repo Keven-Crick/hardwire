@@ -35,8 +35,7 @@
     "GPIO26 to 32 belong to the flash and the PSRAM. On modules with octal PSRAM (names ending in R8 or R16) GPIO33 to 37 are taken too.",
     "GPIO0, 3, 45 and 46 are read when the chip starts. Parts that pull on them can stop it from starting.",
     "GPIO19 and 20 are the USB port. A program that uses them as pins cuts the connection.",
-    "ADC2 (GPIO11 to 20) doesn't work well while Wi-Fi is on. Use GPIO1 to 10.",
-    "In an Arduino sketch for the general ESP32-S3, Serial prints to GPIO43 and 44. To print over the chip's own USB port, use HWCDCSerial instead of Serial."
+    "ADC2 (GPIO11 to 20) doesn't work well while Wi-Fi is on. Use GPIO1 to 10."
   ],
   "sources": ["https://documentation.espressif.com/esp32-s3_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32", "https://github.com/espressif/usb-pids"],
   "boards": [
@@ -118,6 +117,7 @@
         "SPI CS": "38 (SD card)", "SPI MOSI": "39 (SD card)", "SPI MISO": "40 (SD card)", "SPI SCK": "41 (SD card)", "UART TX/RX": "43, 44"
       },
       "facts": [
+        "In an Arduino sketch for this board, Serial is the USB port.",
         "Round screen, with or without a metal case. The touch chip (FT3168 at 0x38), motion sensor (QMI8658 at 0x6B) and clock (PCF85063 at 0x51) share one bus. Write Wire.begin(47, 48).",
         "The BOOT button takes GPIO0 to ground. RESET goes to EN. The four wires of the SD slot also go to the headers."
       ],
@@ -196,6 +196,7 @@
         "header outputs on expander": "EXIO5, EXIO6, EXIO7"
       },
       "facts": [
+        "In an Arduino sketch for this board, Serial is the USB port.",
         "Write Wire.begin(47, 48). The FT6336 touch panel (0x38), TCA9554PWR expander (0x20), QMI8658C motion sensor (0x6B) and PCF85063ATL clock (0x51) share this bus.",
         "Male jumpers plug straight into the 2x17 socket on the back. The pins are 2.54 mm apart. You can use GPIO43 and GPIO44 for a second I2C bus if you are not using the UART."
       ],

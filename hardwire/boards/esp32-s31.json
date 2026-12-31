@@ -21,8 +21,7 @@
     "GPIO36 low while the chip starts gives the flash 1.8 V instead of 3.3 V, and the board doesn't start. Never pull it down.",
     "GPIO36, 37, 60 and 61 are read when the chip starts. GPIO61 low at that moment means boot loader. GPIO60 and 61 must not both be low.",
     "GPIO26 to 32 belong to the flash. There is no GPIO29 and no GPIO41.",
-    "GPIO20 to 25 are the pins for an SD card. A program can switch them to 1.8 V for fast cards. Then they don't take 3.3 V any more.",
-    "In an Arduino sketch for the general ESP32-S31, Serial prints to GPIO58 and 59. To print over the chip's own USB port, use HWCDCSerial instead of Serial."
+    "GPIO20 to 25 are the pins for an SD card. A program can switch them to 1.8 V for fast cards. Then they don't take 3.3 V any more."
   ],
   "sources": ["https://documentation.espressif.com/esp32-s31_datasheet_en.pdf", "https://documentation.espressif.com/esp32-s31-wroom-3_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32", "https://github.com/espressif/esp-idf"],
   "boards": [

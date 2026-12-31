@@ -116,11 +116,20 @@ class Words {
   }
 }
 
+// A pin by its name on the board, or by its number on the chip: GPIO21 is LED on a XIAO ESP32-S3.
+function pinOf({ pins, numbers = pins.map(n => +n.replace(/^GP(IO)?/, '')) }, name) {
+  const number = /^GP(?:IO)?(\d+)$/.exec(name)?.[1];
+  return pins.includes(name) ? name : pins[numbers.indexOf(+number)] ?? name;
+}
+
 export class Logic {
   constructor(board, parts, options = {}, size = CAP) {
-    const { decode, channels = probes(board, parts, decode), window_ms = 50, mode = 0, baud, table } = options;
+    const { decode, channels: wanted = probes(board, parts, decode), window_ms = 50, mode = 0, baud, table } = options;
     if (board.logic) throw new Error('Capture in progress');
-    if (!Array.isArray(channels) || !channels.length || channels.length > 8 || new Set(channels).size !== channels.length || channels.some(n => !board.bench.pins.includes(n))) throw new Error('Choose 1 to 8 distinct board pins');
+    const { pins } = board.bench, channels = Array.isArray(wanted) ? wanted.map(n => pinOf(board.bench, n)) : [];
+    if (!channels.length || channels.length > 8 || new Set(channels).size !== channels.length) throw new Error('Choose 1 to 8 distinct board pins');
+    const unknown = channels.filter(n => !pins.includes(n));
+    if (unknown.length) throw new Error(`This board has no pin ${unknown.join(', ')}. Choose from ${pins.join(', ')}`);
     if (![undefined, 'i2c', 'spi', 'uart', 'pwm'].includes(decode)) throw new Error('Unknown decoder');
     if (channels.length < ({ spi: 3, i2c: 2 }[decode] ?? 1)) throw new Error('Not enough channels');
     integer(window_ms, 1, 2000, 'window_ms');
@@ -279,8 +288,8 @@ export class Logic {
 }
 
 // emit(event, path): and whose doing it is.
-function i2c({ times, masks, paths }, emit) {
-  let active = false, address = false, value = 0, bits = 0, first, from;
+function i2c({ times, masks, paths, end_ns }, emit) {
+  let active = false, address = false, value = 0, bits = 0, first, from, over = Infinity;
   for (let i = 1; i < times.length; i++) {
     const m = masks[i], prev = masks[i - 1], t_ns = times[i];
     if ((prev & m & 2) && ((prev ^ m) & 1)) {
@@ -298,12 +307,14 @@ function i2c({ times, masks, paths }, emit) {
       else {
         const data = address ? { type: 'ADDRESS', address: value >> 1, direction: value & 1 ? 'READ' : 'WRITE' } : { type: 'DATA', byte: value };
         if (t_ns > first) emit({ t_ns: first, end_ns: t_ns, ...data, ack: m & 1 ? 'NACK' : 'ACK', hz: Math.round(8e9 / (t_ns - first)) }, paths[i] ?? from);
+        // Nobody answers. Some chips leave it at that, without a STOP, so it is over when the lines have rested for as long as the address took.
+        over = address && m & 1 ? 2 * t_ns - first : Infinity;
         address = false;
         bits = value = 0;
       }
     }
   }
-  return active ? 'Incomplete transaction' : null;
+  return active && (address || bits || end_ns < over) ? 'Incomplete transaction' : null;
 }
 
 function spi({ times, masks, paths, channels, sync, dummies = [] }, emit, mode) {

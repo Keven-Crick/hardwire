@@ -1619,6 +1619,10 @@ __main__.update(sys.argv[1])"""
             card = self.tool(chat, "find", {"query": "board:" + name})[1][0]["text"]
             self.assertIn("STMicroelectronics:stm32:", card)
             self.assertIn("STM32_Programmer_CLI", card)
+        # With the settings for an Espressif chip in general, Serial prints to its pins. With those for a certain board, or with CDCOnBoot, it is the USB port. No card may say both
+        for name, to_pins in (("esp32-s3", True), ("esp32-s3-devkitc-1", True), ("esp32-c5-devkitc-1", True), ("xiao-esp32-s3", False), ("waveshare-s3-amoled-1-43", False), ("waveshare-c6-lcd-1-47", False)):
+            card = self.tool(chat, "find", {"query": "board:" + name})[1][0]["text"]
+            self.assertEqual(("Serial prints to GPIO" in card, "Serial is the USB port" in card), (to_pins, not to_pins), name)
         for vid, pid, port, mode, chip, board in (
                 ("2341", "0043", True, "app", "atmega328p", "uno"), ("2341", "0042", True, "app", "atmega2560", "mega"), ("2341", "0036", True, "bootloader", "atmega32u4", "leonardo"),
                 ("2e8a", "0003", False, "bootloader", "rp2040", "rp2040"), ("2e8a", "000f", False, "bootloader", "rp2350", "rp2350"), ("2e8a", "000f", True, "app", "rp2350", "rp2350"),

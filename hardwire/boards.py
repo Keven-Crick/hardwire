@@ -19,6 +19,13 @@ HERE = pathlib.Path(__file__).parent / "boards"
 extra = []                                          # folders with the user's own files; set at start
 
 
+def prints_to_pins(b, chip):
+    """Whether Serial of an Arduino sketch goes to pins, although the chip has a USB port of its own. The settings for an Espressif chip in general do that, unless CDCOnBoot
+    turns it around. The settings for a certain board know better."""
+    fqbn, general = (x["build"].get("arduino", {}).get("fqbn", "") for x in (b, chip))
+    return "serial TX" in chip.get("pins", {}) and any(u["id"] == "303a:1001" for u in chip["usb"]) and general and fqbn.split(":")[:3] == general.split(":")[:3] and "CDCOnBoot=cdc" not in fqbn
+
+
 def read(path):
     """-> [board, ...] of one file, the chip first"""
     rules = json.loads((FOLDER / "board-manifest.schema.json").read_text(encoding="utf-8"))
@@ -32,8 +39,12 @@ def read(path):
     more = file.pop("boards", [])
     chip = {**file, "chip": file["id"]}
     joined = lambda b, key: [*b.get(key, []), *chip[key]]       # what is true for the chip is true for the board too
-    return [chip, *({**chip, "aliases": [], **b, "facts": joined(b, "facts"), "traps": joined(b, "traps"), "sources": joined(b, "sources"),
-                     "build": {**chip["build"], **b.get("build", {})}, "usb": b.get("usb", []), "pins": {**chip.get("pins", {}), **b.get("pins", {})}} for b in more)]
+    found = [chip, *({**chip, "aliases": [], **b, "facts": joined(b, "facts"), "traps": joined(b, "traps"), "sources": joined(b, "sources"),
+                      "build": {**chip["build"], **b.get("build", {})}, "usb": b.get("usb", []), "pins": {**chip.get("pins", {}), **b.get("pins", {})}} for b in more)]
+    for b in found:
+        if prints_to_pins(b, chip):
+            b["traps"] = [*b["traps"], "In an Arduino sketch, Serial prints to GPIO%(serial TX)s and %(serial RX)s. To print over the chip's own USB port, use HWCDCSerial instead of Serial." % chip["pins"]]
+    return found
 
 
 @functools.cache

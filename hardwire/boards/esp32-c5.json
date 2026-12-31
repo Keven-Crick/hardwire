@@ -18,7 +18,6 @@
     "In Arduino code, Wire takes at most 128 bytes per transmission and drops the rest without an error. Send a screen in smaller pieces.",
     "GPIO16 to 22 belong to the flash. On modules with PSRAM (names ending in R4 or R8) GPIO15 is taken too.",
     "GPIO2, 3, 7, 25, 26, 27 and 28 are read when the chip starts. GPIO28 low at that moment means boot loader, and over USB that only works with GPIO27 high.",
-    "In an Arduino sketch for the general ESP32-C5, Serial prints to GPIO11 and 12. To print over the chip's own USB port, use HWCDCSerial instead of Serial.",
     "Early samples with a chip revision before 1.0 don't run what today's Arduino core and ESP-IDF build. probe with a device shows the revision.",
     "On the virtual C5 nothing arrives that you send over serial. After ESP.restart() the program crashes there before setup() and stays dead, until you use reset."
   ],

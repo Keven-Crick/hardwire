@@ -27,8 +27,7 @@
   "traps": [
     "In Arduino code, Wire takes at most 128 bytes per transmission and drops the rest without an error. Send a screen in smaller pieces.",
     "GPIO12 to 17 belong to the flash.",
-    "GPIO2, 8 and 9 are read when the chip starts. GPIO9 low at that moment means boot loader.",
-    "In an Arduino sketch for the general ESP32-C3, Serial prints to GPIO21 and 20. To print over the chip's own USB port, use HWCDCSerial instead of Serial."
+    "GPIO2, 8 and 9 are read when the chip starts. GPIO9 low at that moment means boot loader."
   ],
   "sources": ["https://documentation.espressif.com/esp32-c3_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32"],
   "boards": [
