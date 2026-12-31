@@ -1,10 +1,11 @@
 // The box at the bottom of the chat: text, attachments, model and effort, context use, voice, send and stop.
 import { api } from './api.js';
-import { bytes, h, iconButton, keep, notify, openMenu, openPanel, place, s, write } from './dom.js';
+import { attempt, button, bytes, h, iconButton, keep, notify, openMenu, openPanel, place, s, write } from './dom.js';
 import { icon, mark } from './icons.js';
 import { agentName, choiceName, choices, currentSession, helpersOf, isAtWork, isReady, option, remember, remembered, state } from './store.js';
 import { contextShare, contextWords } from './thread.js';
 
+const COMMAND = /Mac|iP/.test(navigator.platform) ? '⌘' : 'Ctrl';
 const RING = 2 * Math.PI * 9.75;
 
 export class Composer {
@@ -14,20 +15,21 @@ export class Composer {
   sending = new Set(); // chats whose message is on its way
   mentions = new Map(); // name after an @ -> address of the file
 
-  // actions: { send(chat, blocks), stop(), config(id, value), switchAgent(id), thread() }. thread() is null without a chat.
+  // actions: { send(chat, blocks, now), sendNow(id), stop(), config(id, value), switchAgent(id), thread() }. thread() is null without a chat.
   constructor(actions) {
     this.actions = actions;
 
     this.input = h('textarea', { rows: 1, placeholder: 'Ask anything, @tag files, or / for commands', 'aria-label': 'Message', autocomplete: 'off', spellcheck: true });
     this.strip = h('div.attachments', { hidden: true });
-    this.queue = h('ul.queue', { hidden: true, 'aria-label': 'Waiting for this turn to end' });
+    this.queue = h('ul.queue', { hidden: true, 'aria-label': 'Messages that wait' });
     this.agentButton = h('button.pick.model', { type: 'button', 'aria-haspopup': 'menu', onclick: () => this.chooseModel() });
     this.effortButton = h('button.pick', { type: 'button', 'aria-haspopup': 'menu', onclick: () => this.chooseFrom(this.effortButton, 'thought_level') });
     this.modeButton = h('button.pick.mode', { type: 'button', title: 'What the agent may do without asking', 'aria-haspopup': 'menu', onclick: () => this.chooseFrom(this.modeButton, 'mode') });
     this.ring = this.makeRing();
     this.picker = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => this.takePicked() });
     this.mic = iconButton('mic', 'Speak', () => this.toggleVoice(), { className: 'icon-button round' });
-    this.sendButton = h('button.send', { type: 'button', onclick: () => (this.canStop && !this.hasContent ? this.actions.stop() : this.submit()) });
+    this.stopButton = h('button.send.stop', { type: 'button', hidden: true, onclick: () => this.actions.stop() }, icon('stop', 13));
+    this.sendButton = h('button.send', { type: 'button', onclick: () => this.submit() }, icon('send', 17));
 
     this.box = h(
       'div.composer',
@@ -42,6 +44,7 @@ export class Composer {
           iconButton('clip', 'Attach files', () => this.picker.click()),
           iconButton('slash', 'Commands', () => this.type('/')),
           this.mic,
+          this.stopButton,
           this.sendButton,
         ),
       ),
@@ -116,14 +119,15 @@ export class Composer {
     if (this.hints && this.hintKey(event)) return;
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
-      this.submit();
+      this.submit(event.ctrlKey || event.metaKey);
     } else if (event.key === 'Escape' && this.canStop) {
       this.actions.stop();
     }
   }
 
   // Files can take a while to upload. Until then the text can't be changed or sent twice, but another chat can be opened.
-  async submit() {
+  // now: the message stops the turn.
+  async submit(now = false) {
     const { chat, files } = this;
     if (!this.hasContent || this.sending.has(chat)) return;
     this.voice?.stop();
@@ -137,7 +141,7 @@ export class Composer {
         if (text.includes(`@${name}`)) blocks.push({ type: 'resource_link', name, uri });
       }
       if (text) blocks.push({ type: 'text', text });
-      if (!(await this.actions.send(chat, blocks))) return;
+      if (!(await this.actions.send(chat, blocks, now))) return;
     } catch (error) {
       notify(error.message, 'error');
       return;
@@ -367,8 +371,42 @@ export class Composer {
     const queued = session?.queued ?? [];
     this.mic.hidden = !state.settings.voice_in;
     this.queue.hidden = !queued.length;
-    keep(this.queue, queued, () => queued.map((text) => h('li', icon('clock', 13), h('span', text))));
+    // Those that go on waiting stay the same elements, so that a press lands.
+    for (const row of [...this.queue.children]) if (!queued.some(({ id }) => id === row.dataset.id)) row.remove();
+    queued.forEach((message, i) => {
+      const rows = [...this.queue.children];
+      if (rows[i]?.dataset.id !== message.id) this.queue.insertBefore(rows.find((row) => row.dataset.id === message.id) ?? this.waiting(message), rows[i] ?? null);
+    });
     this.refreshSend();
+  }
+
+  waiting({ id, text }) {
+    return h(
+      'li',
+      { dataset: { id } },
+      icon('clock', 13),
+      h('span', { title: text }, text),
+      button('Send now', () => this.actions.sendNow(id), { kind: 'ghost', title: 'Stop what runs and send this at once' }),
+      iconButton('x', 'Take back into the message box', () => attempt(() => this.takeBack(id))),
+    );
+  }
+
+  // The message goes back to where it was written, in front of what is there by now.
+  async takeBack(id) {
+    const { chat } = this;
+    const blocks = await api.takeBack(chat, id);
+    const text = blocks.find((b) => b.type === 'text')?.text ?? '';
+    const isMention = (b) => b.uri?.startsWith('file://');
+    const files = blocks.filter((b) => b.uri && !isMention(b));
+    for (const { name, uri } of blocks.filter(isMention)) this.mentions.set(name, uri);
+    const join = (typed) => [text, typed].filter(Boolean).join('\n\n');
+    if (this.chat === chat) {
+      this.setText(join(this.input.value));
+      this.addFiles(files);
+    } else {
+      remember(`draft.${chat}`, join(remembered(`draft.${chat}`, '')));
+      this.kept.set(chat, [...files, ...(this.kept.get(chat) ?? [])]);
+    }
   }
 
   get busy() {
@@ -380,16 +418,19 @@ export class Composer {
     return this.busy || currentSession()?.status === 'waiting';
   }
 
-  // One button. It stops a running turn, unless there is something new to send.
+  // What runs can always be stopped. The other button is there when there is something to send, or nothing to stop.
   refreshSend() {
-    const stop = this.canStop && !this.hasContent;
-    const helpers = stop && helpersOf(state.session).some(isAtWork);
-    const label = helpers ? 'Stop this agent and its helpers' : stop ? 'Stop' : this.busy ? 'Send when this turn ends' : 'Send';
-    this.sendButton.classList.toggle('stop', stop);
-    this.sendButton.disabled = !stop && !this.hasContent;
-    if (this.sendButton.title === label) return;
-    this.sendButton.title = label;
-    this.sendButton.setAttribute('aria-label', label);
-    this.sendButton.replaceChildren(icon(stop ? 'stop' : 'send', stop ? 13 : 17));
+    const helpers = this.canStop && helpersOf(state.session).some(isAtWork);
+    const when = currentSession()?.steers ? 'Send. The agent takes it in at its next step' : 'Send when this turn ends';
+    const name = (target, label) => {
+      if (target.title === label) return;
+      target.title = label;
+      target.setAttribute('aria-label', label);
+    };
+    name(this.stopButton, helpers ? 'Stop this agent and its helpers' : 'Stop');
+    name(this.sendButton, this.busy ? `${when}. ${COMMAND}+Enter stops what runs and sends at once` : 'Send');
+    this.stopButton.hidden = !this.canStop;
+    this.sendButton.hidden = this.canStop && !this.hasContent;
+    this.sendButton.disabled = !this.hasContent;
   }
 }

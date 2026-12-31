@@ -27,7 +27,8 @@ export class Chat {
   constructor(actions) {
     this.actions = actions;
     this.composer = new Composer({
-      send: (chat, blocks) => this.send(chat, blocks),
+      send: (chat, blocks, now) => this.send(chat, blocks, now),
+      sendNow: (id) => send({ op: 'send_now', session: state.session, id }),
       stop: () => this.stop(),
       config: (configId, value) => send({ op: 'config', session: state.session, configId, value }),
       switchAgent: (agent) => attempt(() => api.changeSession(state.session, { agent })),
@@ -175,11 +176,12 @@ export class Chat {
 
   // Without a chat, the message goes along to the launch menu and starts one.
   // To the chat it was written in, which may not be the one on screen any more.
-  async send(chat, prompt) {
+  // now: it stops the turn and goes first.
+  async send(chat, prompt, now = false) {
     window.speechSynthesis?.cancel();
     if (chat === 'new') return this.actions.launch({ prompt });
     if (chat === state.session) this.view?.end.toEnd();
-    return send({ op: 'prompt', session: chat, prompt });
+    return send({ op: 'prompt', session: chat, prompt, now });
   }
 
   stop() {

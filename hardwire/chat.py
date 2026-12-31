@@ -8,13 +8,15 @@ from __future__ import annotations
 import base64
 import collections
 import contextlib
+import dataclasses
+import functools
 import re
 import secrets
 import threading
 import traceback
 
 from . import bench
-from .acp import SIGN_IN_NEEDED, plain
+from .acp import SIGN_IN_NEEDED, STEER, plain
 from .contract import Refused
 from .media import PICTURES
 from .rpc import RpcError
@@ -87,11 +89,21 @@ def choices(option):
     return {o["value"]: o.get("name") or o["value"] for o in flat if "value" in o}
 
 
+@dataclasses.dataclass(eq=False)
+class Message:
+    """What the user has written, as long as it waits. The agent can have it already, to take it in after its step; until it says so, it still waits."""
+    blocks: list
+    id: str = dataclasses.field(default_factory=lambda: secrets.token_hex(4))
+    turn: object = None                             # the last turn that it was offered to
+    asked: int | None = None                        # number of that question
+    answered: threading.Event = dataclasses.field(default_factory=threading.Event)
+
+
 class Chat:
     def __init__(self, app, row, kept=None):
         """row is what the page sees. kept is what only Hardwire needs: the agent's own session id, whether it knows the brief,
         the options the user chose, who named the chat, and what the agent last heard about the boards and the user's desk."""
-        self.app, self.row, self.id, self.lock = app, {"archived": False, **row}, row["id"], threading.RLock()
+        self.app, self.row, self.id, self.lock = app, {"archived": False, "steers": False, **row}, row["id"], threading.RLock()
         self.kept = {"acp": None, "briefed": False, "config": {}, "named": None, "boards": None, "bench": "", **(kept or {})}
         if self.kept["named"] is None:
             self.row["title"] = UNNAMED
@@ -99,6 +111,7 @@ class Chat:
         self.pages, self.work, self.busy, self.worker, self.stopper = {}, collections.deque(), False, None, None       # pages: a dict, because the order counts
         self.agent, self.sees, self.deaf, self.options = None, False, False, []
         self.turn, self.stopping, self.words, self.after = None, False, [], []        # after: called once, when this chat is done
+        self.at_work, self.went_on = None, []       # the turn that the agent has got; what a stop could not end, for the agent to hear
         self.helpers = []                           # jobs of the helpers it started whose end it hasn't heard yet. Until then it isn't done
         self.questions, self.inner, self.gone, self.offered = {}, {}, False, None
 
@@ -117,7 +130,7 @@ class Chat:
         with self.lock:
             if self.gone:
                 return
-            queued = [short(text_of(blocks), 400) for kind, blocks in self.work if kind == "prompt"]
+            queued = [{"id": m.id, "text": short(text_of(m.blocks), 400)} for kind, m in self.work if kind == "prompt"]
             self.row.update({"updated_at": now(), **changes, "queued": queued})
             self.app.store.save_session({**self.row, "kept": self.kept})
             self.app.send({"t": "session", "session": self.row})
@@ -136,20 +149,92 @@ class Chat:
     # work
 
     def prompt(self, blocks, now=False):
-        """now: this doesn't wait for the end of the turn. It stops the turn and comes before the messages that wait."""
+        """During a turn the agent takes it in after its step, or else it waits for the end. now: it stops the turn and comes before the messages that wait."""
         if not self.row["can_prompt"]:
             raise Refused("not_possible", "This agent runs inside another program. You can read along, but not write to it.", 409)
         for b in blocks:
             if b["type"] == "resource_link" and b.get("uri", "").startswith("/") and not self.app.media.find(b["uri"].rsplit("/", 1)[1]):
                 raise Refused("not_found", "The attached file %s is not there any more. Attach it again." % (b.get("name") or b["uri"]), 404)
         self.row["archived"] = False                # whoever writes to it wants it back
+        message = Message(blocks)
         with self.lock:
-            if not now or not self.busy:
-                return self.add("prompt", blocks)
-            self.work = collections.deque([*(w for w in self.work if w[0] != "prompt"), ("prompt", blocks), *(w for w in self.work if w[0] == "prompt")])
+            now = now and self.busy                 # else there is nothing to stop
+            self.add("prompt", message)
+            if now:
+                self.send_now(message.id)
+        if not now:
+            self._steer()
+
+    def _waiting(self, id):
+        with self.lock:
+            message = next((m for kind, m in self.work if kind == "prompt" and m.id == id), None)
+            if message is None:
+                raise Refused("not_found", "The agent has this message already.", 409)
+            return message
+
+    def send_now(self, id):
+        """Stop the turn, and send this one before the others that wait."""
+        with self.lock:
+            first = ("prompt", self._waiting(id))
+            self.work.remove(first)
+            self.work = collections.deque([*(w for w in self.work if w[0] != "prompt"), first, *(w for w in self.work if w[0] == "prompt")])
             if self.turn is not None:
                 self.cancel()
             self.show()
+
+    def take_back(self, id):
+        """-> what was in it"""
+        message = self._waiting(id)
+        if message.asked and not message.answered.is_set():
+            with contextlib.suppress(Refused):      # it has just ended
+                self.agent.tell("$/cancel_request", {"requestId": message.asked})
+            if not message.answered.wait(5):
+                raise Refused("busy", "The agent is just taking this message in.", 409)
+        with self.lock:
+            self.work.remove(("prompt", self._waiting(id)))
+            self.show()
+        return message.blocks
+
+    def _steer(self):
+        """Offer what waits to the agent at work, if it takes messages in during a turn. Behind another change, such as of the model, a message waits for that.
+        A command such as /compact waits too, because agents know it only at the beginning of a turn."""
+        offers = []
+        with self.lock:
+            if not self.row["steers"] or self.stopping or self.turn is None or self.at_work is not self.turn:
+                return
+            for kind, m in self.work:
+                if kind != "answers" and (kind != "prompt" or any(b["type"] == "text" and b["text"].startswith("/") for b in m.blocks)):
+                    break
+                if kind == "prompt" and m.turn is not self.turn:
+                    m.turn, m.asked = self.turn, None
+                    m.answered.clear()
+                    offers.append(m)
+            agent, acp = self.agent, self.kept["acp"]
+        for m in offers:                            # without the lock: the agent may not read on before we have heard what it says
+            question = {"sessionId": acp, "prompt": self._for_agent(m.blocks), "_meta": {"steering": {"idleBehavior": "promptRequired"}}}
+            try:
+                self._waiting(m.id)
+                agent.later(STEER, question, functools.partial(self._steered, m), functools.partial(setattr, m, "asked"))
+            except Refused:                         # the user has taken it back, or the agent has just ended
+                m.answered.set()
+
+    def _steered(self, message, answer):
+        """The agent has taken it in, at this point of its work. Or it can't, and the message waits for the end of the turn."""
+        with self.lock:
+            if ((answer or {}).get("result") or {}).get("outcome") == "injected":
+                self.work = collections.deque(w for w in self.work if w[1] is not message)
+                self.words = []
+                self._note(message.blocks, "user")
+                self.show()
+            message.answered.set()
+
+    def _at_work(self, _):
+        """The agent has got the prompt. What the user said while it was on its way comes after it."""
+        with self.lock:
+            self.at_work, stopped = self.turn, self.stopping
+        if stopped:
+            self.agent.tell("session/cancel", {"sessionId": self.kept["acp"]})
+        self._steer()
 
     def add(self, kind, value=None, first=False):
         with self.lock:
@@ -172,7 +257,7 @@ class Chat:
                 if kind in ("prompt", "task", "answers"):       # the turn begins here, so that a stop finds it from now on
                     self.turn, self.stopping, self.words = object(), False, []
             try:
-                getattr(self, "_" + kind)(value)
+                getattr(self, "_" + kind)(value.blocks if kind == "prompt" else value)
             except (Refused, RpcError) as e:
                 self._failed(e, kind)
             except Exception as e:
@@ -259,10 +344,8 @@ class Chat:
             boards = self.app.situation(self.row["target"])
             news = None if boards == self.kept["boards"] else boards
             self.kept["boards"] = boards
-            entry = self.log("prompt", {"prompt": blocks, "context": news, "from": sender})
-            name = name_of(blocks) if self.kept["named"] is None and sender == "user" else None
-            if name:
-                self.kept["named"], self.row["title"] = "start", name
+            entry = self._note(blocks, sender, news)
+            went_on, self.went_on = self.went_on, []
         if not self._may_begin(sender):
             return self._stopped()
         self._ready()
@@ -270,13 +353,21 @@ class Chat:
         brief = HELPER if self.row["parent"] else BRIEF + (OWNED % owned if owned else "") + (TERMINAL if self.app.agents.get(self.row["agent"])["kind"] == "cli" else "")
         first = [] if self.kept["briefed"] else [brief, self._story(entry["seq"])]
         desk = bench.words(self.app.settings()["bench"])
-        blocks = [*({"type": "text", "text": t} for t in [*first, desk if first or desk != self.kept["bench"] else None, news or (boards if first else None)] if t), *self._for_agent(blocks)]
+        blocks = [*({"type": "text", "text": t} for t in [*first, *went_on, desk if first or desk != self.kept["bench"] else None, news or (boards if first else None)] if t), *self._for_agent(blocks)]
         self.kept["bench"] = desk
         self.kept["briefed"] = True
         reason = "cancelled"
         if not self.stopping:
-            reason = self.agent.call("session/prompt", {"sessionId": self.kept["acp"], "prompt": blocks}).get("stopReason", "end_turn")
+            reason = self.agent.call("session/prompt", {"sessionId": self.kept["acp"], "prompt": blocks}, asked=self._at_work).get("stopReason", "end_turn")
         self._end("stop", {"stopReason": reason})
+
+    def _note(self, blocks, sender, news=None):
+        """The agent gets this message now. The first one names the chat."""
+        entry = self.log("prompt", {"prompt": blocks, "context": news, "from": sender})
+        name = name_of(blocks) if self.kept["named"] is None and sender == "user" else None
+        if name:
+            self.kept["named"], self.row["title"] = "start", name
+        return entry
 
     def _may_begin(self, sender):
         """Only so many helpers work at once; the next one waits here. What the user writes never waits. -> False: it was stopped meanwhile"""
@@ -348,6 +439,7 @@ class Chat:
         can = hello.get("agentCapabilities") or {}
         sessions = can.get("sessionCapabilities") or {}
         self.sees = bool((can.get("promptCapabilities") or {}).get("image"))
+        self.row["steers"] = bool(((hello.get("_meta") or {}).get("steering") or {}).get("supported"))
         if not (can.get("mcpCapabilities") or {}).get("http"):
             self.agent.stop()
             raise Refused("too_old", "This version of %s can't use Hardwire's tools, because it does not support MCP over HTTP. Please update it." % name, 409)
@@ -482,6 +574,7 @@ class Chat:
     def _stop_rest(self, turn, agent, waiting):
         self.app.next_helper()                      # it may be waiting in line itself
         self.app.jobs.stop(self.id)
+        rest = self.app.jobs.left(self.id)
         if turn is None:
             return
 
@@ -497,6 +590,11 @@ class Chat:
         if agent and self.kept["acp"] and self.turn is turn:
             with contextlib.suppress(Refused):      # it has just ended
                 agent.tell("session/cancel", {"sessionId": self.kept["acp"]})
+        for job in rest:                            # half a flash is worse than a late stop. The next turn waits for its end, and hears of it
+            while not self.gone and not job.ended.wait(1):
+                pass
+            if job.row["state"] != "cancelled":
+                self.went_on.append("(Hardwire: the stop did not break off %s. It went on and %s)" % (job.row["verb"], "is done." if job.row["state"] == "done" else "failed: %s" % job.row.get("error", {}).get("message")))
 
     def _failed(self, e, doing):
         name = self.app.agents.get(self.row["agent"])["name"]

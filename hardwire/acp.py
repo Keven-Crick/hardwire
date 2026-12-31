@@ -8,6 +8,7 @@ from .contract import Refused
 from .rpc import Program
 
 SIGN_IN_NEEDED = -32000
+STEER = "_session/steering"                         # a message for the turn that runs. Not in the protocol yet; an agent that takes it says so in initialize
 CLIENT = {"protocolVersion": 1, "clientInfo": {"name": "hardwire", "title": "Hardwire", "version": __version__},
           "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False, "subagents": {},
                                  "session": {"compaction": {}, "notices": {}}}}

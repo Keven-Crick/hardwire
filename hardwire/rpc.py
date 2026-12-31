@@ -9,6 +9,7 @@ import json
 import queue
 import subprocess
 import threading
+import types
 
 from . import programs
 from .contract import Refused
@@ -60,6 +61,16 @@ class Program:
         if "error" in answer:
             raise RpcError(answer["error"], self.said)
         return answer.get("result") or {}
+
+    def later(self, method, params, done, asked):
+        """As call, but nobody waits here. done(answer) is called between what the program tells before and after it; None: it has ended.
+        asked(id) is called before the question goes out."""
+        with self.turn:
+            self.count += 1
+            id = self.count
+            self.waiting[id] = types.SimpleNamespace(put=lambda answer: self.waiting.pop(id, None) and done(answer))
+        asked(id)
+        self._send({"id": id, "method": method, "params": params})
 
     def give_up(self, id):
         """Let call end now, with an RpcError."""

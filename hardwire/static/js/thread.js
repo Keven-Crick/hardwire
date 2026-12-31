@@ -25,7 +25,7 @@ export class Thread {
     this.at = at;
     if (kind === 'acp') this.update(data);
     else if (kind === 'prompt') {
-      this.turn = { at };
+      this.turn ??= { at }; // one that comes during a turn was taken in there, and the turn goes on
       this.add({ type: data.from === 'helpers' ? 'answers' : 'user', blocks: data.prompt });
     } else if (kind === 'permission') {
       const known = this.tools.get(data.toolCall.toolCallId)?.call; // the question only has what is new, and the diff may have come before
@@ -228,6 +228,7 @@ export class ThreadView {
     this.working.hidden = !waits && !quiet;
     if (waits || quiet) write(this.working.lastChild, waits || `Working for ${duration(Date.now() - (since ?? turn.at))}`);
     if (turn && last?.type === 'work') this.nodes.get(last)?.update();
+    for (const tool of this.thread.tools.values()) if (!tool.until && tool.work !== last) this.nodes.get(tool.work)?.update(); // a message came while it runs
   }
 }
 
@@ -290,12 +291,12 @@ const DRAW = {
     const element = h('details.worked', h('summary', label, icon('chevron', 14)), rows);
     const drawn = new Map();
     const update = () => {
-      const live = !item.until;
       const calls = item.rows.filter((row) => row.kind === 'tool');
+      const live = !item.until || calls.some((row) => !row.until);
       const failed = calls.filter((row) => row.call.status === 'failed').length;
       const now = live && calls.findLast((row) => !row.until);
       const [does, did] = calls.length ? ['Working', 'Worked'] : ['Thinking', 'Thought'];
-      const took = duration((item.until ?? Date.now()) - item.at);
+      const took = duration((live ? Date.now() : Math.max(item.until, ...calls.map((row) => row.until))) - item.at);
       const facts = [
         `${live ? does : did}${took === '0s' ? '' : ` for ${took}`}`,
         now ? toolTitle(now.call).join(' ') : calls.length && `${calls.length} tool call${calls.length > 1 ? 's' : ''}`,

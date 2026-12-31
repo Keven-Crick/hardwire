@@ -314,6 +314,9 @@ class App:
     def on_prompt(self, page, m):
         self.chat(m["session"]).prompt(m["prompt"], m.get("now", False))
 
+    def on_send_now(self, page, m):
+        self.chat(m["session"]).send_now(m["id"])
+
     def on_cancel(self, page, m):
         self.chat(m["session"]).cancel()
 
@@ -777,6 +780,7 @@ ROUTES = {
     "POST /api/sessions": start_session,
     "PATCH /api/sessions/{id}": change_session,
     "DELETE /api/sessions/{id}": remove_session,
+    "DELETE /api/sessions/{id}/queued/{message}": lambda r: {"prompt": r.app.chat(r.params["id"]).take_back(r.params["message"])},
     "GET /api/fs": list_folder,
     "POST /api/fs": make_folder,
     "GET /api/files": find_files,

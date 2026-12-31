@@ -178,8 +178,8 @@ def parse(arguments):
     return (value, None) if isinstance(value, dict) else (None, "The arguments are not a JSON object.")
 
 
-# The three formats. Each has models(), user(blocks), results(done), said(text) and stream(). stream yields ("text" | "thought", piece)
-# and returns an Answer. blocks are dicts: {text}, {picture, mime} or {pdf, name}, with the bytes in base64.
+# The three formats. Each has models(), user(blocks), results(done), said(text) and stream(). stream yields ("text" | "thought", piece),
+# and ("call", "") once the model begins to call a tool, and returns an Answer. blocks are dicts: {text}, {picture, mime} or {pdf, name}, with the bytes in base64.
 
 class Completions:
     """Chat Completions: local servers, Google, OpenRouter, DeepSeek and Qwen."""
@@ -234,6 +234,7 @@ class Completions:
                     yield "text", new["content"]
                 for piece in new.get("tool_calls") or []:
                     self._add(calls, piece)
+                    yield "call", ""
         if reason is None:
             raise Wrong("The answer of the model broke off.")
         item = {"role": "assistant", "content": text or (None if calls else "")}
@@ -316,6 +317,8 @@ class Responses:
                 yield "text", e["delta"]
             elif kind in ("response.reasoning_summary_text.delta", "response.reasoning_text.delta"):
                 yield "thought", e["delta"]
+            elif kind == "response.output_item.added" and e["item"]["type"] == "function_call":
+                yield "call", ""
             elif kind == "response.output_item.done":
                 items.append(e["item"])
             elif kind in ("response.completed", "response.incomplete"):
@@ -375,6 +378,8 @@ class Messages:
                 usage.update(e["message"].get("usage") or {})
             elif kind == "content_block_start":
                 blocks[e["index"]] = dict(e["content_block"])
+                if e["content_block"]["type"] == "tool_use":
+                    yield "call", ""
             elif kind == "content_block_delta":
                 block, new = blocks[e["index"]], e["delta"]
                 if new["type"] == "text_delta":
@@ -497,6 +502,7 @@ def provider(http):
 class Session:
     def __init__(self, params, id=None):
         self.id, self.cwd, self.http, self.count, self.warned = id or secrets.token_hex(16), pathlib.Path(params["cwd"]).resolve(), Http(self.thought), 0, False
+        self.lock, self.inbox, self.open, self.writing = threading.Lock(), {}, False, False        # inbox: number of the question -> message for this turn
         self.server = next((s for s in params.get("mcpServers") or [] if s.get("type") == "http"), None)
         self.wire = provider(self.http)
         self.models = self.wire.models()
@@ -535,21 +541,74 @@ class Session:
             raise Wrong("Hardwire: %s" % answer["error"].get("message"))
         return answer["result"]
 
+    # what the user says to a turn. The thread that reads stdin calls these, so they keep their order
+
+    def begin(self, prompt):
+        with self.lock:
+            self.http.stopped.clear()
+            self.inbox, self.open = {None: prompt}, True
+
+    def steer(self, id, prompt):
+        """A message for the turn that runs. It is answered when the conversation has it. Tools go on, but an answer that is only being written ends here."""
+        with self.lock:
+            if not self.open:
+                return self.too_late(id)
+            self.inbox[id] = prompt
+            if self.writing:
+                self.http.stop()
+
+    def forget(self, id):
+        with self.lock:
+            if self.inbox.pop(id, None):
+                send({"id": id, "error": {"code": -32800, "message": "The message was taken back."}})
+
+    def cancel(self):
+        self.close()
+        self.http.stop()
+
+    def close(self):
+        """This turn takes nothing in any more."""
+        with self.lock:
+            for id in [id for id in self.inbox if id is not None]:      # that one began the turn, and belongs to the conversation also if it was stopped at once
+                del self.inbox[id]
+                self.too_late(id)
+            self.open = False
+
+    def too_late(self, id):
+        send({"id": id, "result": {"outcome": "promptRequired", "reason": "noRunningTurn"}})
+
     # a turn
 
-    def prompt(self, blocks):
-        self.http.stopped.clear()
-        self.history.append(self.wire.user([b for block in blocks for b in self.read_block(block)], self.model))
+    def take_in(self):
+        """What the user has written joins the conversation, as one message, because some models want user and assistant to take turns."""
+        with self.lock:
+            new = [b for prompt in self.inbox.values() for block in prompt for b in self.read_block(block)]
+            if new:
+                self.history.append(self.wire.user(new, self.model))
+            for id in self.inbox:
+                if id is not None:
+                    send({"id": id, "result": {"outcome": "injected"}})
+            self.inbox = {}
+
+    def prompt(self):
         try:
             while True:
+                self.take_in()
                 if self.used and self.model.size and self.used > FULL * self.model.size and len(self.history) > 2:
                     self.shorten()
-                answer = self.ask(self.history)
+                try:
+                    answer = self.ask(self.history)
+                except Stopped:
+                    if self.open:                   # not the turn was stopped, only this answer, for a new message
+                        continue
+                    raise
                 self.history += answer.items
                 self.show_use(answer.used)
                 if answer.reason != "end":
                     return {"length": "max_tokens"}.get(answer.reason, answer.reason)
                 if not answer.calls:
+                    if self.inbox:
+                        continue
                     if not "".join(t for item in answer.items for t in texts(item)).strip():
                         self.update(sessionUpdate="notice", severity="warning", title="The model ended its turn without a word.",
                                     description="Some local servers lose a tool call that they can't read. If the work isn't done, write: go on")
@@ -559,17 +618,25 @@ class Session:
         except Stopped:
             return "cancelled"
         finally:
+            self.close()
             self.save()
 
     def ask(self, history, quiet=False):
         """One answer of the model, passed on while it comes."""
         stream, said = self.wire.stream(self.model, None if self.effort == "default" else self.effort, self.tools, history, self.id), ""
+        with self.lock:
+            self.writing = not quiet
+            if self.writing and self.inbox:         # it came while the conversation was shortened
+                self.http.stop()
         try:
             while True:
                 kind, text = next(stream)
-                if quiet:
+                if kind == "call":                  # from here on a new message waits until the tools have answered
+                    with self.lock:
+                        self.writing = False
+                elif quiet:
                     continue
-                if kind == "thought":
+                elif kind == "thought":
                     self.thought(text)
                 else:
                     said += text
@@ -578,8 +645,13 @@ class Session:
             return end.value
         except Stopped:                             # keep what it had said, so that the conversation makes sense when it goes on
             if not quiet:
-                self.history.append(self.wire.said(said.strip() or "(The user stopped this answer.)"))
+                self.history.append(self.wire.said(said.strip() or ("(The user wrote more before this answer.)" if self.open else "(The user stopped this answer.)")))
             raise
+        finally:
+            with self.lock:
+                self.writing = False
+                if self.open:                       # what broke off this answer, or came just too late for that, is not meant for what comes next
+                    self.http.stopped.clear()
 
     def shorten(self):
         id = secrets.token_hex(4)
@@ -744,7 +816,8 @@ def answer(method, params):
     global session
     if method == "initialize":
         return {"protocolVersion": 1, "agentInfo": {"name": "hardwire-agent", "title": "Hardwire", "version": VERSION}, "authMethods": [],
-                "agentCapabilities": {"loadSession": False, "promptCapabilities": {"image": True}, "mcpCapabilities": {"http": True}, "auth": {"status": {}}, "sessionCapabilities": {"resume": {}, "options": {}}}}
+                "agentCapabilities": {"loadSession": False, "promptCapabilities": {"image": True}, "mcpCapabilities": {"http": True}, "auth": {"status": {}}, "sessionCapabilities": {"resume": {}, "options": {}}},
+                "_meta": {"steering": {"supported": True}}}
     if method == "auth/status":
         return {"state": "authenticated" if KEY else "unauthenticated" if PROVIDER in ("anthropic", "openai", "google", "xai", "openrouter", "deepseek", "qwen") else "not_required"}
     if method == "session/options":
@@ -759,7 +832,7 @@ def answer(method, params):
         session.choose(params["configId"], params["value"])
         return {"configOptions": session.options()}
     if method == "session/prompt":
-        return {"stopReason": session.prompt(params["prompt"])}
+        return {"stopReason": session.prompt()}
     raise Wrong("There is no method %s." % method, -32601)
 
 
@@ -776,9 +849,16 @@ def work(m):
 def main():
     for line in sys.stdin:
         m = json.loads(line)
-        if m.get("method") == "session/cancel" and session:
-            session.http.stop()
-        elif "id" in m and "method" in m:
+        method, params = m.get("method"), m.get("params") or {}
+        if method == "session/cancel" and session:
+            session.cancel()
+        elif method == "$/cancel_request" and session:
+            session.forget(params["requestId"])
+        elif method == "_session/steering" and session:
+            session.steer(m["id"], params["prompt"])
+        elif "id" in m and method:
+            if method == "session/prompt" and session:
+                session.begin(params["prompt"])
             threading.Thread(target=work, args=(m,), daemon=True).start()
 
 

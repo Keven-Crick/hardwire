@@ -882,6 +882,9 @@
   &.stop .icon {
     fill: currentColor;
   }
+  &.stop:not([hidden]) + & {
+    margin-left: 4px; /* a finger that wants to send must not stop */
+  }
 }
 
 /* Files that will go with the message */
@@ -948,12 +951,24 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    min-height: 24px;
+    min-height: var(--hit-small);
+  }
+  li > .icon {
+    flex: none;
   }
   span {
+    flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .button,
+  .icon-button {
+    min-height: var(--hit-small);
+  }
+  .button {
+    padding: 0 8px;
+    font-size: var(--fs-2);
   }
 }
 .read-only {

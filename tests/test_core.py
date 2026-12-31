@@ -14,6 +14,7 @@ import hashlib
 import http.client
 import http.server
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -75,7 +76,7 @@ def linked(name, machine):
 
 
 class Model(http.server.ThreadingHTTPServer):
-    """A local model server. say(messages) -> its next answer: a text, a list of (tool, arguments), or the number of an HTTP error."""
+    """A local model server. say(messages) -> its next answer: a text, a generator of its pieces, a list of (tool, arguments), or the number of an HTTP error."""
     daemon_threads = True
 
     def __init__(self):
@@ -106,16 +107,18 @@ class Answers(http.server.BaseHTTPRequestHandler):
             return self.wfile.write(json.dumps({"error": {"message": "Incorrect API key provided: %s" % self.headers["Authorization"]}}).encode())
         if isinstance(said, str):
             pieces = [{"content": said[:3]}, {"content": said[3:]}]
+        elif isinstance(said, types.GeneratorType):
+            pieces = ({"content": piece} for piece in said)
         else:
             pieces = []
             for i, (tool, arguments) in enumerate(said):
                 text = json.dumps(arguments)
                 pieces += [{"tool_calls": [{"index": i, "id": "call-%d-%d" % (len(asked["messages"]), i), "type": "function", "function": {"name": tool, "arguments": text[:5]}}]},
                            {"tool_calls": [{"index": i, "function": {"arguments": text[5:]}}]}]
-        pieces = [*({"reasoning_content": thought} if isinstance(thought, str) else {"reasoning_details": thought} for thought in self.server.thoughts), *pieces]
-        end = "stop" if isinstance(said, str) else "tool_calls"
+        pieces = itertools.chain(({"reasoning_content": thought} if isinstance(thought, str) else {"reasoning_details": thought} for thought in self.server.thoughts), pieces)
+        end = "tool_calls" if isinstance(said, list) else "stop"
         with contextlib.suppress(ConnectionError):      # the turn was stopped
-            for choice in [*({"index": 0, "delta": p} for p in pieces), {"index": 0, "delta": {}, "finish_reason": end}]:
+            for choice in itertools.chain(({"index": 0, "delta": p} for p in pieces), [{"index": 0, "delta": {}, "finish_reason": end}]):
                 self.wfile.write(b"data: %s\n\n" % json.dumps({"choices": [choice]}).encode())
             self.wfile.write(b'data: {"choices": [], "usage": {"prompt_tokens": 1000, "completion_tokens": 10}}\n\ndata: [DONE]\n\n')
 
@@ -742,28 +745,60 @@ class Hardwire(unittest.TestCase):
         self.assertEqual((status, answer["error"]["last_lines"]), (409, ["no display"]))
 
     def test_stop_and_queue(self):
-        """The user stops a turn while the model thinks. The message that waited comes next, and a turn that Hardwire's own end cut off is closed."""
-        thinking, go_on = threading.Event(), threading.Event()
+        """What the user writes during a turn joins it: after the tool that runs, or in the middle of an answer. Until then it can be taken back, or sent at once,
+        which stops the turn but not a flash that is writing. A turn that Hardwire's own end cut off is closed."""
+        begun, go_on, asked = threading.Event(), threading.Event(), []
         self.addCleanup(go_on.set)
 
+        def busy(call):
+            begun.set()
+            go_on.wait(30)
+            go_on.clear()
+            return {}
+
+        def writing():
+            yield "Half of"
+            begun.set()
+            go_on.wait(30)
+            yield " an answer"
+
         def say(messages):
-            if "first" in json.dumps(messages[-1]) or "third" in json.dumps(messages[-1]):
-                thinking.set()
-                go_on.wait(60)
-            return "Done."
-        self.model.say = say
-        id = self.chat()
+            asked.append(messages)
+            last = json.dumps(messages[-1])
+            return [("run", {"name": "flash", "arguments": {"artifact": "x"}})] if "first" in last or "third" in last else writing() if "second" in last or "last" in last else "Done."
+        self.model.say, self.app.jobs.verbs["flash"] = say, busy
+        waiting = lambda *texts: self.page.wait(lambda m: m["t"] == "session" and [q["text"] for q in m["session"]["queued"]] == list(texts))["session"]["queued"]
+        id = self.chat("sim:uno")
         self.page.send("prompt", session=id, prompt=text("first"))
-        self.assertTrue(thinking.wait(30))
+        self.assertTrue(begun.wait(30))
         self.page.send("prompt", session=id, prompt=text("second"))
-        self.page.wait(lambda m: m["t"] == "session" and m["session"]["queued"] == ["second"])
-        self.page.send("cancel", session=id)
-        self.assertEqual(self.page.event("stop", id), {"stopReason": "cancelled"})
-        self.assertEqual(self.page.event("prompt", id)["prompt"], text("second"))
-        self.assertEqual(self.page.event("stop", id), {"stopReason": "end_turn"})
-        thinking.clear()
+        self.page.send("prompt", session=id, prompt=text("wrong"))
+        wrong = "/api/sessions/%s/queued/%s" % (id, waiting("second", "wrong")[1]["id"])
+        self.assertEqual(self.page.do("DELETE", wrong), {"prompt": text("wrong")})
+        self.assertEqual(self.page.ask("DELETE", wrong)[0], 409)
+        begun.clear()
+        go_on.set()
+        self.assertTrue(begun.wait(30))
+        self.assertEqual([m["role"] for m in asked[-1][-3:]], ["assistant", "tool", "user"])
+        begun.clear()
         self.page.send("prompt", session=id, prompt=text("third"))
-        self.assertTrue(thinking.wait(30))
+        self.assertTrue(begun.wait(30))
+        self.assertEqual(asked[-1][-2:], [{"role": "assistant", "content": "Half of"}, {"role": "user", "content": "third"}])
+        self.page.send("prompt", session=id, prompt=text("fourth"))
+        self.page.send("prompt", session=id, prompt=text("fifth"))
+        self.page.send("send_now", session=id, id=waiting("fourth", "fifth")[1]["id"])
+        self.assertEqual(self.page.event("stop", id), {"stopReason": "cancelled"})
+        self.assertEqual([e["data"]["prompt"] for e in self.app.store.events(id) if e["kind"] == "prompt"], [text(t) for t in ("first", "second", "third")])
+        time.sleep(0.3)
+        self.assertEqual([q["text"] for q in self.app.chat(id).row["queued"]], ["fifth", "fourth"])     # the flash is still writing
+        go_on.set()
+        self.assertEqual([self.page.event("prompt", id)["prompt"] for _ in range(2)], [text("fifth"), text("fourth")])
+        self.assertEqual(self.page.event("stop", id), {"stopReason": "end_turn"})
+        self.assertIn("did not break off flash. It went on and is done.", json.dumps(asked[-1]))
+        begun.clear()
+        go_on.clear()
+        self.page.send("prompt", session=id, prompt=text("last"))
+        self.assertTrue(begun.wait(30))
         self.end()
         self.start()
         closed = self.app.store.events(id)
@@ -977,7 +1012,7 @@ class Hardwire(unittest.TestCase):
         self.assertTrue(thinking.wait(30))
         self.page.send("cancel", session=id)
         self.page.send("prompt", session=id, prompt=text("Go on"))
-        self.page.wait(lambda m: m["t"] == "session" and m["session"]["queued"] == ["Go on"])
+        self.page.wait(lambda m: m["t"] == "session" and [q["text"] for q in m["session"]["queued"]] == ["Go on"])
         go_on.set()
         self.page.event("stop", id)
         self.assertEqual(refused, ["cancelled"])

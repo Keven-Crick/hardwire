@@ -43,6 +43,7 @@ export const api = {
   createSession: (options) => request('POST', '/api/sessions', options),
   changeSession: (id, change) => request('PATCH', `/api/sessions/${q(id)}`, change),
   removeSession: (id) => request('DELETE', `/api/sessions/${q(id)}`),
+  takeBack: async (id, message) => (await request('DELETE', `/api/sessions/${q(id)}/queued/${q(message)}`)).prompt,
 
   // The server keeps the file as it is. Of a large photo the agent gets a smaller copy: a phone makes 3 to 8 MB, and some providers take no more than 5 for a picture, or 20 for a message.
   async attach(file) {

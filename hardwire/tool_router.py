@@ -194,6 +194,10 @@ class Jobs:
         """Stop what the agent of a chat has started, where that is safe -> the jobs that end now"""
         return [job for job in list(self.rows.values()) if job.row["session"] == session and job.by in by and job not in but and job.stop()]
 
+    def left(self, session):
+        """What the agent of a chat has started and stop left alone, such as a flash that is writing"""
+        return [job for job in list(self.rows.values()) if job.row["session"] == session and job.by == "agent" and not job.row["stoppable"] and not job.ended.is_set()]
+
     def running(self):
         return [j.row for j in list(self.rows.values()) if not j.ended.is_set()]
 

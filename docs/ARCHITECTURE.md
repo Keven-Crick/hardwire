@@ -68,10 +68,15 @@ That is the whole loop. No second agent checks the first.
 **The page is a function of the log.** It opens a chat with the last number it has seen and gets the rest. First load,
 refresh and reconnect are the same code. "Worked for 14 s" and every drawer are worked out from the log, not stored.
 
-**A chat has one queue.** Messages, model changes and agent changes that arrive during a turn wait for its end, in order.
-Stop sends ACP `session/cancel` and stops the builds and monitors of that turn, and the next message waits until they have
-ended. A flash that is already writing finishes first, because half a flash is worse than a late stop. An agent that ignores
-the cancel for 30 seconds is restarted.
+**A message during a turn steers it.** Hardwire offers it to the agent with `_session/steering`, an extension of ACP that our own
+agent, Claude's adapter and Codex's adapter announce in `initialize`. Our own takes it in after the tools that run, before it asks the
+model again. If the model is only thinking or writing, that answer ends there, and what it has written stays in the conversation. The
+log has the message where the agent said that it took it. With other agents it waits for the end of the turn.
+
+**A chat has one queue.** Messages that no agent has taken in yet, model changes and agent changes wait there, in order. A message that
+waits can be taken back or sent now, which stops the turn. Stop sends ACP `session/cancel` and stops the builds and monitors of that
+turn. A flash that is already writing goes on, because half a flash is worse than a late stop. The next message waits for its end, and
+the agent hears how it ended. An agent that ignores the cancel for 30 seconds is restarted.
 
 **Many chats at once.** Each has its own agent program, log, queue, board and virtual board; the wiring plan belongs to the
 folder. The page shows one of them: chat on the left, its workbench on the right.
