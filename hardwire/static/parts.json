@@ -1144,6 +1144,15 @@
       "settings": {"address": ["0x76", "0x77"]},
       "notes": {"CSB": "Open or high for I2C", "SDO": "Sets the address: open or GND is 0x76, VCC is 0x77"}
     },
+    "sht40": {
+      "kind": "sensor", "name": "SHT40 temperature and humidity sensor", "chip": "SHT40", "called": "sht-?4[015x]?", "mm": [25.4, 18], "solder": "headers",
+      "rows": [[6.16, 1.6, "right", "VIN 3VO GND SCL SDA"]],
+      "pins": {"VIN": "power", "3VO": "none", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda"}, "also": {"VCC": "VIN", "3V3": "VIN", "3V": "3VO"},
+      "takes": [3, 5], "ma": 1, "pullups": ["SCL", "SDA"],
+      "settings": {"address": ["0x44", "0x45", "0x46"]},
+      "about": ["Measures temperature and humidity. SHT41 and SHT45 work the same way, with a different accuracy.", "A command starts a measurement: 0xFD, 0xF6 or 0xE0 for high, medium or low repeatability. While it measures, it answers a read with a NACK. Then it sends six bytes: temperature, CRC, humidity, CRC.", "Virtual sensor: noise scale defaults to 1x the noise in the datasheet, a third of the repeatability (0 disables noise, 2 doubles it). The heater commands are accepted, but the readings stay at the set values."],
+      "notes": {"VIN": "3 to 5 V, through the regulator on the board", "3VO": "3.3 V from the regulator. Leave it open", "SDA": "I2C data", "SCL": "I2C clock"}
+    },
     "mpu6050": {
       "kind": "sensor", "name": "MPU-6050 motion sensor", "chip": "MPU-6050", "called": "mpu-?6050|gy-?521", "mm": [21.2, 16.4], "holes": [[3, 13.4, 3], [18.2, 13.4, 3]], "solder": "headers",
       "rows": [[1.71, 1.6, "right", "VCC GND SCL SDA XDA XCL AD0 INT"]],
