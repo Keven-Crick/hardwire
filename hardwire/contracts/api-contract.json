@@ -232,6 +232,20 @@
       "arguments": {"type": "object", "additionalProperties": false, "properties": {"device": {"type": "string"}}},
       "returns": "{png, w, h, screens}, with png in base64. An agent gets it as an image. screens says in words what each one shows: its text, or how many pixels are drawn and where. A single dot is easy to miss in the picture."
     },
+    "render": {
+      "gated": true,
+      "hint": "an image of the 3D wiring, a 3D model or the parts list",
+      "does": "Get a picture to look at, also where no page is open. target wiring: the wiring plan of the project, in 3D if this computer has Chrome or Edge, else as a diagram; that shows every pin with its wire. target model: a 3D model such as an enclosure, an .stl or .3mf file in the project folder, from all sides and cut open. target parts: the parts in the inventory of the user, as cards; of a single one its photo.",
+      "arguments": {"type": "object", "required": ["target"], "additionalProperties": false, "properties": {
+        "target": {"enum": ["wiring", "model", "parts"]},
+        "mode": {"enum": ["auto", "3d", "diagram"], "description": "only for wiring. auto: 3D if possible, else the diagram. The diagram is there at once and is the better one to check pins"},
+        "path": {"type": "string", "minLength": 1, "maxLength": 500, "description": "only for model: the .stl or .3mf file, relative to the project folder"},
+        "query": {"type": "string", "maxLength": 200, "description": "only for parts: words to search for, as in inventory_search"},
+        "ids": {"type": "array", "minItems": 1, "maxItems": 24, "items": {"type": "integer"}, "description": "only for parts: these, from inventory_search"}
+      }},
+      "returns": "The picture, and for wiring {view, title, parts, wires, nets, problems}, where nets says which pins are joined and in what colour; for model {path, parts}; for parts {total, shown, parts}. note says what is missing in the picture",
+      "stoppable": true
+    },
     "simulate": {
       "hint": "buttons and inputs of a virtual board",
       "does": "Use a virtual board: press a button or keyboard key (such as keyboard.a, keyboard.enter, keyboard.shift+a), touch a display, set a pin, knob, sensor, or keyboard (keyboard for a held chord or \"\" to release, keyboard.type to type text), or switch it off. pins lists the parts. To start it, flash an image to it.",

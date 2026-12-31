@@ -411,6 +411,12 @@ def screenshot(call):
     return virtual(call, device_of(call), "To see the screen of a real board, ask the user for a photo.").do("screenshot")
 
 
+def render(call):
+    """A picture that needs no page. See headless_render.py"""
+    from . import headless_render                   # nobody else needs it
+    return headless_render.render(call)
+
+
 def simulate(call):
     device, args = device_of(call), call.args
     sim = virtual(call, device, "On a real board, ask the user to press the button or turn the knob.")
@@ -659,4 +665,4 @@ def read_datasheet(call, data, url, wanted):
         [call.app.media.add(base64.b64decode(p))["id"] for p in read["pictures"]]
 
 
-VERBS = {f.__name__: f for f in (probe, build, flash, monitor, reset, erase, dump, pins, logic, screenshot, simulate, debug, fuses, helper, script, lookup)}
+VERBS = {f.__name__: f for f in (probe, build, flash, monitor, reset, erase, dump, pins, logic, screenshot, render, simulate, debug, fuses, helper, script, lookup)}

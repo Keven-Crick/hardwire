@@ -27,20 +27,20 @@ import urllib.request
 from . import __version__, adapters, bench, boards, chat, contract, crashes, probe, schema, skills, verbs, websocket, wiring
 from .agents import Agents
 from .contract import File, Refused, is_far
+from .mcp_server import MCP_VERSIONS, about, failed
 from .media import MAX_FILE, PICTURES, picture, write_private
 from .probe import Devices
 from .rea import Rea
 from .sculta import Sculta
 from .sim_runner import Sims
 from .store import Store, now
-from .tool_router import Jobs
+from .tool_router import Jobs, unwrap
 from .updates import Updates
 
 STATIC = pathlib.Path(__file__).with_name("static")
 TYPES = {**dict.fromkeys((".md", ".txt", ".LICENSE"), "text/plain; charset=utf-8"), ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp",
          ".json": "application/json", ".woff2": "font/woff2", ".wasm": "application/wasm", ".hex": "application/octet-stream", ".uf2": "application/octet-stream", ".bin": "application/octet-stream"}
 REGISTERS = {p.stem: p for p in STATIC.with_name("registers").glob("*.json")}
-MCP_VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"]
 MAX_JSON = 8 << 20
 USUAL_PORT = 8765
 SETTINGS = {"baud": 115200, "voice_in": True, "voice_out": False, "look_up": True, "rea_enabled": True, "helpers": 4, "helper_depth": 3, "check_updates": True, "port": None, "bench": {}}
@@ -100,12 +100,77 @@ class Request:
     then: object = None         # what to call when the answer is out
 
 
+class Guest(chat.Chat):
+    """The chat of an agent in another program, which comes in through `hardwire mcp`. Every project folder has one. The page shows what this agent does, its virtual board and its wiring, but
+    nobody can write to it there. Hardwire hears only its calls, not when its turn begins or ends."""
+
+    def __init__(self, app, row, kept=None):
+        super().__init__(app, row, kept)
+        self.kept["guest"] = True                   # after a restart it is one again
+        self.turn, self.calls, self.opened = object(), 0, threading.Condition(self.lock)
+
+    def call(self, params):
+        """tools/call -> its result"""
+        tool, given, id = str(params.get("name")), params.get("arguments"), secrets.token_hex(4)
+        name, board = tool, self.row["target"]
+        with contextlib.suppress(Refused, AttributeError):      # what is wrong with a call, the tool says
+            name, fields = unwrap(given) if tool == "run" else (tool, given)
+            board = target(self.app, fields.get("device")) or board         # the board that it works with is the one that the page shows, and the one for its next calls
+        title = chat.short(str(name or tool), 120)
+        with self.opened:
+            self.calls += 1
+            self.show(status="working", activity=title, target=board, turn_started_at=self.row["turn_started_at"] or now())       # a page opens every chat at work by itself, and runs its virtual board
+            self.opened.wait_for(lambda: self.pages or not self.app.pages, 2)
+            self.log("acp", {"sessionUpdate": "tool_call", "toolCallId": id, "title": title, "status": "in_progress", "rawInput": given})
+        result = failed(Refused("bug", "It ended without an answer."))
+        try:
+            result = self.app.mcp(self, "tools/call", params)
+            return result
+        finally:
+            with self.lock:
+                self.log("acp", {"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "failed" if result["isError"] else "completed", "content": [{"type": "content", "content": b} for b in result["content"]]})
+                self.calls -= 1
+                self.rest()
+
+    def rest(self):
+        if not self.calls:
+            self.show(status="needs_you" if self.questions else "ready", turn_started_at=None)
+
+    def open(self, page, after):
+        super().open(page, after)
+        with self.opened:
+            self.opened.notify_all()
+
+    def question(self, *what):
+        if not self.app.pages:
+            raise Refused("no_page", "The user has to agree to this on the page of Hardwire, and that isn't open. Ask them to start hardwire and to open its page. Then try again.", 409)
+        super().question(*what)
+
+    def answer(self, id, option):
+        super().answer(id, option)
+        with self.lock:
+            self.rest()
+
+    def cancel(self):
+        """Stop what it has started, where that is safe"""
+        for id in list(self.questions):
+            with contextlib.suppress(Refused):      # answered at this very moment
+                self.answer(id, None)
+        self.app.jobs.stop(self.id)
+
+    def depth(self):
+        raise Refused("not_possible", "Only an agent in a chat of Hardwire can have a helper here. Do this part yourself, or give it to a helper of your own program.", 409)
+
+
 class App:
-    def __init__(self, folder, port=0):
-        """port: this one and no other. 0: any that is free. None: the one from the settings or the usual one, and if that is taken, any"""
+    def __init__(self, folder, port=0, headless=False):
+        """port: this one and no other. 0: any that is free. None: the one from the settings or the usual one, and if that is taken, any
+        headless: nobody gets the link to its page. It works for agents in other programs, see mcp_server.py"""
         self.store = Store(folder)                  # first, because it fails if Hardwire is running already, and because it knows the port
-        before = self.store.get("again") or {}      # the Hardwire that has just started this one. Its open pages may stay
-        self.store.put("again", None)
+        self.headless, self.joining = headless, secrets.token_urlsafe(32)      # joining: lets `hardwire mcp` in
+        before = not headless and self.store.get("again") or {}      # the Hardwire that has just started this one. Its open pages may stay
+        if not headless:
+            self.store.put("again", None)
         try:
             self.http = self.listen(port, before.get("wanted"))
         except Refused:
@@ -139,9 +204,13 @@ class App:
             getattr(part, "start", lambda app: None)(self)
 
     def start(self):
-        for work in (self.http.serve_forever, self.devices.watch, self._watch_plans, self.devices.tools, self.updates.watch):
+        self.store.let_in(self.url, self.joining)
+        for work in (self.http.serve_forever, self.devices.watch, *(() if self.headless else (self._watch_plans, self.devices.tools, self.updates.watch))):      # only a page shows what these find out, and what the agents say
             threading.Thread(target=work, daemon=True).start()
-        self.agents.refresh()
+        if self.headless:
+            self.devices.look()                     # its agent asks at once which boards are there
+        else:
+            self.agents.refresh()
 
     def listen(self, port, wanted):
         if port is None:
@@ -210,13 +279,36 @@ class App:
             raise Refused("not_found", "That chat does not exist any more.", 404)
         return self.chats[id]
 
-    def add_chat(self, cwd, agent, parent=None, title=None, target=None, config=None, can_prompt=True):
+    def add_chat(self, cwd, agent, parent=None, title=None, target=None, config=None, can_prompt=True, kind=None):
         self.agents.get(agent)
         row = {"id": secrets.token_hex(8), "parent": parent and parent.id, "can_prompt": can_prompt, "title": title and chat.short(title, 80),
                "agent": agent, "cwd": cwd, "target": target, "status": "ready", "activity": "", "model": None, "effort": None, "queued": [], "updated_at": now(), "turn_started_at": None}
-        new = self.chats[row["id"]] = chat.Chat(self, row, {"config": dict(config or {}), "named": "user" if title else None})
+        new = self.chats[row["id"]] = (kind or chat.Chat)(self, row, {"config": dict(config or {}), "named": "user" if title else None})
         new.show()
         return new
+
+    def guest(self, who):
+        """The chat of an agent that comes in through `hardwire mcp`. who: the _meta of its call, with the folder it works in and the name of its program"""
+        cwd, client = (str((who if isinstance(who, dict) else {}).get("hardwire/" + k) or "") for k in ("cwd", "client"))
+        if not pathlib.Path(cwd).is_absolute() or not pathlib.Path(cwd).is_dir():
+            raise Refused("not_found", "There is no folder %s." % cwd, 404)
+        cwd = str(pathlib.Path(cwd).resolve())
+        with self.lock:                             # its first two calls can come at once
+            guest = next((c for c in list(self.chats.values()) if isinstance(c, Guest) and c.row["cwd"] == cwd), None)
+            if guest is None:
+                agent = next((a["id"] for a in self.agents.list() if a["kind"] == "cli" and a["id"] in client.lower()), "claude")       # for its picture in the list. Beside it stands the name of the program
+                guest = self.add_chat(cwd, agent, title="%s (hardwire mcp)" % (pathlib.Path(cwd).name or cwd), can_prompt=False, kind=Guest)
+        guest.row["model"] = chat.short(client, 60) or "Another program"
+        return guest
+
+    def give_way(self):
+        """A Hardwire with a page wants the data folder -> {}, or None if this one has a page itself: then it stays"""
+        if not self.headless:
+            return None
+        if at_work := self.jobs.running():
+            raise Refused("busy", "An agent is using Hardwire through hardwire mcp right now (%s). Try again when that has finished." % ", ".join(job["verb"] for job in at_work), 409)
+        self.leaving.set()
+        return {}
 
     def room(self, helper):
         """Can this helper begin? Only so many work at the same time, and a real board is for one of them. Those above it don't stand in its way:
@@ -245,7 +337,7 @@ class App:
             row.update(status="ready", queued=[], turn_started_at=None)
             self.store.save_session({**row, "kept": kept})          # otherwise the next start would close it again
         row.update(queued=[], turn_started_at=None)
-        self.chats[row["id"]] = chat.Chat(self, row, kept)
+        self.chats[row["id"]] = (Guest if kept.get("guest") else chat.Chat)(self, row, kept)
 
     def remove_chat(self, id):
         gone = self.chat(id)
@@ -362,23 +454,15 @@ class App:
 
     def mcp(self, session, method, params):
         """-> the result, or None for a method that isn't there"""
-        about = {"name": "hardwire", "title": "Hardwire", "version": __version__}
-        if method == "initialize":                  # up to version 2025-11-25; later ones have no handshake
-            wanted = params.get("protocolVersion")
-            return {"protocolVersion": wanted if wanted in MCP_VERSIONS[1:] else MCP_VERSIONS[1], "capabilities": {"tools": {}}, "serverInfo": about}
-        if method == "server/discover":
-            return {"supportedVersions": MCP_VERSIONS, "capabilities": {"tools": {}}, "ttlMs": 86400000, "cacheScope": "private", "_meta": {"io.modelcontextprotocol/serverInfo": about}}
-        if method == "tools/list":
-            return {"tools": self.contract["mcp"]["tools"], "ttlMs": 86400000, "cacheScope": "private"}
-        if method == "tools/call":
-            try:
-                args = params.get("arguments") or {}
-                if not isinstance(args, dict):
-                    raise Refused("invalid_arguments", "arguments has to be an object.")
-                return {"content": self.jobs.call(session, str(params.get("name")), args), "isError": False}
-            except Refused as e:
-                return {"content": [{"type": "text", "text": json.dumps({"error": e.error}, ensure_ascii=False)}], "isError": True}
-        return {} if method == "ping" else None
+        if method != "tools/call":
+            return about(method, params, self.contract["mcp"]["tools"])
+        try:
+            args = params.get("arguments") or {}
+            if not isinstance(args, dict):
+                raise Refused("invalid_arguments", "arguments has to be an object.")
+            return {"content": self.jobs.call(session, str(params.get("name")), args), "isError": False}
+        except Refused as e:
+            return failed(e)
 
 
 def stamp(path):
@@ -535,12 +619,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             page.close()
 
     def mcp(self, app, origin):
-        """An agent program. The bearer token says which chat it belongs to."""
+        """An agent program. The bearer token says which chat it belongs to. `hardwire mcp` has one of its own, and says with each call for which folder it speaks."""
         if origin is not None:
             raise Refused("other_origin", "This address is not for web pages.", 403)
         said = (self.headers.get("Authorization") or "").encode()
         session = next((c for c in list(app.chats.values()) if hmac.compare_digest(said, ("Bearer " + c.token).encode())), None)
-        if session is None:
+        joins = hmac.compare_digest(said, ("Bearer " + app.joining).encode())
+        if session is None and not joins:
             raise Refused("no_access", "Wrong token.", 401)
         if self.command != "POST":
             return self.reply(405, b"", Allow="POST")
@@ -552,11 +637,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not isinstance(params, dict) or not isinstance(m.get("method"), str):
             return self.reply(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Send one JSON-RPC request."}})
         if "id" not in m:
+            if joins and m["method"] == "notifications/cancelled":
+                app.guest(params.get("_meta")).cancel()
             return self.reply(202, b"")
         version = self.headers.get("MCP-Protocol-Version")
         if version not in (None, *MCP_VERSIONS):
             return self.reply(400, {"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32022, "message": "Hardwire does not know this version of MCP.", "data": {"supported": MCP_VERSIONS, "requested": version}}})
-        result = app.mcp(session, m["method"], params)
+        if joins and m["method"] in ("tools/call", "hardwire/leave"):
+            result = app.give_way() if m["method"] == "hardwire/leave" else app.guest(params.get("_meta")).call(params)
+        else:
+            result = app.mcp(session, m["method"], params)
         if result is None:
             return self.reply(404, {"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": "There is no method %s." % m["method"]}})
         self.reply(200, {"jsonrpc": "2.0", "id": m["id"], "result": {"resultType": "complete", **result}})

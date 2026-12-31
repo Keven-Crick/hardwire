@@ -10,10 +10,8 @@ import signal
 import sys
 import webbrowser
 
-from . import __version__, boards, updates
+from . import __version__, mcp_server
 from .contract import Refused
-from .server import USUAL_PORT, App
-from .store import lock
 
 
 def how_is(agent):
@@ -31,6 +29,7 @@ def how_is(agent):
 
 
 def report(app):
+    from . import boards
     for check in app.agents.checks:
         check.join()
     app.rea.check()
@@ -51,6 +50,8 @@ def report(app):
 
 def update(folder):
     """hardwire update"""
+    from . import updates
+    from .store import lock
     version = updates.latest()
     if not updates.is_newer(version):
         return print("Hardwire %s is the latest version." % __version__)
@@ -64,8 +65,12 @@ def update(folder):
 
 
 def main():
+    if sys.argv[1:2] == ["mcp"]:                    # it has options of its own, and the program that starts it wants to hear from it before all of this is loaded
+        return mcp_server.main(sys.argv[2:])
+    from . import updates
+    from .server import USUAL_PORT, App
     a = argparse.ArgumentParser(prog="hardwire", description="An AI agent, your microcontroller boards and virtual boards in one local page. It listens on 127.0.0.1 only.")
-    a.add_argument("command", nargs="?", choices=["update"], metavar="update", help="install the latest version, then end")
+    a.add_argument("command", nargs="?", choices=["update", "mcp"], metavar="update | mcp", help="update: install the latest version, then end. mcp: Hardwire's tools for an agent in another program, see hardwire mcp --help")
     a.add_argument("--port", type=int, help="default: the one from Settings or %d, or a free one if that is taken" % USUAL_PORT)
     a.add_argument("--data", metavar="FOLDER", default=os.environ.get("HARDWIRE_HOME") or "~/.hardwire", help="where chats, settings and images are kept (default: %(default)s)")
     a.add_argument("--no-open", action="store_true", help="only print the link")
@@ -73,8 +78,11 @@ def main():
     a.add_argument("--version", action="version", version=__version__)
     args = a.parse_args()
     try:
+        if args.command == "mcp":
+            a.error("mcp comes first: hardwire mcp --data FOLDER")
         if args.command:
             return update(args.data)
+        mcp_server.make_room(args.data)
         app = App(args.data, args.port)
     except Refused as e:
         raise SystemExit("\n".join([str(e), *e.error.get("last_lines", [])]))

@@ -120,6 +120,17 @@ Log in from your own computer with `ssh -L 8765:127.0.0.1:8765 user@pi`, start `
 computer. The port has to be the same on both sides, because Hardwire checks the `Host` header and answers only to its own address. If 8765 is taken, choose another
 one for both: `ssh -L 8770:127.0.0.1:8770 user@pi` and `hardwire --no-open --port 8770`.
 
+### In your own agent, over MCP
+
+Do you already work in Claude Code, Codex, Cursor, Grok Build or VS Code? `hardwire mcp` gives Hardwire's tools to the agent there:
+
+```sh
+claude mcp add hardwire -- hardwire mcp
+```
+
+It builds, flashes, reads and debugs your boards, plans the wiring, and gets pictures of the wiring, of 3D models and of your parts to look at. No page has to be open. If one is, it shows
+what the agent does. For boards on another computer: `claude mcp add bench -- ssh bench hardwire mcp`. [docs/MCP.md](docs/MCP.md) has the setup for each program, and for HTTP with a token.
+
 ### What to ask for
 
 A sentence is enough, as you can see [above](#one-sentence-four-agents). For a start without any hardware there are [six small projects](examples/README.md), each with
@@ -264,7 +275,8 @@ clicks, and save it all as a `.vcd` file for a waveform viewer. When the program
 
 ## Local-first & safety
 
-- **Only your own computer can reach it.** Hardwire listens on 127.0.0.1, so no other computer and no other web page can use it. Your API keys are in a file that only
+- **Only your own computer can reach it.** Hardwire listens on 127.0.0.1, so no other computer and no other web page can use it. The one exception is yours to make:
+  [`hardwire mcp --http --host`](docs/MCP.md#boards-on-another-computer), which doesn't start without a token of your own. Your API keys are in a file that only
   you can read, and your sign-ins stay in the programs they belong to.
 - **What can't be undone asks first.** Hardwire's own commands for erasing a board and burning its fuses ask you every time. An agent with a terminal can still
   run a flash tool directly under its own permission mode, and ordinary building, flashing and resetting don't ask, so unplug the boards you care about.

@@ -13,6 +13,7 @@ import time
 
 from .contract import Refused
 from .db import Database
+from .mcp_server import JOIN
 from .media import Media, write_private
 
 TABLES = """
@@ -57,8 +58,13 @@ class Store:
         self.epoch = self.get("epoch") or self.put("epoch", secrets.token_hex(8))
 
     def close(self):
+        (self.folder / JOIN).unlink(missing_ok=True)
         self.db.close()
         self.held.close()
+
+    def let_in(self, url, token):
+        """Say to `hardwire mcp` where the Hardwire listens that has this folder, and what lets it in. Only the user can read that, and it goes when this one ends."""
+        write_private(self.folder / JOIN, json.dumps({"url": url, "token": token}).encode())
 
     # chats
 
