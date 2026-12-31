@@ -29,8 +29,8 @@ export class Signals {
   // For each pin: glow, from 0 to 1. share: how much of the time it is high, evened out if it changes fast. duty: the same in whole percents, for words. It stays
   // while the share only trembles between two of them.
   pins = [];
-  // The circuit of a wiring plan, for somebody to read: { nodes, branches } with the means of the last READ seconds. One report alone has a little more or less of a
-  // period of PWM in it. Null without a circuit.
+  // The circuit of a wiring plan, for somebody to read: { nodes, branches } with the means of the last READ seconds. Nobody could read numbers that
+  // change with every report. Null without a circuit.
   meter = null;
   heard = []; // the reports of the circuit since then
   read = 0; // when that was

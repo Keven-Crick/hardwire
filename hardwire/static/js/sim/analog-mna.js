@@ -614,21 +614,25 @@ export class LiveCircuit {
 }
 
 class Island {
-  since = 0; // when somebody last looked, in ns
+  since = 0; // when somebody last looked, or when the period began that wasn't over then, in ns
   pace = Infinity; // ns that the next step may take, or Infinity while nothing moves
   due = Infinity; // when it looks again by itself
   late = []; // what the pins did, perhaps not in order
   known = new Map(); // what the pins do -> what follows. Without a capacitor that is all that counts, so each case is calculated only once
 
-  // sum: of `out` over the time since somebody last looked. most: the highest of each since somebody last moved a control. Whoever looks while a lamp that blinks is dark has to hear
-  // of too much current, too.
+  // An average is of whole periods of PWM, see take() of Meter in board.js. If several pins have PWM, that of the slowest one.
+  slowest = null; // its lead
+  begun = 0; // when its last period began
+
+  // sum: of `out` over the time from `since` on. whole: the same, but only until the last period began. most: the highest of each since somebody last moved a control. Whoever looks
+  // while a lamp that blinks is dark has to hear of too much current, too.
   constructor(netlist, live) {
     this.live = live;
     this.board = live.board;
     this.now = this.since = this.board.nanos; // until when everything is done
     this.circuit = new AnalogCircuit(netlist);
     this.leads = Object.entries(netlist.pins).map(([name, net]) => new Lead(this, name, this.circuit.rows.get(net)));
-    [this.sum, this.most] = [0, 1].map(() => new Float64Array(this.circuit.out.length));
+    [this.sum, this.whole, this.most] = [0, 1, 2].map(() => new Float64Array(this.circuit.out.length));
   }
 
   // Somebody moves the control of a part.
@@ -653,7 +657,12 @@ class Island {
   follow() {
     this.board.catchUp();
     if (!this.late.length) return;
-    for (const { at, name, state } of this.late.splice(0).sort((a, b) => a.at - b.at)) this.change(at, (circuit) => circuit.drive(name, state));
+    for (const { at, name, state } of this.late.splice(0).sort((a, b) => a.at - b.at)) {
+      this.change(at, (circuit) => circuit.drive(name, state));
+      if (state !== true || name !== this.slowest?.name) continue;
+      this.begun = at;
+      this.whole.set(this.sum);
+    }
   }
 
   // Until this moment everything was as before.
@@ -739,11 +748,17 @@ class Island {
     const { circuit, sum, most } = this;
     this.follow();
     this.pass(at);
-    const span = at - this.since;
-    if (span > 0) circuit.present(sum.map((value) => value / span), most);
-    else if (!this.live.isDead) circuit.present();
-    sum.fill(0);
-    this.since = at;
+    const beat = (lead) => lead?.pin?.meter.beat(at) ?? 0;
+    const isSteady = beat(this.slowest) > 0;
+    const [end, whole] = isSteady ? [this.begun, this.whole] : [at, sum.slice()];
+    const span = end - this.since;
+    if (span > 0) {
+      circuit.present(whole.map((value) => value / span), most);
+      whole.forEach((value, i) => (sum[i] -= value));
+      this.since = end;
+    } else if (!isSteady && !this.live.isDead) circuit.present();
+    const slowest = this.leads.reduce((one, other) => (beat(other) > 1.1 * beat(one) ? other : one), this.slowest);
+    if (slowest !== this.slowest) [this.slowest, this.begun] = [slowest, 0];
   }
 }
 

@@ -133,6 +133,7 @@ export class Board extends Buses {
   }
 }
 
+const FLICKER = 25e6; // ns. What goes on and off faster than that looks steady
 const short = (value) => +value.toPrecision(3);
 const time = (ns) => (ns < 1e6 ? `${short(ns / 1e3)} µs` : ns < 1e9 ? `${short(ns / 1e6)} ms` : `${short(ns / 1e9)} s`);
 
@@ -142,6 +143,7 @@ export class Meter {
   since = 0;
   sum = 0;
   from = 0;
+  share = 0; // the last one
   changes = new Float64Array(8); // when it went on or off, a ring
   count = 0;
 
@@ -153,24 +155,49 @@ export class Meter {
     this.changes[this.count++ & 7] = at;
   }
 
+  // How long the last four stretches were, the newest first. That one was the opposite of now. None if it stays as it is.
+  past(at) {
+    const past = [];
+    for (let i = this.count - 1; i > Math.max(0, this.count - 5); i--) past.push(this.changes[i & 7] - this.changes[(i - 1) & 7]);
+    return past.length < 2 || at - this.changes[(this.count - 1) & 7] > 1.5 * Math.max(...past) ? [] : past;
+  }
+
+  // How long a period is if they follow a steady beat, or 0.
+  period(at) {
+    const [a, b, c = a, d = b] = this.past(at);
+    return Math.abs(a - c) + Math.abs(b - d) < 0.1 * (a + b) ? a + b : 0;
+  }
+
+  // The same, but only of what goes on and off too fast to see it, such as PWM.
+  beat(at) {
+    const period = this.period(at);
+    return period < FLICKER ? period : 0;
+  }
+
+  // When it last went on. There a period begins.
+  get begun() {
+    return this.changes[(this.count - (this.on ? 1 : 2)) & 7];
+  }
+
   // Whoever looks once can't see that something blinks, so this says it: "1 Hz, 50% high", or the last four stretches if they follow no
   // steady beat. Undefined if it stays as it is.
   rhythm(at) {
-    const past = []; // how long each stretch was, the newest first. That one was the opposite of now
-    for (let i = this.count - 1; i > Math.max(0, this.count - 5); i--) past.push(this.changes[i & 7] - this.changes[(i - 1) & 7]);
-    if (past.length < 2 || at - this.changes[(this.count - 1) & 7] > 1.5 * Math.max(...past)) return undefined;
-    const [a, b, c = a, d = b] = past;
-    const period = a + b;
-    if (Math.abs(a - c) + Math.abs(b - d) < 0.1 * period) return `${short(1e9 / period)} Hz, ${short((100 * (this.on ? b : a)) / period)}% high`;
-    return past.map((ns, i) => `${this.on === (i % 2 === 1) ? 'high' : 'low'} ${time(ns)}`).reverse().join(', ');
+    const [past, period] = [this.past(at), this.period(at)];
+    if (period) return `${short(1e9 / period)} Hz, ${short((100 * past[+this.on]) / period)}% high`;
+    return past.map((ns, i) => `${this.on === (i % 2 === 1) ? 'high' : 'low'} ${time(ns)}`).reverse().join(', ') || undefined;
   }
 
-  // The share since the last call, 0 to 1.
+  // The share since the last call, 0 to 1. Of PWM it counts whole periods, and the one that isn't over belongs to the next call. With a piece of a period in it, the
+  // share would depend on when somebody looks.
   take(at) {
-    const span = at - this.from;
-    const sum = this.sum + (this.on ? at - Math.max(this.since, this.from) : 0);
-    this.sum = 0;
-    this.from = this.since = at;
-    return span > 0 ? Math.min(1, sum / span) : +this.on;
+    if (this.on) this.sum += at - this.since;
+    this.since = at;
+    const end = this.beat(at) ? this.begun : at;
+    if (end > this.from) {
+      const rest = end < at ? (this.on ? at : this.changes[(this.count - 1) & 7]) - end : 0;
+      this.share = Math.min(1, (this.sum - rest) / (end - this.from));
+      [this.from, this.sum] = [end, rest];
+    } else if (end === at) this.share = +this.on;
+    return this.share;
   }
 }

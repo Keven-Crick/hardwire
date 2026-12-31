@@ -509,6 +509,29 @@ for (const [id, out, [adc, channel]] of [['esp32-c3-devkitm-1', 8, [2, 2]], ['es
   console.log(`ok   Raspberry Pi Pico: a capacitor at a pin with a pull-down makes it high after ${(rose / 1e6).toFixed(1)} ms, also if the chip starts over meanwhile`);
 }
 
+// An LED and a motor on the same PWM of 977 Hz. The page looks every few milliseconds, which is hardly ever a whole number of periods. The light, the current and the speed don't show that.
+{
+  const plan = planOf(demo);
+  plan.parts.push({ id: 'drv', type: 'drv8833' }, { id: 'm', type: 'dc-motor' }, { id: 'psu', type: 'supply' });
+  plan.wires.push(...wires('drv:VM psu:+', 'drv:GND mcu:GND', 'psu:- mcu:GND', 'drv:AIN1 mcu:D9', 'drv:AOUT1 m:+', 'drv:AOUT2 m:-'));
+  const board = new Avr(BENCHES.uno, readImage(demo.name, file(demo.url), BENCHES.uno), { registers: JSON.parse(registers) });
+  board.circuit = new LiveCircuit(circuitOf(plan, 'uno'), board);
+  const parts = Object.fromEntries(partsOf(plan, 'uno').parts.map((spec) => [spec.id, connect(board, spec)]));
+  parts.knob.set(50);
+  board.run(1, Infinity);
+  const full = current(5, 220 + 35, 2);
+  const seen = { light: [], ma: [], speed: [] };
+  for (let i = 1; i <= 60; i++) {
+    board.run(1 + i * 0.0046, Infinity);
+    const { level, ma } = parts.led.look(board.nanos);
+    seen.light.push(level);
+    seen.ma.push(ma);
+    seen.speed.push(parts.m.look(board.nanos)?.speed ?? seen.speed.at(-1));
+  }
+  for (const [what, want] of [['light', full / 4 / 10], ['ma', full / 4], ['speed', 0.25]]) for (const value of seen[what].slice(5)) near(value, want, want * 0.002, what);
+  console.log('ok   the light and the current of an LED and the speed of a motor on PWM stand still, whenever somebody looks');
+}
+
 // worker.js as the page starts it, with the program of the demo: the knob sets the light of the LED with PWM, and the program prints where the knob is.
 globalThis.onmessage = null;
 const seen = {};

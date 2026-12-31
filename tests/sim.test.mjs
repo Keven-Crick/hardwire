@@ -101,7 +101,7 @@ for (const [id, screen, pin, more] of [['uno', 'oled', 'D9'], ['pico', 'tft', 'G
   // Button B switches the ring to a comet: most of it goes dark. The knob drives the LED.
   bench.tap('b');
   assert.ok(bright(bench.run(200).seen.ring) < 16, `${id}: button B did nothing`);
-  near(bench.seen.led.level, 0.25, 0.1, `${id} LED at half`);
+  near(bench.seen.led.level, 0.25, 0.005, `${id} LED at half`);
   assert.match(bench.board.pin[pin].meter.rhythm(bench.board.nanos), /^(9|11)\d\d Hz, 25% high$/, `${id}: what its pin does`);
   bench.set('knob', 100);
   near(bench.run(200).seen.led.level, 1, 0.001, `${id} LED at full`);
@@ -1665,6 +1665,29 @@ for (const [id, from, nop] of [['uno', 0x68, [0, 0]], ['pico', 0x1c0, [0xc0, 0x4
   assert.equal(after(650, 100, 100, 100, 700, 100, 100, 100), 'low 700 ms, high 100 ms, low 100 ms, high 100 ms');
   assert.equal(after(3000, 500, 500, 500, 500), undefined);
   console.log('ok   a pin that blinks, one with a pattern, and one that has stopped');
+}
+
+// How much of the time a pin is high: the same whenever somebody looks, if it goes on and off too fast to see. What is slower goes on blinking, and of a pattern without a beat nothing is lost.
+{
+  const shares = (stretches, every) => {
+    const meter = new Meter();
+    let [next, n] = [0, 0];
+    return Array.from({ length: 400 }, (_, i) => {
+      const at = (i + 1) * every * 1e6;
+      for (; next <= at; next += stretches[n++ % stretches.length] * 1e6) meter.set(!meter.on, next);
+      return meter.take(at);
+    });
+  };
+  for (const every of [1, 4.6, 5.3, 16.7]) {
+    for (const high of [0.05, 0.256, 0.51, 2.5, 5]) {
+      const all = shares([high, 3 * high], every).slice(80); // some periods later
+      for (const share of all) near(share, 0.25, 1e-4, `PWM of ${250 / high} Hz, seen every ${every} ms`);
+    }
+  }
+  assert.deepEqual([...new Set(shares([50, 50], 5))], [1, 0], '10 Hz can be seen');
+  const burst = shares([...Array(15).fill(0.05), 6.55], 4.6); // eight pulses, and a long rest
+  near(burst.reduce((sum, share) => sum + share) / burst.length, (8 * 0.05) / 7.3, 1e-3, 'bursts, on average');
+  console.log('ok   the share of a pin on PWM, from 50 Hz to 5 kHz, is the same whenever somebody looks');
 }
 
 // The plotter takes the values that a program prints, and not what an ESP32 says while it starts.

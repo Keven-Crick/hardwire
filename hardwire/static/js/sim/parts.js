@@ -3,6 +3,7 @@
 // Types, pins and settings are those of a wiring plan, see parts.json. attach(board, pins) connects a part; pins says where
 // each of its pins goes. look(ns) returns what there is to see now, or undefined if nothing changed since the last time.
 // set(value) moves an input: a button, a knob, the temperature of the room.
+import { Meter } from './board.js';
 import { twoWire } from './buses.js';
 import { glyph } from './font.js';
 import { Paper, PAPERS } from './epaper.js';
@@ -395,34 +396,24 @@ class Relay {
   }
 }
 
-// Integrates instantaneous H-bridge drive states (fwd, rev, brake, coast) over chip time so both fast-decay and slow-decay PWM measure cleanly.
+// Measures how much of the time an H-bridge drives (fwd, rev) and brakes, so both fast-decay and slow-decay PWM measure cleanly. The rest of the time it coasts.
 class BridgeMeter {
   state = 'coast';
-  since = 0;
-  from = 0;
-  sums = { fwd: 0, rev: 0, brake: 0, coast: 0 };
-
-  reset(at = 0) {
-    this.since = this.from = at;
-    this.sums.fwd = this.sums.rev = this.sums.brake = this.sums.coast = 0;
-  }
+  from = 0; // when somebody last looked
+  shares = { fwd: new Meter(), rev: new Meter(), brake: new Meter() };
 
   set(state, at) {
     if (state === this.state) return;
-    if (at > this.since) this.sums[this.state] += at - this.since;
+    this.shares[this.state]?.set(false, at);
+    this.shares[state]?.set(true, at);
     this.state = state;
-    this.since = at;
   }
 
+  // Called once before anything is measured, too: what was before doesn't count.
   take(at) {
-    if (at > this.since) this.sums[this.state] += at - this.since;
+    const [fwd, rev, brake] = Object.values(this.shares).map((meter) => meter.take(at));
     const span = at - this.from;
-    const s = this.sums;
-    const fwd = span > 0 ? s.fwd / span : +(this.state === 'fwd');
-    const rev = span > 0 ? s.rev / span : +(this.state === 'rev');
-    const brake = span > 0 ? s.brake / span : +(this.state === 'brake');
-    s.fwd = s.rev = s.brake = s.coast = 0;
-    this.from = this.since = at;
+    this.from = at;
     const speed = Math.max(-1, Math.min(1, fwd - rev));
     const mode = speed > 0.005 ? 'fwd' : speed < -0.005 ? 'rev' : brake >= 0.5 ? 'brake' : 'coast';
     return { mode, speed: +speed.toFixed(4), duty: +Math.abs(speed).toFixed(4), span };
@@ -440,8 +431,8 @@ class Drv8833 {
 
   attach(board, pins) {
     const now = board.nanos;
-    this.a.reset(now);
-    this.b.reset(now);
+    this.a.take(now);
+    this.b.take(now);
     if (pins.nFAULT && !pins.nFAULT.startsWith('@')) board.pull(pins.nFAULT, true); // active-low open-drain, idle high
     const drive = (meter, in1Pin, in2Pin, out1Pin, out2Pin, at) => {
       const awake = !pins.nSLEEP || board.level(pins.nSLEEP) === true;
@@ -499,7 +490,7 @@ class DcMotor {
     const plus = pins['+'] ?? pins.A;
     const minus = pins['-'] ?? pins.B;
     const now = board.nanos;
-    this.meter.reset(now);
+    this.meter.take(now);
     this.from = now;
     const update = (at = board.nanos) => {
       const p = board.strong(plus);
