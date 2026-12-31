@@ -141,6 +141,15 @@ def forget(row):
     return {k: blank.get(k) for k, v in json.loads(row["found_json"]).items() if row[k] == v} | {"found_json": "{}"}
 
 
+def told(value):
+    """What a spec says, each value with the kinds of its sources: 21 x 17.8 mm (seller_listing) | 20 x 17.5 mm (measured). What the user has typed has none"""
+    kinds, found = "(?:%s)" % "|".join(enricher.KINDS), []
+    for v in filter(None, map(str.strip, str(value).split(" | "))):
+        m = re.fullmatch(r"(.+) \((%s(?:, %s)*)\)" % (kinds, kinds), v)
+        found.append([m[1], m[2].split(", ")] if m else [v, []])
+    return found
+
+
 def put(c, table, fields, id=None):
     """Adds a row, or changes the one with this id -> its id"""
     if id is None:
@@ -289,6 +298,38 @@ class Inventory:
             refuse(wrong)
         self.changed(parts=[s["id"] for s in saved])
         return saved
+
+    def learn(self, id, facts, links=()):
+        """Keeps with a part what a look-up or an agent has found out -> its specs with these names. A value that differs from what is there stands beside it, because nobody has
+        settled yet which one is right, and the notes say where each is from. links: [(what, address)]"""
+        with self.db.write() as c:
+            old = c.execute("SELECT * FROM parts WHERE id = ?", (id,)).fetchone()
+            if old is None:
+                raise Refused("not_found", "Part %d is not there any more, so nothing was kept." % id, 404)
+            specs, fields, notes, new = json.loads(old["specs_json"]), {}, (old["source_notes"] or "").splitlines(), {}
+            for f in facts:
+                name, value = (" ".join(f[k].replace("|", "/").split()) for k in ("name", "value"))
+                name = next((n for n in specs if enricher.called(n) == enricher.called(name)), name.replace(":", ""))
+                values = told(specs.get(name, ""))
+                there = next((v for v in values if enricher.agree(v[0], value, exactly=True)), None)
+                if there is None:
+                    values.append([value, [f["kind"]]])
+                elif f["kind"] not in there[1]:
+                    there[1].append(f["kind"])
+                specs[name] = " | ".join("%s (%s)" % (v, ", ".join(kinds)) if kinds else v for v, kinds in values)
+                new["%s %s: %s, %s" % (name, value, f["kind"], " ".join(f["source"].split()))] = name
+            for what, url in links:
+                column = {"page": "url", "datasheet": "datasheet_url"}.get(what)
+                if column and not old[column] and column not in fields:
+                    fields[column] = url
+                elif url not in (old["url"], old["datasheet_url"], *fields.values()):
+                    new["%s: %s" % (what, url)] = None
+            for line in new:
+                if line not in notes and len("\n".join([*notes, line])) <= 4000:      # more the contract doesn't let through, when the user changes them
+                    notes.append(line)
+            put(c, "parts", {**fields, "specs_json": json.dumps(specs, ensure_ascii=False), "source_notes": "\n".join(notes) or None, "updated_at": now()}, id)
+        self.changed(parts=[id])
+        return {name: specs[name] for name in new.values() if name}
 
     def _count_once(self, c, file, again, parts):
         before = self.file(file, c)

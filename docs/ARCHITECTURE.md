@@ -428,8 +428,8 @@ When an `.elf` file is present, agents and the Logic panel can also jump from an
 - The microphone of your computer is on only during a call, while you dictate, or while you have switched it on for a virtual microphone. A call belongs to one chat: if you open another one
   or close the page, it ends and the microphone is off. The one for a virtual microphone goes off as soon as that one is out of sight or its program stops, and only the virtual chip in the
   page hears it.
-- Looking up a part sends its name to The Pi Hut, Pimoroni, AZ-Delivery, Wikipedia and Wikimedia Commons, and to M5Stack or LILYGO for their own products.
-  Nothing else is sent. A switch in Settings turns it off.
+- Looking up a part sends its name to The Pi Hut, Pimoroni, AZ-Delivery, Wikipedia and Wikimedia Commons, to M5Stack or LILYGO for their own products, and to GitHub
+  when an agent searches for its size or a CAD model. Product pages, datasheets and pictures are opened by their address. Nothing else is sent. A switch in Settings turns it off.
 - Once a day it asks GitHub for the number of the latest release, unless you turn that off. It takes nothing else from the answer: the address of the new
   version is fixed in `updates.py`. Only you can start an update. uv builds the new version and starts it once beside the old one, and only if that works
   does it take its place.

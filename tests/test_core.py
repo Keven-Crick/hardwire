@@ -34,6 +34,7 @@ import types
 import unittest
 import urllib.parse
 import zipfile
+import zlib
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -2431,6 +2432,197 @@ print("Sketch uses 14774 bytes (45%%) of program storage space.")
             self.assertTrue(late.is_symlink())
         with mock.patch.object(adapters, "run", lambda *_, **__: []):         # each comes once and in order, but not more than eight
             self.assertEqual(seen("--out=0.png", "0.png", "./0.png", *("%d.png" % i for i in range(10))), [drawing(i) for i in range(8)])
+
+
+FETCH = enricher.fetch              # the real one. Hardwire.setUp puts that of the test in its place
+
+
+def packed(data, wbits):
+    """As servers pack their answers. 31: gzip, 15: deflate, -15: deflate without its head"""
+    z = zlib.compressobj(wbits=wbits)
+    return z.compress(data) + z.flush()
+
+
+def datasheet(*rows):
+    """A PDF with these lines, each [(x, text), ...]. The size of its page is a tiny object right before an object stream, as in Espressif's datasheets"""
+    drawn = "".join("BT /F1 10 Tf 1 0 0 1 %d %d Tm (%s) Tj ET\n" % (x, 700 - 20 * y, text) for y, row in enumerate(rows) for x, text in row).encode("cp1252")
+    pages, page = b"<</Type/Pages/Kids[3 0 R]/Count 1>>", b"<</Type/Page/Parent 2 0 R/MediaBox 6 0 R/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>"
+    first = b"2 0 3 %d " % (len(pages) + 1)
+    stream = lambda head, data: b"<<%s/Length %d>>stream\n%s\nendstream" % (head, len(data), data)
+    objects = ((1, b"<</Type/Catalog/Pages 2 0 R>>"), (4, stream(b"", drawn)), (5, b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"), (6, b"[0 0 595 842]"),
+               (7, stream(b"/Type/ObjStm/N 2/First %d" % len(first), first + pages + b" " + page)))
+    return b"%PDF-1.7\n" + b"".join(b"%d 0 obj %s endobj\n" % o for o in objects) + b"trailer<</Root 1 0 R>>\n%%EOF"
+
+
+class Lookup(unittest.TestCase):
+    """The verb lookup, as an agent uses it. Only the connections are not real: pages says what each address answers. So redirects, packed answers and which addresses may be opened are
+    tried too."""
+    start, end, chat, mcp, tool = Hardwire.start, Hardwire.end, Hardwire.chat, Hardwire.mcp, Hardwire.tool
+    BOARD = "https://acme.example/board"
+
+    def setUp(self):
+        test, real = self, socket.getaddrinfo
+        self.pages, self.asked = {}, []
+
+        class Connection:
+            def __init__(self, host, places, timeout):
+                self.host = host
+
+            def request(self, method, path, headers):
+                url = "https://" + self.host + path
+                test.asked.append(url)
+                self.answer = test.pages.get(url.partition("?")[0], (404, b""))
+
+            def getresponse(self):
+                status, data, *head = self.answer
+                return types.SimpleNamespace(status=status, reason="", headers=dict(head), read1=io.BytesIO(data).read1)
+
+            def close(self):
+                pass
+        self.enterContext(mock.patch.object(enricher, "Connection", Connection))
+        self.enterContext(mock.patch.object(enricher, "PAUSE", 0))
+        self.enterContext(mock.patch.object(enricher, "look_up", lambda *_: None))         # so that nothing is asked but what the agent wants
+        self.enterContext(mock.patch.object(socket, "getaddrinfo", lambda host, *a, **k: real(host, *a, **k) if host[:1].isdigit() else [(2, 1, 6, "", ("10.0.0.7" if host == "inside.example" else "93.184.216.34", 443))]))
+        Hardwire.setUp(self)
+        self.id = self.chat()
+        self.pages[self.BOARD] = 200, ("<html><head><title>Acme board</title></head><body><nav>Cable, length: 94 mm</nav><h2>Specification</h2><table><tr><td>Dimensions</td><td>21 x 17.8 mm</td></tr></table>"
+                                       "<p>Hole spacing: 15 mm</p><p>%s</p><img src='/front.png'><img src='/board-size.png' alt='outline dimensions'><a href='/board.pdf'>Datasheet</a><a href='/ce-certificate.pdf'>CE</a>"
+                                       "<h2>You may also like</h2><p>Case, size: 95 x 95 mm</p><h1>Acme board</h1></body></html>" % ("It does all that a board can do. " * 9)).encode()
+
+    def fetch(self, url, limit, *seconds):
+        if "api.github.com/repos/" in url:          # is there a new version? Hardwire asks that at its start
+            raise enricher.Later("no connection")
+        return FETCH(url, limit, *seconds)
+
+    def look(self, **fields):
+        """-> (what lookup answers, or its error; the pictures that come with it)"""
+        failed, said = self.tool(self.id, "run", {"name": "lookup", "arguments": fields})
+        return (said["error"], []) if failed else (json.loads(said[-1]["text"]), said[:-1])
+
+    def test_it_is_there_when_somebody_looks_for_it(self):
+        """The list that a model always sees doesn't grow by it."""
+        self.assertNotIn("lookup", json.dumps(self.mcp(self.id, "tools/list", {})))
+        for query in ("dimensions", "datasheet", "amazon", "step"):
+            self.assertIn("verb:lookup", self.tool(self.id, "find", {"query": query})[1][0]["text"], query)
+        self.assertIn("\n- datasheet_url (string)", self.tool(self.id, "find", {"query": "verb:lookup"})[1][0]["text"])
+
+    def test_a_product_page(self):
+        """Only what is about the product counts. Each size says where it is from, and of two that contradict each other both stay. What a copied address says about the user is not sent."""
+        plain, photo = "https://www.amazon.com/dp/B0BPLG57RN", "https://m.media-amazon.com/images/I/"
+        page = """<html><head><title>Amazon.com: Acme Speaker</title></head><body><div id="nav-main"><a href="/toaster.pdf">Datasheet</a> Toaster, size: 90 x 90 mm</div>
+            <script>x = {'colorImages': {'initial': A.$.parseJSON('[{"hiRes":"%sA._SL1500_.jpg","thumb":"%sA._US40_.jpg","large":"%sA.jpg"},{"hiRes":null,"large":"%sB.jpg"}]')}, 'colorToAsin': {},
+            "colorImages": {"square": [{"hiRes": "%sC.jpg"}]}, "dimensionValuesDisplayData" : {"B0BPLG57RN": ["4 pcs, rectangular"], "B0BZY3KGL5": ["6 pcs, square"]}}</script>
+            <h1 id="title"><span id="productTitle"> Acme Speaker 3 W </span></h1><div id="featurebullets_feature_div"><ul><li>Size: 40 x 28 x 12 mm, with a cable</li></ul></div>
+            <div id="sims-fbt"><h2>Frequently bought together</h2>Size: 91 x 91 mm</div><div id="productDetails_feature_div"><table><tr><th>Product Dimensions</th><td>1.57 x 1.1 x 0.6 inches</td></tr>
+            <tr><th>Impedance</th><td>8 Ohm</td></tr></table><div class="comparison"><table><tr><th>Size</th><td>92 x 92 mm</td></tr></table></div><a href="https://acme.example/speaker.step">3D model</a></div>
+            <div id="customerReviews">Size: 93 x 93 mm</div>%s</body></html>""" % (*[photo] * 5, "<p>Something else</p>" * 20)
+        for name, wbits in (("gzip", 31), ("deflate", 15), ("deflate", -15)):
+            with self.subTest(name, wbits=wbits):
+                self.pages[plain] = 200, packed(page.encode(), wbits), ("Content-Encoding", name)
+                said, _ = self.look(url="https://www.amazon.com/Acme-Speaker/dp/B0BPLG57RN/ref=sr_1_3?keywords=my+secret+robot&qid=17")
+                self.assertEqual(self.asked.pop(), plain + "?th=1&psc=1")
+                self.assertEqual({k: v for k, v in said["product"].items() if k != "says"}, {
+                    "title": "Acme Speaker 3 W", "url": plain, "kind": "seller_listing", "variant": "4 pcs, rectangular", "other_variants": {"B0BZY3KGL5": "6 pcs, square"},
+                    "specs": {"Product Dimensions": "1.57 x 1.1 x 0.6 inches", "Impedance": "8 Ohm"}, "documents": [{"what": "cad", "url": "https://acme.example/speaker.step", "text": "3D model"}],
+                    "images": [{"url": photo + "A._SL1500_.jpg"}, {"url": photo + "B.jpg"}]})
+                sizes = [{"name": "Product Dimensions", "value": "1.57 x 1.1 x 0.6 inches", "mm": [39.88, 27.94, 15.24]}, {"name": "Size", "value": "40 x 28 x 12 mm", "mm": [40.0, 28.0, 12.0]}]
+                sizes = [{**s, "kind": "seller_listing", "source": plain} for s in sizes]
+                self.assertEqual((said["sizes"], said["conflicts"]), (sizes, [{"name": "size", "values": [{k: v for k, v in s.items() if k != "name"} for s in sizes]}]))
+        self.assertEqual(self.look(asin="B0BPLG57RN")[0], said)
+        said, _ = self.look(url=self.BOARD)         # here the title comes last
+        self.assertEqual([(s["name"], s["mm"]) for s in said["sizes"]], [("Dimensions", [21.0, 17.8]), ("Hole spacing", [15.0])])
+        self.assertEqual(said["product"]["images"], [{"url": "https://acme.example/board-size.png", "shows": "outline dimensions"}, {"url": "https://acme.example/front.png"}])
+        self.assertEqual([d["url"] for d in said["product"]["documents"]], ["https://acme.example/board.pdf"])
+        self.assertNotIn("conflicts", said)
+
+    def test_sizes_in_a_line(self):
+        for line, name, mm in (("Product Dimensions: 25.2mm x 18.0mm x 4.6mm / 1.0\" x 0.7\" x 0.2\"", "Product Dimensions", [25.2, 18.0, 4.6]), ("Length (mm)\t25,5", "Length (mm)", [25.5]), ("Cable length: 40cm (15.75 inches)", "Cable length", [400.0]),
+                               ("It has 4× 2.1 mm (± 0.05 mm) drilled mounting holes", "holes", [2.1]), ("• Package  2.5 mm × 2.5 mm × 0.93 mm metal lid", "Package", [2.5, 2.5, 0.93]), ("Antenna\tSize: 108 x 9.3mm, SMA", "Antenna Size", [108.0, 9.3]),
+                               ("A case for a battery of 4 × 24 × 28 mm", None, [4.0, 24.0, 28.0]), ("Audio: 3.5mm jack", None, None), ("Display: 368 × 448 pixels", None, None), ("Stock: 8,965 in stock", None, None), ("Plug: JST-PH2.0mm-2 pin", None, None)):
+            with self.subTest(line):
+                found = enricher.sizes([line], "measured", "me")
+                self.assertEqual([(f.get("name"), f["mm"]) for f in found], [(name, mm)] if mm else [])
+        for one, other, both in (("1.57 x 0.79 inches", "40 x 20 mm", True), ("21 x 17.8 mm", "17.8 x 21 x 4 mm", True), ("21 x 17.8 mm", "21 x 17.5 mm", False), ("4 cm", "41 mm", True), ("4.0 cm", "41 mm", False), ("8 Ohm", "8 ohm", True)):
+            self.assertEqual(enricher.agree(one, other), both, (one, other))
+
+    def test_a_site_that_lets_no_programs_in(self):
+        """It is told as it is, and what the other sources say still counts."""
+        wall = b"<html><title>Amazon.com</title><body>Enter the characters you see below. Sorry, we just need to make sure you're not a robot."
+        for name, *answer in (("wall", 200, wall), ("closed", 403, b""), ("busy", 503, b""), ("circle", 302, b"", ("Location", "https://shop.example/circle"))):
+            self.pages["https://shop.example/" + name] = answer
+            for field in ("url", "datasheet_url"):
+                with self.subTest(name, field=field):
+                    self.assertEqual(self.look(**{field: "https://shop.example/" + name})[0]["code"], "blocked_by_site")
+        self.pages.update({"https://shop.example/bomb": (200, packed(bytes(40 << 20), 31), ("Content-Encoding", "gzip")), "https://shop.example/a.jpg": (200, b"\xff\xd8\xff a drawing")})
+        self.assertEqual(self.look(url="https://shop.example/bomb")[0]["code"], "too_large")         # 40 KB that unpack to 40 MB
+        said, seen = self.look(url="https://shop.example/wall", image_urls=["https://shop.example/a.jpg"])
+        self.assertEqual(([(p["field"], p["code"]) for p in said["problems"]], len(seen)), ([("url", "blocked_by_site")], 1))
+
+    def test_pictures_and_private_addresses(self):
+        """An agent gets pictures as it gets a screenshot. Nothing leads into the home network, also not by a detour."""
+        png, jpg = b"\x89PNG\r\n\x1a\n a drawing", b"\xff\xd8\xff a photo"
+        self.pages.update({"https://cdn.example/a.png": (200, png), "https://cdn.example/b.jpg": (200, jpg), "https://cdn.example/moved.png": (302, b"", ("Location", "https://inside.example/a.png")), "https://inside.example/a.png": (200, png)})
+        said, seen = self.look(image_urls=["https://cdn.example/a.png", "http://cdn.example/b.jpg", "https://cdn.example/moved.png"])
+        self.assertEqual(seen, [{"type": "image", "mimeType": mime, "data": base64.b64encode(data).decode()} for mime, data in (("image/png", png), ("image/jpeg", jpg))])
+        self.assertEqual((said["picture_urls"], [p["field"] for p in said["problems"]]), (["https://cdn.example/a.png", "https://cdn.example/b.jpg"], ["image_urls.2"]))
+        for address in ("https://127.0.0.1/a.png", "https://169.254.169.254/a.png", "https://inside.example/a.png"):
+            for fields in ({"url": address}, {"datasheet_url": address}, {"image_urls": [address]}):
+                with self.subTest(fields):
+                    self.assertIn("is not on the public internet", self.look(**fields)[0]["message"])
+        self.assertEqual({urllib.parse.urlsplit(url).hostname for url in self.asked}, {"cdn.example"})
+        self.assertEqual(self.look(image_urls=["https://cdn.example/a.png"] * 4)[0]["code"], "invalid_arguments")
+
+    def test_a_datasheet(self):
+        """Its text is read without pdftotext, which most computers don't have. An agent finds the place of some words in it, and can read on from there."""
+        url = "https://acme.example/module.pdf"
+        self.pages[url] = 200, datasheet([(50, "Dimensions"), (200, "18 × 25.5 × 3.1 mm")], [(50, "Pin Definitions")], *([(50, "IO%d" % i), (150, "%d" % i), (250, "GPIO%d" % i)] for i in range(8)), *[[(50, "Nothing")]] * 9, [(50, "The mounting hole is plated")])
+        with mock.patch.dict(os.environ, {"PATH": str(self.project)}):
+            said, _ = self.look(datasheet_url=url)
+            place, = self.look(datasheet_url=url, query="mounting holes")[0]["datasheet"]["passages"]
+            more = self.tool(self.id, "run", {"name": "inventory_import", "arguments": {"file": said["datasheet"]["file"], "from": place["from"]}})[1]
+        self.assertEqual(said["sizes"], [{"name": "Dimensions", "value": "18 × 25.5 × 3.1 mm", "mm": [18.0, 25.5, 3.1], "kind": "manufacturer_datasheet", "source": url}])
+        self.assertRegex(said["datasheet"]["passages"][0]["text"], r"Pin Definitions\nIO0 +0 +GPIO0\n")
+        self.assertIn("The mounting hole is plated", place["text"])
+        self.assertEqual(json.loads(more[-1]["text"])["text"], place["text"])
+        self.assertEqual(self.look(datasheet_url=self.BOARD)[0]["code"], "not_a_pdf")
+
+    def test_it_stays_with_the_part(self):
+        """What was found is there the next time, with where it is from. What the user has measured stands beside it, and a second look adds nothing. If the user has turned the look-up off, nothing is sent,
+        but what somebody has measured can still be kept."""
+        id = self.app.inventory.save([{"name": "Acme board", "specs": {"Colour": "red"}, "source_notes": "Box 3"}])[0]["id"]
+        measured = {"name": "Size", "value": "21 x 18.4 mm", "kind": "measured", "source": "the user, with calipers"}
+        for _ in range(2):
+            self.look(url=self.BOARD, part_id=id)
+            said, _ = self.look(part_id=id, facts=[measured])
+            part, = self.app.inventory.search(ids=[id])["parts"]
+            self.assertEqual(part["specs"], {"Colour": "red", "Dimensions": "21 x 17.8 mm (seller_listing) | 21 x 18.4 mm (measured)", "Hole spacing": "15 mm (seller_listing)"})
+            self.assertEqual((part["url"], part["datasheet_url"]), (self.BOARD, "https://acme.example/board.pdf"))
+            self.assertEqual(part["source_notes"].splitlines(), ["Box 3", "Dimensions 21 x 17.8 mm: seller_listing, " + self.BOARD, "Hole spacing 15 mm: seller_listing, " + self.BOARD, "Dimensions 21 x 18.4 mm: measured, the user, with calipers"])
+            self.assertEqual([[(v["value"], v["kind"]) for v in c["values"]] for c in said["conflicts"]], [[("21 x 18.4 mm", "measured"), ("21 x 17.8 mm", "seller_listing")]])
+        self.assertEqual([p["field"] for p in self.look(facts=[measured])[0]["problems"]], ["part_id"])
+        self.page.do("PUT", "/api/settings", {"look_up": False})
+        self.asked.clear()
+        for fields in ({"url": self.BOARD}, {"asin": "B0BPLG57RN"}, {"query": "Acme board"}, {"datasheet_url": self.BOARD}, {"image_urls": ["https://acme.example/front.png"]}):
+            with self.subTest(fields):
+                self.assertEqual(self.look(**fields)[0]["code"], "turned_off")
+        self.assertEqual(self.look(part_id=id, facts=[{**measured, "name": "Height", "value": "4 mm"}])[0]["saved"]["specs"], {"Height": "4 mm (measured)"})
+        self.assertEqual(self.asked, [])
+
+    def test_a_search(self):
+        """The best comes first, and what a title lacks is told: often that is the variant. The pages of these shops let no programs in, so an address there is answered from the same search."""
+        sold = (("Seeed XIAO ESP32S3", "21 x 17.5 mm"), ("Seeed XIAO ESP32S3 Sense", "21 x 17.5 x 15mm"), ("Seeed XIAO ESP32C3", "21 x 17.8 mm"), ("Toaster", "300 x 200 mm"))
+        products = [{"title": title, "url": "/products/%s?_pos=1" % title.lower().replace(" ", "-"), "image": "https://cdn.shopify.com/a.jpg", "body": "<p>Dimensions: %s</p>" % size} for title, size in sold]
+        self.pages.update({"https://thepihut.com/search/suggest.json": (200, json.dumps({"resources": {"results": {"products": products}}}).encode()), "https://shop.pimoroni.com/search/suggest.json": (429, b"")})
+        id = self.app.inventory.save([{"name": "XIAO ESP32-S3 Sense"}])[0]["id"]
+        said, _ = self.look(query="XIAO ESP32-S3 Sense dimensions mm")
+        self.assertEqual([(c["title"], c["match"], c.get("missing"), c["sizes"][0]["mm"]) for c in said["candidates"]],
+                         [("Seeed XIAO ESP32S3 Sense", "words", None, [21.0, 17.5, 15.0]), ("Seeed XIAO ESP32S3", "unsure", ["sense"], [21.0, 17.5])])
+        self.assertEqual([p["id"] for p in said["yours"]], [id])
+        self.assertIn("Pimoroni: shop.pimoroni.com asks to come back later (429).", [p["message"] for p in said["problems"]])
+        self.assertFalse([url for url in self.asked if "dimensions" in url or "+mm" in url])          # a place hears the name of the part, and no more
+        address = "https://thepihut.com/products/seeed-xiao-esp32s3-sense"
+        said, _ = self.look(url=address)
+        self.assertEqual((said["product"]["title"], said["product"]["url"], address in self.asked), ("Seeed XIAO ESP32S3 Sense", address, False))
 
 
 if __name__ == "__main__":

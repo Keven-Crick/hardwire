@@ -67,7 +67,7 @@ def load():
         join(whole["ws"]["from_server"], part.get("ws", {}).get("from_server", {}), path.name)
         parts.append(path.name.removesuffix("-api.json"))
     run = next(t for t in whole["mcp"]["tools"] if t["name"] == "run")
-    run["description"] = run["description"].replace("{verbs}", "; ".join(usage(n, v) for n, v in whole["verbs"].items()))
+    run["description"] = run["description"].replace("{verbs}", "; ".join(usage(n, v) for n, v in whole["verbs"].items() if not v.get("gated")))       # find has the gated ones. They cost a model nothing until it looks for them
     return whole, parts
 
 

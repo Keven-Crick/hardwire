@@ -134,7 +134,7 @@ class Pdf:
         self.places = {int(m[1]): m.end() for m in re.finditer(rb"(?<!\d)(\d{1,8})\s+\d{1,5}\s+obj\b", data)}
         if re.search(rb"/Encrypt\s+\d+\s+\d+\s+R|/Encrypt\s*<<", data):
             raise Unreadable("This PDF is protected.")
-        for n in [n for n, at in self.places.items() if b"/ObjStm" in data[at:at + 400].split(b"stream")[0]]:
+        for n in [n for n, at in self.places.items() if b"/ObjStm" in re.split(b"stream|endobj", data[at:at + 400])[0]]:       # of a small object the next one is that near, too
             head = self.get(Ref(n))
             body, first = self.stream(Ref(n)), int(self.get(head["/First"]))
             numbers = [int(x) for x in body[:first].split()]

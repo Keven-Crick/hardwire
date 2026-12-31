@@ -1,7 +1,11 @@
 # 3D-printed enclosure: a case, stand, mount or clip for a board and its parts
 When: enclosures, cases, housings, boxes, lids, 3D printing, 3D models, CAD, Sculta, build123d, OpenSCAD, STL, 3MF, GLB, screws, heat-set inserts, snap-fits, strain relief, mounts, DIN rail, brackets, stands, clips, bezels, knobs
 
-**Sizes:** run("wiring", {"about": ["pico", "ssd1306"]}) gives them in mm, from the far left corner as seen from above: mm is width and depth, usb_at the middle of each USB socket and the side it points to, holes the screw holes with their diameter. Ask the user to measure what isn't there, such as a battery.
+**Sizes:** run("wiring", {"about": ["pico", "ssd1306"]}) gives them in mm, from the far left corner as seen from above: mm is width and depth, usb_at the middle of each USB socket and the side it points to, holes the screw holes with their diameter. What isn't there, such as a battery or a speaker, find out yourself:
+- **Look first.** run("inventory_search", {"query": "speaker"}), then with its ids: what was found before is in specs and notes. Then run("lookup", {"query": "..."}); find("verb:lookup") has the rest. Best is the maker's drawing, then a STEP or KiCad model, then the drawing among the pictures of a listing, then its text. With part_id it is kept.
+- **Exactly this variant:** the same part number, size and connector. If two sources differ, keep both, make room for the larger one and say so.
+- **Design around what stays unsure** and isn't critical: a clip or a strip of foam that gives, slotted holes, 0.5 to 1 more room, and screw holes that end in plastic, so that no screw reaches a board or a battery. A healthy LiPo gets thicker with age: leave about a tenth of its thickness free, at least 0.5, and nothing sharp beside it. One that is swollen or damaged gets no case: the user should stop using it.
+- **Ask only for a size that has to mate** and that you can't find, such as the distance between two screw holes. A photo of the part on the work mat, which the grid button in the Hardware Explorer prints, is easier than calipers; a small test piece settles the last tenths.
 
 **1. The quick way, a fitted box:** Hardwire builds a case around the parts of the wiring plan by itself: a base and a lid with screws, and openings for sockets, displays, buttons, sound, light and the cable of a soil sensor, which stays outside. The user sees it in the 3D view, at Enclosure below the picture, and saves it there or opens it in a slicer. You can do the same without the page: run("wiring", {"enclosure": {"bays": [{"id": "battery", "w": 34, "d": 54, "h": 10}]}, "enclosure_preview": true}) changes it, here to keep a place free for a battery, checks it, and shows it to you from all sides and cut open. Mend what issues says, look again, and save it with run("wiring", {"enclosure_export": "case.3mf"}). run("wiring", {"about": []}) lists what else can be changed, such as pockets for magnets, openings in its back and its sides, and the screws. So first make sure that the plan has every part.
 
@@ -24,7 +28,7 @@ When: enclosures, cases, housings, boxes, lids, 3D printing, 3D models, CAD, Scu
 **Before you say that it is ready,** say which sizes you know and which you assume, and that nobody has printed it yet.
 
 ## build123d: Parametric CAD with build123d, or with OpenSCAD
-**First the sizes, in a file of their own.** So you and the user always see what is known. source is measured, given (the user said it), listing (a part list or a datasheet) or assumed. Tell the user everything that is assumed or unknown.
+**First the sizes, in a file of their own.** So you and the user always see what is known. source is a kind that lookup knows (manufacturer_datasheet, seller_listing, gallery_image, measured, assumed), given (the user said it) or listing (Hardwire's part list). Tell the user everything that is assumed or unknown.
 ```json
 {"units": "mm",
  "sizes": {

@@ -478,7 +478,7 @@ function preferencesPage(page) {
       ),
     ),
     h('section', head('Serial'), h('div.settings-rows', setting('Usual speed', 'For boards that don’t say theirs.', pick('Usual speed', [9600, 57600, 74880, 115200, 230400, 460800, 921600].map((n) => [n, `${n} baud`]), state.settings.baud, (value) => save({ baud: +value }))))),
-    h('section', head('Parts'), h('div.settings-rows', setting('Look up my parts on the web', 'Finds their pictures and datasheets. This sends the names of your parts to shops and Wikipedia.', toggle('look_up', 'Look up my parts on the web')))),
+    h('section', head('Parts'), h('div.settings-rows', setting('Look up my parts on the web', 'Finds their pictures, sizes and datasheets. This sends the names of your parts to shops, Wikipedia and GitHub, and opens product pages and datasheets.', toggle('look_up', 'Look up my parts on the web')))),
   );
 }
 

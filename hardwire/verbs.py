@@ -5,6 +5,7 @@ f(call) -> the result as a dict. call is a Job, see tool_router.py. A device is 
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import json
@@ -18,7 +19,7 @@ import sys
 import tempfile
 import time
 
-from . import adapters, boards, crashes, programs
+from . import adapters, boards, crashes, enricher, inventory, programs
 from .contract import Refused, is_far
 from .media import picture
 from .probe import slicers
@@ -578,4 +579,83 @@ def pictures(files, here):
                 yield data
 
 
-VERBS = {f.__name__: f for f in (probe, build, flash, monitor, reset, erase, dump, pins, logic, screenshot, simulate, debug, fuses, helper, script)}
+def lookup(call):
+    """Every field asks a source of its own. What goes wrong with one is in problems, and what the others say still counts."""
+    a, parts, media = call.args, call.app.inventory, call.app.media
+    asks, part = [k for k in ("url", "asin", "query", "datasheet_url", "image_urls") if k in a], a.get("part_id")
+    wrong = [{"field": field, "message": why} for field, why, is_wrong in (
+        ("url", "is missing. Give this, or asin, query, datasheet_url or image_urls", not asks and "facts" not in a), ("asin", "can't be used with url", "url" in a and "asin" in a),
+        ("part_id", "is missing: facts are kept with a part", "facts" in a and part is None)) if is_wrong]
+    if wrong:
+        raise Refused("invalid_arguments", "; ".join("%(field)s %(message)s" % w for w in wrong), problems=wrong)
+    if part is not None and not parts.search(ids=[part])["parts"]:
+        raise Refused("not_found", "The user has no part %d." % part, 404, problems=[{"field": "part_id", "message": "is not a part; inventory_search finds them"}])
+    if asks and not enricher.allowed():
+        raise Refused("turned_off", "The user has turned off looking up parts on the web, in Settings, so nothing was sent. Ask for what you need to know, or whether they turn it on.", 409)
+    found, sizes, links, shown, problems = {}, [], [], [], []
+
+    def attempt(field, say, do, *args):
+        """-> what a source says, or None"""
+        if call.stopped.is_set():
+            return None
+        call.say(say)
+        try:
+            return do(*args)
+        except enricher.TurnedOff:
+            code, why = "turned_off", "The user has just turned off looking up parts on the web."
+        except enricher.Later as e:
+            code, why = "blocked_by_site" if isinstance(e, enricher.Busy) else "no_connection", str(e)
+        except Refused as e:
+            code, why = e.error["code"], str(e)
+        problems.append({"field": field, "code": code, "message": why})
+        return None
+    secure = lambda url: re.sub(r"^http:", "https:", url, flags=re.I)
+    if page := a.get("url") or "asin" in a and "https://www.amazon.com/dp/" + a["asin"]:
+        if said := attempt("url" if "url" in a else "asin", "Opening " + page, enricher.about, secure(page)):
+            found["product"], some = said
+            sizes += some
+            links += [("page", said[0]["url"]), *((d["what"], d["url"]) for d in said[0].get("documents", []) if d["what"] in ("datasheet", "drawing", "cad"))][:5]
+    if "datasheet_url" in a:
+        if said := attempt("datasheet_url", "Opening " + a["datasheet_url"], enricher.datasheet, secure(a["datasheet_url"])):
+            found["datasheet"], some, drawn = read_datasheet(call, *said, a.get("query", ""))
+            sizes += some
+            links.append(("datasheet", said[1]))
+            shown += [(id, said[1]) for id in drawn]
+    elif "query" in a:
+        if said := attempt("query", "Searching for " + a["query"], enricher.candidates, a["query"]):
+            found["candidates"], silent = said
+            problems += [{"field": "query", "message": s, "level": "warning"} for s in silent]
+            found |= {} if said[0] else {"note": "Nothing fits. Try only the part number, or fewer words."}
+            if mine := [r["id"] for r in parts.same_thing(enricher.only_part(a["query"]))[:3]]:
+                found["yours"] = [{k: p[k] for k in ("id", "name", "specs", "datasheet_url") if p[k]} for p in parts.search(ids=mine)["parts"]]
+    for i, url in enumerate(a.get("image_urls", ())):
+        if id := attempt("image_urls.%d" % i, "Opening " + url, enricher.picture_from, secure(url), media, 1600, True):
+            shown.append((id, secure(url)))
+    if asks and not found and not shown and problems:
+        raise Refused(problems[0]["code"], problems[0]["message"], 409, problems=problems)
+    facts = [f for f in (*sizes, *a.get("facts", ())) if f.get("name")]
+    if part is not None and (facts or links):
+        if not call.last_step():                    # else it could say that it was stopped, with this in the inventory
+            return None
+        call.tell()
+        found["saved"] = {"part_id": part, "specs": parts.learn(part, facts, links)}
+        facts += [{"name": name, "value": v, **({"kind": ", ".join(kinds)} if kinds else {})} for name, said in found["saved"]["specs"].items() for v, kinds in inventory.told(said)       # from before
+                  if not any(enricher.called(f["name"]) == enricher.called(name) and enricher.agree(f["value"], v, exactly=True) for f in facts)]
+    return found | {k: v for k, v in (("sizes", sizes), ("conflicts", enricher.conflicts(facts)), ("pictures", [id for id, _ in shown]), ("picture_urls", [url for _, url in shown]), ("problems", problems)) if v}
+
+
+def read_datasheet(call, data, url, wanted):
+    """-> (what it says, its sizes, pictures of its pages if it has no text). The file stays, because an agent may want to see a page itself"""
+    file, sheet = call.app.media.add(data, "datasheet.pdf"), {"url": url, "kind": "manufacturer_datasheet"}
+    sheet |= {"file": "/api/attachments/" + file["id"], "path": str(file["path"])}
+    call.say("Reading " + url)
+    try:
+        read = inventory.read_apart(call, data, "datasheet.pdf")
+    except Refused as e:                            # damaged, or so large that it takes too long
+        return {**sheet, "note": str(e)}, [], []
+    text, note = read["text"][:2 << 20], {"note": read["note"]} if read["note"] else {}          # a book has less
+    return {**sheet, "characters": len(text), "passages": enricher.passages(text, wanted), **note}, enricher.sizes(text.splitlines(), "manufacturer_datasheet", url)[:enricher.MOST_SIZES], \
+        [call.app.media.add(base64.b64decode(p))["id"] for p in read["pictures"]]
+
+
+VERBS = {f.__name__: f for f in (probe, build, flash, monitor, reset, erase, dump, pins, logic, screenshot, simulate, debug, fuses, helper, script, lookup)}

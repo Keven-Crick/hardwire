@@ -1,8 +1,9 @@
-"""Looks up a part on the web: a picture, a datasheet, its buses.
+"""Looks up a part on the web: a picture, a datasheet, its buses, and for the verb lookup also its size.
 
-By itself it asks only the shops below, Wikipedia and Wikimedia Commons, and tells them only the name of the part. The product page
-of a part is opened too, if the user, an invoice or an agent gave its address. The user can turn all of this off; then only a picture
-is fetched whose own address somebody gives.
+By itself it asks only the shops below, Wikipedia and Wikimedia Commons, and tells them only the name of the part. If an agent searches
+with lookup, GitHub gets the name too, because many CAD models are there. A product page, a datasheet or a picture is opened if the user,
+an invoice or an agent gave its address. The user can turn all of this off; then only a picture is fetched whose own address somebody
+gives.
 
 Everything goes over HTTPS to public addresses. Nothing here can reach this computer, the home network or a cloud's own services,
 wherever a page redirects to.
@@ -10,16 +11,22 @@ wherever a page redirects to.
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 from __future__ import annotations
 
+import concurrent.futures
+import contextlib
+import functools
 import html
 import http.client
 import ipaddress
+import itertools
 import json
+import math
 import re
 import socket
 import ssl
 import threading
 import time
 import urllib.parse
+import zlib
 
 from . import __version__, documents, facts
 from .contract import Refused
@@ -27,7 +34,8 @@ from .media import picture
 
 AGENT = "Hardwire/%s (+https://github.com/Keven-Crick/hardwire)" % __version__
 PAUSE = 1.0                         # seconds between two requests to the same place
-PAGE, PICTURE = 2 << 20, 4 << 20    # bytes
+PAGE, PICTURE, DATASHEET = 3 << 20, 4 << 20, 32 << 20       # bytes. A page of Amazon can have more than 2 MB
+MOST_SIZES = 12                     # of one page or datasheet, for an agent
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
 PUBLIC_6 = ipaddress.ip_network("2000::/3")          # every public IPv6 address begins like this
 SHOPS = (                           # their search answers in JSON, for the search box on their page. only: ask it for these names. more: what else to search for
@@ -49,6 +57,10 @@ PLAIN_THINGS = tuple((re.compile(r"\b(?:%s)(?!.*\b(?:driver|controller|tester|ch
 
 class Later(Exception):
     """It could work another time: there is no connection, or the shop asks for a pause."""
+
+
+class Busy(Later):
+    """The site is there and asks for a pause. Many send programs away like this."""
 
 
 class TurnedOff(Exception):
@@ -116,6 +128,21 @@ class Connection(http.client.HTTPSConnection):
                     raise
 
 
+def unpacked(data, limit):
+    """Undoes gzip and deflate, up to one byte above the limit: a few KB can hold gigabytes."""
+    out = b""
+    while data:
+        has_head = data[:2] == b"\x1f\x8b" or data[0] & 15 == 8 and int.from_bytes(data[:2], "big") % 31 == 0
+        z = zlib.decompressobj(47 if has_head else -15)         # some servers leave out the head of deflate
+        out += z.decompress(data, limit + 1 - len(out))
+        if len(out) > limit:
+            break
+        if not z.eof:
+            raise zlib.error("the answer breaks off")
+        data = z.unused_data if z.unused_data[:2] == b"\x1f\x8b" else b""       # gzip can have several parts
+    return out
+
+
 def fetch(url, limit, seconds=15):
     """-> (the bytes, the address they came from)"""
     end = time.monotonic() + 2 * seconds
@@ -125,34 +152,37 @@ def fetch(url, limit, seconds=15):
         try:
             keep = "/%:@!$&'()*+,;=~-._?"
             c.request("GET", urllib.parse.quote(u.path or "/", keep) + ("?" + urllib.parse.quote(u.query, keep) if u.query else ""),
-                      headers={"User-Agent": AGENT, "Accept-Encoding": "identity"})
+                      headers={"User-Agent": AGENT, "Accept": "*/*", "Accept-Encoding": "gzip, deflate"})
             r = c.getresponse()
             if r.status in (301, 302, 303, 307, 308) and r.headers["Location"]:
                 url = joined(url, r.headers["Location"]) or r.headers["Location"]
                 continue
             if r.status == 429 or r.status >= 500:
-                raise Later("%s asks to come back later (%d)." % (u.hostname, r.status))
+                raise (Busy if r.status in (429, 503) else Later)("%s asks to come back later (%d)." % (u.hostname, r.status))
             if r.status != 200:
-                raise Refused("not_found", "%s answered %d %s." % (u.hostname, r.status, r.reason), 404)
-            data = bytearray()
+                raise Refused("blocked_by_site" if r.status in (401, 403) else "not_found", "%s answered %d %s." % (u.hostname, r.status, r.reason), 404)
+            data, large = bytearray(), Refused("too_large", "%s is larger than %d MB." % (url[:200], limit >> 20), 413)
             while piece := r.read1(65536):
                 data += piece
                 if len(data) > limit:
-                    raise Refused("too_large", "%s is larger than %d MB." % (url[:200], limit >> 20), 413)
+                    raise large
                 if time.monotonic() > end:
                     raise Later("%s is too slow." % u.hostname)
-            return bytes(data), url
-        except (OSError, http.client.HTTPException) as e:
+            data = unpacked(bytes(data), limit) if r.headers.get("Content-Encoding", "").lower() in ("gzip", "x-gzip", "deflate") else bytes(data)
+            if len(data) > limit:
+                raise large
+            return data, url
+        except (OSError, http.client.HTTPException, zlib.error) as e:
             raise Later("%s didn't answer (%s)." % (u.hostname, e or type(e).__name__))
         finally:
             c.close()
-    raise Refused("not_found", "%s redirects in circles." % url[:200], 404)
+    raise Refused("blocked_by_site", "%s redirects in circles." % url[:200], 404)
 
 
 turns, turn = {}, threading.Lock()
 
 
-def ask(url, limit=PAGE):
+def ask(url, limit=PAGE, *seconds):
     """A request of a look-up: fetch, but one after the other for each place, with a pause between. Whatever tells somebody the name of a
     part goes through here, so this is where the user's switch works, also in the middle of a look-up."""
     host = parts_of(url).hostname
@@ -162,14 +192,14 @@ def ask(url, limit=PAGE):
     time.sleep(at - now)
     if not allowed():
         raise TurnedOff
-    return fetch(url, limit)
+    return fetch(url, limit, *seconds)
 
 
-def picture_from(url, media):
-    """-> the id of the picture in media"""
+def picture_from(url, media, width=600, looks_up=False):
+    """-> the id of the picture in media. looks_up: an agent wants to see it, so the user's switch and the pauses count here too"""
     if parts_of(url).hostname == "cdn.shopify.com":
-        url += ("&" if "?" in url else "?") + "width=600"
-    data, _ = fetch(url, PICTURE)
+        url += ("&" if "?" in url else "?") + "width=%d" % width
+    data, _ = (ask if looks_up else fetch)(url, PICTURE)
     if picture(data) is None:
         raise Refused("invalid_arguments", "%s is not a PNG, JPEG, GIF or WebP picture." % url[:200])
     return media.add(data)["id"]
@@ -212,27 +242,200 @@ def fit(name, title):
     return share if mine <= its and share >= 0.5 else 0
 
 
+# Sizes, and what a value says about where it is from
+
+KINDS = ("manufacturer_datasheet", "seller_listing", "gallery_image", "measured", "assumed")       # the contract has the same
+NUMBER = r"\d{1,5}(?:[.,]\d{1,4})?"
+ONE = r"(%s)(?:\s?±\s?%s)?\s?(mm[²2]?(?![a-z\d])|cm(?![a-z²\d])|inch(?:es)?|in\b(?=\.?\s?(?:[x×*,;/)]|$))|[\"″”]|'')?(?:\s?\([lwhdt]\))?" % (NUMBER, NUMBER)
+SIZE = re.compile(r"(?:(?<![\w.,/×-])|(?<=[ØøΦ]))%s(?:\s?(?:[x×*]|by)\s?%s){0,3}" % (ONE, ONE), re.I)
+LENGTHS = re.compile(r"size|dimension|length|width|height|depth|thick|diameter|radius|pitch|hole|spacing|distance", re.I)
+LABEL = re.compile(r"([^:：=,;|\t]{2,60}?)\s?[:：=]\s?(?:(?:about|approx\.?|ca\.?|max\.?|only)\s)?$", re.I)
+FIRST_WORDS = re.compile(r"(?=.*(?:size|dimension|length|width|height|thickness|diameter|package))((?:[^\W\d_][\w-]* ){1,4}?)(?:(?:is|of|about|approx\.?|ca\.?) )*", re.I)         # Package 2.5mm x 2.5mm
+WHOLE = re.compile(r"(?:(?:product|item|board|module|pcb|part|overall|outer|unit|body|outline|physical|external|mechanical|total) )*(?:sizes?|dimensions?|measurements?)(?: [lwhdtx ]+)?(?: in)?(?: mm| cm| inch(?:es)?)?"
+                   r"|(?:[lwhd] x )+[lwhdt](?: mm| cm)?")
+
+
+def measured(text, unit=""):
+    """-> [(start, end, [(mm, how far off that can be)])] of the sizes in a line: 25.2mm x 18.0mm, 1 x 0.7 in, 40 cm. unit: for numbers without one"""
+    found = []
+    for m in SIZE.finditer(text):
+        numbers = re.findall(ONE, m[0], re.I)
+        last = next((u for _, u in reversed(numbers) if u), unit).lower()
+        if not last or numbers[1:] == [] and last[-1] in "²2":          # no size, or an area
+            continue
+        size = []
+        for n, u in numbers:
+            n = n.replace(",", "") if re.fullmatch(r"\d{1,3},\d{3}", n) else n.replace(",", ".")
+            by = {"m": 1, "c": 10}.get((u or last)[0].lower(), 25.4)
+            size.append((float(n) * by, 0.05 if by == 1 else by * 10.0 ** -len(n.partition(".")[2]) / 2))        # 1.6 inches can be 39.4 to 41.9 mm
+        found.append((m.start(), m.end(), size))
+    return found
+
+
+def agree(one, other, exactly=False):
+    """Can two values of the same thing both be right? Sizes in any order and unit; one may leave out the height, unless exactly."""
+    a, b = (next((size for _, _, size in measured(v)), []) for v in (one, other))
+    if not a or not b:
+        return called(one) == called(other)
+    few, left = (list(size) for size in sorted((a, b), key=len))
+    if exactly and len(few) != len(left):
+        return False
+    for mm, off in few:
+        near = next((x for x in left if abs(x[0] - mm) <= off + x[1] + 1e-6), None)
+        if near is None:
+            return False
+        left.remove(near)
+    return True
+
+
+def called(name):
+    """Names for the size of the whole thing are one and the same: Product Dimensions, Board size, Item Dimensions LxWxH. Another name stays"""
+    plain = " ".join(re.findall(r"[^\W_]+(?:[.,]\d+)?", name.lower()))
+    return "size" if WHOLE.fullmatch(plain) else plain
+
+
+def sizes(lines, kind, source):
+    """-> [{name, value, mm, kind, source}] of the sizes in these lines, that of the whole thing first. One in the middle of a sentence has no name, but said: the words around it"""
+    found, seen = [], set()
+    for line in lines:
+        if len(line) > 2000:            # no sentence and no row of a table
+            continue
+        if len(found) == 200:           # a catalogue; nobody needs all of it
+            break
+        line = re.sub(r" ?\t[\t ]*", "\t", re.sub(r"[ \xa0]{2,}", "\t", line.strip(" \t•●◦▪*·-")))        # columns, in a table or as a PDF has them
+        at, before = 0, []
+        unit = re.search(r"\b(mm|cm|inch)(?:es)?\b", re.match(r"\D*", line)[0], re.I)          # Length (mm): 25.2
+        for start, end, size in measured(line, unit[1] if unit else "")[:8]:
+            value, cell = " ".join(line[start:end].split()), line.rfind("\t", 0, start) + 1
+            value += "" if measured(value) else " " + unit[1]
+            if any(agree(value, v) for v in before):        # the same in another unit
+                continue
+            left, just_before = line[:cell].rstrip("\t").rpartition("\t")[2], line[max(at, cell):start].rstrip("ØøΦ")
+            inner = LABEL.search(just_before[-80:]) or at <= cell and len(just_before) < 80 and FIRST_WORDS.fullmatch(just_before)
+            name = " ".join(filter(None, [left if re.search(r"[^\W\d_]{2}", left) and not measured(left) else "", inner and inner[1].strip(" •-")])).replace(":", "")[:60]
+            at = end
+            before.append(value)
+            if len(size) == 2 and re.match(r"\d\d?\s?[x×]", value) and re.match(r".{0,40}?\bholes?\b", line[end:], re.I):        # 4 x 2.1 mm mounting holes
+                name, size = name or "holes", size[1:]
+            same = called(name), tuple(sorted(round(mm) for mm, _ in size))
+            if same in seen or not size[1:] and not LENGTHS.search(name):       # 3.5mm audio jack
+                continue
+            seen.add(same)
+            fact = {"name": name, "value": value, "mm": [round(mm, 2) for mm, _ in size], "kind": kind, "source": source}
+            found.append(fact if name else {"said": " ".join(line[max(0, start - 100):end + 60].split()), **fact, "name": None})
+    rank = lambda f: 2 if not f["name"] else called(f["name"]) != "size"
+    kept = []
+    for f in sorted(found, key=rank):       # what only repeats the size of the whole thing under another name, or any size without one, adds nothing
+        if not any(agree(o["value"], f["value"], exactly=True) for o in kept if rank(o) == 0 or rank(f) == 2):
+            kept.append(f)
+    return [{k: v for k, v in f.items() if v} for f in kept]
+
+
+def conflicts(facts):
+    """Facts with the same name that can't all be right -> [{name, values}]. Which one is, the caller has to find out, so none is left out"""
+    same = {}
+    for f in facts:
+        if f.get("name"):
+            same.setdefault(called(f["name"]), []).append(f)
+    return [{"name": name, "values": [{k: v for k, v in f.items() if k != "name"} for f in some]} for name, some in same.items()
+            if not all(agree(a["value"], b["value"]) for a, b in itertools.combinations(some, 2))]
+
+
 # What pages say
 
-class ProductPage(documents.Page):
-    """A web page, with what it says about itself for search engines"""
+AMAZON = re.compile(r"(?:\w+\.)?amazon\.(?:com?\.)?[a-z]{2,3}")
+OWN = re.compile(r"(?:featurebullets|productOverview|productDetails|detailBullets(?:Wrapper)?|productDescription|aplus|technicalSpecifications|productFactsDesktop|productSpecifications|productDocuments|whatsInTheBox)(?:_feature_div|Deck)")
+BOXES = {"div", "section", "ul", "ol", "table", "nav", "aside", "header", "footer", "article", "form"}
+OTHERS = re.compile(r"relate[ds]?(?![a-z])|recommend|similar|suggest|upsell|cross-?sell|xsell|also[-_]|compar(?:e|ison)|reviews?(?![a-z])|recently|sponsor|distributor|breadcrumb|newsletter|cookie", re.I)
+OTHERS_BELOW = re.compile(r"^(?:related|recommended|similar|featured|new products|best ?sellers|customers?|people|compare|distributors|more (?:from|like))\b|\byou (?:may|might)\b|\balso (?:like|bought|viewed|suggest|consider|recommend)"
+                          r"|\b(?:often|frequently) b(?:ought|uy)\b|\bbought together\b|\brecently viewed\b|\breviews?\b.{0,9}$", re.I)
+OURS_BELOW = re.compile(r"(?:(?:key|main|products?|technical|hardware) )?(?:features?|specifications?|specs|details|description|overview|documents?|parameters?|dimensions?)\b", re.I)
+BORING = re.compile(r"(?:qty|quantity|(?:unit )?price.*|discount|customer reviews?|best sellers? rank|asin|date first available|upc|ean|\w*hs ?codes?|\w*hts|taric|eccn|coo|rohs.*|warranty.*|type|parameter)\W*", re.I)
+DOCUMENTS = [(what, re.compile(says, re.I)) for what, says in (           # which kind of document a link leads to, the most useful first
+    ("datasheet", r"data[ _-]?sheet|datenblatt"), ("drawing", r"dimension|outline|(?<![a-z])drawing|mechanical[ _-](?:data|info|spec)"),
+    ("cad", r"\.(?:step|stp|stl|dxf|3mf|f3d|igs|iges|kicad_mod|kicad_pcb)\b|(?<![a-z])(?:kicad|eagle|cad\b|3d[ _-]?(?:model|file|cad)|step[ _-]?file|footprint)"),
+    ("schematic", r"schematic"), ("pdf", r"\.pdf\b"), ("page", r"//(?:docs|wiki|learn)\.|\bwiki\b|\bdocument(?:ation|s)\b|\bresources\b|\bdownloads?\b|\bspec(?:s|ifications?)\b"),
+)]
+OFFICIAL = re.compile(r"certificat|rohs|\breach\b|\bfcc\b|conformity|[_-](?:ce|ukca|telec|eudoc|ukdoc)\b|privacy|warranty|\bterms\b|\biso\b|safety", re.I)       # papers without any size
+DRAWN = re.compile(r"dimension|outline|(?<![a-z])size|drawing|mechanical|measure|fab[ _-]?print|\d ?mm\b", re.I)
+NO_PHOTO = re.compile(r"logo|icon|sprite|badge|payment|avatar|placeholder|banner|hqdefault|shipping|rohs|compare|\.svg\b|\.gif\b|^data:", re.I)
+PHOTO = re.compile(r"\.(?:jpe?g|png|webp)\b", re.I)
+WALL = re.compile(r"captcha|robot check|not a robot|(?:are you|you're|you are) (?:a )?(?:human|robot)|automated (?:access|queries|requests)|just a moment|pardon our interruption|access (?:to this page )?(?:is |has been )?denied|unusual traffic|verify (?:that )?you|"
+                  r"enable (?:js|javascript) and|continue shopping|security check|attention required|_Incapsula_Resource|px-captcha|cf-chl", re.I)
 
-    def __init__(self, text):
-        self.about, self.meta, self.script = [], {}, None
+
+class ProductPage(documents.Page):
+    """A web page: what it says about itself for search engines, and what of it is about its product. Menus, other products and what customers
+    write are left out, because a size there is that of something else. On a page of Amazon that is nearly all, so there only the boxes in OWN count."""
+
+    def __init__(self, text, url=""):
+        self.about, self.meta, self.script, self.raw, self.url = [], {}, None, text, url
+        self.is_amazon = AMAZON.fullmatch(urllib.parse.urlsplit(url).hostname or "") is not None
+        self.boxes = []                         # those that are open and decide what counts: [tag, how many of these are open in it, is it about the product]
+        self.others = 0                         # the level of the heading below which other products are
+        self.head, self.heads, self.item, self.term, self.own = None, [], None, None, []
+        self.kept = []                          # (what, does it count, where in own, value)
         super().__init__(text)
+        self.product = next((x for x in inside(self.about) if x.get("@type") in ("Product", ["Product"], "ProductGroup")), {})
+        said = lambda tag: [text for t, text, *_ in self.heads if t == tag and text]
+        self.name = next(filter(None, [html.unescape(str(self.product.get("name") or "")).strip(), *said("span"), self.meta.get("og:title")]), "")
+        page_name = self.name or next(iter(said("title")), "")
+        top, start = max(((text, at) for tag, text, at, _ in self.heads if tag == "h1"), key=lambda h: len(words(h[0]) & words(page_name)), default=("", 0))         # the shop's own name is often an h1 too
+        self.title = (self.name or top or page_name)[:200]
+        self.start = 0 if self.is_amazon else min([start, *(at for _, text, at, counts in self.heads if counts and OURS_BELOW.match(text))])        # some pages have the title last, and style puts it on top
+        own = re.sub(r"\n\s*\n+", "\n", re.sub(r"[ \xa0\u200e\u200f]+", " ", "".join(self.own[self.start:]))).strip()
+        self.is_plain = len(own) < (1 if self.is_amazon else 200)       # it is built in another way than others, so all of it has to count
+        self.own = self.text if self.is_plain else own
+
+    def counts(self):
+        return not self.others and all(box[2] for box in self.boxes) and (not self.is_amazon or self.boxes != [])
+
+    def keep(self, what, value, at=None):
+        self.kept.append((what, self.counts(), len(self.own) if at is None else at, value))
+
+    def those(self, what):
+        return [v for w, counts, at, v in self.kept if w == what and (self.is_plain or counts and at >= self.start)]
 
     def handle_starttag(self, tag, attributes):
-        a = dict(attributes)
+        a = {k: v or "" for k, v in attributes}
         if tag == "meta":
-            self.meta.setdefault(a.get("property") or a.get("name"), a.get("content") or "")
-        if tag == "script" and "ld+json" in (a.get("type") or ""):
+            self.meta.setdefault(a.get("property") or a.get("name"), a.get("content", ""))
+        if tag == "script" and "ld+json" in a.get("type", ""):
             self.script = ""
+        for box in self.boxes:
+            box[1] += box[0] == tag
+        if tag in BOXES and all(box[2] for box in self.boxes):          # in one that doesn't count, nothing does
+            if self.is_amazon and not self.boxes:
+                if OWN.fullmatch(a.get("id", "")):
+                    self.boxes.append([tag, 1, True])
+            elif tag in ("nav", "aside", "header", "footer") or OTHERS.search(a.get("id", "") + " " + a.get("class", "")):
+                self.boxes.append([tag, 1, False])
+        if tag in ("title", "h1", "h2", "h3", "h4") or a.get("id") == "productTitle":
+            self.head = tag, []
+        before = len(self.words)
         super().handle_starttag(tag, attributes)
+        if self.counts():
+            self.own += self.words[before:]
+        if tag in ("li", "dt", "dd"):
+            self.item = tag, []
+        elif tag == "a":
+            self.keep("link", self.links[-1])           # its text is still to come
+            if PHOTO.search(a.get("href", "")):         # the large version of a small picture. That stands beside the title, not always below it
+                self.keep("photo", (a["href"], a.get("title", "")), math.inf)
+        elif tag == "img" and (address := largest(a)):
+            self.keep("photo", (address, a.get("alt") or a.get("title") or ""))
 
     def handle_data(self, data):
         if self.script is not None:
             self.script += data
+        if self.head:
+            self.head[1].append(data)
+        before = len(self.words)
         super().handle_data(data)
+        if self.counts():
+            self.own += self.words[before:]
+            if self.item:
+                self.item[1].append(data)
 
     def handle_endtag(self, tag):
         if tag == "script" and self.script is not None:
@@ -241,15 +444,110 @@ class ProductPage(documents.Page):
             except ValueError:
                 pass                # a mistake in the shop's page; the rest of it may be fine
             self.script = None
+        if self.head and tag == self.head[0]:
+            text, level = " ".join("".join(self.head[1]).split()), int(tag[1]) if tag[0] == "h" else 0
+            self.heads.append((tag, text, len(self.own), self.counts()))
+            if level and not self.is_amazon and (not self.others or level <= self.others):
+                self.others = level if OTHERS_BELOW.search(text) else 0
+            self.head = None
+        if self.item and tag == self.item[0]:
+            text, self.item = " ".join("".join(self.item[1]).split()), None
+            if tag == "li":
+                self.keep("li", text)
+            elif tag == "dd" and self.term:
+                self.keep("table", [[self.term, text]])
+            self.term = text if tag == "dt" else None
+        before = len(self.tables)
         super().handle_endtag(tag)
+        for table in self.tables[before:]:
+            self.keep("table", table)
+        for i, box in enumerate(self.boxes):
+            box[1] -= box[0] == tag
+            if not box[1]:
+                del self.boxes[i:]
+                break
 
-    def datasheet(self, base):
-        for href, text in self.links:
-            if re.search(r"data[ _-]?sheet|datenblatt", href + " " + text, re.I) and not href.startswith("#"):
-                url = joined(base, href)
-                if documents.LINKS.fullmatch(url):
-                    return url
+    def specs(self):
+        """-> {name: value} from its tables and from what it says for search engines. A name that is there with two values keeps both, in a list"""
+        rows = [(str(p["name"]), str(p["value"])) for p in inside(self.product.get("additionalProperty", [])) if p.get("name") and p.get("value")]
+        for name in ("brand", "mpn", "width", "height", "depth", "weight"):
+            v = next(iter(v), None) if isinstance(v := self.product.get(name), list) else v
+            v = v.get("name") or "%s %s" % (v.get("value") or "", {"MMT": "mm", "CMT": "cm", "INH": "inch"}.get(v.get("unitCode"), "")) if isinstance(v, dict) else v
+            rows += [(name, str(v))] if v else []
+        for table in self.those("table"):
+            table = [cells for cells in ([" ".join(re.sub("[\u200c\u200e\u200f]", "", c).split()) for c in row if c.strip()] for row in table) if cells]
+            wide = all(len(cells) in (4, 6) and not re.search(r"\d", "".join(cells[::2])) for cells in table)          # name, value, name, value
+            rows += [(cells[i].rstrip(" :："), cells[i + 1]) for cells in table if wide or len(cells) == 2 for i in range(0, len(cells), 2)]
+        found = {}
+        for name, value in rows:
+            if len(name) <= 60 and re.search(r"[^\W\d_]{2}", name) and ":" not in name and value.strip() and not BORING.fullmatch(name):
+                there = found.setdefault(name, [])
+                there += [value.strip()[:200]] if value.strip()[:200] not in there else []
+        return {name: values if values[1:] else values[0] for name, values in itertools.islice(found.items(), 40)}
+
+    def says(self):
+        """-> its description and its bullet points"""
+        about = html.unescape(str(self.product.get("description") or self.meta.get("og:description") or ""))
+        return list(dict.fromkeys(" ".join(re.sub(r"<[^>]*>", " ", t[:2000]).split())[:400] for t in [about, *self.those("li")] if len(t) > 24 and t[0] != "#"))[:10]
+
+    def documents(self):
+        """-> [{what, url, text}] that it links to, the most useful first. What has no size in it, such as a certificate, is left out"""
+        found = {}
+        for href, text in self.those("link"):
+            url, text = joined(self.url, href), " ".join(text.split())[:120]
+            near = urllib.parse.urlsplit(self.url).netloc in url            # on the same site a page is only worth a look if the link says so
+            order = next((i for i, (what, says) in enumerate(DOCUMENTS) if says.search(text if what == "page" and near else url + " " + text)), None)
+            if order is not None and not href.startswith("#") and documents.LINKS.fullmatch(url) and not OFFICIAL.search(url + " " + text) and (text or DOCUMENTS[order][0] != "page"):
+                found.setdefault(url, (order, {"what": DOCUMENTS[order][0], "url": url, "text": text}))
+        return [d for _, d in sorted(found.values(), key=lambda d: d[0])][:12]
+
+    def datasheet(self):
+        return next((d["url"] for d in self.documents() if d["what"] == "datasheet"), None)
+
+    def scripted(self):
+        """The gallery as a script of the page has it -> (the largest version of a picture, what stands below it)"""
+        text = self.raw
+        if self.is_amazon:                      # only the one of this variant, which comes first
+            text = text[text.find("'colorImages'"):]
+            text = text[:text.find("'colorToAsin'")]
+        for piece in re.split(r"\}\s*,\s*\{", text if self.is_amazon else html.unescape(text)):
+            url = re.search(r'"(?:hiRes|url_full|full)"\s*:\s*"([^"]+)"', piece) or self.is_amazon and re.search(r'"large"\s*:\s*"([^"]+)"', piece)
+            below = re.search(r'"(?:caption|altText)"\s*:\s*"((?:[^"\\]|\\.)*)"', piece)
+            with contextlib.suppress(ValueError):
+                if url and PHOTO.search(url[1]):
+                    yield json.loads('"%s"' % url[1]), json.loads('"%s"' % below[1]) if below else ""
+
+    def gallery(self):
+        """-> [{url, shows}] of its pictures, each as large as there is. First those that are named like a drawing, because the sizes may stand in it"""
+        main, found = [*pictures_in(self.product.get("image")), self.meta.get("og:image", "")], {}
+        for address, shows in [*self.scripted(), *((i, "") for i in main), *self.those("photo")]:
+            url, shows = joined(self.url, address).replace("http://", "https://", 1), " ".join(re.sub(r"<[^>]*>", " ", shows[:500]).split())[:120]
+            file = re.sub(r"[-_.]\d{2,4}x\d{2,4}(?=\.\w+$)|\.\d{3,4}(?=\.\w+$)", "", url.partition("?")[0].rpartition("/")[2].lower())         # the same picture in another size
+            if address and url.startswith("https://") and (address in main or PHOTO.search(file)) and not NO_PHOTO.search(file + " " + shows):
+                there = found.setdefault(file, {"url": url})
+                if shows and shows not in self.title and "shows" not in there:
+                    there["shows"] = shows
+        return sorted(found.values(), key=lambda i: not DRAWN.search(i["url"].rpartition("/")[2] + " " + i.get("shows", "")))[:12]
+
+    def variants(self):
+        """-> {its number at Amazon, or its name: what is different about it} of a product that comes in several"""
+        listed = re.search(r'"dimensionValuesDisplayData"\s*:\s*(?=\{)', self.raw) if self.is_amazon else None
+        with contextlib.suppress(ValueError, TypeError):
+            return {number: ", ".join(what) for number, what in json.JSONDecoder().raw_decode(self.raw, listed.end())[0].items()} if listed else \
+                {str(v["name"]): str(v.get("sku") or "") for v in inside(self.product.get("hasVariant", [])) if v.get("name")}
+        return {}
+
+
+def largest(a):
+    """The address of the largest version of a picture that its element names, or None if it is only a small one"""
+    if any(re.fullmatch(r"\d\d?(?:px)?", a.get(side, "")) for side in ("width", "height")):
         return None
+    for name in ("data-zoom-image", "data-large_image", "data-zoom", "data-full", "data-original", "data-srcset", "srcset", "data-src", "src"):
+        versions = [v.split() for v in re.split(r",\s+", a.get(name, "")) if v.strip()]         # address 970w, address 480w
+        address = max(versions, key=lambda v: int((re.match(r"\d+", v[-1]) or "0")[0]) if v[1:] else 0, default=[""])[0]
+        if PHOTO.search(address):
+            return address
+    return None
 
 
 def inside(data):
@@ -270,36 +568,98 @@ def pictures_in(image):
             yield i
 
 
+def at_amazon(url):
+    """The plain address of a product there, without what a copied one says about who has looked for what. None: it isn't one"""
+    u = parts_of(url)
+    number = AMAZON.fullmatch(u.hostname) and re.search(r"/(?:dp|gp/product|gp/aw/d|ASIN)/([A-Z0-9]{10})(?![A-Z0-9])", u.path, re.I)
+    return "https://%s/dp/%s" % (u.hostname, number[1].upper()) if number else None
+
+
+def page_in(data, url):
+    """-> the page, unless it only asks whether one is human"""
+    page = ProductPage(documents.decoded(data), url)
+    if not page.name and len(page.text) < 3000 and WALL.search("\n".join([page.title, page.text, page.raw if len(page.text) < 300 else ""])):
+        raise Refused("blocked_by_site", "%s shows programs a page that asks whether they are human." % parts_of(url).hostname, 403)
+    return page
+
+
+def opened(url):
+    """-> the page at this address. Refused if the site lets no programs in, or if there is nothing to read"""
+    plain = at_amazon(url)
+    for _, base, _, _ in SHOPS:                 # their pages turn programs away, but the search box on them says the same
+        if parts_of(url).hostname == parts_of(base).hostname and "/products/" in url:
+            with contextlib.suppress(ValueError, KeyError, TypeError):
+                page = next((page for page in map(functools.partial(shop_page, base), suggested(base, handle(url).replace("-", " "))) if handle(page.url) == handle(url)), None)
+                if page:
+                    return page
+    data, url = ask(plain + "?th=1&psc=1" if plain else url)            # th and psc: exactly this variant
+    if picture(data) or data[:1024].lstrip().startswith(b"%PDF"):
+        raise Refused("not_a_page", "%s is %s." % (url[:200], "a picture. Give it in image_urls" if picture(data) else "a PDF. Give it as datasheet_url"))
+    page = page_in(data, at_amazon(url) or url)
+    if not page.name and len(page.text) < 100:
+        raise Refused("nothing_found", "%s has nothing on it that can be read without a browser." % url[:200], 404)
+    return page
+
+
 def own_page(url):
     """The product page of exactly this part -> what it says"""
-    data, url = ask(url)
-    page = ProductPage(documents.decoded(data))
-    product = next((x for x in inside(page.about) if x.get("@type") in ("Product", ["Product"], "ProductGroup")), {})
-    title = html.unescape(str(product.get("name") or page.meta.get("og:title") or ""))
-    specs = {str(p["name"])[:60]: str(p["value"])[:200] for p in inside(product.get("additionalProperty", [])) if p.get("name") and p.get("value")}
-    said = "\n".join([title, html.unescape(str(product.get("description") or "")), page.meta.get("og:description", ""), *("%s %s" % s for s in specs.items())])
-    first, *others = [*pictures_in(product.get("image")), None]
-    images = list(filter(None, (joined(url, i) for i in dict.fromkeys([first, page.meta.get("og:image"), *others[:2]]) if i)))
-    if not title or not images and not product:
-        raise Refused("not_found", "%s doesn't look like a product page." % url, 404)
-    # the whole page also has menus and other products, so only a plain "supply voltage: 5 V" above those counts
-    whole = re.split(r"\n\s*(?:related|you may also|customers (?:also|who)|similar|recommended|frequently bought)\b", page.text, maxsplit=1, flags=re.I)[0]
-    return {"title": title.strip()[:200], "url": url, "images": images, "datasheet_url": page.datasheet(url), "said": said,
-            "voltage_v": facts.supply(said) or facts.supply(whole), "specs": dict(list(specs.items())[:12])}
+    page = opened(url)
+    specs = {str(p["name"])[:60]: str(p["value"])[:200] for p in inside(page.product.get("additionalProperty", [])) if p.get("name") and p.get("value")}
+    said = "\n".join([page.name, html.unescape(str(page.product.get("description") or "")), page.meta.get("og:description", ""), *("%s %s" % s for s in specs.items())])
+    first, *others = [*pictures_in(page.product.get("image")), None]
+    images = list(filter(None, (joined(page.url, i) for i in dict.fromkeys([first, page.meta.get("og:image"), *others[:2]]) if i))) or [i["url"] for i in page.gallery()[:3]]
+    if not page.name or not images and not page.product:
+        raise Refused("not_found", "%s doesn't look like a product page." % page.url, 404)
+    return {"title": page.title, "url": page.url, "images": images, "datasheet_url": page.datasheet(), "said": said,
+            "voltage_v": facts.supply(said) or facts.supply(page.own), "specs": dict(list(specs.items())[:12])}
+
+
+def about(url):
+    """What a page says, for an agent -> (the product, its sizes)"""
+    page = opened(url)
+    specs, variants, number = page.specs(), page.variants(), page.url.rpartition("/")[2]
+    rows = ["%s\t%s" % (name, v) for name, value in specs.items() for v in (value if isinstance(value, list) else [value])]
+    product = {"title": page.title, "url": page.url, "kind": "seller_listing", "variant": variants.pop(number, None), "other_variants": dict(itertools.islice(variants.items(), 12)),
+               "specs": specs, "says": page.says(), "documents": page.documents(), "images": page.gallery()}
+    return {k: v for k, v in product.items() if v}, sizes([*rows, *page.own.split("\n")], "seller_listing", page.url)[:MOST_SIZES]
+
+
+# Searching
+
+def handle(url):
+    """The last part of the address of a product: bme280-breakout"""
+    return url.partition("?")[0].rstrip("/").rpartition("/")[2]
+
+
+def essence(name):
+    """The few words of a name that a search box needs"""
+    return " ".join(models(name)[:2]) or " ".join(re.findall(r"[\w.,/-]+", facts.head(name))[:6])
+
+
+def suggested(base, query):
+    """The products that the search box of a shop suggests"""
+    data, _ = ask(base + "/search/suggest.json?" + urllib.parse.urlencode({"q": query, "resources[type]": "product", "resources[limit]": 8, "resources[options][unavailable_products]": "last"}))
+    return json.loads(data)["resources"]["results"]["products"]
+
+
+def shop_page(base, p):
+    """One of them, as if it were its page"""
+    page = ProductPage(p.get("body") or "", joined(base, p["url"]).partition("?")[0])
+    page.name = page.title = p["title"]
+    page.meta["og:image"] = p.get("image") or ""
+    return page
 
 
 def in_shops(name, drawn):
     """The product that fits best -> what the shop says, or None. If Hardwire has a picture of its own, only the same product is better than that."""
     if facts.category(name) != "board":     # amounts and sizes are written differently everywhere. Only for a board they can be its name: Pico 2 W
         name = AMOUNT.sub(" ", facts.head(name)).strip(" ,") or name
-    known, best, late = models(name), (0, None), None
-    query = " ".join(known[:2]) or " ".join(re.findall(r"[\w.,/-]+", facts.head(name))[:6])
+    known, best, late, query = models(name), (0, None), None, essence(name)
     for shop, base, only, more in SHOPS:
         if only and not re.search(only, name, re.I):
             continue
         try:
-            data, _ = ask(base + "/search/suggest.json?" + urllib.parse.urlencode({"q": query + more, "resources[type]": "product", "resources[limit]": 8, "resources[options][unavailable_products]": "last"}))
-            found = json.loads(data)["resources"]["results"]["products"]
+            found = suggested(base, query + more)
         except Later as e:
             late = e
             continue
@@ -316,8 +676,8 @@ def in_shops(name, drawn):
             raise late
         return None
     shop, base, p = best[1]
-    page = ProductPage(p.get("body") or "")
-    return {"title": "%s, %s" % (p["title"][:180], shop), "url": joined(base, p["url"]).partition("?")[0], "images": list(filter(None, [p.get("image")])), "datasheet_url": page.datasheet(base), "said": p["title"] + "\n" + page.text}
+    page = shop_page(base, p)
+    return {"title": "%s, %s" % (p["title"][:180], shop), "url": page.url, "images": list(filter(None, [p.get("image")])), "datasheet_url": page.datasheet(), "said": p["title"] + "\n" + page.text}
 
 
 def wiki(site, **query):
@@ -340,19 +700,18 @@ def article(*titles):
 
 
 def commons(model):
-    """A picture with this part number in its name, in Wikimedia Commons"""
+    """Pictures with this part number in their name, in Wikimedia Commons"""
     found = wiki("commons.wikimedia.org", generator="search", gsrnamespace=6, gsrsearch='intitle:"%s" filetype:bitmap' % model, gsrlimit=5, prop="imageinfo", iiprop="url|mime", iiurlwidth=500)
     for page in sorted(found, key=lambda p: p["index"]):
         info = (page.get("imageinfo") or [{}])[0]
         if info.get("thumburl") and info["mime"] in ("image/jpeg", "image/png") and fit(model, page["title"]):
-            return {"title": page["title"].removeprefix("File:") + ", Wikimedia Commons", "url": info["descriptionurl"], "images": [info["thumburl"]]}
-    return None
+            yield {"title": page["title"].removeprefix("File:") + ", Wikimedia Commons", "url": info["descriptionurl"], "images": [info["thumburl"]]}
 
 
 def in_wikipedia(name, drawn):
     known, late = [m.upper() for m in models(name)[:2]], None
     try:
-        found = known and (article(*known) or commons(known[0]))
+        found = known and (article(*known) or next(commons(known[0]), None))
     except Later as e:
         found, late = None, e
     if not found and not drawn and facts.category(name) != "board":
@@ -381,3 +740,93 @@ def look_up(name, url=None, drawn=False):
         board = facts.category(name) == "board"
         found["interfaces"], found["mcu_family"] = facts.buses(found["said"], board), facts.chip(found["said"]) if board else None
     return found
+
+
+# For an agent: where a part may be described, and what a datasheet says
+
+ASKED_FOR = re.compile(r"\b(?:dimensions?|sizes?|measurements?|drawings?|data ?sheets?|pdf|step|stp|stl|3d|cad|kicad|footprint|models?|pinout|(?:in )?mm)\b", re.I)
+CONTENTS = re.compile(r"(?:\. ?){5}|^\W*\d+(?:[.-]\d+)*\.? \D.* \d{1,3}$")         # a line of the table of contents
+MECHANICAL = re.compile(r"\bdimensions?\b|\boutline\b|\bmechanical\b|land pattern|\bfootprint\b|mounting holes?|\bunits?:? ?mm\b", re.I)
+PINS = re.compile(r"\bpin ?(?:out|s? ?(?:descriptions?|definitions?|configurations?|assignments?|functions?))\b|\bterminal (?:functions|configuration)", re.I)
+
+
+def datasheet(url):
+    """-> (the PDF, its address)"""
+    data, url = ask(url, DATASHEET, 60)         # seconds; some have 20 MB
+    if data[:1024].lstrip().startswith(b"%PDF"):
+        return data, url
+    page_in(data[:PAGE], url)
+    raise Refused("not_a_pdf", "%s is no PDF. If it is a page about the datasheet, give it as url: its documents come back with it." % url[:200])
+
+
+def only_part(query):
+    """The part in a query, without what the agent wants to know about it: XIAO ESP32-S3 dimensions mm"""
+    return " ".join(ASKED_FOR.sub(" ", query).split()) or query
+
+
+def candidates(query):
+    """Pages that may be about this part. All places are asked at the same time -> ([{title, url, from, match, missing}], what the others said). The best is first. match says how
+    sure it is, and missing has the words of the query that its title lacks: often that is the variant"""
+    name = only_part(query)
+    ours, known, short = words(facts.head(name)), models(name), essence(facts.category(name) != "board" and AMOUNT.sub(" ", name).strip(" ,") or name)
+
+    def shop(name, base, more):
+        for page in map(functools.partial(shop_page, base), suggested(base, short + more)):
+            some = [{k: f[k] for k in ("name", "value", "mm", "said") if k in f} for f in sizes(page.own.split("\n"), "", "")[:3]]
+            yield {"title": page.title, "url": page.url, "from": name, "sizes": some, "documents": page.documents()[:3], "images": [i for i in [page.meta["og:image"]] if i]}
+
+    def wikipedia():
+        found = wiki("en.wikipedia.org", generator="search", gsrsearch=name, gsrlimit=3, prop="info", inprop="url")
+        return [{"title": p["title"], "url": p["fullurl"], "from": "Wikipedia"} for p in sorted(found, key=lambda p: p["index"])]
+
+    def github():
+        data, _ = ask("https://api.github.com/search/repositories?" + urllib.parse.urlencode({"q": short + " kicad", "per_page": 6}))
+        return [{"title": r["full_name"], "url": r["html_url"], "from": "GitHub, a KiCad project", "says": (r["description"] or "")[:200]} for r in json.loads(data)["items"]]
+    places = {shop_name: functools.partial(shop, shop_name, base, more) for shop_name, base, only, more in SHOPS if not only or re.search(only, name, re.I)}
+    places |= {"Wikipedia": wikipedia, "GitHub": github, **({"Wikimedia Commons": lambda: ({**c, "from": "Wikimedia Commons"} for c in commons(known[0]))} if known else {})}
+    found, silent = [], []
+    with concurrent.futures.ThreadPoolExecutor(len(places)) as pool:
+        for place, answer in [(place, pool.submit(lambda do=do: list(do()))) for place, do in places.items()]:
+            try:
+                found += answer.result()
+            except (Later, Refused) as e:
+                silent.append("%s: %s" % (place, e))
+            except (ValueError, KeyError, TypeError):           # it answers in another way now
+                silent.append("%s: its answer can't be read." % place)
+    if len(silent) == len(places):
+        raise Later("None of the places answered. " + silent[0])
+    rated = []
+    for c in found:
+        score, missing = fit(name, c["title"]), sorted(ours - words(c["title"] + " " + c.get("says", "")))
+        if len({facts.chip(name), facts.chip(c["title"])} - {None}) < 2 and (score or 2 * len(missing) <= len(ours)):       # else it is another part
+            how = 0 if known and score else 1 if score or not missing else 2
+            rated.append(((how, len(missing), not (c.get("sizes") or c.get("documents")), -score), {**{k: v for k, v in c.items() if v}, "match": ("part number", "words", "unsure")[how], **({"missing": missing} if missing else {})}))
+    return [c for _, c in sorted(rated, key=lambda r: r[0])][:10], silent
+
+
+def passages(text, wanted=""):
+    """-> [{from, text}]: the places in a datasheet where these words are, or else those about its size and its pins. from: where in the text that is, to read on there"""
+    lines, starts = text.splitlines(keepends=True), [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line))
+    real = [i for i, line in enumerate(lines) if line.strip() and not CONTENTS.search(" ".join(line.split()))]
+    if wanted:
+        terms = [re.compile(r"(?<![^\W_])" + re.escape(w[:-1] if len(w) > 3 and w[-1] == "s" else w), re.I) for w in re.findall(r"[^\W_]+", wanted)]
+        points = {i: sum(t.search("".join(lines[i:i + 3])) is not None for t in terms) for i in real if any(t.search(lines[i]) for t in terms)}
+        best = max(points.values(), default=0)
+        groups = [([(max(0, i - 2), i + 9) for i in points if points[i] == best], 6)]
+    else:           # around the heading of a drawing are bare numbers, and below that of a table are columns. A sentence that only mentions it has neither
+        drawn = [bool(re.search(r"\d ?mm\b|\d ?±|Ø ?\d", line) or re.fullmatch(r"[\d.,x×()°R/\s-]+", line) and re.search(r"\d", line)) for line in lines]
+        columns = [len(re.findall(r"\S {2,}(?=\S)", line)) > 1 for line in lines]
+        groups = []
+        for heading, full, few, most in ((MECHANICAL, drawn, 2, 3), (PINS, columns, 5, 2)):
+            some = [(sum(full[max(0, i + a):i + b]), i + a + 1, i + b) for i in real if heading.search(lines[i]) for a, b in ((-2, 17), (-17, 2))]        # a caption can stand below its drawing
+            groups.append(([(max(0, a), b) for n, a, b in sorted(some, key=lambda s: -s[0]) if n >= few], most))
+    chosen = []
+    for ranges, most in groups:
+        mine = []
+        for a, b in ranges:
+            if len(mine) < most and all(b <= start or end <= a for start, end in chosen + mine):
+                mine.append((a, b))
+        chosen += mine
+    return [{"from": starts[a], "text": "\n".join(re.sub(r" {3,}", "   ", line.strip()) for line in lines[a:b] if line.strip())[:1200]} for a, b in sorted(chosen)]
