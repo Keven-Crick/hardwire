@@ -363,8 +363,8 @@ export class Desk {
     model.body = model.room();
     model.space = model.body.clone(); // and its name, once that has a place
     // each pin as a line in the room, for the pointer to find
-    model.sticks = (model.type.columns ? [] : model.pins).map(({ pin, x, y, up, way, bare }) => {
-      const long = model.plugged || model.boxed || model.pads || (model.type.sockets && !bare) ? 0 : 6;
+    model.sticks = (model.type.columns ? [] : model.pins).map(({ pin, x, y, up, way, bare, pad }) => {
+      const long = model.plugged || model.boxed || model.pads || pad || (model.type.sockets && !bare) ? 0 : 6;
       const tip = new Vector3(x + way[0] * long, up + (way[0] || way[1] ? 0 : long), y + way[1] * long);
       return { id: `${part.id}:${pin}`, from: model.group.localToWorld(new Vector3(x, up, y)), to: model.group.localToWorld(tip) };
     });
@@ -771,9 +771,9 @@ export class Desk {
   // Where a wire is plugged in or soldered on, where it leaves that and which way, and how the plug stands there
   plugAt(spot) {
     const model = this.placed.get(spot.part);
-    const { x, y, up, way } = model.at.get(spot.pin);
+    const { x, y, up, way, pad } = model.at.get(spot.pin);
     if (model.boxed) {
-      const down = model.over || model.covered; // what hangs in the lid has its wires below, and so has a board behind its own display
+      const down = pad || model.over || model.covered; // what hangs in the lid has its wires below, and so have a board behind its own display and a pad on the back
       const point = model.group.localToWorld(new Vector3(x, down && model.board ? model.floor - 0.4 : up, y));
       const out = UP.clone().multiplyScalar(down ? -1 : 1);
       const socket = down && model.board && model.bulk.find(([x0, y0, from, x1, y1, to]) => Math.min(x - x0, x1 - x, y - y0, y1 - y) > 1.5 && from < model.floor - 0.4 && to > model.floor - 0.4); // for a cable: the wire comes out of it
@@ -783,7 +783,7 @@ export class Desk {
     const world = (u, v) => new Vector3(u, 0, v).applyAxisAngle(UP, model.turn);
     const out = flat ? world(...way) : UP.clone();
     const point = model.group.localToWorld(new Vector3(x, up, y));
-    if (model.pads || spot.screw || spot.cable) return { spot, point, way: out, leaves: point.clone().addScaledVector(out, flat ? -0.9 : 1), tip: flat ? null : 'bare', stand: standing(point, out, FRONT) }; // no plug fits there
+    if (model.pads || pad || spot.screw || spot.cable) return { spot, point, way: out, leaves: point.clone().addScaledVector(out, flat ? -0.9 : 1), tip: flat ? null : 'bare', stand: standing(point, out, FRONT) }; // no plug fits there
     // the window of a plug looks away from its neighbours and from the middle of the part
     const next = !flat && !model.type.columns && model.pins.find((p) => p.pin !== spot.pin && Math.hypot(p.x - x, p.y - y) < 2.7);
     const [u, v] = next ? [y - next.y, next.x - x] : [0, 0];

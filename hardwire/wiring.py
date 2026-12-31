@@ -132,7 +132,7 @@ def places(t, size):
     for name, spot in spots:
         seen[name] += 1
         out["%s.%d" % (name, seen[name]) if total[name] > 1 else name] = spot
-    return out
+    return {**out, **dict.fromkeys(t.get("pads", ()))}
 
 
 def clear(at, x, y, w, d):
@@ -184,6 +184,7 @@ class Part:
 
     def guess(self, pin):
         t = self.type
+        pin = t.get("same", {}).get(pin, pin)
         if self.kind == "breadboard":
             return "contact"
         return {"GND": "ground", "NC": "none"}.get(pin) or ("supply" if pin in self.gives else "power" if pin in t.get("takes", ()) else
@@ -214,10 +215,10 @@ class Part:
         if start is None or self.kind == "breadboard" or first not in bread.places:
             return None
         column, line, holes = int(re.match(r"\d+", first)[0]), COLUMN.index(first[-1]), {}
-        for pin, (x, y) in self.places.items():
-            if pin in self.screws:
+        for pin, at in self.places.items():
+            if not at or pin in self.screws:
                 continue
-            dx, dy = (x - start[0]) / PITCH, (y - start[1]) / PITCH
+            dx, dy = (at[0] - start[0]) / PITCH, (at[1] - start[1]) / PITCH
             for _ in range(turn // 90):
                 dx, dy = -dy, dx
             c, i = column + round(dx), line + round(dy)
@@ -477,6 +478,10 @@ class Circuit:
         for i, wire in enumerate(plan["wires"]):
             a, b = wire["from"], wire["to"]
             self.join(node(a), node(b), "wires.%d" % i)
+        for part in self.parts.values():
+            for pin, other in part.type.get("same", {}).items():
+                if (part.id, pin) in self.field:
+                    self.join((part.id, pin), (part.id, other), self.field[part.id, pin])
 
         for part in self.parts.values():
             for a, b in part.type.get("links", []) + [["1", "2"]] * (part.row["type"] == "resistor"):
@@ -1126,7 +1131,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "holes", "settings", "takes", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if k in t}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "holes", "pads", "settings", "takes", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if k in t}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}

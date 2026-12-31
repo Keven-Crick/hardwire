@@ -47,6 +47,7 @@
       },
       "pins": {"LED": "PA4", "RGB LED": "PB8", "I2C SDA": "D4", "I2C SCL": "D5", "SPI MOSI": "D10", "SPI MISO": "D9", "SPI SCK": "D8", "serial TX": "D6", "serial RX": "D7", "ADC": "D0 to D3", "button R": "PB12", "battery voltage": "PC0", "battery measuring on": "PB9"},
       "facts": [
+        "The pads BAT+ and BAT- on its back take one LiPo cell of 3.7 V, and USB charges it. On battery the pin 5V has no voltage.",
         "It comes with a UF2 boot loader in the first 16 KB of its flash. Programs begin at 0x4000 and have 46 KB.",
         "To get to the boot loader, hold button R while you plug in USB. The drive XIAO035BOOT appears.",
         "If the boot loader is gone, hold button B while you plug in USB. The loader in the chip's ROM then waits as 1a86:55e0, and Seeed's recovery package puts the other one back with wchisp."

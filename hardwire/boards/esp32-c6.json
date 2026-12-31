@@ -61,7 +61,7 @@
         }
       },
       "pins": {"LED": "15", "I2C SDA": "22", "I2C SCL": "23", "SPI MOSI": "18", "SPI MISO": "20", "SPI SCK": "19", "SPI CS": "21", "antenna power": "3", "antenna choice": "14"},
-      "facts": ["In an Arduino sketch for this board, Serial is the USB port."],
+      "facts": ["In an Arduino sketch for this board, Serial is the USB port.", "The pads BAT+ and BAT- on its back take one LiPo cell of 3.7 V, and USB charges it. On battery the pin 5V has no voltage."],
       "traps": [
         "The LED is on when GPIO15 is low.",
         "The antenna goes through a switch: GPIO3 low turns it on, GPIO14 low picks the antenna on the board and high the connector. ESP-IDF programs have to set both themselves, or the radio is several dB weaker.",

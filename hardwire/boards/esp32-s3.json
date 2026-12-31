@@ -97,7 +97,7 @@
         }
       },
       "pins": {"LED": "21", "I2C SDA": "5", "I2C SCL": "6", "SPI MOSI": "9", "SPI MISO": "8", "SPI SCK": "7", "SPI CS": "44"},
-      "facts": ["In an Arduino sketch for this board, Serial is the USB port."],
+      "facts": ["In an Arduino sketch for this board, Serial is the USB port.", "The pads BAT+ and BAT- on its back take one LiPo cell of 3.7 V, and USB charges it. On battery the pin 5V has no voltage."],
       "traps": [
         "The LED is on when GPIO21 is low.", "The names printed on the board (D0 to D10) are not GPIO numbers. In Arduino code write D4, not 4.",
         "The board has no antenna of its own. Without the small one that comes with it, Wi-Fi and Bluetooth hardly work.",

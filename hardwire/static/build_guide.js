@@ -3,6 +3,7 @@
 import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom } from './js/dom.js';
 import { icon } from './js/icons.js';
 import { remember, remembered } from './js/store.js';
+import { isBattery } from './enclosure.js';
 import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, TYPES, typeOf, typeOn, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
@@ -298,10 +299,12 @@ class Guide {
 
   solder() {
     const steps = this.plan.parts.flatMap((part) => {
-      const { solder } = typeOf(part);
-      if (solder === 'headers') return [this.step(`solder ${part.id}`, `Pin header of ${nameOf(part)}`, 'Skip this if yours came with its pins soldered on.', part.id)];
-      if (solder !== 'wires') return [];
+      const { solder, pads = {} } = typeOf(part);
       const pins = [...new Set(this.wires.flatMap((w) => [w.from, w.to]).filter((end) => partOf(end) === part.id).map((end) => base(pinOf(end))))];
+      const behind = pins.filter((pin) => pads[pin]);
+      const back = behind.length ? [this.step(`solder ${part.id} back`, `A wire to ${listed(behind)} on the back of ${nameOf(part)}`, 'Put a little solder on the pad and on the wire first. Then join them. A battery is never off, so its two wires must not touch.', part.id)] : [];
+      if (solder === 'headers') return [this.step(`solder ${part.id}`, `Pin header of ${nameOf(part)}`, 'Skip this if yours came with its pins soldered on.', part.id), ...back];
+      if (solder !== 'wires') return back;
       return pins.length ? [this.step(`solder ${part.id}`, `A wire to ${listed(pins)} of ${nameOf(part)}`, 'Put a little solder on the pad and on the wire first. Then join them.', part.id)] : [];
     });
     if (!steps.length) return null;
@@ -383,7 +386,7 @@ class Guide {
     const steps = [
       ['check wires', 'Compare every wire with this list once more', 'A tug on each one shows whether it sits.'],
       ['check short', 'Look for metal that touches', 'Pins, legs and bare wires must not touch each other, and nothing metal may lie under a board.'],
-      ...supplies.map((p) => [`check ${p.id}`, `Set ${nameOf(p).toLowerCase()} ${p.id} to ${p.volts} V before you connect it`, 'Measure it if you can. Plus and minus must not be swapped.']),
+      ...supplies.map((p) => [`check ${p.id}`, isBattery(p) ? `Find plus and minus of ${nameOf(p)} before you connect it` : `Set ${nameOf(p).toLowerCase()} ${p.id} to ${p.volts} V before you connect it`, 'Measure it if you can. Plus and minus must not be swapped.']),
       ...plan.parts.filter((p) => p.type === 'relay' && c.net(`${p.id}:COM`).length > 1).map((p) => [`check ${p.id}`, `Keep mains voltage away from ${p.id}`, 'This guide is for low voltage only.']),
       ['check on', boards.length ? `Plug in the USB cable of ${nameOf(boards[0])}` : 'Switch it on', 'If anything gets hot or smells, pull the plug at once and look for a mistake.'],
     ];
@@ -443,9 +446,9 @@ const shown = (look, ...words) => h('div.guide-part', tile(look), h('div', words
 const WIRES = { 'pin,pin': 'with pins (male to male)', 'pin,socket': 'with a pin and a socket (male to female)', 'socket,socket': 'with sockets (female to female)', 'bare,pin': 'with a pin and a bare end', 'bare,socket': 'with a socket and a bare end', 'bare,bare': 'with bare ends' };
 
 // What the end of a jumper wire has to be to fit there
-function plugOf(part, { bare, screw }) {
+function plugOf(part, { bare, screw, pad }) {
   const t = TYPES[part.type];
-  return t.kind === 'breadboard' || (t.sockets && !bare) ? 'pin' : t.solder === 'wires' || screw ? 'bare' : 'socket';
+  return t.kind === 'breadboard' || (t.sockets && !bare) ? 'pin' : t.solder === 'wires' || screw || pad ? 'bare' : 'socket';
 }
 
 const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);

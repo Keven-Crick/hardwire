@@ -34,6 +34,8 @@
     "sideways": "its pins point to the side, so the wires need room beside it",
     "solder": "headers: usually comes with loose pin headers. wires: has pads for wires",
     "down": "a board that comes with its pins soldered on, pointing down. A case needs room for them",
+    "pads": "[x, y] of each pad on the back of a board that takes a soldered wire, seen from above like all the rest. They stay out of a breadboard",
+    "same": "pins that are one with another pin inside the part, such as the minus of a battery with GND",
     "own_wires": "it comes with wires of its own, so it needs no jumper wires",
     "cased": "a board that is sold in a case of its own",
     "outside": "it stays outside of the printed case, at the end of a cable",
@@ -535,42 +537,48 @@
       ],
       "labels": {"5V": "VBUS"},
       "prefix": "GPIO", "logic": 3.3, "max": 3.6,
-      "gives": {"3V3": [3.3, 500], "5V": [5, 500]},
-      "also": {"GPIO0": "D0", "GPIO1": "D1", "GPIO2": "D2", "GPIO21": "D3", "GPIO22": "D4", "GPIO23": "D5", "GPIO16": "D6", "GPIO17": "D7", "GPIO19": "D8", "GPIO20": "D9", "GPIO18": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V"},
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "takes": {"BAT+": [3, 4.2]},
+      "pads": {"BAT+": [7.11, 16.03], "BAT-": [9.65, 16.03]}, "same": {"BAT-": "GND"},
+      "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "GPIO0": "D0", "GPIO1": "D1", "GPIO2": "D2", "GPIO21": "D3", "GPIO22": "D4", "GPIO23": "D5", "GPIO16": "D6", "GPIO17": "D7", "GPIO19": "D8", "GPIO20": "D9", "GPIO18": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V"},
       "uart": [{"tx": ["D6"], "rx": ["D7"]}],
       "analog": ["D0", "D1", "D2"],
-      "notes": {"D0": "GPIO0", "D1": "GPIO1", "D2": "GPIO2", "D3": "GPIO21", "D4": "GPIO22", "D5": "GPIO23", "D6": "GPIO16", "D7": "GPIO17", "D8": "GPIO19", "D9": "GPIO20", "D10": "GPIO18"}
+      "notes": {"BAT+": "On the back, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "On the back. It is the same as GND", "5V": "Comes from USB, so on battery there is no voltage", "D0": "GPIO0", "D1": "GPIO1", "D2": "GPIO2", "D3": "GPIO21", "D4": "GPIO22", "D5": "GPIO23", "D6": "GPIO16", "D7": "GPIO17", "D8": "GPIO19", "D9": "GPIO20", "D10": "GPIO18"}
     },
     "xiao-esp32-s3": {
       "like": "xiao-esp32-c6", "name": "XIAO ESP32-S3", "chip": "ESP32-S3", "labels": {"5V": "VUSB"},
-      "also": {"GPIO1": "D0", "GPIO2": "D1", "GPIO3": "D2", "GPIO4": "D3", "GPIO5": "D4", "GPIO6": "D5", "GPIO43": "D6", "GPIO44": "D7", "GPIO7": "D8", "GPIO8": "D9", "GPIO9": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "A3": "D3", "A4": "D4", "A5": "D5", "A8": "D8", "A9": "D9", "A10": "D10", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VUSB": "5V"},
+      "pads": {"BAT+": [4.45, 10.12], "BAT-": [4.45, 8.21]},
+      "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "GPIO1": "D0", "GPIO2": "D1", "GPIO3": "D2", "GPIO4": "D3", "GPIO5": "D4", "GPIO6": "D5", "GPIO43": "D6", "GPIO44": "D7", "GPIO7": "D8", "GPIO8": "D9", "GPIO9": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "A3": "D3", "A4": "D4", "A5": "D5", "A8": "D8", "A9": "D9", "A10": "D10", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VUSB": "5V"},
       "analog": ["D0", "D1", "D2", "D3", "D4", "D5", "D8", "D9", "D10"],
-      "notes": {"D0": "GPIO1", "D1": "GPIO2", "D2": "GPIO3", "D3": "GPIO4", "D4": "GPIO5", "D5": "GPIO6", "D6": "GPIO43", "D7": "GPIO44", "D8": "GPIO7", "D9": "GPIO8", "D10": "GPIO9"}
+      "notes": {"BAT+": "On the back, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "On the back. It is the same as GND", "5V": "Comes from USB, so on battery there is no voltage", "D0": "GPIO1", "D1": "GPIO2", "D2": "GPIO3", "D3": "GPIO4", "D4": "GPIO5", "D5": "GPIO6", "D6": "GPIO43", "D7": "GPIO44", "D8": "GPIO7", "D9": "GPIO8", "D10": "GPIO9"}
     },
     "xiao-esp32-c3": {
       "like": "xiao-esp32-c6", "name": "XIAO ESP32-C3", "chip": "ESP32-C3", "labels": {"5V": "VUSB"},
-      "also": {"GPIO2": "D0", "GPIO3": "D1", "GPIO4": "D2", "GPIO5": "D3", "GPIO6": "D4", "GPIO7": "D5", "GPIO21": "D6", "GPIO20": "D7", "GPIO8": "D8", "GPIO9": "D9", "GPIO10": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VUSB": "5V"},
+      "pads": {"BAT+": [4.45, 10.12], "BAT-": [4.45, 8.21]},
+      "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "GPIO2": "D0", "GPIO3": "D1", "GPIO4": "D2", "GPIO5": "D3", "GPIO6": "D4", "GPIO7": "D5", "GPIO21": "D6", "GPIO20": "D7", "GPIO8": "D8", "GPIO9": "D9", "GPIO10": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VUSB": "5V"},
       "careful": {"D0": "should be high or open at power-up, or the board may not start", "D9": "is the boot button. Low at power-up starts the loader instead of your program"},
-      "notes": {"D0": "GPIO2", "D1": "GPIO3", "D2": "GPIO4", "D3": "GPIO5", "D4": "GPIO6", "D5": "GPIO7", "D6": "GPIO21", "D7": "GPIO20", "D8": "GPIO8. It must not be low at power-up while you upload", "D9": "GPIO9", "D10": "GPIO10"}
+      "notes": {"BAT+": "On the back, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "On the back. It is the same as GND", "5V": "Comes from USB, so on battery there is no voltage", "D0": "GPIO2", "D1": "GPIO3", "D2": "GPIO4", "D3": "GPIO5", "D4": "GPIO6", "D5": "GPIO7", "D6": "GPIO21", "D7": "GPIO20", "D8": "GPIO8. It must not be low at power-up while you upload", "D9": "GPIO9", "D10": "GPIO10"}
     },
     "xiao-esp32-c5": {
       "like": "xiao-esp32-c6", "name": "XIAO ESP32-C5", "chip": "ESP32-C5",
-      "also": {"GPIO1": "D0", "GPIO0": "D1", "GPIO25": "D2", "GPIO7": "D3", "GPIO23": "D4", "GPIO24": "D5", "GPIO11": "D6", "GPIO12": "D7", "GPIO8": "D8", "GPIO9": "D9", "GPIO10": "D10", "A0": "D0", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V"},
+      "pads": {"BAT+": [7.31, 16.03], "BAT-": [9.85, 16.03]},
+      "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "GPIO1": "D0", "GPIO0": "D1", "GPIO25": "D2", "GPIO7": "D3", "GPIO23": "D4", "GPIO24": "D5", "GPIO11": "D6", "GPIO12": "D7", "GPIO8": "D8", "GPIO9": "D9", "GPIO10": "D10", "A0": "D0", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V"},
       "analog": ["D0"],
-      "notes": {"D0": "GPIO1", "D1": "GPIO0", "D2": "GPIO25", "D3": "GPIO7", "D4": "GPIO23", "D5": "GPIO24", "D6": "GPIO11", "D7": "GPIO12", "D8": "GPIO8", "D9": "GPIO9", "D10": "GPIO10"}
+      "notes": {"BAT+": "On the back, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "On the back. It is the same as GND", "5V": "Comes from USB, so on battery there is no voltage", "D0": "GPIO1", "D1": "GPIO0", "D2": "GPIO25", "D3": "GPIO7", "D4": "GPIO23", "D5": "GPIO24", "D6": "GPIO11", "D7": "GPIO12", "D8": "GPIO8", "D9": "GPIO9", "D10": "GPIO10"}
     },
     "xiao-nrf52840": {
       "like": "xiao-esp32-c6", "name": "XIAO nRF52840", "chip": "nRF52840", "labels": {"5V": "VUSB"}, "prefix": "D", "short": true,
       "gives": {"3V3": [3.3, 200], "5V": [5, 500]},
-      "also": {"P0.02": "D0", "P0.03": "D1", "P0.28": "D2", "P0.29": "D3", "P0.04": "D4", "P0.05": "D5", "P1.11": "D6", "P1.12": "D7", "P1.13": "D8", "P1.14": "D9", "P1.15": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "A3": "D3", "A4": "D4", "A5": "D5", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VUSB": "5V"},
+      "pads": {"BAT+": [4.45, 10.19], "BAT-": [4.45, 8.28]},
+      "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "P0.02": "D0", "P0.03": "D1", "P0.28": "D2", "P0.29": "D3", "P0.04": "D4", "P0.05": "D5", "P1.11": "D6", "P1.12": "D7", "P1.13": "D8", "P1.14": "D9", "P1.15": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "A3": "D3", "A4": "D4", "A5": "D5", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VUSB": "5V"},
       "analog": ["D0", "D1", "D2", "D3", "D4", "D5"],
-      "notes": {"D0": "P0.02", "D1": "P0.03", "D2": "P0.28", "D3": "P0.29", "D4": "P0.04", "D5": "P0.05", "D6": "P1.11", "D7": "P1.12", "D8": "P1.13", "D9": "P1.14", "D10": "P1.15"}
+      "notes": {"BAT+": "On the back, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "On the back. It is the same as GND", "5V": "Comes from USB, so on battery there is no voltage", "D0": "P0.02", "D1": "P0.03", "D2": "P0.28", "D3": "P0.29", "D4": "P0.04", "D5": "P0.05", "D6": "P1.11", "D7": "P1.12", "D8": "P1.13", "D9": "P1.14", "D10": "P1.15"}
     },
     "xiao-ch32x035": {
       "like": "xiao-esp32-c6", "name": "XIAO CH32X035", "chip": "CH32X035", "prefix": "D", "short": true,
-      "also": {"PA0": "D0", "PA1": "D1", "PA2": "D2", "PA3": "D3", "PC19": "D4", "PC18": "D5", "PB10": "D6", "PB11": "D7", "PA5": "D8", "PA6": "D9", "PA7": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "A3": "D3", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V"},
+      "pads": {"BAT+": [7.93, 15.42], "BAT-": [9.93, 15.42]},
+      "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "PA0": "D0", "PA1": "D1", "PA2": "D2", "PA3": "D3", "PC19": "D4", "PC18": "D5", "PB10": "D6", "PB11": "D7", "PA5": "D8", "PA6": "D9", "PA7": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "A3": "D3", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V"},
       "analog": ["D0", "D1", "D2", "D3", "D8", "D9", "D10"],
-      "notes": {"D0": "PA0", "D1": "PA1", "D2": "PA2", "D3": "PA3", "D4": "PC19. Also the clock of the debugger", "D5": "PC18. Also the data of the debugger", "D6": "PB10", "D7": "PB11", "D8": "PA5", "D9": "PA6", "D10": "PA7"}
+      "notes": {"BAT+": "On the back, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "On the back. It is the same as GND", "5V": "Comes from USB, so on battery there is no voltage", "D0": "PA0", "D1": "PA1", "D2": "PA2", "D3": "PA3", "D4": "PC19. Also the clock of the debugger", "D5": "PC18. Also the data of the debugger", "D6": "PB10", "D7": "PB11", "D8": "PA5", "D9": "PA6", "D10": "PA7"}
     },
     "m5stack-cores3": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack CoreS3", "chip": "ESP32-S3", "mm": [54, 54], "sideways": true,

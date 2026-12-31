@@ -951,6 +951,19 @@ export class Model {
     return this;
   }
 
+  // Pads on the back of a board: { pin: [x, y] }. In a case their wires come out below it. On a desk nobody sees them there, so they come out from under its near edge
+  back(pads = this.type.pads) {
+    const all = Object.entries(pads);
+    const lie = all.every(([, [x]]) => Math.abs(x - all[0][1][0]) < 0.1); // one behind the other, so each of them is wide
+    all.forEach(([pin, [x, y]], i) => {
+      const [w, d] = lie ? [2.5, 1.1] : [1.1, 2.5];
+      this.trim(new BoxGeometry(w, 0.06, d), gold(), x, y, this.floor - 0.03);
+      if (this.boxed) this.trim(new SphereGeometry(0.5, 20, 8, 0, 2 * Math.PI, Math.PI / 2, Math.PI / 2).scale(w / 1.2, 1.3, d / 1.2), tin(), x, y, this.floor - 0.05, 0, 0.3);
+      this.pins.push({ pin, pad: true, ...(this.boxed ? { x, y, up: this.floor - 0.7, way: [0, 0] } : { x: this.w / 2 + 2.54 * (i - (all.length - 1) / 2), y: this.d, up: this.floor - 0.9, way: [0, 1] }) });
+    });
+    return this;
+  }
+
   // The same shape in many places. room: what a case has to leave free for each, if that isn't the shape itself, or null. over: upside down
   many(geometry, material, spots, up, room = geometry, over = false) {
     const mesh = new InstancedMesh(geometry.attributes.color ? geometry : shaded(geometry), forMany(material), spots.length);
@@ -2051,7 +2064,7 @@ function xiao(m) {
     'xiao-ch32x035': [print(['R', 1.5, 19.9], ['B', 16.3, 19.9]), () => m.push(4.7, 19.5, '#eceded', 2.6).push(12.8, 19.5, '#eceded', 2.6).box(8.75, 19.5, 2, 2, 0.8, plastic('#f1f1ee')).lamp(3.1, 1.5, '#ff5a5a', never).lamp(14.7, 1.5, '#5fe08a', pinLow('LED'))],
   }[m.part.type];
   const edges = (ink) => m.spots.forEach(({ x, y }) => ink.box(x < m.w / 2 ? -1 : x, y - 0.8, 1 + m.w - Math.max(x, m.w - x), 1.6, PLATE)); // its pins are half holes, too
-  m.pcb('#121417', { radius: 2, size: 0.82, silk: (ink) => (edges(ink), own[0](ink)) }).header();
+  m.pcb('#121417', { radius: 2, size: 0.82, silk: (ink) => (edges(ink), own[0](ink)) }).header().back();
   for (const { x, y } of m.spots) m.trim(new BoxGeometry(0.06, THICK - 0.3, 1.3), gold(), x < m.w / 2 ? 0 : m.w, y, m.floor + THICK / 2, 0, 0.2);
   m.ports().can(8.9, 12.4, 8.4, 11.2, 1.8, m.top, 0, (ink) => {
     const color = '#4a4d53';

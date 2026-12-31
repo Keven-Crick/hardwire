@@ -187,7 +187,7 @@ function inRows(places, wide, air, apart, corner, far, near) {
 // ---- The case ------------------------------------------------------------------------------
 
 // Is this power supply a battery? Then it belongs into the case
-const isBattery = ({ id, name = '' }) => /^(?!.*solar).*(batt?er|akku|18650|21700|(^|[^a-z])(li-?(po|ion|fepo)|(batt?|cells?|aaa?)(?![a-z])))/i.test(`${id} ${name}`);
+export const isBattery = ({ id, name = '' }) => /^(?!.*solar).*(batt?er|akku|18650|21700|(^|[^a-z])(li-?(po|ion|fepo)|(batt?|cells?|aaa?)(?![a-z])))/i.test(`${id} ${name}`);
 
 // Is it in the finished device? A breadboard is only for trying things out, and what has no pins is a case or a stand itself
 const isBuiltIn = (part) => TYPES[part.type].kind !== 'breadboard' && hasPins(part);
@@ -207,6 +207,7 @@ export const partsOutside = ({ parts, enclosure }) => (enclosure?.base ? [] : pa
 // What the plan says about its case.
 // cables: those that leave it, as [{ id, wide }, ...]. id: the part at its end or, of a cable to something that isn't in the plan, the relay that switches that. wide: how wide it is in mm
 // homeless: the batteries, which belong into it, but only the plan can say how large they are. If it has none, a charger stands for its own
+// pads: where a wire is soldered to the back of a board, as [part id, x, y]. What carries the board stays clear of it
 export function wishes(plan) {
   const [circuit, outside] = [new Circuit(plan), partsOutside(plan)];
   const cables = plan.parts.flatMap((part) => {
@@ -221,14 +222,15 @@ export function wishes(plan) {
   const power = plan.parts.filter((part) => TYPES[part.type].kind === 'power' && !outside.includes(part));
   const batteries = power.filter(({ type }) => type === 'supply');
   const homeless = (batteries.length ? batteries : power).map(({ id }) => id);
-  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, cables, homeless };
+  const pads = plan.parts.flatMap(({ id, type }) => Object.entries(TYPES[type].pads ?? {}).filter(([pin]) => circuit.net(`${id}:${pin}`).length > 1).map(([, at]) => [id, ...at]));
+  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, cables, homeless, pads };
 }
 
 // parts: the shape of each, from Model in parts3d.js. bench: the user's printer, see bench.js. The rest is what wishes() found. lane: mm to keep free along the far wall, because no wall had room for the
 // cables. collared: keep clear of the collars around the heads of the screws, because something was in their way. refused: { why the screws can't go through the board, wanted: does the plan insist on it },
 // if that was tried. stuck: why the display of the board can't be flush with the lid, if that was
 export function fit(parts, wants = {}) {
-  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], flush = false, stuck, lane = 0, collared = false } = wants;
+  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], flush = false, stuck, lane = 0, collared = false } = wants;
   const { lid: loose, room: usual, thin, nozzle } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
   const frail = (mm) => mm < 1.5 * nozzle - 0.001; // a slicer leaves out a wall that is thinner than one line, and into less than one and a half it presses two
@@ -732,9 +734,9 @@ export function fit(parts, wants = {}) {
       if (by) body.add([circle(u, v, r + by)], from, to).add([circle(u, v, r - 0.3)], ...tip);
       return by;
     });
-  // The place nearest to each corner of a circuit board, in its own quarter, where a round post of this radius touches nothing but the board itself. Not where a peg is already. The sheet of a board can be
-  // smaller than its display, and round
-  const perches = (p, r, from, to, pegs = []) => {
+  // The place nearest to each corner of a circuit board, in its own quarter, where a round post of this radius touches nothing but the board itself. Not where a peg is already, nor a soldered wire. The sheet
+  // of a board can be smaller than its display, and round
+  const perches = (p, r, from, to, pegs = [], wires = []) => {
     const { sheet: [x0, y0, x1, y1], spots, holes, edge } = p.part;
     const [w, d, middle] = [x1 - x0, y1 - y0, [(x0 + x1) / 2, (y0 + y1) / 2]];
     const bare = [];
@@ -743,7 +745,7 @@ export function fit(parts, wants = {}) {
         if (p === board && p.part.round && Math.hypot(x - middle[0], y - middle[1]) > w / 2 - r - 0.2) continue;
         const [u, v] = p.at(x, y);
         const near = (list, by) => list.some(([a, b, c = 0]) => Math.hypot(a - x, b - y) < r + by + c);
-        if (near(spots, 1.1) || near(holes, 1) || edge.some((e) => Math.abs(e.x - x) < (SIDES[e.side][0] ? 8 : e.w / 2 + 1) + r && Math.abs(e.y - y) < (SIDES[e.side][0] ? e.w / 2 + 1 : 8) + r)) continue;
+        if (near(spots, 1.1) || near(wires, 1.8) || near(holes, 1) || edge.some((e) => Math.abs(e.x - x) < (SIDES[e.side][0] ? 8 : e.w / 2 + 1) + r && Math.abs(e.y - y) < (SIDES[e.side][0] ? e.w / 2 + 1 : 8) + r)) continue;
         if (free([u - r - air, v - r - air, u + r + air, v + r + air], from, to)) bare.push([x, y]);
       }
     }
@@ -758,7 +760,7 @@ export function fit(parts, wants = {}) {
       continue;
     }
     const held = pegs(base, p, FLOOR - 1, p.z, FLOOR - 1, p.z + thick + 1.2);
-    const legs = perches(p, 1.4, FLOOR, p.z - 0.05, held);
+    const legs = perches(p, 1.4, FLOOR, p.z - 0.05, held, pads.filter(([id]) => id === p.part.id).map(([, ...at]) => at));
     for (const [x, y] of legs) base.add([circle(x, y, 1.4)], FLOOR - 1, p.z);
     if (p.over && held.length + legs.length < 3) lost.push({ field: p.over.bay.field, message: `${p.part.id} lies above ${p.over.part.id}, and too few posts carry it there: ${held.length + legs.length}. Put foam between them, or give ${p.over.part.id} a place beside it with at`, level: 'warning' });
     if (held.length < 2) fences(base, p, FLOOR - 1, Math.min(p.z + thick + 1, seam));
@@ -954,12 +956,15 @@ export function checked(made, bed = null) {
 }
 
 // The wires of the finished device: [[pin, pin], ...]. What a breadboard joined is soldered together, each net with as little wire as possible.
-// pins: where every pin is, [{ part, pin, x, y, z, outside: is its part beside the case }, ...]
+// pins: where every pin is, [{ part, pin, x, y, z, outside: is its part beside the case, pad: is it on the back of a board }, ...]. A pad only gets a wire that the plan leads to it, if another pin will do.
 export function soldered(plan, pins) {
   const c = new Circuit(plan);
   const wires = [];
+  const nameIn = ({ part, pin }) => c.parts.get(part).type.same?.[pin] ?? nameOnly(pin); // pins with the same name are joined in the part, and so are those that are the same
+  const asked = new Set(plan.wires.flatMap(({ from, to }) => [`${from} ${to}`, `${to} ${from}`]));
+  const roundabout = (a, b) => (a.pad || b.pad) && !asked.has(`${a.part}:${a.pin} ${b.part}:${b.pin}`);
   for (const net of Map.groupBy(pins, ({ part, pin }) => c.net(`${part}:${pin}`)).values()) {
-    const rest = [...Map.groupBy(net, ({ part, pin }) => `${part}:${nameOnly(pin)}`).values()]; // pins with the same name are joined in the part
+    const rest = [...Map.groupBy(net, (at) => `${at.part}:${nameIn(at)}`).values()];
     const joined = rest.splice(Math.max(0, rest.findIndex(([{ part }]) => c.kind(`${part}:`) === 'board')), 1)[0];
     const used = new Map(); // pin -> how many wires it has
     while (rest.length) {
@@ -967,7 +972,7 @@ export function soldered(plan, pins) {
       rest.forEach((some, i) => {
         for (const b of some) {
           for (const a of joined) {
-            const long = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) + 12 * (used.get(a) ?? 0) + (a.outside && b.outside ? 1e4 : 0); // each cable goes into the case
+            const long = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) + 12 * (used.get(a) ?? 0) + (a.outside && b.outside ? 1e4 : 0) + (roundabout(a, b) ? 1e3 : 0); // each cable goes into the case
             if (!best || long < best.long) best = { long, a, b, i };
           }
         }

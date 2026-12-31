@@ -99,6 +99,7 @@ FAULTS = {
     "a charger whose protection is bridged": (([PICO, CHARGER, CELL], CHARGED + ["cell:- mcu:GND"], "wires.3", "BAT- and OUT- of chg are joined"), ([PICO, CHARGER, CELL], CHARGED)),
     "a battery at the 5 V that come from USB": (([MINI_C3, CHARGER], ["chg:OUT+ mcu:5V", "chg:OUT- mcu:GND"], "wires.0", "still works with 3.4 V, a Schottky diode"), ([MINI_C3, CHARGER, DIODE], ["chg:OUT+ d:A", "d:K mcu:5V", "chg:OUT- mcu:GND"])),
     "a battery beside the pin for it": (([PICO, CHARGER], ["chg:OUT+ mcu:VBUS", "chg:OUT- mcu:GND"], "wires.0", "Wire OUT+ of chg to VSYS of mcu instead"), ([PICO, CHARGER], CHARGED[:2])),
+    "a battery at the 5 V of a board with a charger": (([BREAD, XIAO, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "Wire + of cell to BAT+ of mcu instead"), ([BREAD, XIAO, CELL], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"])),       # pads on its back
     "12 V on a pin that gives 5 V": (([MINI_C3, {**CELL, "volts": 12}], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "(5 V). Put a converter to 5 V in between"), ([UNO, {**CELL, "volts": 12}], ["cell:+ mcu:VIN", "cell:- mcu:GND"])),
     "SDA and SCL swapped": (([PICO, OLED], I2C[:2] + ["mcu:GP5 oled:SDA", "mcu:GP4 oled:SCL"], "wires.3", "are swapped"), ([PICO, OLED], I2C)),
     "two equal addresses": (([PICO, OLED, {**OLED, "id": "two"}], I2C + [w.replace("oled", "two") for w in I2C], "parts.2", "address 0x3C"),
@@ -392,7 +393,8 @@ class Checks(unittest.TestCase):
                     self.assertEqual({wiring.split(pin)[0] for pin in part.places}, set(part.roles))
                     self.assertLessEqual(set(t.get("labels", ())), {*part.places, *part.roles})
                 named = [*t.get("also", {}).values(), *t.get("notes", ()), *t.get("careful", ()), *t.get("pullups", ()), *t.get("needs", ()), *t.get("analog", ()), *t.get("tolerant", ()), *t.get("gives", ())]
-                named += [pin for bus in ("i2c", "spi", "uart") for lines in t.get(bus, ()) for pins in lines.values() for pin in pins]
+                named += [pin for bus in ("i2c", "spi", "uart") for lines in t.get(bus, ()) for pins in lines.values() for pin in pins] + [*t.get("same", {}), *t.get("same", {}).values()]
+                self.assertTrue(all(0 < x < part.size[0] and 0 < y < part.size[1] for x, y in t.get("pads", {}).values()))
                 self.assertLessEqual(set(named), set(part.roles))
 
     def test_example(self):
@@ -417,7 +419,8 @@ class Checks(unittest.TestCase):
         # JavaScript would put pins that are numbers first and in order, if it could
         odd = {**CHIP, "id": "odd", "type": "board", "mm": [10.16, 10], "on": "bb:20t.e", "turn": 90, "pins": ["IN in", "4 in", "3 out", "GND ground", "2 in", "1 in"]}
         plans = [wiring.read(ROOT / "examples" / "desk-station" / "wiring.json")[0], wiring.complete(plan([BREAD, UNO, CHIP, odd], TIMER + ["mcu:D3 odd:4", "mcu:D4 odd:3", "mcu:D5 odd:2", "mcu:D6 odd:1", "mcu:GND odd:GND"]))[0],
-                 wiring.complete(plan([BREAD, PICO, {**AMP, "on": "bb"}, SPEAKER], SOUND))[0]]              # its screw terminals stay out of the breadboard
+                 wiring.complete(plan([BREAD, PICO, {**AMP, "on": "bb"}, SPEAKER], SOUND))[0],              # its screw terminals stay out of the breadboard
+                 wiring.complete(plan([BREAD, XIAO, CELL], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]))[0]]    # and so do pads. One of them is GND
         script = """import { Circuit, places, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
             globalThis.document = { createElement: () => ({ getContext: () => ink }) };
@@ -465,11 +468,13 @@ class Checks(unittest.TestCase):
         CHARGER = {"id": "chg", "type": "tp4056"}
         builds["with a charger and its battery"] = [{"id": "mcu", "type": "esp32-c3-supermini"}, CHARGER]
         builds["with a charger, a display and a cable, but no place for a battery"] = [PICO, CHARGER, OLED, {"id": "basil", "type": "soil-moisture"}]
-        wires = {"with a relay for a motor and a battery": ["bat:+ vent:COM", "vent:NO fan:+", "fan:- bat:-"]}
+        builds["with a battery on the back of its board"] = [{"id": "mcu", "type": "xiao-esp32-s3"}, CELL, SWITCH]
+        wires = {"with a relay for a motor and a battery": ["bat:+ vent:COM", "vent:NO fan:+", "fan:- bat:-"], "with a battery on the back of its board": ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]}
         cables = {"with two cables": ["basil", "mint"], "with a relay and a power supply": ["vent", "psu"], "with a relay for a motor and a battery": ["fan"], "with a pump and a strip outside": ["pump", "strip"],
                   "with a charger, a display and a cable, but no place for a battery": ["basil"]}
         wishes = {"with a battery and small screws": {"space": [30, 40, 6], "screws": "M2", "ring": True}, "with thick walls and no inserts": {"wall": 4, "room": 0.6, "inserts": False}, "with small screws through a board that is turned": {"screws": "M2", "inserts": False},
-                  "with a pump and a strip outside": {"outside": [{"part": "pump", "cable": 5}, {"part": "strip"}]}, "with a charger and its battery": {"bays": [{"id": "battery", "w": 34.5, "d": 56, "h": 10.3}]}}
+                  "with a pump and a strip outside": {"outside": [{"part": "pump", "cable": 5}, {"part": "strip"}]}, "with a charger and its battery": {"bays": [{"id": "battery", "w": 34.5, "d": 56, "h": 10.3}]},
+                  "with a battery on the back of its board": {"bays": [{"id": "battery", "w": 20, "d": 30, "h": 6}]}}
         plans = {name: wiring.complete({**plan(parts, wires.get(name, [])), "title": name, "enclosure": wishes.get(name, {})})[0] for name, parts in builds.items()}
         script = """import { readFileSync, writeFileSync } from 'node:fs';
             const [parts3d, enclosure, folder] = process.argv.slice(1);
@@ -493,7 +498,7 @@ class Checks(unittest.TestCase):
               out[name] = {
                 mounting,
                 size: made.size, off: again ? Math.max(...apart(made).map((n, i) => Math.abs(n - apart(again)[i])), ...again.size.map((n, i) => (i < 2 ? 0 : Math.abs(n - made.size[i])))) : 0, clash: all.flatMap(([a, x0, y0, x1, y1, z0, z1], i) => all.slice(i + 1).filter(([b, u0, v0, u1, v1, s0, s1]) => a !== b && x0 < u1 && u0 < x1 && y0 < v1 && v0 < y1 && z0 < s1 && s0 < z1).map(([b]) => `${a} in ${b}`)),
-                wrong: issues.filter(({ level }) => level === 'error').map(({ message }) => message), exits: [...made.exits.keys()], inside: [...made.places.keys()], missing: made.missing, sockets: made.gates.filter(({ kind }) => kind === 'c').map(({ at, height }) => [at[0], height]), outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d || z0 < 2).map(([id]) => id),
+                wrong: issues.filter(({ level }) => level === 'error').map(({ message }) => message), exits: [...made.exits.keys()], inside: [...made.places.keys()], missing: made.missing, sockets: made.gates.filter(({ kind }) => kind === 'c').map(({ at, height }) => [at[0], height]), pads: wishes(plan).pads.map(([id, ...at]) => made.places.get(id).at(...at)).map(([x, y]) => [x - boxOf(made.base)[0], boxOf(made.base)[1] - y]), outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d || z0 < 2).map(([id]) => id),
               };
             }
             console.log(JSON.stringify(out));"""
@@ -516,6 +521,7 @@ class Checks(unittest.TestCase):
                         self.assertTrue(all(room > side for room, side in zip(made["size"], [42.25, 32, 21])), made)
                     self.assertEqual((made["exits"], made["missing"]), (cables.get(name, []), ["bat"] if "motor and a battery" in name else ["chg"] if "no place" in name else []))         # a hole for every cable, and a word about what has no place
                     self.assertLessEqual({*made["exits"]} & {*made["inside"]}, {"vent"})                    # only the relay is in the case and has a cable that leaves it
+                    self.assertEqual([crossings(faces, 2, x, y) for x, y in made["pads"]], [[0, 2]] * 2 * ("on the back" in name))        # below the pads that have a wire there is only the floor
                     if name == "with a charger and its battery":                                       # a USB-C plug gets into both sockets
                         self.assertEqual(len(made["sockets"]), 2)
                         for x, up in made["sockets"]:
@@ -628,6 +634,7 @@ class Checks(unittest.TestCase):
         its parts are."""
         plans = {name: json.loads((ROOT / "examples" / name / "wiring.json").read_text(encoding="utf-8")) for name in ("pocket-synth", "desk-station", "thirsty-plant/gemini-4-neon")}
         plans["a strip outside"] = {**plan([PICO, {**STRIP, "count": 30}], ["mcu:VBUS strip:VCC", "mcu:GND strip:GND", "mcu:GP2 strip:DIN"]), "enclosure": {"outside": [{"part": "strip"}]}}   # with pins at both ends
+        plans["a battery behind a switch"] = plan([XIAO, BREAD, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"])     # to a pad on the back of the board
         plans = {name: wiring.complete(data)[0] for name, data in {**plans, "two rooms": plan([PICO, OLED], I2C)}.items()}
         script = """const [at, plans] = process.argv.slice(1);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
@@ -694,7 +701,7 @@ class Checks(unittest.TestCase):
         for name, one in seen.items():
             with self.subTest(name):
                 guides = 4 if name in ("two rooms", "pins in the floor", "under the case", "a metre apart") else 0
-                self.assertEqual(one, {"through": [], "guides": guides, "said": guides, "stems": True, "wires": {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15, "a strip outside": 3}.get(name.split(",")[0], 4)})
+                self.assertEqual(one, {"through": [], "guides": guides, "said": guides, "stems": True, "wires": {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15, "a strip outside": 3, "a battery behind a switch": 1}.get(name.split(",")[0], 4)})
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_shopping_list(self):

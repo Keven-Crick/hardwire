@@ -25,6 +25,7 @@
       "id": "xiao-nrf52840", "name": "Seeed XIAO nRF52840", "aliases": ["xiao ble", "xiao nrf52840 sense"],
       "usb": [{"id": "2886:8044", "is": "app"}, {"id": "2886:8045", "is": "app"}, {"id": "2886:0044", "is": "bootloader"}, {"id": "2886:0045", "is": "bootloader"}],
       "build": {"arduino": {"fqbn": "Seeeduino:nrf52:xiaonRF52840", "index": "https://files.seeedstudio.com/arduino/package_seeeduino_boards_index.json"}},
+      "facts": ["The pads BAT+ and BAT- on its back take one LiPo cell of 3.7 V, and USB charges it with 50 mA, or with 100 mA while P0.13 is low. On battery the pin 5V has no voltage."],
       "traps": ["The three LEDs are on when their pin is low."],
       "sources": ["https://wiki.seeedstudio.com/XIAO_BLE/"]
     },

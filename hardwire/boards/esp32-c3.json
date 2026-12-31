@@ -83,8 +83,9 @@
           "knob": "D1, 0 V to 3.3 V; set takes 0 to 100 percent"
         }
       },
-      "facts": ["In an Arduino sketch for this board, Serial is the USB port."],
-      "traps": ["The board has no LED that a program can switch.", "Wi-Fi hardly works without the small antenna that comes with the board."]
+      "facts": ["In an Arduino sketch for this board, Serial is the USB port.", "The pads BAT+ and BAT- on its back take one LiPo cell of 3.7 V, and USB charges it with up to 380 mA, which can be too much for one below 400 mAh. On battery the pin 5V has no voltage."],
+      "traps": ["The board has no LED that a program can switch.", "Wi-Fi hardly works without the small antenna that comes with the board."],
+      "sources": ["https://wiki.seeedstudio.com/XIAO_ESP32C3_Getting_Started/"]
     }
   ]
 }

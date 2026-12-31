@@ -40,7 +40,7 @@
       "build": {"arduino": {"fqbn": "esp32:esp32:XIAO_ESP32C5:PSRAM=enabled", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": {"runner": "qemu", "machine": "esp32c5", "build": {"arduino": {"fqbn": "esp32:esp32:XIAO_ESP32C5:CDCOnBoot=default", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}}},
       "pins": {"LED": "27", "I2C SDA": "23", "I2C SCL": "24", "SPI MOSI": "10", "SPI MISO": "9", "SPI SCK": "8", "SPI CS": "7", "battery voltage": "6", "battery measuring on": "26"},
-      "facts": ["In an Arduino sketch for this board, Serial is the USB port."],
+      "facts": ["In an Arduino sketch for this board, Serial is the USB port.", "The pads BAT+ and BAT- on its back take one LiPo cell of 3.7 V, and USB charges it. On battery the pin 5V has no voltage."],
       "traps": [
         "The LED is on when GPIO27 is low.",
         "The board has no antenna of its own. Without the small one that comes with it, Wi-Fi and Bluetooth hardly work.",

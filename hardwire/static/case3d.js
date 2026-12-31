@@ -111,7 +111,7 @@ export class Case {
   // The wires, as pairs of pins: [[{ part, pin }, { part, pin }], ...]. placed: part id -> its Model
   wires(plan, placed) {
     const at = new Vector3();
-    return soldered(plan, [...placed].flatMap(([part, { pins, group, boxed }]) => pins.map(({ pin, x, y, up }) => ({ part, pin, outside: !boxed, ...group.localToWorld(at.set(x, up, y)) }))));
+    return soldered(plan, [...placed].flatMap(([part, { pins, group, boxed }]) => pins.map(({ pin, x, y, up, pad }) => ({ part, pin, pad, outside: !boxed, ...group.localToWorld(at.set(x, up, y)) }))));
   }
 
   // How far a wire may go up or down from a height above a part before it meets the case
