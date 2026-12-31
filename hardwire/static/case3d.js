@@ -39,7 +39,7 @@ export class Case {
       for (const [x, y] of screws.at) {
         const screw = new Mesh(bolt, metal);
         screw.castShadow = screw.receiveShadow = true;
-        screw.position.set(x, 0, y);
+        screw.position.set(x, screws.sunk || 0, y);
         this.#layers.push([screw, 0]);
       }
     }
