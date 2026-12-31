@@ -627,12 +627,15 @@ export function fit(parts, wants = {}) {
       if (by) body.add([circle(u, v, r + by)], from, to).add([circle(u, v, r - 0.3)], ...tip);
       return by;
     });
-  // The place nearest to each corner of a part, in its own quarter, where a round post of this radius touches nothing but the board itself. Not where a peg is already.
+  // The place nearest to each corner of a circuit board, in its own quarter, where a round post of this radius touches nothing but the board itself. Not where a peg is already. The sheet of a board can be
+  // smaller than its display, and round
   const perches = (p, r, from, to, pegs = []) => {
-    const { w, d, spots, holes, edge } = p.part;
+    const { sheet: [x0, y0, x1, y1], spots, holes, edge } = p.part;
+    const [w, d, middle] = [x1 - x0, y1 - y0, [(x0 + x1) / 2, (y0 + y1) / 2]];
     const bare = [];
-    for (let x = r + 0.2; x <= w - r - 0.2; x += 0.5) {
-      for (let y = r + 0.2; y <= d - r - 0.2; y += 0.5) {
+    for (let x = x0 + r + 0.2; x <= x1 - r - 0.2; x += 0.5) {
+      for (let y = y0 + r + 0.2; y <= y1 - r - 0.2; y += 0.5) {
+        if (p === board && p.part.round && Math.hypot(x - middle[0], y - middle[1]) > w / 2 - r - 0.2) continue;
         const [u, v] = p.at(x, y);
         const near = (list, by) => list.some(([a, b, c = 0]) => Math.hypot(a - x, b - y) < r + by + c);
         if (near(spots, 1.1) || near(holes, 1) || edge.some((e) => Math.abs(e.x - x) < (SIDES[e.side][0] ? 8 : e.w / 2 + 1) + r && Math.abs(e.y - y) < (SIDES[e.side][0] ? e.w / 2 + 1 : 8) + r)) continue;
@@ -640,7 +643,7 @@ export function fit(parts, wants = {}) {
       }
     }
     const far = Math.hypot(w, d) * 0.45;
-    const found = [[0, 0], [w, 0], [0, d], [w, d]].filter(([a, b]) => !pegs.some(([x, y]) => Math.hypot(x - a, y - b) < Math.min(9, far))).map(([a, b]) => bare.filter(([x, y]) => Math.abs(x - a) < w / 2 && Math.abs(y - b) < d / 2).map(([x, y]) => [Math.hypot(x - a, y - b), x, y]).sort((m, n) => m[0] - n[0])[0]).filter((s) => s && s[0] < far);
+    const found = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].filter(([a, b]) => !pegs.some(([x, y]) => Math.hypot(x - a, y - b) < Math.min(9, far))).map(([a, b]) => bare.filter(([x, y]) => Math.abs(x - a) < w / 2 && Math.abs(y - b) < d / 2).map(([x, y]) => [Math.hypot(x - a, y - b), x, y]).sort((m, n) => m[0] - n[0])[0]).filter((s) => s && s[0] < far);
     return [...new Map(found.map(([, x, y]) => [`${x} ${y}`, p.at(x, y)])).values()];
   };
   for (const p of inBase) {

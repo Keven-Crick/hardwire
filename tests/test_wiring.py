@@ -1036,7 +1036,8 @@ class Verb(unittest.TestCase):
                                           ("hosyond-es3c35p", "the socket for a loudspeaker", 2 + 10 + 1 + 4.7, {**battery, "at": [36, 66]}),
                                           ("hosyond-es3c35p", "that with its plug", 2 + 10 + 1 + 8.5, {**battery, "at": [36, 66]}, speaker),
                                           ("hosyond-es3c35p", "wires beside the holder of the SD card", 2 + 12.5 + 2, {**speaker, "h": 12.5}),
-                                          ("cyd", "the radio module", 2 + 5 + 0.5 + 3.1, {**small, "at": [19, 25]}), ("lilygo-t-display-s3", "the socket for a battery, above the floor", 2 + 0.6 + 3.5)):
+                                          ("cyd", "the radio module", 2 + 5 + 0.5 + 3.1, {**small, "at": [19, 25]}), ("lilygo-t-display-s3", "the socket for a battery, above the floor", 2 + 0.6 + 3.5),
+                                          ("waveshare-s3-amoled-2-41", "wires below a board that is smaller than its display", 2 + 5 + 2, {**small, "at": [15, 36], "w": 10})):
             with self.subTest(what):
                 about = ask(plan={**plan([{"id": "mcu", "type": kind}], []), "enclosure": {"bays": bays}}, enclosure_export="case.3mf")[1]["enclosure"]
                 self.assertEqual((about["places"]["mcu"][2], about["issues"]), (round(height, 2), []))

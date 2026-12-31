@@ -571,13 +571,14 @@ export class Model {
     const { w, d, part, type, round } = this;
     const under = this.board ? this.floor : type.cased ? 0 : this.top;
     const lying = (box) => box.map((n, i) => (i % 3 === 2 ? n - under : n));
+    const [x0, y0, , x1, y1] = this.board ? this.#measured(this.board).map((n) => Math.round(100 * n) / 100) : [0, 0, 0, w, d];
     const boxes = this.bulk.map(lying);
     if (part.model_mm) {
       const [width, depth, height] = part.model_mm.size;
       boxes.push([(w - width) / 2, (d - depth) / 2, 0, (w + width) / 2, (d + depth) / 2, height]);
     }
     return {
-      id: part.id, kind: type.kind, w, d, under, round, boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
+      id: part.id, kind: type.kind, w, d, under, round, sheet: [x0, y0, x1, y1], boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
       edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, loud: this.loud && lying(this.loud), spots: this.spots.map(({ x, y }) => [x, y]),
     };
   }
@@ -1201,8 +1202,8 @@ export class Model {
   }
 
   // All USB sockets of a board, where parts.json has them
-  ports(back) {
-    for (const [kind, x, y, side] of this.type.usb_at) this.usb(kind, x ?? this.w / 2, y, side, back);
+  ports(back, sunk) {
+    for (const [kind, x, y, side] of this.type.usb_at) this.usb(kind, x ?? this.w / 2, y, side, back, sunk);
     return this;
   }
 
@@ -2301,25 +2302,33 @@ function tdisplay(m) {
 
 const standoffs = (m, r, h) => m.holes.forEach(([x, y]) => m.rod(x, y, r, h, m.w < 40 ? gold() : steel(), { up: m.floor - h })); // threads on the back
 
-// Everything but the display is on the back, the USB socket too
+// Everything but the display is on the back, the USB socket too. Places and heights there are from the maker's 3D model
 function waveshareSmall(m) {
   if (!m.plugged && !m.boxed) [m.floor, m.top] = [3.4, 5];
-  m.pcb('#121417', { radius: 3, labels: false }).ports(true).aerial(10.16, 1.4, 7.2, 2.2);
+  m.pcb('#121417', { radius: 3, labels: false }).ports(true, 0).aerial(10.16, 1.4, 7.2, 2.2);
   m.plate(10.16, 18.18, 19.4, 36.3, 1.7, 3, GLASS()).screen(10.16, 17.2, 17.39, 32.35, m.top + 1.7, { sharp: false });
   standoffs(m, 1.75, 2.5);
-  m.box(9.7, 25.6, 12, 5.4, 1.5, steel(), { up: m.floor - 1.5 }).box(9.7, 11.4, 5.4, 5.4, 0.9, plastic(), { up: m.floor - 0.9 });
-  for (const [x, out] of [[1.2, -1], [m.w - 1.2, 1]]) m.box(x, 29.1, 2.4, 4.3, 1.6, steel(), { up: m.floor - 1.6 }).box(x + out * 1.8, 29.1, 1.4, 2.2, 1.2, plastic(), { up: m.floor - 1.4 });
+  onBack(m, 9.8, 25.8, 11.4, 5.5, 2.6, steel()); // the SD card
+  onBack(m, 9.7, 11.4, 5.4, 5.4, 0.9, CHIP());
+  for (const [x, y] of [[14.85, 11.8], [7.1, 18.3]]) onBack(m, x, y, 2.9, 1.6, 1.3, CHIP()); // a transistor, and its regulator, which is only in a photo
+  onBack(m, 10, 1.4, 7.3, 2.1, 1, plastic('#b8282b')); // the aerial
+  for (const [x, out] of [[1.25, -1], [m.w - 1.25, 1]]) onBack(m, x, 29.3, 2.5, 4.5, 1.8, steel()).box(x + out * 1.8, 29.3, 1.4, 2.2, 1.2, plastic(), { up: m.floor - 1.5 });
   besideDisplay(m);
 }
 
-// The glass is larger than the board. The double row of sockets on the back is drawn in front of the glass, opening towards you.
+// The glass is larger than the board. The double row of sockets on the back is drawn in front of the glass, opening towards you. Places on the back are from the maker's photo with dimensions, and heights
+// from the 3D models of its boards with the same parts
 function waveshareWide(m) {
   [m.floor, m.top] = [9, 10.6];
-  m.pcb('#15467c', { radius: 1, labels: false }).ports(true);
+  m.pcb('#15467c', { radius: 1, labels: false }).ports(true, 0);
   m.box(48.4, 30, 106, 61, 3.8, paint('#17181b', 0.6), { round: 0.3 }).plate(48.4, 30, 114.4, 66.8, 1.5, 3.4, GLASS(), { up: m.top + 3.8 });
   m.screen(48.4, 30, 94.4, 56.96, m.top + 5.3, { sharp: false });
   standoffs(m, 2.6, 6);
   m.box(42.4, 30, 21.4, 17, 3, lid(), { up: m.floor - 3 }).box(51.6, 7.4, 15.3, 14, 1.9, steel(), { up: m.floor - 1.9 }).box(8.3, 15.5, 16.6, 13.2, 2.4, lid(), { up: m.floor - 2.4 }).aerial(2.6, 15.5, 5.4, 13.2);
+  for (const [x, y, w, d, h] of [[80.4, 3.8, 6.1, 5, 3.3], [74.3, 55.9, 7, 6, 3.6], [11.8, 55.4, 5.4, 5.3, 3.3], [60, 29.9, 6.1, 19, 2], [25.5, 29.8, 6.2, 11.6, 2]]) onBack(m, x, y, w, d, h, SOCKET()); // SPK, BAT, RTC, the display and a camera
+  for (const [x, y, size, h] of [[87, 49, 7, 2.8], [65.8, 13.2, 4.5, 2], [55.4, 45.2, 4.5, 2]]) onBack(m, x, y, size, size, h, inductor());
+  onBack(m, 64.2, 9.1, 5.1, 2.6, 2.2, CHIP()); // a diode
+  for (const x of [23, 31.35, 39.7]) onBack(m, x, 2, 4.5, 3.3, 1.8, steel()); // POWER, BOOT and RESET
   m.covered = true;
   const [x, y] = [(m.spots[0].x + m.spots[19].x) / 2, m.d + 7.6];
   if (m.boxed) {
@@ -2336,14 +2345,22 @@ function waveshareWide(m) {
   }
 }
 
+// Places and heights on the back are from the maker's 3D model. The holder of the coin cell isn't in that, so its height is an estimate
 function waveshareLarge(m) {
   [m.floor, m.top] = [7, 8.6];
-  m.pcb('#15467c', { radius: 1, labels: false }).ports(true);
+  m.pcb('#15467c', { radius: 1, labels: false }).ports(true, 0);
   m.box(82, 48, 160, 94, 4.2, paint('#17181b', 0.6), { round: 0.3 }).plate(82, 49.6, 164.3, 99.2, 1.4, 1.5, GLASS(), { up: m.top + 4.2 });
   m.screen(80.2, 47.2, 154.58, 86.42, m.top + 5.6, { sharp: false });
   standoffs(m, 2.6, 6);
   m.box(106.2, 50.2, 22, 19, 3, lid(), { up: m.floor - 3 }).box(79.3, 87, 16.6, 15.5, 1.9, steel(), { up: m.floor - 1.9 }).box(31, 12, 13.2, 16.6, 2.4, lid(), { up: m.floor - 2.4 }).aerial(30.7, 2.6, 13.2, 5.2);
-  backSockets(m, ['I2C', 'UART', 'CAN', 'RS485', '', ''], { ends: 7.9, deep: 7, high: 5.8 });
+  for (const [x, y, w, d, h] of [[130.5, 4.6, 8, 7.9, 6.5], [56.4, 5.4, 7.7, 5.2, 3.3], [15.8, 3, 6.4, 4, 4.5], [81.8, 24.9, 19.9, 6, 2], [79.7, 45, 19.2, 6, 2], [126.2, 36.6, 6.8, 4.3, 2.1]]) onBack(m, x, y, w, d, h, SOCKET()); // SPK, BAT, C6-UART, a camera, the display
+  for (const [x, y, w, d, h] of [[17.5, 36.3, 6.8, 7.3, 2.8], [133.2, 73.8, 5.1, 9.8, 2.2], [84.6, 61, 2.6, 5.1, 2.2], [76.1, 68.9, 5.1, 2.6, 2.2], [125.8, 56.6, 4.4, 4, 2], [68.5, 68.9, 4, 4.4, 2]]) onBack(m, x, y, w, d, h, inductor());
+  for (const [x, y] of [[126.3, 75.3], [139.4, 64]]) onBack(m, x, y, 5, 5, 1.75, CHIP());
+  for (const y of [11.3, 20.1]) onBack(m, 160.4, y, 4, 5.2, 3.3, steel()); // RESET and BOOT
+  onBack(m, 147.2, 11, 15.3, 16, 4.5, plastic()); // the coin cell of the clock
+  onBack(m, 144.3, 73.4, 5, 7.5, 5, plastic('#eceae4')); // two switches for the ends of the buses
+  onBack(m, 1.2, 15.1, 5.4, 9.3, 2, steel()); // ON and OFF
+  backSockets(m, ['I2C', 'UART', 'CAN', 'RS485', '', ''], { ends: 7.9, deep: 8.7, high: 6.5 });
 }
 
 // Everything but the display is on the back, so it lies on that. Places and heights are from the maker's drawing
@@ -2373,36 +2390,57 @@ function es3c35p(m) {
   for (const at of [13.56, 40.99]) onBack(m, at, 98.24, 4.2, 3.2, 1.85, steel()); // BOOT and RESET
 }
 
+// Its glass is larger than its board. What is on the back is from the maker's drawing. That has neither the antenna nor the larger chips, so those are from its photo, and their heights from data sheets
 function largeAmoled(m) {
   const [x, y] = [m.w / 2, m.d / 2];
   m.covered = true;
-  m.floor = 6;
-  m.plate(x, y, 43, 57, 1.6, 2, plastic('#18406a'), { up: m.floor }).usb('c', m.w, y, 'right', true);
-  m.plate(x, y, m.w, m.d, 3.9, 1, GLASS(), { up: 7.6 });
+  [m.floor, m.top] = [5.5, 7.1];
+  m.pcb('#18406a', { outline: roundRect(new Shape(), x - 21.5, -y - 28.5, 43, 57, 2), labels: false }).usb('c', m.w, y, 'right', true, 0);
+  m.plate(x, y, m.w, m.d, 4.4, 1, GLASS());
   m.top = 11.5;
   m.screen(x, y, 37.22, 49.65, m.top, { sharp: false });
-  for (const at of [18.08, 42.78]) m.box(41, at, 5, 7, 4, plastic('#ecebe6'), { up: 2 });
-  m.box(37, 50, 5, 5, 4, plastic('#ecebe6'), { up: 2 });
-  for (const at of [22, 30.5, 39]) m.box(at, 2, 4, 3, 2, plastic('#ecebe6'), { up: 4 });
-  m.box(5.97, y, 5.08, 43.18, 6, plastic(), { up: 0 });
+  for (const at of [18.75, 42.8]) onBack(m, 41.3, at, 5, 6.4, 3.05, SOCKET()); // I2C and UART
+  onBack(m, 36.9, 50.2, 4.7, 7.4, 3.6, SOCKET()); // for a battery
+  onBack(m, 39.2, 11, 3.7, 4.3, 3.05, SOCKET()); // for the coin cell of the clock
+  for (const u of [4.11, 40.61]) for (const v of [5.28, 56.28]) m.rod(u, v, 1.7, 3.5, steel(), { up: m.floor - 3.5 }); // threads for M2
+  for (const at of [13.86, 22.36, 30.86]) onBack(m, at, 57.7, 4.5, 2.1, 1.8, steel()); // its buttons
+  onBack(m, 24.2, 14.9, 7, 7, 0.9, CHIP());
+  onBack(m, 31.8, 19.1, 5.3, 5.3, 2, CHIP()); // its flash
+  onBack(m, 22.5, 29.4, 8.6, 5.1, 1.4, CHIP()); // the display
+  for (const [u, v, w, d] of [[22.7, 42.2, 4.4, 5], [30.1, 30, 1.6, 2.9], [32.8, 27.3, 1.6, 2.9], [33, 30.4, 1.6, 2.9]]) onBack(m, u, v, w, d, 1.3, CHIP()); // more pins, and three transistors
+  onBack(m, 29.4, 3.3, 7, 2.1, 1, plastic('#b8282b')).aerial(28.8, 3.3, 8.2, 2.2);
+  onBack(m, 6.61, 30.75, 5.08, 43.8, 5.5, plastic());
   for (const s of m.spots) {
-    m.box(s.x, s.y, 1.2, 1.2, 0.05, paint('#08090a', 0.9), { up: -0.01, round: 0 });
-    m.pins.push({ ...s, up: 0, way: [-1, 0] });
+    m.box(s.x, s.y, 1.2, 1.2, 0.05, paint('#08090a', 0.9), { up: m.floor - 5.51, round: 0 });
+    m.pins.push({ ...s, up: m.floor - 5.5, way: [-1, 0] });
   }
 }
 
+// Places and heights on the back are from the maker's 3D model. Only its flash is flat there, and a photo shows that it is in the usual package, 2 mm high
 function roundAmoled(m) {
   const r = m.round = m.w / 2;
   m.covered = true;
-  m.floor = 4;
-  m.rod(r, r, 21.75, 1.6, plastic('#18406a'), { up: m.floor, sides: 96 }).usb('c', r, m.d, 'near', true).aerial(14.6, 4.7, 7.3, 5);
-  m.rod(r, r, r, 4.6, GLASS(), { up: 5.6, sides: 96 });
-  m.top = 10.2;
+  [m.floor, m.top] = [4.6, 6.2];
+  m.pcb('#18406a', { outline: new Shape().absarc(r, -r, 21.75, 0, 2 * Math.PI), labels: false }).usb('c', r, m.d, 'near', true, 0).aerial(14.6, 4.7, 7.3, 5);
+  m.rod(r, r, r, 4.6, GLASS(), { sides: 96 });
+  m.top = 10.8;
   m.screen(r, r, 36.75, 36.75, m.top, { sharp: false, round: true });
-  for (const x of [6.745, 39.255]) m.box(x, r, 2.54, 8.89, 1.5, plastic(), { up: 2.5 });
+  for (const u of [7.25, 38.75]) for (const v of [11.4, 34.6]) m.rod(u, v, 1.75, 4, steel(), { up: m.floor - 4 }); // threads for M2
+  onBack(m, 32.1, 11, 7.7, 5.2, 3.6, SOCKET()); // for a battery
+  onBack(m, 38.8, 30.2, 4, 3.4, 3.4, SOCKET()); // for the coin cell of the clock
+  for (const [u, turn] of [[11.3, 45], [34.7, -45]]) m.box(u, 38.5, 6, 4.3, 3.05, SOCKET(), { up: m.floor - 3.05, turn }); // I2C and UART
+  for (const v of [15.5, 30.5]) onBack(m, 5.8, v, 4.7, 5.2, 3.3, steel()); // its buttons
+  m.box(16.3, 21.6, 7, 7, 1, CHIP(), { up: m.floor - 1, turn: 45 });
+  onBack(m, 20.8, 30.8, 5.3, 5.3, 2, CHIP()); // its flash
+  onBack(m, 23.1, 9.7, 8.8, 4.2, 1.2, CHIP()); // the display
+  onBack(m, 11.5, 12.4, 3, 3, 1.3, steel()); // for an external antenna
+  onBack(m, 27.4, 34.7, 3, 3, 1.3, CHIP());
+  onBack(m, 36.8, 16.6, 2.4, 2.4, 1, inductor());
+  m.box(14.5, 4.4, 7, 2, 1, plastic('#b8282b'), { up: m.floor - 1, turn: 22 }); // its own
+  for (const x of [6.745, 39.255]) onBack(m, x, r, 2.54, 8.89, 1.5, plastic());
   for (const s of m.spots) {
-    m.box(s.x, s.y, 0.4, 0.4, 2.5, gold(), { up: 0, round: 0 });
-    m.pins.push({ ...s, up: 0, way: [s.x < r ? -1 : 1, 0] });
+    m.box(s.x, s.y, 0.4, 0.4, 3, gold(), { up: m.floor - 4.5, round: 0 });
+    m.pins.push({ ...s, up: m.floor - 4.5, way: [s.x < r ? -1 : 1, 0] });
   }
 }
 

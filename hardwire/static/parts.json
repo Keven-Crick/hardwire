@@ -625,8 +625,8 @@
     "waveshare-s3-amoled-2-41": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 44.72, 30.78, "right"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41", "chip": "ESP32-S3", "mm": [44.72, 61.56], "solder": "headers",
       "rows": [
-        [4.7, 10.46, "down", "GND 3V3 3V3 GPIO46 GPIO45 GPIO42 GPIO48 GPIO47 GND 3V3 GPIO44 GPIO43 EXIO7 EXIO6 EXIO5 GND VBAT", 2.54],
-        [7.24, 10.46, "down", "GND 5V GPIO19 GPIO20 GPIO41 GPIO40 GPIO39 GPIO38 GPIO18 GPIO8 GPIO7 GPIO6 GPIO5 GPIO4 GPIO2 GPIO1 GND", 2.54]
+        [5.34, 10.43, "down", "GND 3V3 3V3 GPIO46 GPIO45 GPIO42 GPIO48 GPIO47 GND 3V3 GPIO44 GPIO43 EXIO7 EXIO6 EXIO5 GND VBAT", 2.54],
+        [7.88, 10.43, "down", "GND 5V GPIO19 GPIO20 GPIO41 GPIO40 GPIO39 GPIO38 GPIO18 GPIO8 GPIO7 GPIO6 GPIO5 GPIO4 GPIO2 GPIO1 GND", 2.54]
       ],
       "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6,
       "gives": {"3V3": 3.3}, "takes": {"VBAT": [3, 4.2], "5V": [4.5, 5.5]},
