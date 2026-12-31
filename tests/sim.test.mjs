@@ -1252,6 +1252,25 @@ console.log('ok   ESP32-C3, C6 and S3: USB Serial/JTAG IN tokens, 64-byte auto-f
   console.log('ok   Round AMOLED: 466x466, even blocks at column 6 and FT3168 touch');
 }
 
+// It is in reset until a program has let it out with the expander, and it has no touch panel.
+{
+  const id = 'waveshare-s3-lcd-1-85';
+  const { board, parts: { screen, expander } } = new Bench(id, BENCHES['esp32-s3'].demos[0], { parts: OWN[id] });
+  const send = (op, ...bytes) => (screen.command(op), screen.block(Uint8Array.from(bytes)));
+  expander.put(1, 0), expander.put(3, 0);
+  assert.equal(board.end('@reset').line, false);
+  expander.put(1, 2);
+  assert.equal(board.end('@reset').line, true);
+  board.drive('GPIO5', true);
+  send(0x3a, 5), send(0x21), send(0x11), send(0x29), send(0x2a, 0, 180, 0, 181), send(0x2b, 0, 180, 0, 180), send(0x2c, 0xf8, 0, 0, 0x1f);
+  screen.backlight = undefined;
+  const { image, w, h } = screen.look(board.nanos);
+  const at = 4 * (w * 180 + 180);
+  assert.deepEqual([w, h, ...image.slice(at, at + 3), ...image.slice(at + 4, at + 7)], [360, 360, 255, 0, 0, 0, 0, 255]);
+  assert.deepEqual([expander.address, screen.fingers], [0x20, undefined]);
+  console.log('ok   Waveshare LCD 1.85: 360x360, reset by the TCA9554, no touch');
+}
+
 // Waveshare ESP32-S3-Touch-AMOLED-1.75C (32 MB flash, RST GPIO1, TP_RST GPIO2) and 1.75 (16 MB flash, RST GPIO39, TP_RST GPIO40, TCA9554 0x20):
 // round 466x466 CO5300 at column 6, CST9217 16-bit I2C touch (0x5A) with 180-degree touchMirror, AXP2101 (0x34), and fail-closed controls.
 {

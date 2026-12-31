@@ -132,6 +132,27 @@
       "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.43", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.43"]
     },
     {
+      "id": "waveshare-s3-lcd-1-85", "name": "Waveshare ESP32-S3-LCD-1.85", "aliases": ["esp32-s3-lcd-1.85", "s3 lcd 1.85", "waveshare lcd 1.85"],
+      "flash_kb": 16384, "psram_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {"screen": "the round display of the board, 360x360", "speaker": "the loudspeakers, over I2S", "boot": "the BOOT button, from GPIO0 to ground"}
+      },
+      "screen": {"driver": "ST77916", "w": 360, "h": 360, "bus": "qspi"},
+      "pins": {
+        "screen CS": "21", "screen SCK": "40", "screen D0 to D3": "46, 45, 42, 41", "screen backlight": "5 (active high)", "screen reset": "pin 1 of the expander (active low)",
+        "I2C SDA": "11", "I2C SCL": "10", "audio BCLK": "48", "audio LRCK": "38", "audio to the speaker": "47", "free on the UART socket": "43, 44"
+      },
+      "facts": ["Round 1.85 inch IPS display and two loudspeakers. Sold with and without a touch panel; this card is for the one without."],
+      "traps": [
+        "The display is in reset until a program has set pin 1 of the TCA9554 expander (I2C address 0x20) low for some ms and then high.",
+        "GPIO43 is the serial port of the boot ROM, so a lamp on it flickers while the board starts.",
+        "The virtual one has the display, the loudspeakers and the BOOT button. Microphone, motion sensor, clock and SD slot are missing: nothing answers there, which is no fault of the program."
+      ],
+      "sources": ["https://docs.waveshare.com/ESP32-S3-LCD-1.85"]
+    },
+    {
       "id": "hosyond-es3c35p", "name": "Hosyond ES3C35P", "aliases": ["es3c35p", "hosyond 3.5"],
       "flash_kb": 16384, "psram_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=dio,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
