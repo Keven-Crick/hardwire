@@ -196,10 +196,12 @@ def ask(url, limit=PAGE, *seconds):
 
 
 def picture_from(url, media, width=600, looks_up=False):
-    """-> the id of the picture in media. looks_up: an agent wants to see it, so the user's switch and the pauses count here too"""
+    """-> the id of the picture in media. looks_up: an agent wants to see it, so the user's switch counts here too. There is no pause between pictures: a browser loads all those of a page at once"""
+    if looks_up and not allowed():
+        raise TurnedOff
     if parts_of(url).hostname == "cdn.shopify.com":
         url += ("&" if "?" in url else "?") + "width=%d" % width
-    data, _ = (ask if looks_up else fetch)(url, PICTURE)
+    data, _ = fetch(url, PICTURE)
     if picture(data) is None:
         raise Refused("invalid_arguments", "%s is not a PNG, JPEG, GIF or WebP picture." % url[:200])
     return media.add(data)["id"]
@@ -612,25 +614,47 @@ def opened(url):
 
 def own_page(url):
     """The product page of exactly this part -> what it says"""
-    page = opened(url)
+    if own := remembered(url)[2]:
+        return own
+    raise Refused("not_found", "%s doesn't look like a product page." % url[:200], 404)
+
+
+def about(url):
+    """What a page says, for an agent -> (the product, its sizes)"""
+    return remembered(url)[:2]
+
+
+lately = {}                         # {address: (when, what its page said)}
+
+
+def remembered(url):
+    """-> (the product, its sizes, what it says about a part of the user). The same page isn't loaded again within a quarter of an hour: agents name the product with each picture of it that they
+    open, and a shop that is asked too often lets nobody in any more"""
+    url = at_amazon(url) or url
+    when, said = lately.get(url, (0, None))
+    if said is None or time.monotonic() - when > 900:
+        page = opened(url)
+        specs, variants, number = page.specs(), page.variants(), page.url.rpartition("/")[2]
+        rows = ["%s\t%s" % (name, v) for name, value in specs.items() for v in (value if isinstance(value, list) else [value])]
+        product = {"title": page.title, "url": page.url, "kind": "seller_listing", "variant": variants.pop(number, None), "other_variants": dict(itertools.islice(variants.items(), 12)),
+                   "specs": specs, "says": page.says(), "documents": page.documents(), "images": page.gallery()}
+        said = {k: v for k, v in product.items() if v}, sizes([*rows, *page.own.split("\n")], "seller_listing", page.url)[:MOST_SIZES], told_by(page)
+        lately[url] = time.monotonic(), said
+        for old in list(lately)[:-32]:
+            lately.pop(old, None)
+    return said
+
+
+def told_by(page):
+    """-> what the page of a product says about a part of the user, or None if it isn't one"""
     specs = {str(p["name"])[:60]: str(p["value"])[:200] for p in inside(page.product.get("additionalProperty", [])) if p.get("name") and p.get("value")}
     said = "\n".join([page.name, html.unescape(str(page.product.get("description") or "")), page.meta.get("og:description", ""), *("%s %s" % s for s in specs.items())])
     first, *others = [*pictures_in(page.product.get("image")), None]
     images = list(filter(None, (joined(page.url, i) for i in dict.fromkeys([first, page.meta.get("og:image"), *others[:2]]) if i))) or [i["url"] for i in page.gallery()[:3]]
     if not page.name or not images and not page.product:
-        raise Refused("not_found", "%s doesn't look like a product page." % page.url, 404)
+        return None
     return {"title": page.title, "url": page.url, "images": images, "datasheet_url": page.datasheet(), "said": said,
             "voltage_v": facts.supply(said) or facts.supply(page.own), "specs": dict(list(specs.items())[:12])}
-
-
-def about(url):
-    """What a page says, for an agent -> (the product, its sizes)"""
-    page = opened(url)
-    specs, variants, number = page.specs(), page.variants(), page.url.rpartition("/")[2]
-    rows = ["%s\t%s" % (name, v) for name, value in specs.items() for v in (value if isinstance(value, list) else [value])]
-    product = {"title": page.title, "url": page.url, "kind": "seller_listing", "variant": variants.pop(number, None), "other_variants": dict(itertools.islice(variants.items(), 12)),
-               "specs": specs, "says": page.says(), "documents": page.documents(), "images": page.gallery()}
-    return {k: v for k, v in product.items() if v}, sizes([*rows, *page.own.split("\n")], "seller_listing", page.url)[:MOST_SIZES]
 
 
 # Searching

@@ -733,9 +733,11 @@ class Session:
             else:
                 result = self.mcp("tools/call", {"name": call["name"], "arguments": args})
                 failed = bool(result.get("isError"))
-                text = "\n".join(c["text"] for c in result["content"] if c["type"] == "text")
-                pictures = [{"picture": c["data"], "mime": c["mimeType"]} for c in result["content"] if c["type"] == "image"]
-                shown = [{"type": "content", "content": c} for c in result["content"]]
+                content = result["content"]
+                about = [c for c, after in zip(content, content[1:]) if self.model.sees and c["type"] == "text" and after["type"] == "image"]        # a line right above a picture says which one it is, and goes with it
+                text = "\n".join(c["text"] for c in content if c["type"] == "text" and c not in about)
+                pictures = [{"picture": c["data"], "mime": c["mimeType"]} if c["type"] == "image" else {"text": c["text"]} for c in content if c["type"] == "image" or c in about]
+                shown = [{"type": "content", "content": c} for c in content]
         except (Wrong, OSError, TypeError, ValueError) as e:       # TypeError: a field too many or one that is missing. ValueError: not UTF-8
             text, failed = str(e).replace("Session.", ""), True
         except Stopped:

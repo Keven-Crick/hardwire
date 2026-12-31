@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import difflib
+import itertools
 import json
 import math
 import pathlib
@@ -264,18 +265,22 @@ class Jobs:
         if row["state"] == "failed":
             raise Refused(row["error"]["code"], row["error"]["message"], **about, **{k: v for k, v in row["error"].items() if k not in ("code", "message")})
         result = {**about, **row["result"]}
-        shown = [("image/png", result.pop("png"))] if "png" in result else []
+        shown = [{"type": "image", "mimeType": "image/png", "data": result.pop("png")}] if "png" in result else []
+        ids, urls = result.get("pictures", []), result.pop("picture_urls", [])
+        if urls:                # each stands above its picture. An agent that has to count them takes the wrong one
+            del result["pictures"]
         room, large = MOST_SHOWN if self.app.agents.rows.get(chat.row["agent"], {"kind": "cli"})["kind"] == "cli" else math.inf, []        # a guest can be a program that isn't in there
-        for file in map(self.app.media.find, result.get("pictures", [])):       # kept files, by their id
+        for id, url in itertools.zip_longest(ids, urls):
+            file = self.app.media.find(id)
             if file and file["mime"] in PICTURES.values():
                 if file["size"] > room:
                     large.append(str(file["path"]))
                     continue
                 room -= file["size"]
-                shown.append((file["mime"], base64.b64encode(file["path"].read_bytes()).decode()))
+                shown += [*([{"type": "text", "text": url}] if url else []), {"type": "image", "mimeType": file["mime"], "data": base64.b64encode(file["path"].read_bytes()).decode()}]
         if large:
             result["note"] = (result.get("note", "") + " Too large for this answer: %s. A photo that the user has attached you have seen in the message. Open the others." % ", ".join(large)).strip()
-        return [*({"type": "image", "mimeType": mime, "data": data} for mime, data in shown), {"type": "text", "text": short(result)}]
+        return [*shown, {"type": "text", "text": short(result)}]
 
     def find(self, chat, query):
         outside = "|".join(self.app.outside)

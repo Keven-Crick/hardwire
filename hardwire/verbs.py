@@ -6,6 +6,7 @@ Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 from __future__ import annotations
 
 import base64
+import concurrent.futures
 import contextlib
 import hashlib
 import json
@@ -644,9 +645,11 @@ def lookup(call):
             found |= {} if said[0] else {"note": "Nothing fits. Try only the part number, or fewer words."}
             if mine := [r["id"] for r in parts.same_thing(enricher.only_part(a["query"]))[:3]]:
                 found["yours"] = [{k: p[k] for k in ("id", "name", "specs", "datasheet_url") if p[k]} for p in parts.search(ids=mine)["parts"]]
-    for i, url in enumerate(a.get("image_urls", ())):
-        if id := attempt("image_urls.%d" % i, "Opening " + url, enricher.picture_from, secure(url), media, 1600, True):
-            shown.append((id, secure(url)))
+    urls, before = [secure(url) for url in a.get("image_urls", ())], len(problems)
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        ids = pool.map(lambda i: attempt("image_urls.%d" % i, "Opening " + urls[i], enricher.picture_from, urls[i], media, 1600, True), range(len(urls)))
+        shown += [(id, url) for id, url in zip(ids, urls) if id]
+    problems[before:] = sorted(problems[before:], key=lambda p: p["field"])
     if asks and not found and not shown and problems:
         raise Refused(problems[0]["code"], problems[0]["message"], 409, problems=problems)
     facts = [f for f in (*sizes, *a.get("facts", ())) if f.get("name")]

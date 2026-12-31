@@ -442,9 +442,11 @@ function details(view, call) {
   const isSaid = call.content?.some(isDiff); // better than the fields it was made from could
   if (typeof input?.command === 'string') parts.push(codeBlock(input.command, 'sh'));
   else if (!isSaid && input && typeof input === 'object' && Object.keys(input).length) parts.push(codeBlock(JSON.stringify(input, null, 2), 'json'));
-  for (const entry of call.content ?? []) {
+  for (const [i, entry] of (call.content ?? []).entries()) {
+    const next = call.content[i + 1];
     if (isDiff(entry)) parts.push(diff(entry));
     else if (entry.type === 'content' && isPicture(entry.content)) parts.push(picture(view, entry.content));
+    else if (next?.type === 'content' && isPicture(next.content) && /^https:\S+$/.test(entry.content?.text)) continue; // the address of that picture, for the agent
     else if (entry.type === 'content' && entry.content.type === 'text') parts.push(codeBlock(entry.content.text.replace(/^```\w*\n([\s\S]*?)\n?```\s*$/, '$1')));
   }
   if (!call.content?.length && call.rawOutput !== undefined) parts.push(codeBlock(typeof call.rawOutput === 'string' ? call.rawOutput : JSON.stringify(call.rawOutput, null, 2), 'json'));

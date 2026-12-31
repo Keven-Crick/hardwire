@@ -872,6 +872,11 @@ class Hardwire(unittest.TestCase):
             session.begin(text("More"))
             session.take_in()
             self.assertEqual(session.history, [*before[:-1], {**before[-1], "content": [*before[-1]["content"], {"type": kind, "text": "More"}]}])
+        # An address right above a picture goes to the model together with it. A model that can't see still gets the address
+        session.mcp = lambda *_: {"content": [*text("https://acme.example/a.png"), {"type": "image", "data": "aGk=", "mimeType": "image/png"}, *text("{}")]}
+        for model, said, pictures in ((sees, "{}", [{"text": "https://acme.example/a.png"}, picture]), (loop.Model("m", "m"), "https://acme.example/a.png\n{}", [picture])):
+            session.model = model
+            self.assertEqual(session.do({**call, "name": "run", "arguments": "{}"})[1:3], (said, pictures))
         session.wire, session.history = loop.Completions(None, "", {}), []
         for word in ("One", "Two"):
             session.begin(text(word))
@@ -2535,6 +2540,7 @@ class Lookup(unittest.TestCase):
                 pass
         self.enterContext(mock.patch.object(enricher, "Connection", Connection))
         self.enterContext(mock.patch.object(enricher, "PAUSE", 0))
+        self.addCleanup(enricher.lately.clear)
         self.enterContext(mock.patch.object(enricher, "look_up", lambda *_: None))         # so that nothing is asked but what the agent wants
         self.enterContext(mock.patch.object(socket, "getaddrinfo", lambda host, *a, **k: real(host, *a, **k) if host[:1].isdigit() else [(2, 1, 6, "", ("10.0.0.7" if host == "inside.example" else "93.184.216.34", 443))]))
         Hardwire.setUp(self)
@@ -2552,6 +2558,10 @@ class Lookup(unittest.TestCase):
         """-> (what lookup answers, or its error; the pictures that come with it)"""
         failed, said = self.tool(self.id, "run", {"name": "lookup", "arguments": fields})
         return (said["error"], []) if failed else (json.loads(said[-1]["text"]), said[:-1])
+
+    def shown(self, *pictures):
+        """-> how these get to an agent, (address, kind, bytes) each: every address right above its picture"""
+        return [block for url, mime, data in pictures for block in ({"type": "text", "text": url}, {"type": "image", "mimeType": mime, "data": base64.b64encode(data).decode()})]
 
     def test_it_is_there_when_somebody_looks_for_it(self):
         """The list that a model always sees doesn't grow by it."""
@@ -2573,8 +2583,10 @@ class Lookup(unittest.TestCase):
         for name, wbits in (("gzip", 31), ("deflate", 15), ("deflate", -15)):
             with self.subTest(name, wbits=wbits):
                 self.pages[plain] = 200, packed(page.encode(), wbits), ("Content-Encoding", name)
+                enricher.lately.clear()
+                self.asked.clear()
                 said, _ = self.look(url="https://www.amazon.com/Acme-Speaker/dp/B0BPLG57RN/ref=sr_1_3?keywords=my+secret+robot&qid=17")
-                self.assertEqual(self.asked.pop(), plain + "?th=1&psc=1")
+                self.assertEqual(self.asked[0], plain + "?th=1&psc=1")
                 self.assertEqual({k: v for k, v in said["product"].items() if k != "says"}, {
                     "title": "Acme Speaker 3 W", "url": plain, "kind": "seller_listing", "variant": "4 pcs, rectangular", "other_variants": {"B0BZY3KGL5": "6 pcs, square"},
                     "specs": {"Product Dimensions": "1.57 x 1.1 x 0.6 inches", "Impedance": "8 Ohm"}, "documents": [{"what": "cad", "url": "https://acme.example/speaker.step", "text": "3D model"}],
@@ -2582,7 +2594,11 @@ class Lookup(unittest.TestCase):
                 sizes = [{"name": "Product Dimensions", "value": "1.57 x 1.1 x 0.6 inches", "mm": [39.88, 27.94, 15.24]}, {"name": "Size", "value": "40 x 28 x 12 mm", "mm": [40.0, 28.0, 12.0]}]
                 sizes = [{**s, "kind": "seller_listing", "source": plain} for s in sizes]
                 self.assertEqual((said["sizes"], said["conflicts"]), (sizes, [{"name": "size", "values": [{k: v for k, v in s.items() if k != "name"} for s in sizes]}]))
-        self.assertEqual(self.look(asin="B0BPLG57RN")[0], said)
+        # The page stays known: an agent that then opens a picture of the product names it again
+        self.asked.clear()
+        self.pages[photo + "B.jpg"] = 200, b"\xff\xd8\xff a drawing"
+        self.assertEqual(self.look(asin="B0BPLG57RN", image_urls=[photo + "B.jpg"]), (said, self.shown((photo + "B.jpg", "image/jpeg", b"\xff\xd8\xff a drawing"))))
+        self.assertEqual(self.asked, [photo + "B.jpg"])
         said, _ = self.look(url=self.BOARD)         # here the title comes last
         self.assertEqual([(s["name"], s["mm"]) for s in said["sizes"]], [("Dimensions", [21.0, 17.8]), ("Hole spacing", [15.0])])
         self.assertEqual(said["product"]["images"], [{"url": "https://acme.example/board-size.png", "shows": "outline dimensions"}, {"url": "https://acme.example/front.png"}])
@@ -2616,15 +2632,15 @@ class Lookup(unittest.TestCase):
         self.pages.update({"https://shop.example/bomb": (200, packed(bytes(40 << 20), 31), ("Content-Encoding", "gzip")), "https://shop.example/a.jpg": (200, b"\xff\xd8\xff a drawing")})
         self.assertEqual(self.look(url="https://shop.example/bomb")[0]["code"], "too_large")         # 40 KB that unpack to 40 MB
         said, seen = self.look(url="https://shop.example/wall", image_urls=["https://shop.example/a.jpg"])
-        self.assertEqual(([(p["field"], p["code"]) for p in said["problems"]], len(seen)), ([("url", "blocked_by_site")], 1))
+        self.assertEqual(([(p["field"], p["code"]) for p in said["problems"]], seen), ([("url", "blocked_by_site")], self.shown(("https://shop.example/a.jpg", "image/jpeg", b"\xff\xd8\xff a drawing"))))
 
     def test_pictures_and_private_addresses(self):
         """An agent gets pictures as it gets a screenshot. Nothing leads into the home network, also not by a detour."""
         png, jpg = b"\x89PNG\r\n\x1a\n a drawing", b"\xff\xd8\xff a photo"
         self.pages.update({"https://cdn.example/a.png": (200, png), "https://cdn.example/b.jpg": (200, jpg), "https://cdn.example/moved.png": (302, b"", ("Location", "https://inside.example/a.png")), "https://inside.example/a.png": (200, png)})
         said, seen = self.look(image_urls=["https://cdn.example/a.png", "http://cdn.example/b.jpg", "https://cdn.example/moved.png"])
-        self.assertEqual(seen, [{"type": "image", "mimeType": mime, "data": base64.b64encode(data).decode()} for mime, data in (("image/png", png), ("image/jpeg", jpg))])
-        self.assertEqual((said["picture_urls"], [p["field"] for p in said["problems"]]), (["https://cdn.example/a.png", "https://cdn.example/b.jpg"], ["image_urls.2"]))
+        self.assertEqual(seen, self.shown(("https://cdn.example/a.png", "image/png", png), ("https://cdn.example/b.jpg", "image/jpeg", jpg)))
+        self.assertEqual([p["field"] for p in said["problems"]], ["image_urls.2"])
         for address in ("https://127.0.0.1/a.png", "https://169.254.169.254/a.png", "https://inside.example/a.png"):
             for fields in ({"url": address}, {"datasheet_url": address}, {"image_urls": [address]}):
                 with self.subTest(fields):
