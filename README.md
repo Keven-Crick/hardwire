@@ -235,7 +235,7 @@ Twelve of those boards run right in the browser page with their built-in display
 
 | Evidence | Boards | What we tried |
 |---|---|---|
-| Physically verified with Hardwire | Waveshare ESP32-S3-Touch-AMOLED-1.8, AITRIP ESP32-WROOM-32, Seeed Studio XIAO ESP32-S3 and Hosyond ES3C35P | Full flash dump, flash, serial monitor, reset, crash diagnosis down to the line of code, repair of the crashed program (Waveshare, AITRIP), closed-loop virtual I2C NACK diagnosis to physical flash (Waveshare), halting, stepping and reading memory with `debug` (XIAO), and full byte-identical restore. |
+| Physically verified with Hardwire | Waveshare ESP32-S3-Touch-AMOLED-1.8, AITRIP ESP32-WROOM-32, Seeed Studio XIAO ESP32-S3 and Hosyond ES3C35P | Full flash dump, flash, serial monitor, reset, crash diagnosis down to the line of code, repair of the crashed program (Waveshare, AITRIP), closed-loop virtual I2C NACK diagnosis to physical flash (Waveshare), halting, stepping and reading memory with `debug` (XIAO, Hosyond), and full byte-identical restore. |
 | Physically verified with a separate uploader | An ESP32-C3 development board | Hardwire built the sketch. We flashed it with esptool, read a heartbeat every second over USB and put the original program back. |
 | Virtual | For example, the Uno and Pico demos | They ran in the simulator. That doesn't test the USB cable or a real sensor. |
 
