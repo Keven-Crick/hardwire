@@ -188,13 +188,14 @@ export function fit(parts, wants = {}) {
   const { lid: loose, room: usual, thin } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
   const lost = []; // what the plan wants and doesn't get: [{ field, message, level }, ...]
-  const [bays, pockets, cutouts] = ['bays', 'pockets', 'cutouts'].map((kind) =>
+  const take = (kind, anchors) =>
     (wants[kind] ?? []).map((it, i) => ({ ...it, field: `enclosure.${kind}.${i}` })).filter(({ id, field, part }) => {
-      const known = !part || [...parts, ...(kind === 'bays' ? [] : (wants.bays ?? []))].some((other) => other.id === part);
+      const known = !part || anchors.some((other) => other.id === part);
       if (!known) lost.push({ field, message: `${part} isn\u2019t in this case, so ${id} has no place to count from` });
       return known;
-    }),
-  );
+    });
+  const bays = take('bays', parts);
+  const [pockets, cutouts] = ['pockets', 'cutouts'].map((kind) => take(kind, [...parts, ...bays]));
   const stout = Math.max(fence, ...bays.map((bay) => bay.wall ?? 0)); // the thickest fence
   const apart = Math.max(APART, 2 * usual + stout);
   const [shaft, head, tapped, melted] = SCREWS[thread].map((wide) => wide / 2);
