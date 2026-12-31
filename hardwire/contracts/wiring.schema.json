@@ -21,6 +21,7 @@
         "bays": {"type": "array", "maxItems": 12, "items": {"$ref": "#/$defs/bay"}, "description": "more such places, each with a name, for what isn't in parts, such as [{\"id\": \"battery\", \"w\": 34, \"d\": 54, \"h\": 10}, {\"id\": \"speaker\", \"w\": 20, \"d\": 30, \"h\": 5, \"vent\": true}]. They find a place by themselves: below a board with a screen of its own, if there is room, else behind the board. There they stay away from its antenna, because metal such as a battery takes range from it. One with at keeps its place, and the case grows around it. Give at to all of them or to none, because the others don't make room for it"},
         "pockets": {"type": "array", "maxItems": 12, "items": {"$ref": "#/$defs/pocket"}, "description": "round recesses, such as for a magnet that is glued in: [{\"id\": \"magnet\", \"diameter\": 8, \"depth\": 3}]. Without at and part it takes the free place that is nearest to the middle"},
         "cutouts": {"type": "array", "maxItems": 24, "items": {"$ref": "#/$defs/cutout"}, "description": "more openings than its parts need, such as for a button at the edge of a board, sound or light: [{\"id\": \"boot\", \"face\": \"right\", \"part\": \"mcu\", \"at\": [54.5, 30], \"w\": 5, \"h\": 4}]. Without at it is in the middle"},
+        "outside": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/outside"}, "description": "parts that stay outside of the case, each at the end of a cable that goes through a notch in its wall, such as a pump, a float switch, a probe or a strip of LEDs: [{\"part\": \"pump\"}, {\"part\": \"probe\", \"cable\": 5}]. A servo, a motor, a soil sensor and a power supply are outside anyway, so name one only to say how wide its cable is"},
         "screws": {"enum": ["M3", "M2.5", "M2"], "description": "the four screws that close it, from below. Default M3"},
         "screw_head": {"enum": ["countersunk", "cap"], "description": "which heads they have. cap: flat below, as in most kits, and so is the seat for it. In the cone for a countersunk head it would press the plastic apart. Default countersunk"},
         "screw_length": {"type": "number", "minimum": 4, "maximum": 60, "description": "how long they are in mm, if you have only some. A countersunk head counts, a cap head doesn't. Default: what fits"},
@@ -105,6 +106,13 @@
     },
     "range": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 500}},
     "at": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": -500, "maximum": 500}, "description": "where its middle is, in mm to the right and towards you, as seen from the front of the case, also for its back. It counts from the middle of the case or, with part, from the far left corner of that part"},
+    "outside": {
+      "type": "object", "required": ["part"], "additionalProperties": false,
+      "properties": {
+        "part": {"$ref": "#/$defs/id", "description": "the id of the part"},
+        "cable": {"type": "number", "minimum": 1, "maximum": 12, "description": "how wide its cable is in mm. Default: as wide as a bundle of its wires, and at least 3.8"}
+      }
+    },
     "bay": {
       "type": "object", "required": ["id", "w", "d", "h"], "additionalProperties": false,
       "properties": {

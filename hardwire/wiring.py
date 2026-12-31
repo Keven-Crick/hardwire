@@ -344,6 +344,8 @@ def complete(data, folder=None):
         found.append(problem("enclosure", "a case of your own needs base, its .stl file, and parts, which says where the board lies in it, such as {\"mcu\": [0, 0, 3.6]}"))
     found += [problem("enclosure." + key, "must be a file in the project folder") for key in ("base", "lid") if outside(case.get(key, ""))]
     found += [problem("enclosure.parts." + id, "there is no part called %s" % id, accepted=list(parts)) for id in case.get("parts", {}) if id not in parts and id not in broken]
+    found += [problem("enclosure.outside.%d.part" % i, "there is no part called %s that could be in the case" % row["part"], accepted=[id for id, p in parts.items() if p.kind != "breadboard"])
+              for i, row in enumerate(case.get("outside", ())) if row["part"] not in broken and (row["part"] not in parts or parts[row["part"]].kind == "breadboard")]
     names, bays = {id.lower() for id in (*parts, *broken)}, [row["id"] for row in case.get("bays", ())]
     for kind, i, row in ((kind, i, row) for kind in ("bays", "pockets", "cutouts") for i, row in enumerate(case.get(kind, ()))):
         field, known = "enclosure.%s.%d." % (kind, i), [*parts, *(bays if kind != "bays" else ())]
@@ -1135,6 +1137,9 @@ def change(data, remove, add):
         at = next((i for i, p in enumerate(parts) if p["id"] == new.get("id")), len(parts))
         parts[at:at + 1] = [new]
         fields["parts.%d" % at] = "add.parts.%d" % i
+    case = data.get("enclosure", {})
+    if "outside" in case:                           # what is gone lies nowhere
+        data = {**data, "enclosure": {**case, "outside": [row for row in case["outside"] if any(p.get("id") == row["part"] for p in parts)]}}
     return {**data, "parts": parts, "wires": wires + add.get("wires", [])}, fields
 
 

@@ -4,7 +4,7 @@
 //
 // x goes right, y towards you and z up, in mm, from the far left corner of the room inside. The case stands on z = 0.
 import { exactness, wallFor } from './bench.js';
-import { base as nameOnly, Circuit, hasPins, turned, TYPES } from './netlist.js';
+import { base as nameOnly, Circuit, hasPins, places as pinsOf, turned, TYPES } from './netlist.js';
 import { Body, boxOf, circle, closed, rect, stl, volumeOf } from './solid.js';
 import { threeMf } from './threemf.js';
 
@@ -182,18 +182,23 @@ function inRows(places, wide, air, apart, corner, far, near) {
 
 // ---- The case ------------------------------------------------------------------------------
 
-// Which parts of a plan go into a case. A breadboard is only for trying things out, and a power supply stays outside, as does what works somewhere else. None, if the board is sold in a case of its own.
-// In a case that an agent made lie the parts that it names.
-export function partsInside({ parts, enclosure: { base, parts: named } = {} }) {
-  if (base) return parts.filter(({ id }) => named[id]);
-  return parts.some((part) => TYPES[part.type].cased) ? [] : parts.filter((part) => !['breadboard', 'power'].includes(TYPES[part.type].kind) && !TYPES[part.type].outside && hasPins(part));
-}
-
 // Is this power supply a battery? Then it belongs into the case
 const isBattery = ({ id, name = '' }) => /^(?!.*solar).*(batt?er|akku|18650|21700|(^|[^a-z])(li-?(po|ion|fepo)|(batt?|cells?|aaa?)(?![a-z])))/i.test(`${id} ${name}`);
 
-// Those that stay outside of it, each at the end of a cable
-export const partsOutside = ({ parts, enclosure }) => (enclosure?.base ? [] : parts.filter((part) => TYPES[part.type].outside && !(TYPES[part.type].kind === 'power' && isBattery(part))));
+// Is it in the finished device? A breadboard is only for trying things out, and what has no pins is a case or a stand itself
+const isBuiltIn = (part) => TYPES[part.type].kind !== 'breadboard' && hasPins(part);
+
+// Does it stay outside of the case, at the end of a cable? So do what works somewhere else, a power supply that isn't a battery, and what the plan names
+const isOutside = (part, { outside = [] } = {}) => outside.some((it) => it.part === part.id) || (TYPES[part.type].outside && !(TYPES[part.type].kind === 'power' && isBattery(part)));
+
+// Which parts of a plan go into a case. None, if the board is sold in a case of its own. In a case that an agent made lie the parts that it names.
+export function partsInside({ parts, enclosure }) {
+  if (enclosure?.base) return parts.filter(({ id }) => enclosure.parts[id]);
+  return parts.some((part) => TYPES[part.type].cased) ? [] : parts.filter((part) => isBuiltIn(part) && TYPES[part.type].kind !== 'power' && !isOutside(part, enclosure));
+}
+
+// Those that stay outside of it
+export const partsOutside = ({ parts, enclosure }) => (enclosure?.base ? [] : parts.filter((part) => isBuiltIn(part) && isOutside(part, enclosure)));
 
 // What the plan says about its case.
 // cables: those that leave it, as [{ id, wide }, ...]. id: the part at its end or, of a cable to something that isn't in the plan, the relay that switches that. wide: how wide it is in mm
@@ -201,10 +206,13 @@ export const partsOutside = ({ parts, enclosure }) => (enclosure?.base ? [] : pa
 export function wishes(plan) {
   const [circuit, outside] = [new Circuit(plan), partsOutside(plan)];
   const cables = plan.parts.flatMap((part) => {
-    const { closes, lead, pins } = TYPES[part.type];
+    const { closes, lead } = TYPES[part.type];
     const isWired = (pin) => circuit.net(`${part.id}:${pin}`).length > 1;
-    if (!outside.includes(part) && !(lead && closes && !closes.some((pair) => pair.every(isWired)))) return [];
-    return { id: part.id, wide: lead ?? 1.5 * (0.3 + Math.sqrt(Object.keys(pins).filter(isWired).length / 0.75)) }; // as many wires in a bundle, each of them 1.5 wide
+    const isOut = outside.includes(part);
+    if (!isOut && !(lead && closes && !closes.some((pair) => pair.every(isWired)))) return [];
+    const wires = new Set(pinsOf(part).map(({ pin }) => nameOnly(pin)).filter(isWired)).size;
+    const said = plan.enclosure?.outside?.find((it) => it.part === part.id)?.cable;
+    return { id: part.id, wide: said ?? (isOut && closes ? null : lead) ?? 1.5 * (0.3 + Math.sqrt(wires / 0.75)) }; // as many wires in a bundle, each of them 1.5 wide
   });
   const homeless = plan.parts.filter((part) => TYPES[part.type].kind === 'power' && !outside.includes(part)).map(({ id }) => id);
   return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, cables, homeless };

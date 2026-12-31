@@ -442,9 +442,11 @@ class Checks(unittest.TestCase):
         builds["with small screws through a board that is turned"] = [{"id": "mcu", "type": "cyd"}]
         builds["with a relay and a power supply"] = [PICO, {"id": "vent", "type": "relay"}, {"id": "psu", "type": "supply", "volts": 12}]
         builds["with a relay for a motor and a battery"] = [PICO, {"id": "vent", "type": "relay"}, {"id": "fan", "type": "dc-motor"}, {"id": "bat", "type": "supply", "volts": 7.4}]
+        builds["with a pump and a strip outside"] = [PICO, {**PUMP, "mm": [45, 30, 25]}, {**STRIP, "count": 30}]
         wires = {"with a relay for a motor and a battery": ["bat:+ vent:COM", "vent:NO fan:+", "fan:- bat:-"]}
-        cables = {"with two cables": ["basil", "mint"], "with a relay and a power supply": ["vent", "psu"], "with a relay for a motor and a battery": ["fan"]}
-        wishes = {"with a battery and small screws": {"space": [30, 40, 6], "screws": "M2", "ring": True}, "with thick walls and no inserts": {"wall": 4, "room": 0.6, "inserts": False}, "with small screws through a board that is turned": {"screws": "M2", "inserts": False}}
+        cables = {"with two cables": ["basil", "mint"], "with a relay and a power supply": ["vent", "psu"], "with a relay for a motor and a battery": ["fan"], "with a pump and a strip outside": ["pump", "strip"]}
+        wishes = {"with a battery and small screws": {"space": [30, 40, 6], "screws": "M2", "ring": True}, "with thick walls and no inserts": {"wall": 4, "room": 0.6, "inserts": False}, "with small screws through a board that is turned": {"screws": "M2", "inserts": False},
+                  "with a pump and a strip outside": {"outside": [{"part": "pump", "cable": 5}, {"part": "strip"}]}}
         plans = {name: wiring.complete({**plan(parts, wires.get(name, [])), "title": name, "enclosure": wishes.get(name, {})})[0] for name, parts in builds.items()}
         script = """import { readFileSync, writeFileSync } from 'node:fs';
             const [parts3d, enclosure, folder] = process.argv.slice(1);
@@ -468,7 +470,7 @@ class Checks(unittest.TestCase):
               out[name] = {
                 mounting,
                 size: made.size, off: again ? Math.max(...apart(made).map((n, i) => Math.abs(n - apart(again)[i])), ...again.size.map((n, i) => (i < 2 ? 0 : Math.abs(n - made.size[i])))) : 0, clash: all.flatMap(([a, x0, y0, x1, y1, z0, z1], i) => all.slice(i + 1).filter(([b, u0, v0, u1, v1, s0, s1]) => a !== b && x0 < u1 && u0 < x1 && y0 < v1 && v0 < y1 && z0 < s1 && s0 < z1).map(([b]) => `${a} in ${b}`)),
-                wrong: issues.filter(({ level }) => level === 'error').map(({ message }) => message), exits: [...made.exits.keys()], missing: made.missing, outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d || z0 < 2).map(([id]) => id),
+                wrong: issues.filter(({ level }) => level === 'error').map(({ message }) => message), exits: [...made.exits.keys()], inside: [...made.places.keys()], missing: made.missing, outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d || z0 < 2).map(([id]) => id),
               };
             }
             console.log(JSON.stringify(out));"""
@@ -489,6 +491,7 @@ class Checks(unittest.TestCase):
                     if name in ("binary", "text"):
                         self.assertTrue(all(room > side for room, side in zip(made["size"], [42.25, 32, 21])), made)
                     self.assertEqual((made["exits"], made["missing"]), (cables.get(name, []), ["bat"] if "motor and a battery" in name else []))         # a hole for every cable, and a word about what has no place
+                    self.assertLessEqual({*made["exits"]} & {*made["inside"]}, {"vent"})                    # only the relay is in the case and has a cable that leaves it
                     wide, _, high = map(float, re.search(r", ([\d.]+) x ([\d.]+) x ([\d.]+) mm, from \(0\.00, -[\d.]+, 0\.00\)$", size).groups())
                     self.assertTrue(wide > 2 * made["size"][0] + 7.9 and high < made["size"][2], size)      # base and lid side by side, both on the bed
                     self.assertGreater(float(state.split()[1]), 3)                                       # cubic centimetres
@@ -594,6 +597,7 @@ class Checks(unittest.TestCase):
         """No wire in a case goes through a part, a wall or the lid, neither closed nor open. If there is no way for one, it is only a dashed guide, and says so. That goes for a case that an agent made, too, wherever
         its parts are."""
         plans = {name: json.loads((ROOT / "examples" / name / "wiring.json").read_text(encoding="utf-8")) for name in ("pocket-synth", "desk-station", "thirsty-plant/gemini-4-neon")}
+        plans["a strip outside"] = {**plan([PICO, {**STRIP, "count": 30}], ["mcu:VBUS strip:VCC", "mcu:GND strip:GND", "mcu:GP2 strip:DIN"]), "enclosure": {"outside": [{"part": "strip"}]}}   # with pins at both ends
         plans = {name: wiring.complete(data)[0] for name, data in {**plans, "two rooms": plan([PICO, OLED], I2C)}.items()}
         script = """const [at, plans] = process.argv.slice(1);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
@@ -660,7 +664,7 @@ class Checks(unittest.TestCase):
         for name, one in seen.items():
             with self.subTest(name):
                 guides = 4 if name in ("two rooms", "pins in the floor", "under the case", "a metre apart") else 0
-                self.assertEqual(one, {"through": [], "guides": guides, "said": guides, "stems": True, "wires": {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15}.get(name.split(",")[0], 4)})
+                self.assertEqual(one, {"through": [], "guides": guides, "said": guides, "stems": True, "wires": {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15, "a strip outside": 3}.get(name.split(",")[0], 4)})
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_shopping_list(self):
@@ -886,6 +890,9 @@ class Verb(unittest.TestCase):
         for change, left in (({"wall": 3, "ring": True}, {"wall": 3, "ring": True}), ({"wall": None}, {"ring": True}), ({"ring": None}, None)):       # its case
             self.run_verb(enclosure=change)
             self.assertEqual(json.loads(self.file.read_text()).get("enclosure"), left)
+        self.run_verb(add={"parts": [OLED]}, enclosure={"outside": [{"part": "mcu"}, {"part": "oled"}]})
+        self.run_verb(remove=["oled"])                                                 # then it isn't outside either
+        self.assertEqual(json.loads(self.file.read_text())["enclosure"], {"outside": [{"part": "mcu"}]})
 
     def test_agents_that_change_it_at_the_same_time(self):
         with concurrent.futures.ThreadPoolExecutor(16) as pool:
@@ -898,7 +905,7 @@ class Verb(unittest.TestCase):
         for args, field in ((dict(add={"wires": [{"from": "mcu:GP99", "to": "oled:SDA"}]}), "add.wires.0.from"), (dict(remove=["tft"]), "remove.0"), (dict(plan={"parts": []}), "schema"), (dict(enclosure={"wall": 0.1}), "enclosure.wall"),
                             (dict(enclosure={"base": "base.stl"}), "enclosure"), (dict(enclosure={"base": "../base.stl", "parts": {"mcu": [0, 0, 3.6]}}), "enclosure.base"), (dict(enclosure={"base": "base.stl", "parts": {"cpu": [0, 0, 3.6]}}), "enclosure.parts.cpu"),
                             (dict(enclosure={"bays": [{"id": "OLED", "w": 30, "d": 40, "h": 6}]}), "enclosure.bays.0.id"), (dict(enclosure={"pockets": [{"id": "magnet", "diameter": 8, "depth": 3, "part": "cpu"}]}), "enclosure.pockets.0.part"),
-                            (dict(enclosure={"cutouts": [{"id": "key", "face": "left", "w": 4}]}), "enclosure.cutouts.0.w"), (dict(enclosure={"cutouts": [{"id": "key", "face": "base", "diameter": 4, "z": 4}]}), "enclosure.cutouts.0.z")):
+                            (dict(enclosure={"cutouts": [{"id": "key", "face": "left", "w": 4}]}), "enclosure.cutouts.0.w"), (dict(enclosure={"cutouts": [{"id": "key", "face": "base", "diameter": 4, "z": 4}]}), "enclosure.cutouts.0.z"), (dict(enclosure={"outside": [{"part": "cpu"}]}), "enclosure.outside.0.part")):
             with self.assertRaises(Refused) as caught:
                 self.run_verb(**args)
             self.assertIn(field, [p["field"] for p in caught.exception.error["problems"]])

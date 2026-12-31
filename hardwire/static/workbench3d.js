@@ -418,11 +418,13 @@ export class Desk {
     }
   }
 
-  // What stays outside of the case lies side by side in front of the openings for its cables, with its pins towards them
+  // What stays outside of the case lies side by side in front of the openings for its cables, with those of its pins towards them that have a wire
   layBeside(models) {
     const exits = models.map((model) => this.case.exit(model.part.id));
     const lying = models.map((model, i) => {
-      const pins = ['x', 'y'].map((k, n) => model.pins.reduce((sum, p) => sum + p[k], 0) / model.pins.length - [model.w, model.d][n] / 2);
+      const wired = model.pins.filter(({ pin }) => this.circuit.net(`${model.part.id}:${pin}`).length > 1);
+      const some = wired.length ? wired : model.pins;
+      const pins = ['x', 'y'].map((k, n) => some.reduce((sum, p) => sum + p[k], 0) / some.length - [model.w, model.d][n] / 2);
       const away = (turn) => turned(pins, turn)[0] * exits[i].out.x + turned(pins, turn)[1] * exits[i].out.z;
       const turn = [0, 90, 180, 270].reduce((a, b) => (away(b) < away(a) - 0.1 ? b : a));
       const [x, y] = turned(footprint(model.part), turn).map(Math.abs);
@@ -792,7 +794,9 @@ export class Desk {
   // The ways of all wires if there is a case, as it is now: open or closed
   waysInCase(ends) {
     const isInside = ({ spot }) => this.placed.get(spot.part).boxed;
-    const wires = ends.map(([a, b], i) => (isInside(a) && isInside(b) ? { a, b, plain: this.wayInside(a, b, swayOf(i)) } : isInside(a) || isInside(b) ? this.wayOut(a, b, isInside(a) ? b : a, swayOf(i)) : null));
+    const plugs = ends.map(([a, b]) => (isInside(a) === isInside(b) ? null : isInside(a) ? b : a)); // the ends outside of those that go through the wall
+    const cable = (plug) => plugs.filter((other) => other?.spot.part === plug.spot.part).map(({ point }) => point);
+    const wires = ends.map(([a, b], i) => (plugs[i] ? this.wayOut(a, b, plugs[i], cable(plugs[i]), swayOf(i)) : isInside(a) ? { a, b, plain: this.wayInside(a, b, swayOf(i)) } : null));
     const inside = new AirInCase([...this.placed.values()].filter(({ boxed }) => boxed), wires.filter(Boolean), this.case).ways();
     return wires.map((wire, i) => {
       if (!wire) return arch(...ends[i], 14 + 0.2 * ends[i][0].leaves.distanceTo(ends[i][1].leaves), 0); // both parts lie beside the case
@@ -815,16 +819,22 @@ export class Desk {
     return leaves.clone().addScaledVector(way, Math.min(2 + 2 * sway + 0.42 * gap, this.case.slack(place, leaves.y - this.case.heightOf(place), way.y < 0)));
   }
 
-  // From a pin in the case through the opening for a cable to a part beside it, for AirInCase: only what lies in the case has to look for its way. beyond(way): that with the rest. plug: the end that is there
-  wayOut(a, b, plug, sway) {
+  // From a pin in the case through the opening for a cable to a part beside it, for AirInCase: only what lies in the case has to look for its way. beyond(way): that with the rest. plug: the end that is there. cable:
+  // where all wires to that part end
+  wayOut(a, b, plug, cable, sway) {
     const pin = plug === a ? b : a;
-    const { at, out } = this.case.exit(plug.spot.part);
-    const { pins, group } = this.placed.get(plug.spot.part);
-    const middle = pins.reduce((sum, { x, y, up }) => sum.add(new Vector3(x, up, y)), new Vector3()).divideScalar(pins.length);
-    at.addScaledVector(plug.point.clone().sub(group.localToWorld(middle)), 0.6); // the wires of a cable stay beside each other
+    const { at, out, r } = this.case.exit(plug.spot.part);
+    // The wires of a cable stay beside each other as they are plugged in there, only so close together that they fit through the opening. One that ends further away lies above the others
+    const middle = cable.reduce((sum, point) => sum.add(point), new Vector3()).divideScalar(cable.length);
+    const along = new Vector3().crossVectors(UP, out);
+    const beside = (point) => [along, out].map((way) => point.clone().sub(middle).dot(way));
+    const tight = Math.min(0.6, (r - 0.7) / Math.max(...cable.map((point) => Math.hypot(...beside(point)))));
+    const [across, further] = beside(plug.point);
+    at.addScaledVector(along, tight * across).addScaledVector(UP, tight * further);
     const [from, to] = [-1, this.case.fit.wall + 1].map((far) => at.clone().addScaledVector(out, far));
-    const [inside, outside] = [pin.leaves.distanceTo(from), plug.leaves.distanceTo(to)];
-    const rest = new CubicBezierCurve3(to, to.clone().addScaledVector(out, 0.45 * outside), plug.leaves.clone().addScaledVector(plug.way, 0.45 * outside), plug.leaves);
+    const inside = pin.leaves.distanceTo(from);
+    const bend = Math.min(CABLE, 0.45 * plug.leaves.distanceTo(to));
+    const rest = new CubicBezierCurve3(to, to.clone().addScaledVector(out, bend), plug.leaves.clone().addScaledVector(plug.way, bend), plug.leaves);
     return {
       a: pin,
       b: { leaves: from, way: out.clone().negate() },

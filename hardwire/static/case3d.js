@@ -96,11 +96,11 @@ export class Case {
     return up + lift * open;
   }
 
-  // The opening for the cable of a part that stays outside: its middle on the inside of the wall, and the way out
+  // The opening for the cable of a part that stays outside: its middle on the inside of the wall, the way out, and its radius
   exit(id) {
-    const { at, out } = this.fit.exits.get(id);
+    const { at, out, r } = this.fit.exits.get(id);
     const [[x, y], [dx, dy]] = [this.#onDesk(...at), turned(out, this.turn)];
-    return { at: new Vector3(x, this.fit.seam + this.#layers[0][1] * this.open, y), out: new Vector3(dx, 0, dy) };
+    return { at: new Vector3(x, this.fit.seam + this.#layers[0][1] * this.open, y), out: new Vector3(dx, 0, dy), r };
   }
 
   // Everything of it that can be hit
