@@ -244,7 +244,7 @@ def fit(name, title):
 
 # Sizes, and what a value says about where it is from
 
-KINDS = ("manufacturer_datasheet", "seller_listing", "gallery_image", "measured", "assumed")       # the contract has the same
+KINDS = ("manufacturer_datasheet", "seller_listing", "unverified_pdf", "gallery_image", "measured", "assumed")       # the contract has the same
 NUMBER = r"\d{1,5}(?:[.,]\d{1,4})?"
 ONE = r"(%s)(?:\s?±\s?%s)?\s?(mm[²2]?(?![a-z\d])|cm(?![a-z²\d])|inch(?:es)?|in\b(?=\.?\s?(?:[x×*,;/)]|$))|[\"″”]|'')?(?:\s?\([lwhdt]\))?" % (NUMBER, NUMBER)
 SIZE = re.compile(r"(?:(?<![\w.,/×-])|(?<=[ØøΦ]))%s(?:\s?(?:[x×*]|by)\s?%s){0,3}" % (ONE, ONE), re.I)

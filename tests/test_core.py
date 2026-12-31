@@ -2580,11 +2580,21 @@ class Lookup(unittest.TestCase):
             said, _ = self.look(datasheet_url=url)
             place, = self.look(datasheet_url=url, query="mounting holes")[0]["datasheet"]["passages"]
             more = self.tool(self.id, "run", {"name": "inventory_import", "arguments": {"file": said["datasheet"]["file"], "from": place["from"]}})[1]
-        self.assertEqual(said["sizes"], [{"name": "Dimensions", "value": "18 × 25.5 × 3.1 mm", "mm": [18.0, 25.5, 3.1], "kind": "manufacturer_datasheet", "source": url}])
+        self.assertEqual(said["sizes"], [{"name": "Dimensions", "value": "18 × 25.5 × 3.1 mm", "mm": [18.0, 25.5, 3.1], "kind": "unverified_pdf", "source": url}])
         self.assertRegex(said["datasheet"]["passages"][0]["text"], r"Pin Definitions\nIO0 +0 +GPIO0\n")
         self.assertIn("The mounting hole is plated", place["text"])
         self.assertEqual(json.loads(more[-1]["text"])["text"], place["text"])
         self.assertEqual(self.look(datasheet_url=self.BOARD)[0]["code"], "not_a_pdf")
+
+        sheet, id = "https://retailer.example/listing/dimensions.pdf", self.app.inventory.save([{"name": "Acme board"}])[0]["id"]      # a seller has written this one, and nobody can know that
+        self.pages[sheet] = 200, datasheet([(50, "Dimensions"), (200, "21 x 18.4 mm")])
+        said, _ = self.look(datasheet_url=sheet, part_id=id)
+        part, = self.app.inventory.search(ids=[id])["parts"]
+        self.assertEqual((said["datasheet"]["kind"], part["specs"], part["datasheet_url"], part["source_notes"]),
+                         ("unverified_pdf", {"Dimensions": "21 x 18.4 mm (unverified_pdf)"}, sheet, "Dimensions 21 x 18.4 mm: unverified_pdf, " + sheet))
+        said, _ = self.look(part_id=id, facts=[{"name": "Size", "value": "21 x 17.8 mm", "kind": "manufacturer_datasheet", "source": url}])        # an agent has seen that this one is the maker's
+        self.assertEqual(said["saved"]["specs"], {"Dimensions": "21 x 18.4 mm (unverified_pdf) | 21 x 17.8 mm (manufacturer_datasheet)"})
+        self.assertEqual([{v["kind"] for v in c["values"]} for c in said["conflicts"]], [{"unverified_pdf", "manufacturer_datasheet"}])
 
     def test_it_stays_with_the_part(self):
         """What was found is there the next time, with where it is from. What the user has measured stands beside it, and a second look adds nothing. If the user has turned the look-up off, nothing is sent,

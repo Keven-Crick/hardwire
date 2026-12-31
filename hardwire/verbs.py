@@ -646,7 +646,8 @@ def lookup(call):
 
 def read_datasheet(call, data, url, wanted):
     """-> (what it says, its sizes, pictures of its pages if it has no text). The file stays, because an agent may want to see a page itself"""
-    file, sheet = call.app.media.add(data, "datasheet.pdf"), {"url": url, "kind": "manufacturer_datasheet"}
+    kind = "unverified_pdf"                         # sellers write PDFs too, and keep those of the makers. Only who reads it can tell whose it is
+    file, sheet = call.app.media.add(data, "datasheet.pdf"), {"url": url, "kind": kind}
     sheet |= {"file": "/api/attachments/" + file["id"], "path": str(file["path"])}
     call.say("Reading " + url)
     try:
@@ -654,7 +655,7 @@ def read_datasheet(call, data, url, wanted):
     except Refused as e:                            # damaged, or so large that it takes too long
         return {**sheet, "note": str(e)}, [], []
     text, note = read["text"][:2 << 20], {"note": read["note"]} if read["note"] else {}          # a book has less
-    return {**sheet, "characters": len(text), "passages": enricher.passages(text, wanted), **note}, enricher.sizes(text.splitlines(), "manufacturer_datasheet", url)[:enricher.MOST_SIZES], \
+    return {**sheet, "characters": len(text), "passages": enricher.passages(text, wanted), **note}, enricher.sizes(text.splitlines(), kind, url)[:enricher.MOST_SIZES], \
         [call.app.media.add(base64.b64decode(p))["id"] for p in read["pictures"]]
 
 
