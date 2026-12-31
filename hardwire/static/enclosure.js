@@ -14,7 +14,7 @@ const BEVEL = 1.2; // of the outer edges, at 45 degrees. Nothing hangs over furt
 const ROUND = 3; // radius of the corners inside
 const FENCE = 1.4; // thickness of what holds a part, if two lines of the nozzle aren't more
 const APART = 2.4; // between two parts, if a fence with the usual air on both sides doesn't need more
-const WIRES = 2; // between a part in the base and one in the lid, or the circuit board above it
+const WIRES = 2; // between a part in the base and one in the lid, or the circuit board above it, and what they need to get past a battery
 const RIM = 1.8; // how far the inner half of the base's wall reaches into the lid
 const BESIDE = 8; // between base and lid on the bed of the printer. Each has room for a brim
 const CORNER = 10; // from the corner of a bed whose size nobody knows
@@ -469,7 +469,9 @@ export function fit(parts, wants = {}) {
   if (others.length) main.p.z = Math.max(main.p.z + main.z, ...others.map((s) => s.p.z + s.z)) - main.z;
   align();
   const face = (p) => Math.max(p.part.modelHeight ?? 0, p.part.front[0].z - (p.part.front[0].sink ?? 0)); // the height of a part up to the inside of the lid
-  let inside = Math.max(FLOOR + 8, ...inBase.filter((p) => !level || p !== board).flatMap((p) => p.boxes().map((b) => b[5] + 1)), ...shown.map((p) => FLOOR + face(p) - p.part.low + 1), ...(level ? [] : sockets.map((s) => s.p.z + s.z + clear(s) + 0.8)));
+  // The wires of what lies behind a battery go past it to the board. If it is as wide as the case, they go over it, without pressing on it
+  const past = ({ part }, [x0, , x1]) => (part.kind === 'space' && hidden.some((p) => p.part.kind !== 'space') && Math.max(x0, W - x1) < WIRES ? WIRES : 0);
+  let inside = Math.max(FLOOR + 8, ...inBase.filter((p) => !level || p !== board).flatMap((p) => p.boxes().map((b) => b[5] + 1 + past(p, b))), ...shown.map((p) => FLOOR + face(p) - p.part.low + 1), ...(level ? [] : sockets.map((s) => s.p.z + s.z + clear(s) + 0.8)));
   for (const p of shown) {
     for (const [x0, y0, x1, y1, from] of p.boxes()) {
       for (const q of inBase) for (const b of q.boxes()) if (meets(grown([x0, y0, x1, y1], 1), b)) inside = Math.max(inside, b[5] + WIRES + face(p) - from);
