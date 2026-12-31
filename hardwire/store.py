@@ -30,8 +30,8 @@ def now():
     return int(time.time() * 1000)
 
 
-def lock(path):
-    """Held until the file is closed or the program ends, so that a second Hardwire can't use the same folder."""
+def lock(path, why=None):
+    """Held until the file is closed or the program ends, so that a second Hardwire can't use the same folder. Or something else: then why says what somebody hears who comes second."""
     file = open(path, "a")
     try:
         if os.name == "nt":
@@ -42,7 +42,7 @@ def lock(path):
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         file.close()
-        raise Refused("busy", "Hardwire is already running with the folder %s. The terminal where it was started shows its link." % path.parent, 409)
+        raise Refused("busy", why or "Hardwire is already running with the folder %s. The terminal where it was started shows its link." % path.parent, 409)
     return file
 
 

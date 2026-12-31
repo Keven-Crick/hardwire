@@ -18,14 +18,17 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
 
 from . import boards, programs, serial_port
 from .contract import Refused
+from .store import lock
 
 SAME_BOARD = 15                                     # seconds in which a board may come back in another mode and is still itself
+LOCKS = pathlib.Path(tempfile.gettempdir())         # where every Hardwire of this user finds the locks of the boards, whatever folder it keeps its data in
 
 # Arduino's own builds are one file each. This puts it where locate() finds it, for this user only, so nobody has to be administrator.
 BUILDS = {("linux", "x86_64"): "Linux_64bit", ("linux", "aarch64"): "Linux_ARM64", ("linux", "armv7l"): "Linux_ARMv7", ("linux", "armv6l"): "Linux_ARMv6",
@@ -251,12 +254,20 @@ def mounted(disks):
     return next((p for p in places if os.path.exists(os.path.join(p, "INFO_UF2.TXT"))), None)
 
 
+def alone(place):
+    """Until this file is closed or the program ends, no other Hardwire on this computer can use the board in that USB socket. The lock of its serial port isn't enough: the port is closed while a program
+    such as esptool works with the board, it can come back with another name, and some boards have none."""
+    user = getattr(os, "getuid", int)()             # on Windows each has a folder of his own for such files
+    return lock(LOCKS / re.sub(r"[^\w.-]", "_", "hardwire-%d-usb-%s.lock" % (user, place)), "Another Hardwire on this computer is using that board right now.")
+
+
 class Devices:
     def __init__(self, app):
         self.app, self.lock, self.rows = app, threading.RLock(), {}
         self.left, self.places, self.serials = {}, {}, {}       # by id: (row, when it left); USB socket; USB serial number
         self.busy, self.ports, self.debuggers = {}, {}, {}      # by id: (verb at work, its thread); open Port; adapters.Debugger, while debug has stopped the chip
         self.known, self.running = app.store.get("boards", {}), app.store.get("running", {})       # by id: board; image flashed last
+        self.held = {}                                          # by id: what alone() gave us
         self.stop = threading.Event()
         self.found_tools, self.tools_turn = None, threading.Lock()
 
@@ -382,6 +393,7 @@ class Devices:
         with self.lock:
             row = self.get(id)
             self._free(id)
+            self._take(id)
             self.busy[id] = verb, threading.get_ident()
         try:
             if verb != "debug":
@@ -390,7 +402,20 @@ class Devices:
             yield row
         finally:
             del self.busy[id]
+            self._leave(id)
             self.look()
+
+    def _take(self, id):
+        """An error if another Hardwire is using this board. Else none can until _leave()."""
+        with self.lock:
+            if id not in self.held:
+                self.held[id] = alone(self.places[id])
+
+    def _leave(self, id):
+        """A verb at work still needs the board, and so does OpenOCD as long as debug has stopped the chip."""
+        with self.lock:
+            if id in self.held and id not in self.busy and id not in self.debuggers:
+                self.held.pop(id).close()
 
     def _free(self, id, me=None):
         """An error if a verb is using this board, unless it runs in the thread me"""
@@ -402,6 +427,7 @@ class Devices:
         """If debug has stopped the chip, it goes on."""
         if debugger := self.debuggers.pop(id, None):
             debugger.end()
+            self._leave(id)
 
     def back(self, id, end, stopped):
         """Wait for a board that has left USB, until the time end. Many do that while they sleep, and for a moment when they restart -> is it there again?"""
@@ -453,7 +479,11 @@ class Devices:
             if port:
                 self.close(id)
             baud = baud or (boards.get(row["board"]).get("baud") if row["board"] else None) or self.app.settings()["baud"]
-            port = self.ports[id] = serial_port.Port(row["port"], baud, lambda data: self.app.serial(id, None, data), lambda: self.lost(id))
+            self._take(id)                          # from then on the port has a lock of its own
+            try:
+                port = self.ports[id] = serial_port.Port(row["port"], baud, lambda data: self.app.serial(id, None, data), lambda: self.lost(id))
+            finally:
+                self._leave(id)
         self.look()
         return port
 

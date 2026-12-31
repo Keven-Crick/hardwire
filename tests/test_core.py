@@ -232,6 +232,7 @@ class Hardwire(unittest.TestCase):
         self.project.mkdir()
         self.enterContext(mock.patch.object(probe, "scan", lambda: self.plugged))      # the boards that are plugged in
         self.plugged = []
+        self.enterContext(mock.patch.object(probe, "LOCKS", self.tmp))                 # two test runs on one computer have the same boards
         self.enterContext(mock.patch.object(enricher, "fetch", self.fetch))            # no test asks a shop or GitHub
         self.newest = "v1.0.0"
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))       # the links that Hardwire prints
@@ -2081,7 +2082,7 @@ while c := sys.stdin.read(1):
     @unittest.skipIf(os.name == "nt", "needs a serial port without a board")
     def test_debug_on_a_real_board(self):
         """OpenOCD stays as long as the chip is stopped, because only the one that has stopped it can let the program go on unharmed. Every other verb lets it go on first.
-        A running chip is stopped just for the moment in which its memory is read."""
+        A running chip is stopped just for the moment in which its memory is read. All that time no other Hardwire on this computer can use the board, and this one can't while another does."""
         bin, did = self.tmp / "bin", self.tmp / "did"
         bin.mkdir()
         did.touch()
@@ -2122,19 +2123,50 @@ while c := sys.stdin.read(1):
             """-> the answer, and what OpenOCD had to do for it"""
             did.write_text("")
             return self.page.run("debug", {"device": device, "action": action, **how}), did.read_text().split()
+
+        def rival():
+            """Another Hardwire, which wants the same board -> its process, and what it says. It keeps the board until its stdin is closed"""
+            p = subprocess.Popen([sys.executable, "-c", """import pathlib, sys
+from hardwire import probe
+probe.LOCKS = pathlib.Path(sys.argv[1])
+try:
+    held = probe.alone("1-1")
+except probe.Refused as e:
+    sys.exit(print(e))
+print("mine", flush=True)
+sys.stdin.read()""", str(self.tmp)], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            self.addCleanup(p.communicate)
+            return p, p.stdout.readline().strip()
+        taken = "Another Hardwire on this computer is using that board right now."
         read, words = {"action": "read", "address": "0x3fc00000", "count": 2}, {"words": ["0x0000002a", "0x0000002b"]}
         self.assertEqual(debug(**read), (words, ["began", "mdw", "halt", "mdw", "resume", "ended"]))
         self.assertEqual(debug("halt"), ({"halted": True}, ["began", "halt"]))
+        self.assertEqual(rival()[1], taken)
         self.assertEqual(debug(**read), (words, ["mdw"]))
         self.assertIn("debug has stopped the chip", self.page.run("monitor", {"device": device, "seconds": 0.1})["note"])
         self.assertEqual(debug("registers")[0], {"registers": {"dpc": "0x42000001"}, "halted": True})
         self.assertEqual(debug("resume"), ({"halted": False}, ["resume", "ended"]))
+        self.app.devices.close(device)
+        other, said = rival()
+        self.assertEqual(said, "mine")
+        for verb, how in (("debug", {"action": "halt"}), ("monitor", {"seconds": 0.1})):
+            answer = self.page.run(verb, {"device": device, **how})
+            self.assertEqual((answer.get("code"), answer.get("message")), ("busy", taken))
+        other.communicate()
         self.page.run("probe", {"device": device, "board": "xiao-esp32-c3"})      # on RISC-V OpenOCD lists all registers too, but only reads those that somebody names
         self.assertEqual(debug("registers")[0], {"registers": {"ra": "0x42000001", "pc": "0x42000002", "dpc": "0x42000003"}, "halted": True})
         debug("resume")
         debug("halt")
-        with mock.patch.object(adapters, "dump", side_effect=Refused("dump_failed", "No chip.")):
+        tried = []
+
+        def dump(*_):                               # its port is closed for a program such as esptool
+            tried.append(rival()[1])
+            raise Refused("dump_failed", "No chip.")
+        with mock.patch.object(adapters, "dump", dump):
             self.page.run("dump", {"device": device, "path": "all.bin"}, self.chat(device))
+        other, said = rival()
+        self.assertEqual((tried, said), ([taken], "mine"))
+        other.communicate()
         self.assertEqual(did.read_text().split(), ["began", "halt", "resume", "ended"])
         debug("halt")
         openocd, self.plugged = self.app.devices.debuggers[device].p, []
