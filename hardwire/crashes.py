@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import pathlib
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -44,7 +45,10 @@ ADDR2LINE = {"xtensa": ["xtensa-esp-elf-addr2line", "xtensa-esp32-elf-addr2line"
 HEX_PC = re.compile(r"^0x[0-9a-fA-F]{1,8}$")
 ADDR_LINE = re.compile(r"^(0x[0-9a-fA-F]+):\s*(.*)$")
 ELF_ARCH = {40: "arm", 83: "avr", 94: "xtensa", 243: "riscv32"}
-MAX_RESOLVE_PCS = 64
+MAX_ADDRESSES = 512                                 # that addr2line looks up in one go
+FETCHED = re.compile(r"(^|/)(\.[^/]+|managed_components|libraries|esp-idf[^/]*|pico-sdk[^/]*)/")       # folders in a project whose code isn't the user's own
+POINTERS = {"riscv32": ("sp", "s0"), "arm": ("r13", "r7")}       # how readelf calls the stack pointer and the frame pointer
+UNKNOWN = 0xFFFFFFFC, 0, 0
 
 
 def explain(text, arch, elf):
@@ -88,7 +92,8 @@ def from_stack(text, elf):
 
 def _elf_arch(elf):
     try:
-        head = elf.read_bytes()[:20]
+        with open(elf, "rb") as f:
+            head = f.read(20)
     except OSError:
         return None
     if len(head) < 20 or head[:4] != b"\x7fELF":
@@ -96,8 +101,51 @@ def _elf_arch(elf):
     return ELF_ARCH.get(int.from_bytes(head[18:20], "little"))
 
 
+def unwind_table(elf):
+    """How each function gets back to its caller, as readelf understands the debug information. calls.js in the page follows the calls behind an event with it, and says
+    what the numbers mean. Empty for chips that need none, such as an Xtensa, and if the compiler hasn't written it down."""
+    arch = _elf_arch(elf)
+    stack, frame = POINTERS.get(arch, (None, None))
+    tool = stack and probe.locate(*(name.replace("addr2line", "readelf") for name in ADDR2LINE[arch]))
+    if not tool:
+        return b""
+    try:
+        said = subprocess.run([tool, "-wF", str(elf)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=60).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return b""
+    number = lambda text: int(text, 16) & ~1        # on an Arm the lowest bit can say that it is Thumb code
+    size, below = re.compile(r"(?:(%s)|%s)\+(\d+)" % (frame, stack)), re.compile(r"c-(\d+)|[us]")
+    rows, heads, edges, width, into = {}, {}, set(), None, None
+    for line in said.splitlines():
+        words = line.split()
+        kind = words[3] if len(words) > 3 else ""
+        if kind == "CIE":
+            into = heads["cie=" + words[0]] = {}    # its only row says what holds where the functions begin that name it
+        elif kind == "FDE":
+            start, end = map(number, words[5][3:].split(".."))
+            into = rows if 0 < start < end else None        # else the linker has left this function out, or nothing is in it
+            if into is not None:
+                rows[start] = heads.get(words[4], {}).get(0, UNKNOWN)
+                edges |= {start, end}
+        elif words[:2] == ["LOC", "CFA"]:
+            width, columns = len(words), [words.index(name) if name in words else None for name in ("ra", frame)]
+        elif words[1:2] == ["ZERO"]:
+            into = None                             # the end of a section, and where in the file that is
+        elif into is not None and len(words) == width and re.fullmatch("[0-9a-f]{8}", words[0]):
+            how, kept = size.fullmatch(words[1]), [below.fullmatch(words[i] if i else "u") for i in columns]
+            into[number(words[0])] = (int(how[2]) * 4 + bool(how[1]), *(int(k[1] or 0) for k in kept)) if how and all(kept) else UNKNOWN
+    for edge in edges:
+        rows.setdefault(edge, UNKNOWN)              # behind a function, unless another one begins there
+    table, last = [], None
+    for at, how in sorted(rows.items()):
+        if at in edges or how != last:
+            table += at, how[0] | 2 * (at in edges), *how[1:]
+        last = how
+    return struct.pack("<%dI" % len(table), *table)
+
+
 def _safe_file(raw_path, root):
-    """Return (display_path, inside_project). Never leak absolute or host paths."""
+    """Return (display_path, is it the user's own?). Never leak absolute or host paths."""
     cleaned = raw_path.strip()
     if not cleaned or cleaned in ("?", "??"):
         return "", False
@@ -111,7 +159,7 @@ def _safe_file(raw_path, root):
             if resolved.is_relative_to(root):
                 rel = resolved.relative_to(root).as_posix()
                 if rel and rel != "." and not rel.startswith(".."):
-                    return rel, True
+                    return rel, not FETCHED.search(rel)
         except (OSError, ValueError):
             pass
     base = posix.rsplit("/", 1)[-1]
@@ -121,6 +169,7 @@ def _safe_file(raw_path, root):
 
 
 def _parse_frame(text, root):
+    """-> (function at file:line, is it the user's own?), the function alone if its line isn't known, or None"""
     cleaned = re.sub(r" \(discriminator \d+\)", "", text.strip())
     if cleaned.startswith("(inlined by)"):
         cleaned = cleaned[len("(inlined by)"):].strip()
@@ -130,91 +179,67 @@ def _parse_frame(text, root):
         return None
     raw_path, colon, line = loc.rpartition(":")
     if not colon or not line.isdigit() or int(line) <= 0:
-        return None
-    display, inside = _safe_file(raw_path, root)
-    if not display:
-        return None
-    return "%s at %s:%s" % (func, display, line), inside
+        return func, False
+    display, own = _safe_file(raw_path, root)
+    return ("%s at %s:%s" % (func, display, line), own) if display else (func, False)
 
 
-def resolve_pcs(pcs, arch, elf, root=None, limit=MAX_RESOLVE_PCS):
-    """Resolve up to limit unique hex PCs against elf in one batched addr2line call -> {pc: 'func at file:line'}."""
-    if not elf:
-        return {}
-    elf_path = pathlib.Path(elf)
-    if not elf_path.is_file():
-        return {}
-    unique, by_val = [], {}
-    for raw in pcs:
-        if not isinstance(raw, str) or not HEX_PC.fullmatch(raw):
-            continue
-        val = int(raw, 16)
-        if val not in by_val:
-            if len(unique) >= limit:
-                continue
-            by_val[val] = [raw]
-            unique.append(raw)
-        elif raw not in by_val[val]:
-            by_val[val].append(raw)
-    if not unique:
-        return {}
-    arch = arch or _elf_arch(elf_path)
-    tool = probe.locate(*ADDR2LINE.get(arch, []))
+def _frames(addresses, elf, root):
+    """-> {number: [(function at file:line, is it the user's own?), ...]}. Where the compiler has put functions into each other, one address is in several, the innermost first."""
+    tool = addresses and probe.locate(*ADDR2LINE.get(_elf_arch(elf), []))
     if not tool:
         return {}
     try:
-        ran = subprocess.run([tool, "-pfiaC", "-e", str(elf_path), *unique], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=5)
+        ran = subprocess.run([tool, "-pfiaC", "-e", str(elf), *map(hex, addresses)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return {}
-    if ran.returncode:
-        return {}
-    root_path = pathlib.Path(root).resolve() if root else None
-    groups, current = [], None
-    for line in ran.stdout.splitlines():
+    found, frames = {}, []
+    for line in ran.stdout.splitlines() if not ran.returncode else ():
         if m := ADDR_LINE.match(line.strip()):
-            current = (int(m[1], 16), [m[2]])
-            groups.append(current)
-        elif current is not None and line.lstrip().startswith("(inlined by)"):
-            current[1].append(line.strip())
-    resolved = {}
-    for addr_int, frames in groups:
-        parsed = [p for f in frames if (p := _parse_frame(f, root_path))]
-        if not parsed:
-            continue
-        chosen = parsed[0][0] if parsed[0][1] else next((w for w, inside in parsed if inside), parsed[0][0])
-        for key in by_val.get(addr_int, ()):
-            resolved[key] = chosen
-    return resolved
+            frames, line = found.setdefault(int(m[1], 16), []), m[2]
+        if frame := _parse_frame(line, root):
+            frames.append(frame)
+    return found
 
 
-def annotate_logic(result, arch, elf, root=None):
-    """Attach concise source locations to Logic Analyzer events and signals when an ELF is available."""
-    if not isinstance(result, dict) or not elf:
-        return result
-    pcs = []
-    first_err = result.get("first_error")
-    if isinstance(first_err, dict) and isinstance(first_err.get("pc"), str):
-        pcs.append(first_err["pc"])
-    events = result.get("events") if isinstance(result.get("events"), list) else []
-    for ev in events:
-        if isinstance(ev, dict) and isinstance(ev.get("pc"), str) and (ev.get("ack") == "NACK" or ev.get("type") == "FRAMING_ERROR"):
-            pcs.append(ev["pc"])
-    for ev in events:
-        if isinstance(ev, dict) and isinstance(ev.get("pc"), str):
-            pcs.append(ev["pc"])
-    signals = result.get("signals") if isinstance(result.get("signals"), dict) else {}
-    for sig in signals.values():
-        if isinstance(sig, dict) and isinstance(sig.get("pc"), str):
-            pcs.append(sig["pc"])
-    resolved = resolve_pcs(pcs, arch, elf, root)
-    if not resolved:
-        return result
-    if isinstance(first_err, dict) and first_err.get("pc") in resolved:
-        first_err["where"] = resolved[first_err["pc"]]
-    for ev in events:
-        if isinstance(ev, dict) and ev.get("pc") in resolved:
-            ev["where"] = resolved[ev["pc"]]
-    for sig in signals.values():
-        if isinstance(sig, dict) and sig.get("pc") in resolved:
-            sig["where"] = resolved[sig["pc"]]
+def resolve_paths(paths, elf, root=None):
+    """Where in the source each event of a capture comes from. paths: [[where the program was, the calls that led there, the innermost first], ...], as hex addresses.
+    -> for each one what is certain of {where, caller, calls}. where: the line that touched the hardware. caller: the line of the user's own code that led there, if it is
+    another one, or None if none of the calls is the user's. calls: all of them. The cause of an error is none of these, and nobody here guesses it."""
+    wanted, numbers = {}, []
+    for path in paths:
+        path = [int(a, 16) for a in path if isinstance(a, str) and HEX_PC.fullmatch(a)]
+        if len(wanted.keys() | path) > MAX_ADDRESSES:
+            path = []
+        wanted.update(dict.fromkeys(path))
+        numbers.append(path)
+    frames, found = _frames(list(wanted), elf, pathlib.Path(root).resolve() if root else None), []
+    for path in numbers:
+        one = {}
+        if frames and path:
+            at, calls = frames.get(path[0]) or [], [f for a in path[1:] for f in frames.get(a) or [("0x%08x" % a, False)]]
+            own = next((text for text, own in at + calls if own), None)
+            if at:
+                one["where"] = at[0][0]
+            if own and own != one.get("where") or not own and root and calls:
+                one["caller"] = own
+            one["calls"] = [text for text, _ in at[1:] + calls]
+        found.append(one)
+    return found
+
+
+def annotate_logic(result, elf, root=None):
+    """Say of each event and signal of a capture where in the source it comes from, if there is an ELF file. An answer with all calls of each one would be long, so they are
+    only in first_error, and once for each way that no line of the user's own is on."""
+    first, shown = result.get("first_error"), set()
+    found = [e for e in (first, *result.get("events", ()), *result.get("signals", {}).values()) if e and "pc" in e]
+    paths = [(e["pc"], *e.get("calls", ())) for e in found]
+    for e in found:                                 # not above: first_error can be the same dict as one of the events
+        e.pop("calls", None)
+    for e, path, more in zip(found, paths, resolve_paths(paths, elf, root) if elf else ()):
+        calls = more.pop("calls", None)
+        e.update(more)
+        if calls and (e is first or more.get("caller", "") is None and path not in shown):
+            e["calls"] = calls
+            shown.add(path)
     return result

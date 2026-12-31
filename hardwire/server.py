@@ -705,15 +705,14 @@ def image(r):
 
 
 def resolve_artifact(r):
-    row = r.app.store.artifact(r.params["id"])
-    elf = r.app.store.elf(row["id"])
-    if elf is None:
-        return {"where": {}}
-    board = r.body.get("board")
-    arch = boards.get(board)["arch"] if board and board in boards.all() else next((b["arch"] for b in boards.all().values() if b["chip"] == row["chip"]), None)
-    session = r.body.get("session")
-    root = r.app.chats[session].row["cwd"] if session and session in r.app.chats else None
-    return {"where": crashes.resolve_pcs(r.body["pcs"], arch, elf, root)}
+    elf, chat = r.app.store.elf(r.app.store.artifact(r.params["id"])["id"]), r.app.chats.get(r.body.get("session"))
+    return {"found": crashes.resolve_paths(r.body["paths"], elf, chat and chat.row["cwd"]) if elf else []}
+
+
+def unwind_table(r):
+    elf = r.app.store.elf(r.app.store.artifact(r.params["id"])["id"])
+    table = crashes.unwind_table(elf) if elf else b""
+    return File(table, keep=bool(table))            # the same image can get its ELF file later
 
 
 def change_settings(r):
@@ -795,6 +794,7 @@ ROUTES = {
     "GET /api/boards/{id}": lambda r: boards.get(r.params["id"]),
     "POST /api/artifacts": take_image,
     "GET /api/artifacts/{id}": image,
+    "GET /api/artifacts/{id}/unwind": unwind_table,
     "POST /api/artifacts/{id}/resolve": resolve_artifact,
     "PUT /api/settings": change_settings,
     "GET /api/update": lambda r: r.app.updates.look(),

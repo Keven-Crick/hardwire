@@ -11,6 +11,7 @@ import { Pico } from '../hardwire/static/js/sim/pico.js';
 const CHIPS = { avr: Avr, rp2040: Pico, rp2350: Pico, esp32: Esp32 };
 const file = (url) => readFileSync(new URL(`../hardwire${url.replace(/^\/api\/registers\/(.+)/, '/registers/$1.json')}`, import.meta.url));
 const planOf = (demo) => JSON.parse(file(demo.plan));
+import {RISCV, THUMB} from '../hardwire/static/js/sim/calls.js';
 import {Logic, probes, Ring, summary, vcd} from '../hardwire/static/js/sim/logic.js';
 import {writeFileSync} from 'node:fs';
 function rig(id, index = 0, remove) {
@@ -112,14 +113,43 @@ const tft = pico.take(1,'spi');
 // Capture a short window instead for the exact window-address sequence (the TFT keeps CS low).
 const init = rig('pico');
 init.run(129.25);
-const analyzer = new Logic(init.board,init.parts,{decode:'spi'});
+// From the ELF file of this demo: window(), reset() and main(), see calls.js.
+const demoTable = Uint32Array.from([[0x10000e68,2,0,0],[0x10000e72,64,4,0],[0x10000e8e,96,4,0],[0x10000fe4,-1,0,0],[0x10001054,2,0,0],[0x1000105a,32,4,0],[0x100010ac,2,0,0],[0x100010ae,80,4,8],[0x100010b8,144,4,8],[0x100010c0,1056,4,8],[0x10002200,-1,0,0]].flat());
+const analyzer = new Logic(init.board,init.parts,{decode:'spi',table:demoTable});
 init.run(0.1);
 const trace = analyzer.finish();
 const commands = {trace,...summary(trace,{decode:'spi'})};
 assert.deepEqual(commands.events.slice(0,16).map(e=>e.mosi), [0x3a,0x55,0x36,0,0x21,0x2a,0,0,0,239,0x2b,0,0,0,239,0x2c]);
 assert.equal(commands.events[0].hz,62500000);
-assert.match(commands.events[0].pc, /^0x1000[0-9a-f]{4}$/);
+assert.deepEqual([0,5].map(n=>[commands.events[n].pc,...commands.events[n].calls]),[['0x10001626','0x10001092'],['0x10000eb6','0x100016f4','0x10001092']]); // main() and window(), as reset() called the one and that the other
 sample('pico-tft',commands);
+// Jumps and calls from real programs, as objdump reads them: where, the bytes, where to, is it a call
+for (const [code, at, bytes, to, isCall = false, size = bytes.length / 2] of [
+  [RISCV,0x420001ec,'c924',0x420004ae,true],[RISCV,0x42000226,'31a0',0x42000232],[RISCV,0x42000206,'975038fee780400d',0x403852da,true],[RISCV,0x42000238,'8287',null],[RISCV,0x42000238,'8280'],
+  [THUMB,0x10003392,'01f0c2bb',0x10004b1a],[THUMB,0x10003702,'00f08980',0x10003818],[THUMB,0x1000061a,'00f00bf8',0x10000634,true],[THUMB,0x2000040a,'e1e7',0x200003d0],[THUMB,0x10000100,'1847',null],[THUMB,0x10000100,'7047'],[THUMB,0x10000100,'9847',null,true]
+]) {
+  const memory = Buffer.from('0000'+bytes.padEnd(16,'0'),'hex'), got = code.step({memory,place:a=>a-at+2},at); // place 0 means that there is nothing
+  assert.deepEqual([got.size,got.to,!!got.isCall],[size,to,isCall],at.toString(16));
+}
+{
+  // Two transfers wait in the FIFO of a Pico's I2C unit, put there from two places in the program. Each byte belongs to the place that it comes from, whatever the program does by then.
+  const {board, run} = rig('pico');
+  run(130);
+  const {chip, chip:{core}, mcu, mcu:{i2c:[unit]}} = board, here = core.get(0,15);
+  board.hardI2c({SDA:'GP4',SCL:'GP5'},{address:0x35,start(){},write(){},read(){return 0;},stop(){}});
+  for (const pin of [4,5]) mcu.writeUint32(0x40014004+pin*8,3);
+  for (const [register, value] of [[0x6c,0],[0x04,0x35],[0x6c,1]]) unit.writeUint32(register,value);
+  const capture = new Logic(board,[],{channels:['GP4','GP5'],decode:'i2c',window_ms:1});
+  chip.acts = true;
+  for (const [at, word] of [[0x10000200,1],[0x10000200,0x202],[0x10000300,0x203]]) core.set(0,15,at), unit.writeUint32(0x10,word); // with a stop behind the second and the third
+  chip.acts = false;
+  core.set(0,15,here);
+  run(1);
+  const {events, reconstructed} = summary(capture.finish(),{decode:'i2c'});
+  assert.deepEqual(reconstructed.map(l=>l.pins),[['GP4','GP5']]);
+  assert.deepEqual(events.map(e=>[e.byte ?? e.type,e.pc]),[...['START','ADDRESS',1,2,'STOP'].map(what=>[what,'0x10000200']),...['START','ADDRESS',3,'STOP'].map(what=>[what,'0x10000300'])]);
+  console.log('ok pico queued I2C bytes,',events.length,'events');
+}
 // All that a chip prints from its first microsecond on, with the baud rate that its boot ROM works out for itself from the crystal.
 for (const id of ['esp32','esp32-c3','esp32-c6','esp32-s3']) {
   const chip = rig(id), boot = chip.take(400,'uart'), text = Buffer.from(summary(boot.trace,{decode:'uart'},4096).events.map(e=>e.byte)).toString();
@@ -136,7 +166,8 @@ for (const [id, pair] of [['esp32',[95,111]],['esp32-c3',[0,66]],['esp32-c6',[12
   sample(id+'-tft',frame);
 }
 {
-  // ESP32-C6 hardware I2C0 ACK (0x3C) + absent 0x55 NACK with causal PC capture.
+  // Hardware I2C0 of an ESP32-C6, where only 0x3C answers. A program in its RAM starts the transactions: main calls probe, which finds its stack by s0 and calls wrap,
+  // which ends with a jump to send, and that writes to the register. A capture has the way there from the numbers that crashes.py takes from an ELF file.
   const c6 = rig('esp32-c6');
   c6.run(300);
   const {board} = c6, {cpu, unit:{I2C0:i2c, GPIO:gpio, PCR:pcr}, map:{pins:{signals}}} = board;
@@ -149,27 +180,58 @@ for (const [id, pair] of [['esp32',[95,111]],['esp32-c3',[0,66]],['esp32-c6',[12
   write(pcr,'I2C_SCLK_CONF',1<<22); // 40 MHz XTAL
   write(i2c,'SCL_LOW_PERIOD',199);
   write(i2c,'SCL_HIGH_PERIOD',200);
-  const capture = new Logic(board,[],{channels:['GPIO23','GPIO22'],decode:'i2c',window_ms:10});
-  const xfer = (addr) => {
+  const main = 0x40870000, name = at => '0x' + (main + at).toString(16);
+  [0x8000ef,0x6f,0xfe010113,0x112e23,0x812c23,0x2010413,0xfc010113,0x18000ef,0xfe040113,0x1c12083,0x1812403,0x2010113,0x8067,0x10001,0x1a011,0xb52023,0x8067].forEach((word,i)=>cpu.poke(main+i*4,word));
+  const tableOf = () => Uint32Array.from([[0,2,0,0],[8,2,0,0],[0xc,128,0,0],[0x10,128,4,0],[0x14,128,4,8],[0x18,1,4,8],[0x34,2,0,0],[0x3c,2,0,0],[0x44,-1,0,0]].flatMap(([at,...how])=>[main+at,...how]));
+  const capture = new Logic(board,[],{channels:['GPIO23','GPIO22','GPIO4'],decode:'i2c',window_ms:10,table:tableOf()});
+  const byProgram = (at, value) => { for (const [reg, to] of [[32,main],[10,at],[11,value],[12,main+0x34],[0x1341,main+4]]) cpu.core.set(0,reg,to); }; // pc, a0 to a2, mepc
+  const xfer = (addr, start = byProgram) => {
     write(i2c,'FIFO_CONF',(1<<12)|(1<<13));
     write(i2c,'FIFO_CONF',0);
     write(i2c,'DATA',addr<<1);
     write(i2c,'COMD#',6<<11,0); // START
     write(i2c,'COMD#',(1<<11)|0x100|1,1); // WRITE 1 byte, check ACK
     write(i2c,'COMD#',2<<11,2); // STOP
-    write(i2c,'CTR',(1<<4)|(1<<5)); // MS_MODE | TRANS_START
-    cpu.time = i2c.done.at;
-    cpu.ring(i2c.done);
+    start(i2c.block.base+i2c.block.at('CTR')*4,(1<<4)|(1<<5)); // MS_MODE | TRANS_START
+    c6.run(1);
   };
   xfer(0x3c);
   xfer(0x55);
-  const trace = capture.finish(), report = summary(trace,{decode:'i2c'});
-  assert.equal(report.errors,1);
-  assert.equal(report.events.find(e=>e.type==='ADDRESS' && e.address===0x3c)?.ack,'ACK');
+  xfer(0x56,(at,value)=>cpu.poke(at,value));
+  board.drive('GPIO4',!board.pin.GPIO4.line);
+  const trace = capture.finish(), report = summary(trace,{decode:'i2c'}), at = address => report.events.find(e=>e.type==='ADDRESS' && e.address===address);
+  assert.equal(report.errors,2);
+  assert.equal(at(0x3c).ack,'ACK');
   assert.equal(report.first_error.address,0x55);
   assert.equal(report.first_error.ack,'NACK');
-  assert.match(report.first_error.pc,/^0x4080[0-9a-f]{4}$/);
+  for (const e of [at(0x3c),report.first_error]) assert.deepEqual([e.pc,e.calls],[name(0x3c),[0x38,0x1c,0].map(name)]);
   sample('esp32-c6-i2c-nack',{trace,...report});
+  reject('a program blamed for what others did',()=>assert.deepEqual([at(0x56).ack,at(0x56).pc,report.signals.GPIO4.edges,report.signals.GPIO4.pc],['NACK',undefined,1,undefined]));
+  const again = (table) => {
+    const capture = new Logic(board,[],{channels:['GPIO23','GPIO22'],decode:'i2c',window_ms:10,table});
+    xfer(0x55);
+    return summary(capture.finish(),{decode:'i2c'}).first_error;
+  };
+  reject('calls without unwind data',()=>assert.deepEqual([again().pc,again().calls],[name(0x3c),undefined]));
+  cpu.poke(main+0x34,0xa0190001); // now wrap has two jumps to send, and none of them is where it begins
+  reject('a guess between two jumps',()=>assert.deepEqual(again(tableOf()).calls,[0x34,0x1c,0].map(name))); // where wrap begins
+  [0x07b77139,0x960200ef].forEach((word,i)=>cpu.poke(main+0x18+i*4,word)); // jalr a2: only the processor knew where to. Its two bytes and the two before them, which belong to a lui, look like another call
+  reject('a guess where a call went, or where it is',()=>assert.deepEqual(again(tableOf()).calls,[0x1e,0].map(name)));
+  cpu.poke(main+0x30,0x30200073); // mret: probe is an interrupt handler
+  reject('an interrupted program blamed for its interrupt',()=>assert.deepEqual(again(tableOf()).calls,[name(0x1e)]));
+}
+{
+  // An ESP32-S3 sends a byte from twelve calls down. The registers have room for the latest of them, the others are on the stack.
+  const s3 = rig('esp32-s3');
+  s3.run(300);
+  const {board, board:{cpu}} = s3, start = 0x403b0000;
+  [0x3b0cca0c,0x4c01bb30,0x651c,0xffff06,0x8c004136,0xbda20b92,0x6504cd03,0xf01dffff,0xf01d0349].forEach((word,i)=>cpu.poke(start+i*4,word));
+  const capture = new Logic(board,[],{channels:['GPIO43'],decode:'uart',window_ms:1});
+  cpu.core.set(0,16,start);
+  s3.run(1);
+  const {events:[sent]} = summary(capture.finish(),{decode:'uart'});
+  assert.deepEqual([sent.byte,sent.pc,...sent.calls.slice(0,13)],[65,'0x403b0020',...Array(12).fill('0x403b001b'),'0x403b0009']);
+  console.log('ok esp32-s3 calls through',sent.calls.length,'windows');
 }
 
 reject('hardware NACK without SSD1306', () => {
@@ -184,6 +246,15 @@ reject('bit-banged NACK without BME280', () => {
   assert.equal(missing.first_error.address,0x76);
   assert.equal(missing.first_error.ack,'NACK');
   assert.match(missing.first_error.pc, /^0x1000[0-9a-f]{4}$/);
+});
+reject('SPI bytes that the core has collected blamed on where the program is by then', () => {
+  const bench = BENCHES.pico, url = '/static/firmware/pico-spi.uf2', board = new Pico(bench,readImage(url,file(url),bench),{wasm:file(bench.engine.wasm)});
+  board.run(0.02,Infinity);
+  const capture = new Logic(board,[],{channels:['GP18','GP19','GP17'],decode:'spi',window_ms:50});
+  board.run(0.07,Infinity);
+  const {total, events, signals} = summary(capture.finish(),{decode:'spi'});
+  assert.ok(total > 1000 && events.every(e=>e.pc === undefined));
+  assert.match(signals.GP17.pc,/^0x1000[0-9a-f]{4}$/); // CS, which the program moves itself
 });
 reject('overwritten DMA history',()=>{
   assert.equal(tft.wrapped,true);
@@ -307,14 +378,14 @@ reject('old GPIO edges evicted',()=>{
   assert.equal(wrapped.wrapped,true);
   assert.equal(wrapped.times.length,8);
   assert.ok(wrapped.times[0] > eight.start);
+  assert.ok(wrapped.paths.every(path=>!path)); // whoever moved these pins, it wasn't the program
   assert.equal(uno.board.pin.D0.edges.length,watched);
 });
 reject('synthetic ring without pc emits no fake pc', () => {
   const line = new Ring(32, 0, 1);
-  line.push(200, 0, NaN);
-  line.push(1200, 1, 0xffffffff);
+  line.push(200, 0);
+  line.push(1200, 1);
   const res = summary(line.trace(['D1'], 12000), { decode: 'uart', baud: 1000000 });
-  assert.equal(res.trace?.pcs, undefined);
   assert.equal(res.signals.D1.pc, undefined);
   assert.ok(res.events.every(e => e.pc === undefined));
 });
@@ -335,12 +406,12 @@ reject('ESP32-C6 refuses wrong-chip and corrupt boot images', () => {
     while (i0 + 1 < tr.times.length && tr.times[i0 + 1] <= lo) i0++;
     let i1 = i0;
     while (i1 < tr.times.length && tr.times[i1] <= hi) i1++;
-    const times = new Float64Array(i1 - i0), masks = new Uint8Array(i1 - i0);
+    const times = new Float64Array(i1 - i0), masks = new Uint8Array(i1 - i0), paths = tr.paths.slice(i0, i1);
     for (let i = i0; i < i1; i++) {
       times[i - i0] = i === i0 ? Math.max(lo, tr.times[i]) : tr.times[i];
       masks[i - i0] = tr.masks[i];
     }
-    return { ...tr, times, masks, end_ns: hi };
+    return { ...tr, times, masks, paths, end_ns: hi };
   };
   for (const [id, pins, group] of [
     ['esp32-c3', ['GPIO3', 'GPIO4'], ''],

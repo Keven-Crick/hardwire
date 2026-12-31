@@ -7,7 +7,8 @@ const colors = ['#65ecc0', '#8dc5ff', '#ffc174', '#f897cb', '#b6a3ff', '#e5e889'
 const hex = n => '0x' + n.toString(16).toUpperCase().padStart(2, '0');
 const time = ns => Math.abs(ns) < 1000 ? `${Math.round(ns)} ns` : `${+(ns / 1000).toFixed(3)} µs`;
 const isError = e => e.ack === 'NACK' || e.type === 'FRAMING_ERROR';
-const shortWhere = w => w ? w.replace(/^.*\s+at\s+/, '') : '';
+const line = where => where?.replace(/^.*\s+at\s+/, ''); // without the name of the function
+const source = e => line(e.caller ?? e.where); // the user's own line, or else the one that touched the hardware
 const label = e => {
   let text;
   if (e.type === 'SPI') text = hex(e.mosi) + (e.miso === undefined ? '' : ' / ' + hex(e.miso));
@@ -15,17 +16,27 @@ const label = e => {
   else if (e.type === 'DATA') text = `${hex(e.byte)} ${e.ack}`;
   else if (e.type === 'DUMMY') text = `DUMMY ×${e.dummy_bits}`;
   else text = e.type === 'UART' ? hex(e.byte) : e.type;
-  return isError(e) && e.where ? `${text} · ${shortWhere(e.where)}` : text;
+  return isError(e) && source(e) ? `${text} · ${source(e)}` : text;
 };
-const collectPcs = res => {
-  const seen = new Set();
-  const add = pc => { if (typeof pc === 'string' && /^0x[0-9a-fA-F]{1,8}$/.test(pc) && seen.size < 64) seen.add(pc); };
-  add(res.first_error?.pc);
-  for (const e of res.events) if (isError(e)) add(e.pc);
-  for (const e of res.events) add(e.pc);
-  for (const s of Object.values(res.signals)) add(s.pc);
-  return [...seen];
-};
+// Asks the server where in the source events and signals come from. Errors go first: it takes 64 different paths at once.
+async function locate({ events, first_error, signals }, artifact, session) {
+  const paths = new Map(); // path -> what has it
+  for (const e of [first_error, ...events.filter(isError), ...events, ...Object.values(signals)]) {
+    if (!e?.pc) continue;
+    const path = [e.pc, ...(e.calls ?? [])].join();
+    if (paths.has(path)) paths.get(path).push(e);
+    else paths.set(path, [e]);
+  }
+  const asked = [...paths].slice(0, 64);
+  const found = asked.length ? await api.resolvePaths(artifact, asked.map(([path]) => path.split(',')), session).catch(() => []) : [];
+  found.forEach((one, i) => asked[i][1].forEach(e => Object.assign(e, one)));
+}
+// All that is known about where an event comes from, for whoever points at it.
+const story = e => [
+  ...(e.where || e.caller !== undefined ? [e.where, ...e.calls].filter(Boolean).map((call, i) => (i ? '← ' : '') + call) : []),
+  e.caller === null && 'No line of this project is known to have led here.',
+  e.pc,
+].filter(Boolean).join('\n');
 
 export function openLogic(board) {
   openDialog('logic', `Logic · ${board.bench.name}`, dialog => {
@@ -66,17 +77,11 @@ export function openLogic(board) {
         trace = await board.op_logic(options, true);
         if (!dialog.open) return;
         result = summary(trace, options, 65536);
-        const artifact = board.source?.url?.match(/^\/api\/artifacts\/([^/?#]+)$/)?.[1];
-        const pcs = collectPcs(result);
-        if (artifact && pcs.length) {
-          const { where = {} } = await api.resolveArtifact(artifact, pcs, board.id, board.session).catch(() => ({}));
-          if (!dialog.open) return;
-          if (result.first_error?.pc && where[result.first_error.pc]) result.first_error.where = where[result.first_error.pc];
-          for (const e of result.events) if (e.pc && where[e.pc]) e.where = where[e.pc];
-          for (const s of Object.values(result.signals)) if (s.pc && where[s.pc]) s.where = where[s.pc];
-        }
+        if (trace.artifact) await locate(result, trace.artifact, board.session);
+        if (!dialog.open) return;
         save.disabled = false;
-        const firstSource = result.first_error?.where ? `Error at ${shortWhere(result.first_error.where)}` : null;
+        const { where, caller } = result.first_error ?? {};
+        const firstSource = caller ? `Error from ${line(caller)}${where ? ` via ${line(where)}` : ''}` : where && `Error at ${line(where)}`;
         status.textContent = [`${result.decode.toUpperCase()} · ${trace.times.length - 1} edges`, `${result.total} events`, firstSource, result.warning, result.wrapped && 'Oldest overwritten', ...result.reconstructed.map(l => `${l.bus} modeled: ${l.pins.join(',')}`)].filter(Boolean).join(' · ');
         renderBadges();
         canvas.style.height = `${78 + trace.channels.length * 56}px`;
@@ -101,17 +106,17 @@ export function openLogic(board) {
     }
     function renderBadges() {
       eventsBar.replaceChildren();
-      const ordered = [...result.events.filter(e => isError(e) && (e.where || e.pc)), ...result.events.filter(e => !isError(e) && (e.where || e.pc))];
+      const ordered = [...result.events.filter(e => isError(e) && e.pc), ...result.events.filter(e => !isError(e) && e.pc)];
       const grouped = new Map();
       for (const e of ordered) {
-        const base = label(e).split(' · ')[0], loc = e.where ? shortWhere(e.where) : e.pc, key = `${base}\0${loc}`;
+        const base = label(e).split(' · ')[0], loc = source(e) ?? e.pc, via = e.caller && e.where && `via ${line(e.where)}`, key = `${base}\0${loc}\0${via}`;
         const entry = grouped.get(key);
         if (entry) entry.count++;
-        else if (grouped.size < 24) grouped.set(key, { e, base, loc, count: 1 });
+        else if (grouped.size < 24) grouped.set(key, { e, base, loc, via, count: 1 });
       }
-      const badges = [...grouped.values()].map(({ e, base, loc, count }) =>
-        h(isError(e) ? 'button.logic-badge.err' : 'button.logic-badge', { type: 'button', title: [e.where, e.pc].filter(Boolean).join(' · '), onclick: () => focusEvent(e) },
-          h('span', count > 1 ? `${base} ×${count}` : base), h('code', loc)));
+      const badges = [...grouped.values()].map(({ e, base, loc, via, count }) =>
+        h(isError(e) ? 'button.logic-badge.err' : 'button.logic-badge', { type: 'button', title: story(e), onclick: () => focusEvent(e) },
+          h('span', count > 1 ? `${base} ×${count}` : base), h('code', loc), via && h('span', via)));
       eventsBar.hidden = !badges.length;
       if (badges.length) eventsBar.append(...badges);
     }

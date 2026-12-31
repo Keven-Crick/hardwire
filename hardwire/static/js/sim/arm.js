@@ -27,7 +27,12 @@ export class Arm extends Cpu {
 
   // memory and registers as in cpu.js. chip: one of MODELS, plus interrupts: how many, and what else arm.c has in `chip`.
   constructor(wasm, { registers, memory, ...chip }) {
-    super(wasm, { registers, memory, calls: { coprocessor: (n, w) => this.coprocessor(n, w >>> 0), halt: (n) => this.halt(n), deliver: () => this.deliver() } });
+    const coprocessor = (n, w) => {
+      this.acts = true; // it can move pins, too
+      this.coprocessor(n, w >>> 0);
+      this.acts = false;
+    };
+    super(wasm, { registers, memory, calls: { coprocessor, halt: (n) => this.halt(n), deliver: () => this.deliver() } });
     this.chip = new Uint32Array(this.memory.buffer, this.core.at_chip(), WORDS.length);
     for (const name of WORDS) this.setting(name, chip[name] ?? 0);
     // The core reads the clock too.

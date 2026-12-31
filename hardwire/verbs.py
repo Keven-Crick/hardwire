@@ -394,15 +394,16 @@ def logic(call):
     if want_vcd:
         sim_args["vcd"] = True
     result = sim.do("logic", **sim_args)
-    vcd_text = result.pop("vcd", None) if isinstance(result, dict) else None
+    ran, elf = result.pop("artifact", None), None   # the page knows which program that was: the user can choose another one there than an agent has flashed
+    with contextlib.suppress(Refused):              # perhaps it isn't kept any more
+        elf = isinstance(ran, str) and call.app.store.elf(call.app.store.artifact(ran)["id"])
+    vcd_text = result.pop("vcd", None)
     if want_vcd:
         if not isinstance(vcd_text, str):
             raise Refused("sim", "The virtual board did not return VCD data.", 409)
         rel_path, nbytes = _write_vcd(vcd_root, vcd_rel, sim.board["id"], result.get("start_ns"), vcd_text)
         result["vcd_path"], result["vcd_bytes"] = rel_path, nbytes
-    elf = sim.artifact and call.app.store.elf(sim.artifact["id"])
-    root = call.chat and call.chat.row["cwd"]
-    return crashes.annotate_logic(result, sim.board.get("arch"), elf, root)
+    return crashes.annotate_logic(result, elf, call.chat and call.chat.row["cwd"])
 
 
 def screenshot(call):

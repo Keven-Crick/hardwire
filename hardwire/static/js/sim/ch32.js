@@ -7,6 +7,7 @@
 // Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT
 import { ROLE } from './bench.js';
 import { Board } from './board.js';
+import { byTable, RISCV } from './calls.js';
 import { Cpu } from './cpu.js';
 import { Unit } from './esp32/unit.js';
 import { Registers } from './registers.js';
@@ -1653,7 +1654,13 @@ export class Ch32 extends Board {
   // ---- Time --------------------------------------------------------------------------------
 
   get pc() {
-    return this.moment === null ? this.cpu.core.get(this.cpu.asking, 32) >>> 0 : undefined;
+    return this.moment === null && this.cpu.acts ? this.cpu.core.get(this.cpu.asking, 32) >>> 0 : undefined;
+  }
+
+  // As in esp32.js.
+  follow(table) {
+    const calls = table && byTable(this.cpu, table, RISCV);
+    return calls && (() => calls(0));
   }
 
   get nanos() {

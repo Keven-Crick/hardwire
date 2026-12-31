@@ -386,65 +386,107 @@ class Hardwire(unittest.TestCase):
         self.assertFalse((self.project / "missing.vcd").exists())
 
     def test_logic_causal_elf_resolution(self):
+        """Three things stay apart: what the bus did, the line that touched the hardware, and the user's own line that led there. Where that one isn't known, nobody makes one up."""
         session = self.chat("sim:esp32-c3")
         raw = self.app.store.add_artifact(b"\xe9" + b"\0" * 63, "raw.bin", "esp32-c3", "bin", "0x0")
         with_elf = self.app.store.add_artifact(b"\xe9" + b"\1" * 63, "app.bin", "esp32-c3", "bin", "0x0", elf=elf(RISCV, (0x40380000, 0x40380000, b"\x13\0\0\0"), entry=0x40380000))
-        sample = {
-            "channels": ["GPIO6", "GPIO7"], "decode": "i2c", "start_ns": 0, "end_ns": 10000000,
-            "signals": {"GPIO6": {"edges": 4, "level": 1, "pc": "0x403801b6"}, "GPIO7": {"edges": 4, "level": 1}},
-            "events": [
-                {"type": "ADDRESS", "address": 0x55, "direction": "WRITE", "ack": "NACK", "t_ns": 1000, "end_ns": 2000, "pc": "0x4038013a"},
-                {"type": "ADDRESS", "address": 0x3c, "direction": "WRITE", "ack": "ACK", "t_ns": 3000, "end_ns": 4000, "pc": "0x40380188"},
-                {"type": "DATA", "byte": 0x00, "ack": "ACK", "t_ns": 4100, "end_ns": 5100, "pc": "0xdeadbeef"},
-            ],
-            "first_error": {"type": "ADDRESS", "address": 0x55, "direction": "WRITE", "ack": "NACK", "t_ns": 1000, "end_ns": 2000, "pc": "0x4038013a"},
-            "errors": 1, "total": 3, "omitted": 0, "wrapped": False, "reconstructed": [],
+        nack = {"type": "ADDRESS", "address": 0x55, "direction": "WRITE", "ack": "NACK", "t_ns": 1000, "end_ns": 2000, "pc": "0x4038013a", "calls": ["0x40380200", "0x40380210", "0x40380220"]}
+        late = {"type": "UART", "byte": 65, "t_ns": 5000, "end_ns": 6000, "baud": 115200, "pc": "0x403801b6", "calls": ["0x40380230", "0x40380240", "0x40380250"]}
+        self.page.logic_result = {
+            "channels": ["GPIO6", "GPIO7"], "decode": "i2c", "start_ns": 0, "end_ns": 10000000, "errors": 1, "total": 5, "omitted": 0, "wrapped": False, "reconstructed": [],
+            "signals": {"GPIO6": {"edges": 4, "level": 1, "pc": "0x403801c0", "calls": ["0x40380220"]}, "GPIO7": {"edges": 4, "level": 1}},
+            "events": [nack, {**nack, "address": 0x3C, "ack": "ACK", "pc": "0x40380188", "calls": []}, {"type": "DATA", "byte": 0, "ack": "ACK", "t_ns": 4100, "end_ns": 5100, "pc": "0xdeadbeef"}, late, late],
+            "first_error": nack,
         }
-        self.page.logic_result = sample
+        ask = lambda: self.page.run("logic", {"channels": ["GPIO6", "GPIO7"], "decode": "i2c", "window_ms": 10}, session)
+        resolve = lambda artifact, paths, session=None: self.page.do("POST", "/api/artifacts/%s/resolve" % artifact["id"], {"paths": paths, "session": session})["found"]
+        unwind = lambda artifact: self.page.ask("GET", "/api/artifacts/%s/unwind" % artifact["id"])
+        facts = lambda e: {k: e[k] for k in ("where", "caller", "calls") if k in e}
         sim = self.app.sims.get(self.app.chat(session), boards.get("esp32-c3"))
 
-        # Negative control 1: artifact without ELF degrades cleanly with zero fake where.
-        sim.artifact = raw
-        no_elf = self.page.run("logic", {"channels": ["GPIO6", "GPIO7"], "decode": "i2c", "window_ms": 10}, session)
-        self.assertNotIn("where", no_elf["first_error"])
-        self.assertTrue(all("where" not in e for e in no_elf["events"]))
-        self.assertEqual(self.page.do("POST", f"/api/artifacts/{raw['id']}/resolve", {"pcs": ["0x4038013a"], "board": "esp32-c3", "session": session}), {"where": {}})
+        # Without an ELF file there are only addresses, and no list of them that nobody could use.
+        self.page.logic_result["artifact"] = raw["id"]
+        bare = ask()
+        self.assertNotIn("artifact", bare)
+        self.assertEqual([facts(e) for e in (bare["first_error"], *bare["events"], *bare["signals"].values())], [{}] * 8)
+        self.assertEqual((bare["first_error"]["pc"], resolve(raw, [["0x4038013a"]])), ("0x4038013a", []))
+        self.assertEqual(unwind(raw)[2], b"")
+        self.assertNotIn("immutable", unwind(raw)[1]["Cache-Control"])      # the file can still come
 
-        # Positive path: one batched addr2line call resolves project-relative paths, strips external paths to basename, and ignores ??/invalid PCs.
-        sim.artifact = with_elf
-        proj_main = str((self.project / "src" / "main.c").resolve())
-        outside = str((self.tmp / "sdk" / "i2c_ll.h").resolve())
-        calls = []
+        main, sdk, library = self.project / "src" / "main.c", self.tmp / "sdk", self.project / ".pio" / "libdeps" / "c3" / "BusIO" / "Device.cpp"
+        lines = {
+            "0x4038013a": [f"i2c_ll_start_trans at {sdk}/i2c_ll.h:632", f"i2c_hal_master_trans_start at {sdk}/i2c_hal.c:101"], "0x40380200": [f"Device::write(unsigned char) at {library}:120"],
+            "0x40380210": [f"read_sensor at {main}:40 (discriminator 1)"], "0x40380220": [f"app_main at {main}:71"], "0x40380188": [f"i2c_ll_start at {sdk}/i2c_ll.h:632", f"probe_oled at {main}:53"],
+            "0x403801b6": [f"uart_ll_write_txfifo at {sdk}/uart_ll.h:331"], "0x40380230": [f"uart_isr at {sdk}/uart.c:498"], "0x40380240": ["_interrupt_handler at ??:?"], "0x403801c0": [f"blink at {main}:12"],
+        }
+        frames = """
+00000000 0000000c ffffffff CIE "" cf=1 df=-4 ra=1
+   LOC   CFA
+00000000 sp+0
+
+00000010 0000000c 00000000 FDE cie=00000000 pc=4201ad0a..4201ad22
+
+00000020 00000024 00000000 FDE cie=00000000 pc=4200013e..420001b4
+   LOC   CFA      ra    s0    s1
+4200013e sp+0     u     u     u
+42000140 sp+32    u     u     u
+42000152 sp+32    c-4   c-8   c-12
+42000158 sp+32    c-4   c-8   u
+42000160 s0+0     c-4   c-8   u
+42000170 exp      c-4   c-8   u
+
+00000048 0000000c 00000000 FDE cie=00000000 pc=00000000..00000034
+   LOC   CFA      ra
+00000000 sp+0     u
+00000002 sp+16    u
+
+00000058 00000010 00000000 FDE cie=00000000 pc=42000200..42000210
+   LOC   CFA      ra
+42000200 sp+0     u
+42000204 sp+16    c-4
+
+42000208 ZERO terminator
+""".replace("\n", "     \n")                     # readelf ends most lines with spaces
+        frames, calls = re.sub(r"(CIE.*|pc=\S+) +$", r"\1", frames, flags=re.M), []
 
         def fake_run(argv, **kwargs):
             calls.append(argv)
-            lines = [
-                f"0x4038013a: probe_missing_sensor at {proj_main}:40 (discriminator 1)",
-                f"0x40380188: i2c_ll_start at {outside}:632",
-                f" (inlined by) probe_oled_sensor at {proj_main}:53",
-                f"0xdeadbeef: ?? ??:0",
-                f"0x403801b6: external_helper at {outside}:99",
-            ]
-            return types.SimpleNamespace(returncode=0, stdout="\n".join(lines) + "\n")
+            said = frames if argv[0].endswith("readelf") else "".join("%s: %s\n" % (a, "\n (inlined by) ".join(lines.get(a, ["?? ??:0"]))) for a in argv[4:])
+            return types.SimpleNamespace(returncode=0, stdout=said)
 
-        with mock.patch.object(crashes.probe, "locate", return_value="/fake/addr2line"), mock.patch.object(crashes.subprocess, "run", side_effect=fake_run):
-            got = self.page.run("logic", {"channels": ["GPIO6", "GPIO7"], "decode": "i2c", "window_ms": 10}, session)
-            self.assertEqual(len(calls), 1)
-            self.assertEqual(got["first_error"]["where"], "probe_missing_sensor at src/main.c:40")
-            self.assertEqual(got["events"][0]["where"], "probe_missing_sensor at src/main.c:40")
-            self.assertEqual(got["events"][1]["where"], "probe_oled_sensor at src/main.c:53")
-            self.assertNotIn("where", got["events"][2])
-            self.assertEqual(got["signals"]["GPIO6"]["where"], "external_helper at i2c_ll.h:99")
-            for text in (got["first_error"]["where"], got["events"][1]["where"], got["signals"]["GPIO6"]["where"]):
-                self.assertNotIn(str(self.tmp), text)
-                self.assertNotIn("..", text)
-            api_res = self.page.do("POST", f"/api/artifacts/{with_elf['id']}/resolve", {"pcs": ["0x4038013a", "0xdeadbeef"], "board": "esp32-c3", "session": session})
-            self.assertEqual(api_res, {"where": {"0x4038013a": "probe_missing_sensor at src/main.c:40"}})
+        with mock.patch.object(crashes.probe, "locate", side_effect=lambda *names: names and "/fake/" + names[0]), mock.patch.object(crashes.subprocess, "run", side_effect=fake_run):
+            # An agent has flashed one program, and then the user has chosen another one in the page. That one counts, and only an id that Hardwire knows leads to a file.
+            sim.artifact = with_elf
+            (self.app.folder / "stray.elf").write_bytes(self.app.store.elf(with_elf["id"]).read_bytes())
+            for other in (raw["id"], None, "../stray", "0" * 12, 7, [with_elf["id"]]):
+                self.page.logic_result["artifact"] = other
+                self.assertEqual(facts(ask()["first_error"]), {}, other)
+            self.assertEqual(calls, [])
+            sim.artifact, self.page.logic_result["artifact"] = raw, with_elf["id"]
+            got = ask()
+            self.assertEqual([argv[0] for argv in calls], ["/fake/riscv32-esp-elf-addr2line"])       # one for all
+            driver = {"where": "i2c_ll_start_trans at i2c_ll.h:632", "caller": "read_sensor at src/main.c:40"}
+            way = ["i2c_hal_master_trans_start at i2c_hal.c:101", "Device::write(unsigned char) at .pio/libdeps/c3/BusIO/Device.cpp:120", "read_sensor at src/main.c:40", "app_main at src/main.c:71"]
+            nobody = {"where": "uart_ll_write_txfifo at uart_ll.h:331", "caller": None}
+            whole = {**nobody, "calls": ["uart_isr at uart.c:498", "_interrupt_handler", "0x40380250"]}
+            self.assertEqual(facts(got["first_error"]), {**driver, "calls": way})
+            self.assertEqual([facts(e) for e in got["events"]], [driver, {"where": "i2c_ll_start at i2c_ll.h:632", "caller": "probe_oled at src/main.c:53"}, {}, whole, nobody])
+            self.assertEqual([facts(s) for s in got["signals"].values()], [{"where": "blink at src/main.c:12"}, {}])
+            self.assertEqual({k: got["first_error"][k] for k in nack if k != "calls"}, {k: v for k, v in nack.items() if k != "calls"})      # what the bus did stays as it was
+            self.assertNotIn(str(self.tmp), json.dumps(got))
 
-        # Negative control 2: missing addr2line tool degrades cleanly with no fake where.
+            paths = [[e["pc"], *e["calls"]] for e in (nack, late)]
+            self.assertEqual(resolve(with_elf, paths, session), [{**driver, "calls": way}, whole])
+            self.assertNotIn("caller", resolve(with_elf, paths)[1])              # which project?
+            self.assertEqual(crashes.resolve_paths([[hex(n)] for n in range(1, 514)] + paths, self.app.store.elf(with_elf["id"]), self.project)[-1], {})    # too many: nothing is said about the last ones
+
+            rows = (0x4200013E, 2, 0, 0), (0x42000140, 128, 0, 0), (0x42000152, 128, 4, 8), (0x42000160, 1, 4, 8), (0x42000170, 0xFFFFFFFC, 0, 0), (0x420001B4, 0xFFFFFFFE, 0, 0), \
+                (0x42000200, 2, 0, 0), (0x42000204, 64, 4, 0), (0x42000210, 0xFFFFFFFE, 0, 0), (0x4201AD0A, 2, 0, 0), (0x4201AD22, 0xFFFFFFFE, 0, 0)
+            _, head, table = unwind(with_elf)
+            self.assertEqual([*struct.iter_unpack("<4I", table)], [*rows])
+            self.assertIn("immutable", head["Cache-Control"])
         with mock.patch.object(crashes.probe, "locate", return_value=None):
-            missing_tool = self.page.run("logic", {"channels": ["GPIO6", "GPIO7"], "decode": "i2c", "window_ms": 10}, session)
-            self.assertNotIn("where", missing_tool["first_error"])
+            self.assertEqual((facts(ask()["first_error"]), unwind(with_elf)[2]), ({}, b""))
 
     def test_a_turn(self):
         """The user asks, the model looks up the board, flashes it, reads its output, takes a picture and answers. Then Hardwire restarts and the chat goes on."""

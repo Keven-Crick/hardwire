@@ -1,6 +1,6 @@
 // Runs one virtual board off the main thread, in step with real time.
 //
-// In:  load {life, bench, parts, netlist, image, files, world, driven}   run   pause   reset {life}   set {part, value}   drive {pin, value}   serial {bytes}
+// In:  load {life, bench, parts, netlist, image, files, world, driven, table}   run   pause   reset {life}   set {part, value}   drive {pin, value}   serial {bytes}
 //      hear {part, sound, rate}   debug {id, action, address, count, value}   logic {id, options, waveform}   radio {profile}   page {own, path}
 // Out: tick {life, circuit, radio, ...}   picture {life, part, look}   fault {life, message}   debug, logic {life, id, result or error}   page {life, status, body or error}
 import { LiveCircuit } from './analog-mna.js';
@@ -163,7 +163,7 @@ function finishLogic(error) {
     if (error) throw new Error(error);
     const trace = capture.finish();
     const result = waveform ? trace : { ...summary(trace, options), ...(wantVcd && { vcd: vcd(trace) }) };
-    const transfer = waveform ? [trace.times.buffer, trace.masks.buffer, ...(trace.pcs ? [trace.pcs.buffer] : [])] : [];
+    const transfer = waveform ? [trace.times.buffer, trace.masks.buffer] : [];
     postMessage({ t: 'logic', life, id, result }, transfer);
   } catch (e) {
     postMessage({ t: 'logic', life, id, error: e.message });
@@ -173,11 +173,21 @@ function finishLogic(error) {
   }
 }
 
+// How the functions of a program go back to their callers, see calls.js. Without it a capture says less about who has called whom, and nothing else changes.
+async function tableFrom(address) {
+  try {
+    const answer = await fetch(address, { signal: AbortSignal.timeout(5000) }); // an agent that has flashed the program waits 10 seconds at most
+    return answer.ok ? new Uint32Array(await answer.arrayBuffer()) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const ops = {
   logic({ id, options, waveform }) {
     try {
       if (!board || !running) throw new Error('Run the virtual board first.');
-      capture = new Logic(board, source.parts, options);
+      capture = new Logic(board, source.parts, { ...options, table: source.table });
       Object.assign(capture, { id, waveform, wantVcd: !!options?.vcd, timer: setTimeout(() => finishLogic('Capture timed out; shorten window_ms'), 8000) });
     } catch (error) {
       postMessage({ t: 'logic', life, id, error: error.message });
@@ -213,7 +223,7 @@ const ops = {
         throw new Error(`Custom I2C sim ${spec.sim} (${spec.id}) could not load: ${error.message}`);
       }
     }
-    source = data;
+    source = { ...data, table: data.table && (await tableFrom(data.table)) }; // before the program begins, so that no capture has to wait for it
     start(data.image);
   },
   run() {

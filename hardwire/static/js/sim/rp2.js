@@ -464,6 +464,7 @@ export class Rp2 extends Arm {
 // rp2350js takes one instruction after the other.
 export class RiscV {
   halted = null;
+  acts = false; // as in cpu.js
 
   constructor(image) {
     this.mcu = new RP2350({ coreArch: 'riscv' });
@@ -478,6 +479,7 @@ export class RiscV {
     const { clock } = mcu;
     const [first, second] = mcu.core;
     const sleeps = (core) => core.waiting && !core.interruptsUpdated; // it looks at an interrupt with its next step
+    this.acts = true;
     for (let n = 1; clock.nanosCounter < end && !this.halted; n++) {
       const cycle = 1e9 / mcu.clkSys;
       let cycles;
@@ -492,7 +494,8 @@ export class RiscV {
         forgetCalls(mcu);
         units.power.fill(0);
       }
-      if (n % 0x4000 === 0 && performance.now() > deadline) return;
+      if (n % 0x4000 === 0 && performance.now() > deadline) break;
     }
+    this.acts = false;
   }
 }

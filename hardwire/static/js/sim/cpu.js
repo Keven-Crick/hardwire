@@ -21,6 +21,7 @@ export class Cpu {
   spare = []; // alarms of later() that have rung
   next = Infinity; // no alarm is due before this
   stopped = false; // ends run()
+  acts = false; // what happens just now is the doing of the instruction that the program is at, and not of an alarm or of somebody outside
   end = 0; // when run() returns
   rests = 0; // how often a stretch may still go on after hurry(), so that run() gets to look at the host's clock
   hot = null; // turns busy code into WebAssembly, see hot.js
@@ -30,7 +31,12 @@ export class Cpu {
   // registers: [[address, size], ...], whole blocks of 64 KB. [address, size, other]: the same registers as at the address `other`.
   // memory: bytes for RAM, ROM and flash together, see room(). calls: what else the core asks the page for, by name.
   constructor(wasm, { registers, memory, calls }) {
-    const page = { ...calls, load: (at, size) => this.load(at >>> 0, size), store: (at, value, size) => this.store(at >>> 0, value, size) };
+    const store = (at, value, size) => {
+      this.acts = true;
+      this.store(at >>> 0, value, size);
+      this.acts = false;
+    };
+    const page = { ...calls, load: (at, size) => this.load(at >>> 0, size), store };
     const { exports } = new WebAssembly.Instance(wasm instanceof WebAssembly.Module ? wasm : new WebAssembly.Module(wasm), { page });
     this.core = exports;
     this.free = Math.ceil(exports.__heap_base.value / PAGE) * PAGE;

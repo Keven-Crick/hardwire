@@ -2,6 +2,7 @@
 import { GPIOPinState, USBCDC } from '../../vendor/rp2350js.js';
 import { ROLE } from './bench.js';
 import { Board, noRadio } from './board.js';
+import { byTable, THUMB } from './calls.js';
 import { RiscV, Rp2 } from './rp2.js';
 import { Wireless } from './wireless.js';
 
@@ -182,11 +183,13 @@ export class Pico extends Board {
   startI2c(unit, ports) {
     let port = null;
     let done = null;
-    let i2cPc;
-    const write = unit.writeUint32.bind(unit);
-    unit.writeUint32 = (offset, value) => {
-      if (this.logic && offset === 0x10) i2cPc = this.pc;
-      return write(offset, value);
+    // For the logic analyzer: whose doing each word in the FIFO is, the latest last, and the one on the wire. The program may be somewhere else when its turn comes.
+    const paths = [];
+    let path;
+    const { txFIFO } = unit, push = txFIFO.push.bind(txFIFO);
+    txFIFO.push = (word) => {
+      if (paths.push(this.logic?.path()) > 17) paths.shift(); // 16 wait at most
+      push(word);
     };
     const alarm = this.alarm(() => done());
     const after = (bits, next) => {
@@ -197,9 +200,10 @@ export class Pico extends Board {
       if (!this.logic) return;
       const index = this.mcu.i2c.indexOf(unit);
       const end = parity => this.pins.find(p => p.chip.functionSelect === I2C && this.number(p.name) % 4 === index * 2 + parity)?.name;
-      this.logic.i2c(end(0), end(1), this.nanos, (unit.sclLowPeriod + unit.sclHighPeriod) * 1e9 / this.mcu.clkSys, value, ack, i2cPc);
+      this.logic.i2c(end(0), end(1), this.nanos, (unit.sclLowPeriod + unit.sclHighPeriod) * 1e9 / this.mcu.clkSys, value, ack, path);
     };
     unit.onStart = () => {
+      path = paths.at(-txFIFO.itemCount);
       trace('start');
       after(1, () => unit.completeStart());
     };
@@ -216,12 +220,14 @@ export class Pico extends Board {
       after(9, () => unit.completeConnect(!!port));
     };
     unit.onWriteByte = (byte) => {
+      path = paths.at(-txFIFO.itemCount - 1); // it has left the FIFO
       trace(byte, !!port);
       port.write(byte);
       this.traffic.i2c++;
       after(9, () => unit.completeWrite(true));
     };
     unit.onReadByte = (ack) => {
+      path = paths.at(-txFIFO.itemCount - 1);
       this.traffic.i2c++;
       const byte = port.read();
       trace(byte, ack);
@@ -301,8 +307,14 @@ export class Pico extends Board {
   // ---- Time --------------------------------------------------------------------------------
 
   get pc() {
-    if (this.chip.units.inUnits) return undefined;
+    if (this.chip.units.inUnits || !this.chip.acts) return undefined;
     return this.chip instanceof Rp2 ? this.chip.core.get(this.chip.asking, 15) >>> 0 : this.mcu.core[this.mcu.currentCore ?? 0].pc >>> 0;
+  }
+
+  // As in esp32.js. The RISC-V processors of an RP2350 have no part in this.
+  follow(table) {
+    const calls = table && this.chip instanceof Rp2 && byTable(this.chip, table, THUMB);
+    return calls ? () => calls(this.chip.asking) : undefined;
   }
 
   get nanos() {

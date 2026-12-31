@@ -67,7 +67,8 @@ export const api = {
   openInSlicer: (session, slicer, name, file) => request('POST', `/api/enclosure/open-slicer?session=${q(session)}&slicer=${q(slicer)}&name=${q(name)}`, file),
   nameDevice: (id, board) => request('PATCH', `/api/devices/${q(id)}`, { board }), // what a serial adapter can't tell
   importImage: (file, board) => request('POST', `/api/artifacts?name=${q(file.name)}${board ? `&board=${q(board)}` : ''}`, file),
-  resolveArtifact: (id, pcs, board, session) => request('POST', `/api/artifacts/${q(id)}/resolve`, { pcs, board: board ?? null, session: session ?? null }),
+  unwindTable: (id) => `/api/artifacts/${q(id)}/unwind?${state.version}`, // an address, for the worker of a board. The browser keeps what is there until Hardwire is updated
+  resolvePaths: async (id, paths, session) => (await request('POST', `/api/artifacts/${q(id)}/resolve`, { paths, session: session ?? null })).found,
   cancelJob: (id) => request('POST', `/api/jobs/${q(id)}/cancel`),
 
   // Runs a verb (build, flash, reset, ...) through the same code an agent uses, and returns its result.

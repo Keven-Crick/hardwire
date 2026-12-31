@@ -1,6 +1,6 @@
 // A virtual board as the page sees it: the worker that runs its chip, what its parts show, and what can be done with it.
 // The controls on the page and an agent's sim messages end up in the same methods.
-import { download } from './api.js';
+import { api, download } from './api.js';
 import { inWords, paint } from './displays.js';
 import { notify } from './dom.js';
 import { boardOf, circuitOf, describe, partsOf } from './plan.js';
@@ -246,11 +246,16 @@ export class VirtualBoard {
           ? { ...spec, simUrl: `/api/wiring/sim?session=${encodeURIComponent(this.session)}&path=${encodeURIComponent(spec.sim)}&v=${nextLife}` }
           : spec,
       );
-      this.tell({ op: 'load', life: nextLife, bench: this.id, parts: specs, netlist: this.netlist, image, files, world, driven: this.driven });
+      this.tell({ op: 'load', life: nextLife, bench: this.id, parts: specs, netlist: this.netlist, image, files, world, driven: this.driven, table: this.artifact && api.unwindTable(this.artifact) });
       this.settle();
     } finally {
       if (mine === this.loads) this.coming = null;
     }
+  }
+
+  // The id of the program that runs, if the server keeps it.
+  get artifact() {
+    return this.source?.url?.match(/^\/api\/artifacts\/([^/?#]+)$/)?.[1];
   }
 
   demoOf(source) {
@@ -560,13 +565,15 @@ export class VirtualBoard {
     this.write(Uint8Array.fromBase64(data));
   }
 
-  // Records what its pins do from now on. waveform: every edge, for the page. An agent gets a summary.
-  op_logic(options, waveform = false) {
+  // Records what its pins do from now on. waveform: every edge, for the page. An agent gets a summary. Either way the answer names the program that did it: the user
+  // can choose another one here than an agent has flashed.
+  async op_logic(options, waveform = false) {
     if (!this.running || !this.worker) throw new Error(this.halted || 'Run the virtual board first.');
+    const { artifact } = this;
     const id = ++this.asks;
     const answer = new Promise((resolve, reject) => this.questions.set(id, { resolve, reject }));
     this.tell({ op: 'logic', id, options, waveform });
-    return answer;
+    return { ...(await answer), artifact };
   }
 
   // Stops the processor, lets it go on, or looks inside. What it shows of a running chip is one moment.

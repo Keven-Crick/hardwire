@@ -147,6 +147,7 @@ class Watchdog extends AVRWatchdog {
 export class Avr extends Board {
   hz = HZ;
   fromTimer = false;
+  acts = false; // as in cpu.js
   incoming = [];
   i2cPorts = []; // see buses.js
   spiPorts = [];
@@ -364,14 +365,14 @@ export class Avr extends Board {
   // Each byte takes nine clock periods, as it would on the wire.
   startI2c(twi) {
     let port = null;
-    let twiPc;
+    let path;
     const twcrWrite = this.cpu.writeHooks[this.twi.TWCR];
     this.cpu.writeHooks[this.twi.TWCR] = (value, ...more) => {
-      if (this.logic) twiPc = (this.cpu.pc * 2) >>> 0;
+      if (this.logic) path = this.logic.path();
       return twcrWrite(value, ...more);
     };
     const after = (bits, done) => this.cpu.addClockEvent(done, (bits * HZ) / twi.sclFrequency);
-    const trace = (value, ack) => this.logic?.i2c(...this.chip.i2c.map(pin => this.pinFor(pin)), this.nanos, 1e9 / twi.sclFrequency, value, ack, twiPc);
+    const trace = (value, ack) => this.logic?.i2c(...this.chip.i2c.map(pin => this.pinFor(pin)), this.nanos, 1e9 / twi.sclFrequency, value, ack, path);
     twi.eventHandler = {
       start: () => {
         trace('start');
@@ -439,7 +440,7 @@ export class Avr extends Board {
   // ---- Time --------------------------------------------------------------------------------
 
   get pc() {
-    return this.fromTimer ? undefined : (this.cpu.pc * 2) >>> 0;
+    return this.acts && !this.fromTimer ? (this.cpu.pc * 2) >>> 0 : undefined;
   }
 
   get nanos() {
@@ -453,12 +454,18 @@ export class Avr extends Board {
   }
 
   wait(one) {
-    this.cpu.addClockEvent(() => (this.waiting.delete(one), one.fn()), one.at - this.cpu.cycles);
+    this.cpu.addClockEvent(() => {
+      this.waiting.delete(one);
+      this.acts = false;
+      one.fn();
+      this.acts = true;
+    }, one.at - this.cpu.cycles);
   }
 
   // Runs until the chip's own clock reaches `seconds`, or the host's clock reaches `deadline`.
   run(seconds, deadline) {
     const end = seconds * HZ;
+    this.acts = true;
     while (this.cpu.cycles < end) {
       const { cpu } = this; // the watchdog can bring another one
       const pause = Math.min(end, cpu.cycles + 16_000);
@@ -466,7 +473,8 @@ export class Avr extends Board {
         avrInstruction(cpu);
         cpu.tick();
       }
-      if (performance.now() > deadline) return;
+      if (performance.now() > deadline) break;
     }
+    this.acts = false;
   }
 }

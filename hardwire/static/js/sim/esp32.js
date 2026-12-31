@@ -4,6 +4,7 @@
 // Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT
 import { ROLE } from './bench.js';
 import { Board, noRadio } from './board.js';
+import { byTable, byWindows, RISCV } from './calls.js';
 import { Cpu } from './cpu.js';
 import { Aes } from './esp32/aes.js';
 import { Adc } from './esp32/analog.js';
@@ -309,8 +310,16 @@ export class Esp32 extends Board {
 
   // ---- Time --------------------------------------------------------------------------------
 
+  // Where the program is, if what happens just now is its doing.
   get pc() {
-    return this.moment === null ? this.cpu.core.get(this.cpu.asking, this.map.debug.pc) >>> 0 : undefined;
+    return this.moment === null && this.cpu.acts ? this.cpu.core.get(this.cpu.asking, this.map.debug.pc) >>> 0 : undefined;
+  }
+
+  // A function that says which calls have led there. table: see calls.js. An Xtensa needs none, and a RISC-V core says nothing without one.
+  follow(table) {
+    const { cpu, map } = this;
+    const calls = map.debug.windowbase ? byWindows(cpu) : table && byTable(cpu, table, RISCV);
+    return calls && (() => calls(cpu.asking));
   }
 
   get nanos() {

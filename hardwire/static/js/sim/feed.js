@@ -52,12 +52,15 @@ export class Feed {
   }
 
   deliver() {
-    const { bits, bytes, fed, words } = this;
+    const { bits, bytes, cpu, fed, words } = this;
     const count = words[COUNT];
     if (!count) return;
     words[COUNT] = 0;
     if (bits === 8) bytes.set(fed.subarray(0, count));
     else for (let i = 0; i < count; i++) [bytes[2 * i], bytes[2 * i + 1]] = [fed[i] >> 8, fed[i]];
+    const { acts } = cpu;
+    cpu.acts = false; // the program is somewhere else by now
     this.onBytes(bytes.subarray(0, (count * bits) / 8));
+    cpu.acts = acts;
   }
 }
