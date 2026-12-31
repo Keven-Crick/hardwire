@@ -279,7 +279,7 @@ Waveshare.
 
 ### Virtual boards with built-in screens
 
-Thirteen of those boards run right in the browser page with their built-in display and onboard controls wired up out of the box (no `wiring.json` needed):
+Fourteen of those boards run right in the browser page with their built-in display and onboard controls wired up out of the box (no `wiring.json` needed):
 
 | Board | Virtual device | Built-in display | Onboard interactive parts |
 |---|---|---|---|
