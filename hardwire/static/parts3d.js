@@ -577,8 +577,9 @@ export class Model {
       const [width, depth, height] = part.model_mm.size;
       boxes.push([(w - width) / 2, (d - depth) / 2, 0, (w + width) / 2, (d + depth) / 2, height]);
     }
+    if (type.own && part.mm?.[2]) boxes.push([0, 0, 0, w, d, part.mm[2]]); // nobody knows its shape, so all of that stays free
     return {
-      id: part.id, kind: type.kind, w, d, under, round, sheet: [x0, y0, x1, y1], boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
+      id: part.id, kind: type.kind, guessed: !!type.own && !part.model_mm && !part.mm?.[2], w, d, under, round, sheet: [x0, y0, x1, y1], boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
       edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, loud: this.loud && lying(this.loud), spots: this.spots.map(({ x, y }) => [x, y]),
     };
   }

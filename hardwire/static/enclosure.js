@@ -833,6 +833,10 @@ export function checked(made, bed = null) {
     else wrong(a.bolt || b.bolt ? 'screws' : a.plug || b.plug ? 'plugs' : 'interference', a.field ?? b.field ?? (a.bolt || b.bolt ? 'enclosure.mounting' : 'parts'), `${a.name} and ${b.name} are in each other\u2019s way: they share ${share.map(mm).join(' x ')} mm`, a.open && b.open ? 'warning' : 'error');
   }
 
+  for (const [id, { part }] of screws ? made.places : []) {
+    if (part?.guessed) wrong('height', 'parts', `Nobody has said how high ${id} is, so there may be no room for it. Its height is the third number of mm`, 'warning');
+  }
+
   const plugged = gates.some((gate) => isUsb(gate) && gate.away <= REACH);
   for (const gate of gates.filter(({ away }) => away > REACH)) {
     const { name, field, away } = gate;

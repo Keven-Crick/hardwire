@@ -96,7 +96,7 @@ def size_of(t, size):
     """[width, depth] in mm, or None if that depends on the number of pixels"""
     mm = t.get("mm")
     if mm or not t.get("own"):
-        return mm[size] if isinstance(mm, dict) else mm
+        return mm[size] if isinstance(mm, dict) else mm and mm[:2]      # one of the user's own can also say how high it is
     n = len(t["pins"])
     half = (n + 1) // 2 * PITCH
     return [17.78 if n >= 24 else 10.16, half] if "dip" in t else [25.4, half + 8] if t["kind"] == "board" else [max(n * PITCH + 3, 14), 16]
