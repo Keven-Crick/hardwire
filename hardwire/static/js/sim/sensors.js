@@ -149,9 +149,13 @@ export class Mpu6050 extends Sensor {
     if (register === 0x38 || register === 0x19 || register === 0x1a) this.tick(++this.beat);
   }
 
-  // Reading the first of the measured values takes all of them at the same moment.
+  // As on the real one, all that is read in one go comes from the same moment. A program may start at any of the values.
+  start(isRead) {
+    super.start(isRead);
+    if (isRead) this.measure();
+  }
+
   get(register) {
-    if (register === 0x3b || register === 0x43 || register === 0x41) this.measure();
     const value = super.get(register);
     if (register === 0x3a) {
       this.values[0x3a] = 0;

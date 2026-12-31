@@ -1,4 +1,4 @@
-import { Vl53l0x } from '../hardwire/static/js/sim/sensors.js';
+import { Mpu6050, Vl53l0x } from '../hardwire/static/js/sim/sensors.js';
 // Runs the demo images on the emulators, with the parts wired up as in their plans, and checks what those parts saw.
 //   node tests/sim.test.mjs
 // The last checks break an image and take out a wire. If a display still worked then, it would not be coming from the
@@ -791,6 +791,28 @@ console.log('ok   Raspberry Pi Pico and Pico 2: restarts without end, 3 GHz, the
   assert.deepEqual(image, bench.seen.paper.image);
   assert.match(note, /not used it yet/);
   console.log('ok   Raspberry Pi Pico: SSD1680 e-paper, and BME280, MPU-6050 and ADS1115 on one I2C bus moved by hand');
+}
+
+// The MPU-6050 measures once, when a read starts. A virtual ESP32 gets all 14 bytes at one instant, and the turning has to be in there, too. Some programs only read one axis.
+{
+  const board = { nanos: 0, drive() {}, pull() {}, i2c() {} };
+  const motion = new Mpu6050({ address: '0x68' });
+  motion.attach(board, {});
+  const read = (register, count) => {
+    motion.start(false), motion.write(register), motion.start(true);
+    return Array.from({ length: count }, () => (((motion.read() << 8) | motion.read()) << 16) >> 16);
+  };
+  motion.start(false), motion.write(0x6b), motion.write(0); // awake
+  read(0x3b, 7);
+  motion.set({ roll: 15, pitch: 0, turning: 100 });
+  board.nanos += 10e6;
+  const [, y, z, , rolling, , turning] = read(0x3b, 7);
+  near((rolling / 131) * 0.01, (Math.atan2(y, z) * 180) / Math.PI, 0.01, 'how far it has tilted in 10 ms, by the gyroscope and by the acceleration');
+  near(turning / 131, 100, 0.1, 'how fast it turns');
+  motion.set({ roll: 15, pitch: 0, turning: -50 });
+  board.nanos += 10e6;
+  near(read(0x47, 1)[0] / 131, -50, 0.1, 'the same, with nothing else read');
+  console.log('ok   MPU-6050: tilt and turning from the same moment, all at once or one axis alone');
 }
 
 // To save a battery, people power a sensor from a pin of the chip. It works while the program holds that pin high.
