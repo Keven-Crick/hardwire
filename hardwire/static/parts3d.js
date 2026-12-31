@@ -2258,23 +2258,44 @@ function nucleo(m) {
   m.lamp(52, 30, '#5fe08a', pinIs('D13')).lamp(60, 6, '#ff5a5a', always).regulator(46, 15, 5, 3.4, 1.5).grains([26, 10, 1], [26, 14, 1], [40, 18], [28, 46], [42, 46], [28, 64], [42, 64], [30, 48.4, 1]);
 }
 
-// The Cheap Yellow Display. Its radio and its sockets are on the back, so it lies on them.
+// Something on the back of a board. A case keeps batteries away from it
+const onBack = (m, x, y, w, d, h, material) => m.box(x, y, w, d, h, material, { up: m.floor - h });
+const SOCKET = () => plastic('#e3dcc8');
+const CHIP = () => paint(EPOXY, 0.58);
+
+// The Cheap Yellow Display. Its radio and its sockets are on the back, so it lies on them. Places are from the maker's picture of that side. The heights of the buttons and of the socket for a loudspeaker are
+// from a CAD model of its users, and the others from data sheets
 function cyd(m) {
-  [m.floor, m.top] = [3.6, 5.2];
+  [m.floor, m.top] = [5, 6.6];
   m.pcb('#dfa51c', { radius: 3, labels: false });
   m.box(44, 25, 69.2, 49.6, 3.2, paint('#c9ccd1', 0.34, 0.7), { round: 0.3 }).box(43.6, 25, 66.4, 46.8, 0.4, paint('#07080a', 0.16), { up: m.top + 3.1, round: 0.1 });
   m.screen(41, 24.5, 57.6, 43.2, m.top + 3.5, { sharp: false });
   m.box(3.9, 24.7, 7.8, 19.2, 0.1, plastic('#141518'), { round: 0 }).aerial(3.9, 24.7, 7.8, 19.2).box(4, 39.2, 2.6, 4, 0.9, plastic('#c9793a')); // the aerial, and the light sensor
   m.decal(3.9, 24.7, 7.6, 19, m.top + 0.1, (ink) => ink.text('ESP32-WROOM-32', 3.8, 9.5, 1.5, { turn: -90, color: '#8d9198' }));
   m.ports(true).box(47.5, 42.8, 15, 14, 1.9, steel(), { up: m.floor - 1.9 }).box(49, 50.4, 11, 3, 0.8, plastic(), { up: m.floor - 1.5 });
+  onBack(m, 12.9, 25, 25.5, 18, 0.8, plastic('#141518')); // the ESP32-WROOM-32
+  onBack(m, 15.3, 25, 18, 16, 3.1, lid());
+  onBack(m, 59.2, 2, 7.3, 3.6, 4.7, SOCKET()); // SPEAK. Its plug comes from below
+  m.loud = [56.7, 0.3, m.floor - 8.5, 61.7, 3.7, m.floor - 4.7];
+  for (const x of [9.2, 12.9]) onBack(onBack(m, x, 4.7, 3.4, 5.8, 3.7, steel()), x, 4.7, 1.4, 2.8, 4.7, plastic()); // RST and BOOT
+  onBack(m, 30.5, 38.8, 5, 5, 1.6, plastic('#f1efe8')); // the light
+  for (const [x, y, w, d, h] of [[68.9, 42, 6.2, 10, 1.75], [37.2, 4.4, 5.3, 5.9, 1.75], [68, 24, 4.7, 3.5, 1.5], [68, 15.5, 4.7, 3.8, 1.5], [21, 5.6, 5.8, 5, 1.2]]) onBack(m, x, y, w, d, h, CHIP()); // USB, sound, two regulators, touch
   backSockets(m, ['P1', 'CN1', 'P3']);
 }
 
+// Places and heights on its back are from the maker's 3D model
 function tdisplay(m) {
-  if (!m.plugged && !m.boxed) [m.floor, m.top] = [3.4, 5];
+  if (!m.plugged && !m.boxed) [m.floor, m.top] = [3.8, 5.4];
   m.pcb('#121417', { radius: 1, labels: false, silk: (ink) => ink.text('LILYGO', 12.75, 2.7, 2.3, { weight: 700 }) });
   m.box(12.75, 29.9, 25.5, 49.8, 1.5, paint('#08090b', 0.16), { round: 0.2 }).screen(12.75, 28.2, 22.7, 42.7, m.top + 1.55, { sharp: false });
   m.ports().aerial(12.75, 3.3, 15.5, 6.6).push(3.95, 58.4, '#e8e9ea', 3.4).push(21.9, 58.4, '#e8e9ea', 3.4).box(-0.2, 50.5, 1.2, 3.4, 1.2, plastic('#2a2c30'), { up: m.floor - 1.7 });
+  const [battery, cable] = m.plugged ? [2.4, 2.4] : [3.5, 2.8]; // a breadboard has no room for them: there it would stand on its sockets
+  onBack(m, 12.85, 57.8, 7, 5.1, battery, SOCKET()).claim(new BoxGeometry(4.5, battery - 0.2, 2.5), 12.85, 54, m.floor - battery / 2); // with a plug in it
+  onBack(m, 4.2, 57.7, 6.3, 5.6, cable, SOCKET()); // for a Qwiic cable, which comes from the near edge
+  onBack(m, 1.6, 50.4, 2.4, 4.6, 1.8, steel()); // the button at the edge
+  onBack(m, 12.05, 18.7, 7, 7, 0.85, CHIP());
+  onBack(m, 12.75, 35, 5.2, 4.8, 2, CHIP()); // its flash
+  m.claim(new BoxGeometry(23.5, 1.5, 16), 12.4, 45.4, m.floor - 0.75).claim(new BoxGeometry(5.4, 1.2, 3.2), 15.4, 9.6, m.floor - 0.6); // small parts
   besideDisplay(m);
 }
 
@@ -2341,17 +2362,15 @@ function es3c35p(m) {
   m.top += 4.4;
   m.screen(x, y, 49.3, 73.95, m.top, { sharp: false });
   m.window({ kind: 'mic', x: 44.7, y: 3.9, r: 1, up: m.floor + THICK });
-  const back = (x, y, w, d, h, material) => m.box(x, y, w, d, h, material, { up: m.floor - h });
-  const [socket, chip] = [plastic('#e3dcc8'), paint(EPOXY, 0.58)];
-  for (const at of [18.59, 38.29, 84.59]) back(2.61, at, 4.21, 11.83, 3.39, socket); // IO, I2C and UART. Their plugs come from the left
-  back(5.17, 60.73, 4.21, 9.35, 3.41, socket).claim(new BoxGeometry(2.5, 3.2, 4.4), 8.52, 60.73, m.floor - 1.75); // BAT, with a plug in it
-  back(51.92, 74.37, 3.59, 7.27, 4.7, socket); // SPEAKER. Its plug comes from below
+  for (const at of [18.59, 38.29, 84.59]) onBack(m, 2.61, at, 4.21, 11.83, 3.39, SOCKET()); // IO, I2C and UART. Their plugs come from the left
+  onBack(m, 5.17, 60.73, 4.21, 9.35, 3.41, SOCKET()).claim(new BoxGeometry(2.5, 3.2, 4.4), 8.52, 60.73, m.floor - 1.75); // BAT, with a plug in it
+  onBack(m, 51.92, 74.37, 3.59, 7.27, 4.7, SOCKET()); // SPEAKER. Its plug comes from below
   m.loud = [50.2, 71.9, m.floor - 8.5, 53.6, 76.8, m.floor - 4.7];
-  back(44.64, 30.89, 14.66, 15.35, 1.89, steel()); // the SD card
-  back(27.29, 45.76, 27.83, 7.13, 1.99, socket); // the display
-  back(23.22, 21.38, 7, 7, 0.85, chip).box(23.76, 29.45, 5.5, 5.3, 1.89, chip, { up: m.floor - 1.89 }).box(44.17, 74.4, 3.9, 5, 1.75, chip, { up: m.floor - 1.75 }); // the ESP32-S3, its flash and the amplifier
-  back(5.24, 47.44, 5, 5, 1.6, plastic('#f1efe8')); // the light
-  for (const at of [13.56, 40.99]) back(at, 98.24, 4.2, 3.2, 1.85, steel()); // BOOT and RESET
+  onBack(m, 44.64, 30.89, 14.66, 15.35, 1.89, steel()); // the SD card
+  onBack(m, 27.29, 45.76, 27.83, 7.13, 1.99, SOCKET()); // the display
+  for (const [x, y, w, d, h] of [[23.22, 21.38, 7, 7, 0.85], [23.76, 29.45, 5.5, 5.3, 1.89], [44.17, 74.4, 3.9, 5, 1.75]]) onBack(m, x, y, w, d, h, CHIP()); // the ESP32-S3, its flash and the amplifier
+  onBack(m, 5.24, 47.44, 5, 5, 1.6, plastic('#f1efe8')); // the light
+  for (const at of [13.56, 40.99]) onBack(m, at, 98.24, 4.2, 3.2, 1.85, steel()); // BOOT and RESET
 }
 
 function largeAmoled(m) {

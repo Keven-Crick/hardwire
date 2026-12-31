@@ -627,7 +627,7 @@ export function fit(parts, wants = {}) {
       if (by) body.add([circle(u, v, r + by)], from, to).add([circle(u, v, r - 0.3)], ...tip);
       return by;
     });
-  // The place nearest to each corner of a part where a round post of this radius touches nothing but the board itself. Not where a peg is already.
+  // The place nearest to each corner of a part, in its own quarter, where a round post of this radius touches nothing but the board itself. Not where a peg is already.
   const perches = (p, r, from, to, pegs = []) => {
     const { w, d, spots, holes, edge } = p.part;
     const bare = [];
@@ -640,7 +640,7 @@ export function fit(parts, wants = {}) {
       }
     }
     const far = Math.hypot(w, d) * 0.45;
-    const found = [[0, 0], [w, 0], [0, d], [w, d]].filter(([a, b]) => !pegs.some(([x, y]) => Math.hypot(x - a, y - b) < Math.min(9, far))).map(([a, b]) => bare.map(([x, y]) => [Math.hypot(x - a, y - b), x, y]).sort((m, n) => m[0] - n[0])[0]).filter((s) => s && s[0] < far);
+    const found = [[0, 0], [w, 0], [0, d], [w, d]].filter(([a, b]) => !pegs.some(([x, y]) => Math.hypot(x - a, y - b) < Math.min(9, far))).map(([a, b]) => bare.filter(([x, y]) => Math.abs(x - a) < w / 2 && Math.abs(y - b) < d / 2).map(([x, y]) => [Math.hypot(x - a, y - b), x, y]).sort((m, n) => m[0] - n[0])[0]).filter((s) => s && s[0] < far);
     return [...new Map(found.map(([, x, y]) => [`${x} ${y}`, p.at(x, y)])).values()];
   };
   for (const p of inBase) {

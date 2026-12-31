@@ -1027,14 +1027,18 @@ class Verb(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_hangs_from_a_board_stays_clear_of_a_battery(self):
-        """The sockets on the back of a handheld are as high as in the maker's drawing, and that much higher the board lies above a battery below them. The battery also gets a tenth of its own height, because it
-        gets thicker with age. A flat part above a loudspeaker costs nothing, because wires go around it."""
+        """What is on the back of a board is as high as its maker says. That much higher the board lies above a battery below it, and above the floor of its case. The battery also gets a tenth of its own height, or
+        half a mm, because it gets thicker with age. A flat part above a loudspeaker costs nothing, because wires go around it."""
         ask = agent(self, self.folder)
-        battery, speaker = {"id": "battery", "part": "mcu", "w": 34, "d": 54, "h": 10}, {"id": "speaker", "part": "mcu", "at": [27, 21], "w": 20, "d": 30, "h": 5, "vent": True}
-        for what, height, *bays in (("the connector of the display", 2 + 10 + 1 + 1.99, {**battery, "at": [27, 66]}), ("the socket for a loudspeaker", 2 + 10 + 1 + 4.7, {**battery, "at": [36, 66]}),
-                                    ("that with its plug", 2 + 10 + 1 + 8.5, {**battery, "at": [36, 66]}, speaker), ("wires beside the holder of the SD card", 2 + 12.5 + 2, {**speaker, "h": 12.5})):
+        battery = {"id": "battery", "part": "mcu", "w": 34, "d": 54, "h": 10}
+        small, speaker = {**battery, "w": 20, "d": 30, "h": 5}, {"id": "speaker", "part": "mcu", "at": [27, 21], "w": 20, "d": 30, "h": 5, "vent": True}
+        for kind, what, height, *bays in (("hosyond-es3c35p", "the connector of the display", 2 + 10 + 1 + 1.99, {**battery, "at": [27, 66]}),
+                                          ("hosyond-es3c35p", "the socket for a loudspeaker", 2 + 10 + 1 + 4.7, {**battery, "at": [36, 66]}),
+                                          ("hosyond-es3c35p", "that with its plug", 2 + 10 + 1 + 8.5, {**battery, "at": [36, 66]}, speaker),
+                                          ("hosyond-es3c35p", "wires beside the holder of the SD card", 2 + 12.5 + 2, {**speaker, "h": 12.5}),
+                                          ("cyd", "the radio module", 2 + 5 + 0.5 + 3.1, {**small, "at": [19, 25]}), ("lilygo-t-display-s3", "the socket for a battery, above the floor", 2 + 0.6 + 3.5)):
             with self.subTest(what):
-                about = ask(plan={**plan([{"id": "mcu", "type": "hosyond-es3c35p"}], []), "enclosure": {"bays": bays}}, enclosure_export="case.3mf")[1]["enclosure"]
+                about = ask(plan={**plan([{"id": "mcu", "type": kind}], []), "enclosure": {"bays": bays}}, enclosure_export="case.3mf")[1]["enclosure"]
                 self.assertEqual((about["places"]["mcu"][2], about["issues"]), (round(height, 2), []))
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
