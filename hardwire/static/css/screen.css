@@ -370,7 +370,7 @@
 
 /* One display with all the room, and below it what controls the program */
 .bench.one-large {
-  grid-template-rows: minmax(0, 1fr) fit-content(45%) auto;
+  grid-template-rows: minmax(var(--usual), 1fr) fit-content(45%) auto;
   grid-template-columns: minmax(0, 1fr);
   height: 100%;
   min-height: 260px;
@@ -410,6 +410,16 @@
   :is(.bench-board, .bench-note),
   .screen-part:not(.large) {
     display: none;
+  }
+}
+/* In a low window it gets the place of the serial monitor, too. Whatever still doesn't fit is further down. */
+@media (max-height: 900px) {
+  .stage:has(> .one-large) ~ .serial {
+    display: none;
+  }
+  .bench.one-large .bench-side {
+    max-height: none;
+    overflow: visible;
   }
 }
 .remote {

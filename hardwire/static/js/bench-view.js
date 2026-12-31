@@ -89,6 +89,7 @@ export class BenchView {
     const large = this.views.find((view) => view.fit && view.part.id === this.large);
     this.element.classList.toggle('one-large', !!large);
     for (const view of this.views) view.element.classList.toggle('large', view === large);
+    this.element.style.setProperty('--usual', `${large?.fit(null) ?? 0}px`); // in a low window it scrolls, because it must not get smaller
     const { width, height } = this.screens.getBoundingClientRect();
     for (const view of this.views) view.fit?.(view === large ? [width, height] : null);
   }
@@ -154,13 +155,15 @@ function screen(part, bench) {
 
   let room = null;
   let shape = '';
+  // -> how high it is at its usual size, with its caption
   const fit = (space = room) => {
     room = space;
     const turns = bench.turns.get(part.id) ?? 0;
     const { width, height } = canvas;
     const [w, d] = turns & 1 ? [height, width] : [width, height]; // as it is held
     const long = Math.max(w, d);
-    const k = room ? scaleOf(Math.min((room[0] - 2 * RIM) / w, (room[1] - 2 * RIM - CAPTION) / d), 0.85) : scaleOf(isDrawn ? WIDTH[spec.type] / w : (long > 340 ? 400 : 320) / long, 0.7);
+    const usual = scaleOf(isDrawn ? WIDTH[spec.type] / w : (long > 340 ? 400 : 320) / long, 0.7);
+    const k = room ? scaleOf(Math.min((room[0] - 2 * RIM) / w, (room[1] - 2 * RIM - CAPTION) / d), 0.85) : usual;
     shape = `${width}x${height}`;
     glass.style.width = `${w * k + 2 * RIM}px`;
     if (isPaper) {
@@ -174,6 +177,7 @@ function screen(part, bench) {
     glass.style.borderRadius = round(corner * k + RIM, width * k + 2 * RIM, height * k + 2 * RIM);
     more.title = more.ariaLabel = room ? 'Show everything' : 'Show it large';
     more.replaceChildren(icon(room ? 'minimize' : 'maximize'));
+    return usual * d + 2 * RIM + CAPTION;
   };
   let place = null;
   return {
