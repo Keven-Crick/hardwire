@@ -397,6 +397,37 @@ export function fit(parts, wants = {}) {
     return aerials(!beside && !(area[5] > board?.z)).filter((aerial) => meets(area, beside ? grown(aerial, AERIAL - 0.01) : aerial)); // exactly that far away is enough, whatever the last digit says
   };
 
+  // Where on a circuit board a round post of this radius touches nothing but the board itself, tried every `step` mm. isFree(area): does nothing else lie there? wires: where some are soldered to it. The
+  // sheet of a board can be smaller than its display, and round
+  const bare = (p, r, isFree, wires = [], step = 0.5) => {
+    const { sheet: [x0, y0, x1, y1], outline, spots, holes, edge } = p.part;
+    const [w, found] = [x1 - x0, []];
+    for (let x = x0 + r + 0.2; x <= x1 - r - 0.2; x += step) {
+      for (let y = y0 + r + 0.2; y <= y1 - r - 0.2; y += step) {
+        if (p === board && p.part.round && Math.hypot(x - x0 - w / 2, y - y0 - w / 2) > w / 2 - r - 0.2) continue; // one can be longer towards its USB socket
+        if (outline && !circle(x, y, r + 0.2, 12).every((at) => isWithin(outline, at))) continue; // a corner that is cut off
+        const [u, v] = p.at(x, y);
+        const near = (list, by) => list.some(([a, b, c = 0]) => (a - x) ** 2 + (b - y) ** 2 < (r + by + c) ** 2);
+        if (near(spots, 1.1) || near(wires, 1.8) || near(holes, 1) || edge.some((e) => Math.abs(e.x - x) < (SIDES[e.side][0] ? 8 : e.w / 2 + 1) + r && Math.abs(e.y - y) < (SIDES[e.side][0] ? e.w / 2 + 1 : 8) + r)) continue;
+        if (isFree([u - r - air, v - r - air, u + r + air, v + r + air])) found.push([x, y]);
+      }
+    }
+    return found;
+  };
+
+  // The fence around a part: two pieces at each of its corners. side: where the part can't get past it, 0 left, 1 far, 2 right, 3 near. tries: its area, and those of shorter ones
+  const palings = (p) => {
+    const [x0, y0, x1, y1] = grown(p.part.modelHeight ? p.room() : p.area([0, 0, p.part.w, p.part.d]), air);
+    const [a, b, by] = [Math.min(5, (x1 - x0) / 3), Math.min(5, (y1 - y0) / 3), p.part.fence ?? fence];
+    const line = p.part.outline?.map((at) => p.at(...at));
+    const begin = (k, side, way) => way * Math.min(...line.filter((at) => Math.abs(at[k] - side) < air + 0.3).map((at) => way * at[1 - k])); // of an edge whose corner is cut off
+    return [[x0, 1], [x1, -1]].flatMap(([x, sx]) => [[y0, 1], [y1, -1]].flatMap(([y, sy]) => [[a, -by], [-by, b]].map(([dx, dy]) => {
+      const [u, v, lap] = line ? [dx > 0 ? begin(1, y, sx) : x, dy > 0 ? begin(0, x, sy) : y, 0] : [x, y, by];
+      const tries = [1, 0.7, 0.4].map((share) => hull([[u - (dx > 0 ? sx * lap : 0), v - (dy > 0 ? sy * lap : 0)], [u + sx * (dx > 0 ? share * dx : dx), v + sy * (dy > 0 ? share * dy : dy)]].map(([m, n]) => [m, n, m, n])));
+      return { side: dx > 0 ? (sy > 0 ? 1 : 3) : sx > 0 ? 0 : 2, tries };
+    })));
+  };
+
   // The screws can go through the holes of the board. Then they hold it, too, and the case is hardly larger than the board. Else each has a post in a corner of the case, and the board lies between them
   const inCorners = (why) => fit(parts, { ...wants, lane: 0, collared: false, mounting: 'corners', refused: { why, wanted: mounting === 'board-holes' } });
   const bolted = mounting !== 'corners' && board ? cornerHoles(board.part) : null;
@@ -424,15 +455,17 @@ export function fit(parts, wants = {}) {
   const fixed = cells.filter(({ bay }) => bay.at || bay.part);
   const rest = cells.filter((p) => !fixed.includes(p));
   const under = [];
-  // How high a part has to lie so that a bay fits below it. Between the bay and a circuit board or its pins there is room for wires. They go around whatever else hangs from the board, so that only has to
-  // stay clear of the bay: of a battery by a tenth of its height, because it gets that much thicker with age. [dx, dy]: where the place of the bay counts from
-  const heightOver = (p, q, [dx, dy] = [0, 0]) => {
-    const [high, area] = [q.part.boxes[0][5], q.room().map((n, k) => n + (k % 2 ? dy : dx))];
-    const clear = q.bay.vent ? PLAY : Math.max(0.5, 0.1 * high);
+  // How high a part has to lie so that a bay fits below each of its pieces: [[area, height], ...], the highest first. Between the bay and a circuit board or its pins there is room for wires. They go around
+  // whatever else hangs from the board, so that only has to stay clear of the bay: of a battery by a tenth of its height, because it gets that much thicker with age
+  const hanging = (p, { bay, part }) => {
+    const high = part.boxes[0][5];
+    const clear = bay.vent ? PLAY : Math.max(0.5, 0.1 * high);
     const wired = ([x0, y0, low, x1, y1]) => low > -0.01 || p.part.spots.some(([x, y]) => x > x0 && x < x1 && y > y0 && y < y1);
-    return Math.max(...p.part.boxes.filter(([x0, y0, , x1, y1]) => meets(p.area([x0, y0, x1, y1]), area)).map((box) => FLOOR + high + (wired(box) ? WIRES : clear) - box[2]));
+    return p.part.boxes.map((box) => [p.area([box[0], box[1], box[3], box[4]]), FLOOR + high + (wired(box) ? WIRES : clear) - box[2]]).sort(([, a], [, b]) => b - a);
   };
-  if (above) {
+  const heightOver = (pieces, area) => pieces.find(([piece]) => meets(piece, area))?.[1] ?? -Infinity;
+  const lone = above && rest.length === 1 && (rest[0].bay.cell || isForBattery(rest[0].bay)) ? rest.pop() : null; // a battery. It gets the best place there is, see below
+  if (above && rest.length) {
     const { w, d, holes } = board.part;
     const [x0, y0, x1, y1] = board.area([0, 0, w, d]);
     const round = (hole) => (bolted?.includes(hole) ? flank : hole[2] + 0.9); // the post at a hole
@@ -448,7 +481,7 @@ export function fit(parts, wants = {}) {
       // end, they stay there
       const lift = (slack) => {
         row.place(slack);
-        return [Math.max(...some.map((p) => heightOver(board, p, [x0, y0]))), some.filter((p) => near(p.room().map((n, k) => n + (k % 2 ? y0 : x0))).length).length, slack];
+        return [Math.max(...some.map((p) => heightOver(hanging(board, p), p.room().map((n, k) => n + (k % 2 ? y0 : x0))))), some.filter((p) => near(p.room().map((n, k) => n + (k % 2 ? y0 : x0))).length).length, slack];
       };
       const tries = [1, 0.8, 0.6, 0.4, 0.2, 0].map((share) => lift(share * spare));
       if (tries.at(-1)[1] < tries[0][1]) tries.reverse();
@@ -459,20 +492,100 @@ export function fit(parts, wants = {}) {
   }
   hidden.push(...rest);
 
-  // The room inside: the size that takes the least plastic. A bay that counts from the middle of it can need more
+  // The room inside: the size that takes the least plastic. A bay that counts from the middle of it can need more. some: what lies in the base besides the board. w, l: what it has to be at least
   const off = ({ bay }, k) => (bay?.at && !bay.part ? Math.abs(turned(bay.at, seen)[k]) : 0);
-  const [widths, depths] = [[...shown, ...hidden, ...fixed], fixed].map((some, k) => some.map((p) => (k || fixed.includes(p) ? 0 : strip) + p.room()[k + 2] - p.room()[k] + 2 * (air + off(p, k))));
   const bores = cables.map(({ wide }) => Math.max(2.1, wide / 2 + 0.2)); // radius of the opening for each
   const [cable, reach] = [Math.max(0, ...bores), bores.reduce((sum, r) => sum + r + 1.8, 0)]; // of the widest, and half of the wall that all of them take
   const docks = ported.reduce((sum, p) => sum + p.room()[2] - p.room()[0] + apart, 0); // of the far wall, for those that have to be there. The cables find a place beside them
-  const least = Math.ceil(2 * Math.max(...widths, 2 * stand + 6, docks && strip + docks - apart + 2 * corner, lane && 2 * (stand + reach) + 1 + (docks && docks + 2 * reach), board ? board.room()[2] - board.room()[0] + 2 * edge : 0)) / 2;
   const ahead = isBeside ? 0 : above; // what is between those in the lid and the near wall
-  let best = null;
-  for (let wide = least; wide <= least + (isBeside ? 80 : 40); wide += 2) {
-    const rows = [inRows(shown, wide - strip, air, apart, corner, Math.max(far, recess && recess + air), ahead ? null : pocket + air), inRows(hidden, wide - strip, air, apart, corner, far, board && !isBeside ? null : air)];
-    const long = Math.ceil(2 * Math.max(shown.length ? rows[0].end + ahead : 0, hidden.length ? rows[1].end + (board && !isBeside ? apart + deep : 0) : 0, board ? deep + far : 0, 2 * stand + 6, ...depths)) / 2;
-    const cost = (wide + 2 * wall) * (long + 2 * wall) * (1 + 0.12 * Math.max(0, long / wide - 2.2)) + (rows[0].loss + rows[1].loss) * wide + (isBeside && long > aside.most ? 1e6 : 0);
-    if (!best || cost < best.cost) best = { cost, wide, long, rows };
+  const face = (p) => Math.max(p.part.modelHeight ?? 0, p.part.front[0].z - (p.part.front[0].sink ?? 0)); // the height of a part up to the inside of the lid
+  const slim = (wide, long) => 1 + 0.12 * Math.max(0, long / wide - 2.2); // nobody likes a case that is much longer than wide
+  const roomFor = (some, w = 0, l = 0) => {
+    const [widths, depths] = [[...shown, ...some, ...fixed], fixed].map((list, k) => list.map((p) => (k || fixed.includes(p) ? 0 : strip) + p.room()[k + 2] - p.room()[k] + 2 * (air + off(p, k))));
+    const least = Math.ceil(2 * Math.max(w, ...widths, 2 * stand + 6, docks && strip + docks - apart + 2 * corner, lane && 2 * (stand + reach) + 1 + (docks && docks + 2 * reach), board ? board.room()[2] - board.room()[0] + 2 * edge : 0)) / 2;
+    let best = null;
+    for (let wide = least; wide <= least + (isBeside ? 80 : 40); wide += 2) {
+      const rows = [inRows(shown, wide - strip, air, apart, corner, Math.max(far, recess && recess + air), ahead ? null : pocket + air), inRows(some, wide - strip, air, apart, corner, far, board && !isBeside ? null : air)];
+      const long = Math.ceil(2 * Math.max(l, shown.length ? rows[0].end + ahead : 0, some.length ? rows[1].end + (board && !isBeside ? apart + deep : 0) : 0, board ? deep + far : 0, 2 * stand + 6, ...depths)) / 2;
+      const cost = (wide + 2 * wall) * (long + 2 * wall) * slim(wide, long) + (rows[0].loss + rows[1].loss) * wide + (isBeside && long > aside.most ? 1e6 : 0);
+      if (!best || cost < best.cost) best = { cost, wide, long, rows };
+    }
+    return best;
+  };
+  let best = roomFor(hidden);
+  if (lone) {
+    const { w, d, thick, sheet: [p0, q0, p1, q1], holes, feet, boxes, round, low } = board.part;
+    const [x0, y0, x1, y1] = board.area([0, 0, w, d]);
+    const middle = (board.room()[0] + board.room()[2]) / 2;
+    const square = ([x, y], r) => grown([x, y, x, y], r);
+
+    // What can carry the board, for each of its quarters: [[box around the places for posts, half of what one of them needs], ...]. In the middle of a side a post counts for both quarters
+    const onBack = boxes.filter(([, , from]) => from < -0.05).map(([a, b, from, c, e]) => [board.area([a, b, c, e]), from]);
+    const isFree = (area, h = 0) => !onBack.some(([it, from]) => from < -h - 0.05 && meets(area, it));
+    const posts = [...holes.filter(([, , r]) => r > 0.9).map(([x, y, r]) => [x, y, r + 0.35, 0]), ...feet.map(([x, y, h]) => [x, y, 1.4 + air, h])].filter(([x, y, r, h]) => isFree(square(board.at(x, y), r), h));
+    const places = bare(board, 1.4, isFree, pads.filter(([id]) => id === board.part.id).map(([, ...at]) => at), 1);
+    const quarters = [[p0, q0], [p1, q0], [p0, q1], [p1, q1]].map(([u, v]) => {
+      const isHere = ([x, y]) => Math.abs(x - u) < 0.55 * (p1 - p0) && Math.abs(y - v) < 0.55 * (q1 - q0);
+      const some = places.filter(isHere).map(([x, y]) => square(board.at(x, y), 0));
+      return [...posts.filter(isHere).map(([x, y, r]) => [square(board.at(x, y), 0), r]), ...(some.length ? [[hull(some), 1.4 + air]] : [])];
+    });
+    const held = ([a, b, c, e]) => quarters.filter((posts) => posts.some(([box, r]) => a - r >= box[0] || b - r >= box[1] || c + r <= box[2] || e + r <= box[3])).length; // those that have one if a battery lies there
+    // And what keeps it from sliding: on each side a piece of its fence, or the far wall. Whoever plugs in a cable pushes the board towards that. A round one has its fence in the lid
+    const pieces = palings(board).map(({ side, tries }) => ({ side, tries: tries.filter((it) => isFree(it)) }));
+    const isStopped = (area, hasWall) => bolted || round || [0, 1, 2].every((side) => (side === 1 && hasWall) || pieces.some((it) => it.side === side && it.tries.some((piece) => !meets(piece, area))));
+
+    // Where it can't lie: on a screw through the board, in front of a socket on its back, and of the key that it needs to run from the battery
+    const mine = sockets.filter((s) => s.p === board);
+    const ways = [...mine.filter((s) => s.z < 0 && s.out[1] < 1).map((s) => [s, s.out, (SLEEVES[s.kind]?.[0] ?? s.w) / 2]), ...switches.filter(({ part }) => part === board.part.id).map(({ at: [x, y], face }) => [{ x, y }, turned(SIDES[face], board.turn), 2])];
+    const barred = [...(bolted ?? []).map((hole) => square(board.at(...hole), flank + air)), ...ways.map(([at, [dx, dy], r]) => {
+      const [x, y] = board.at(at.x, at.y);
+      return grown(hull([r, 40].map((far) => square([x + far * dx, y + far * dy], 0))), r);
+    })];
+
+    // How much plastic a case takes, in mm3. high: how high it is. crown: from the underside of the board to the outside of the lid, ground: how high the board lies with nothing below it, hung: what has to be
+    // free above a battery that isn't below the board
+    const plastic = (wide, long, high) => ((FLOOR + LID) * (wide + 2 * wall) * (long + 2 * wall) + 2 * wall * (wide + long + 2 * wall) * high) * slim(wide, long);
+    const crown = level || LID + Math.max(...boxes.map((box) => box[5] + 1), ...mine.map((s) => s.z + Math.max(clear(s) + 0.8, need + SKIN - LID)), bolted ? thick + PLAY + need + SKIN - LID : 0);
+    const ground = Math.max(FLOOR + 2.5, FLOOR + 0.6 - low, ...mine.map((s) => FLOOR + 0.3 + clear(s) - s.z));
+    const hung = FLOOR + lone.part.boxes[0][5] + LID + (shown.length ? WIRES + Math.max(...shown.map((p) => face(p) - p.part.low)) : 1);
+    const behind = roomFor([...hidden, lone]);
+    let least = { cost: plastic(behind.wide, behind.long, Math.max(ground + crown, hung)) };
+
+    const tight = bolted || aside || fixed.length; // then it stays within the outline of the board
+    const end = y1 + gap; // the near wall
+    for (const it of [lone, Object.assign(hollow({ ...lone.bay, w: lone.bay.d, d: lone.bay.w }, lone.turn), { bay: lone.bay })]) {
+      const [a, b] = [0, 1].map((k) => it.room()[k + 2] - it.room()[k]);
+      const above = hanging(board, it).filter(([, high]) => high > ground);
+      for (let off = -Math.floor(x1 - x0) / 2; off <= (x1 - x0) / 2; off += 0.5) {
+        const x = middle - a / 2 + off;
+        const spread = a + 2 * Math.abs(off); // it, and as much room on the other side, because the board lies in the middle
+        if (tight && (x < x0 + air || x + a > x1 - air)) continue;
+        for (let y = (tight ? y1 : end - pocket) - air - b; y >= (tight ? y0 + air : y0 - b / 2); y -= 0.5) {
+          const area = [x, y, x + a, y + b];
+          const high = Math.max(crown + Math.max(ground, heightOver(above, area)), y < y0 - 1 && shown.length ? hung : 0);
+          if (plastic(best.wide, best.long, high) >= least.cost) continue;
+          for (const wide of [air, corner].map((side) => Math.max(best.wide, spread + 2 * side))) {
+            const broad = spread > wide - 2 * corner + 0.001; // it gets to the posts of the screws
+            const long = Math.max(best.long, (hidden.length ? best.rows[1].end + apart : broad ? Math.max(corner, far) : far) + end - y);
+            const cost = plastic(wide, long, high) + 5 * Math.hypot(off, y + b / 2 - (y0 + y1) / 2); // of two that are as good, the one nearer to the middle
+            if (cost >= least.cost || (broad && y + b > end - corner) || (tight && (wide > best.wide || long > best.long)) || barred.some((it) => meets(it, area))) continue;
+            const ends = a > b ? [(wide - a) / 2 + off, (wide - a) / 2 - off] : [y - end + long, end - pocket - y - b]; // its wires come out at one of its short sides
+            if (Math.max(...ends) < WIRES || !isStopped(area, long - end + y0 < air + 1)) continue;
+            // With too few posts somebody has to put foam below the board, or it presses on the battery. That is worth it if the case gets much smaller. On an aerial a battery costs range, and nothing helps
+            // against that. So it only lies there if the case would be twice as large otherwise
+            const dear = cost * (1 + 0.3 * Math.max(0, 3 - held(area)) + (near(area).length ? 1 : 0));
+            if (dear < least.cost) least = { cost: dear, wide, long, part: it.part, x: x + a / 2 - x0, y: y + b / 2 - y0 };
+          }
+        }
+      }
+    }
+    if (least.part) {
+      under.push(Object.assign(lone, { part: least.part, x: least.x, y: least.y }));
+      best = roomFor(hidden, least.wide, least.long);
+    } else {
+      hidden.push(lone);
+      best = behind;
+    }
   }
   const { wide: W, rows } = best;
   let { long: L } = best;
@@ -509,7 +622,7 @@ export function fit(parts, wants = {}) {
   for (const p of inBase) p.z = FLOOR + (p.part.kind === 'space' ? 0 : Math.max(2.5, 0.6 - p.part.low));
   for (const p of inBase.filter(({ part }) => part.kind !== 'space')) {
     p.over = cells.find((q) => p.boxes().some((b) => meets(b, q.room()))); // a bay that it lies above
-    p.z = Math.max(p.z, ...cells.map((q) => heightOver(p, q)));
+    p.z = Math.max(p.z, ...cells.map((q) => heightOver(hanging(p, q), q.room())));
   }
   const main = sockets.find((s) => s.out[1] === 1) ?? sockets[0];
   if (bolted && cap) board.z = Math.max(board.z, start + 2);
@@ -519,7 +632,6 @@ export function fit(parts, wants = {}) {
   const align = () => others.forEach((s) => (s.p.z = main.p.z + main.z - s.z));
   if (others.length) main.p.z = Math.max(main.p.z + main.z, ...others.map((s) => s.p.z + s.z)) - main.z;
   align();
-  const face = (p) => Math.max(p.part.modelHeight ?? 0, p.part.front[0].z - (p.part.front[0].sink ?? 0)); // the height of a part up to the inside of the lid
   // The wires of what lies behind a battery go past it to the board. If it is as wide as the case, they go over it, without pressing on it
   const past = ({ part }, [x0, , x1]) => (part.kind === 'space' && hidden.some((p) => p.part.kind !== 'space') && Math.max(x0, W - x1) < WIRES ? WIRES : 0);
   let inside = Math.max(FLOOR + 8, ...inBase.filter((p) => !level || p !== board).flatMap((p) => p.boxes().map((b) => b[5] + 1 + past(p, b))), ...shown.map((p) => FLOOR + face(p) - p.part.low + 1), ...(level ? [] : sockets.map((s) => s.p.z + s.z + clear(s) + 0.8)));
@@ -625,6 +737,7 @@ export function fit(parts, wants = {}) {
     if (skin < SKIN) lost.push({ check: 'screws', field: 'enclosure.wall', message: `Only ${Math.floor(10 * Math.max(0, skin)) / 10} mm of plastic stay beside the head of ${names[skins.indexOf(skin)]}, and it needs ${SKIN}. Walls of ${Math.ceil(10 * (wall + SKIN - skin)) / 10} mm have that` });
   }
   for (const { p, box, round, wider } of views) rooms.push({ of: p, name: `the opening for ${p.part.id}`, open: true, shell: true, round: round && round + wider, box: [...grown(box, wider), inside, top] });
+  taken.push(...[...hidden, ...under, ...fixed].filter(({ part }) => part.kind === 'space').flatMap((p) => p.boxes()));
   for (const p of [...inBase, ...shown]) {
     for (const [x, y, r] of p.part.holes.filter((hole) => hole[2] > 0.9 && !bolted?.includes(hole))) {
       const [[u, v], by, [from, to]] = [p.at(x, y), r + 0.35, shown.includes(p) ? [p.z + p.part.thick, top] : [0, p.z]];
@@ -632,7 +745,6 @@ export function fit(parts, wants = {}) {
       if (free(area, from + 0.1, to - 0.1)) rooms.push({ of: p, name: `the peg for ${p.part.id}`, shell: true, round: by, box: [...area, from, to] });
     }
   }
-  taken.push(...[...hidden, ...under, ...fixed].filter(({ part }) => part.kind === 'space').flatMap((p) => p.boxes()));
 
   // Openings that the plan wants. Those in a wall are made like the ones for sockets
   const [holes, doors] = [[], []];
@@ -806,23 +918,10 @@ export function fit(parts, wants = {}) {
 
   // What holds a part: posts below it, or pegs through its own holes, and fences around its corners
   const fences = (body, p, from, to) => {
-    const [x0, y0, x1, y1] = grown(p.part.modelHeight ? p.room() : p.area([0, 0, p.part.w, p.part.d]), air);
-    const [a, b, by] = [Math.min(5, (x1 - x0) / 3), Math.min(5, (y1 - y0) / 3), p.part.fence ?? fence];
-    const line = p.part.outline?.map((at) => p.at(...at));
-    const begin = (k, side, way) => way * Math.min(...line.filter((at) => Math.abs(at[k] - side) < air + 0.3).map((at) => way * at[1 - k])); // of an edge whose corner is cut off
-    for (const [x, sx] of [[x0, 1], [x1, -1]]) {
-      for (const [y, sy] of [[y0, 1], [y1, -1]]) {
-        for (const [dx, dy] of [[a, -by], [-by, b]]) {
-          const [u, v, lap] = line ? [dx > 0 ? begin(1, y, sx) : x, dy > 0 ? begin(0, x, sy) : y, 0] : [x, y, by];
-          // Where something of the part sticks out over its edge, such as a radio, a shorter piece holds it as well
-          const area = [1, 0.7, 0.4].map((share) => {
-            const [ex, ey] = [[u - (dx > 0 ? sx * lap : 0), u + sx * (dx > 0 ? share * dx : dx)], [v - (dy > 0 ? sy * lap : 0), v + sy * (dy > 0 ? share * dy : dy)]].map((e) => e.sort((m, n) => m - n));
-            const [[u0, u1], [v0, v1]] = [ex.map(between(0, W)), ey.map(between(0, L))];
-            return u1 - u0 > 0.5 && v1 - v0 > 0.5 && free(grown([u0, v0, u1, v1], share < 1 ? air / 2 : 0), from, to) && [u0, v0, u1, v1];
-          }).find(Boolean);
-          if (area) body.add([rect(...area)], from, to);
-        }
-      }
+    for (const { tries } of palings(p)) {
+      // Where something of the part sticks out over its edge, such as a radio, a shorter piece holds it as well
+      const area = tries.map(([u0, v0, u1, v1]) => [...[u0, v0].map((n) => Math.max(0, n)), Math.min(W, u1), Math.min(L, v1)]).find(([u0, v0, u1, v1], i) => u1 - u0 > 0.5 && v1 - v0 > 0.5 && free(grown([u0, v0, u1, v1], i ? air / 2 : 0), from, to));
+      if (area) body.add([rect(...area)], from, to);
     }
   };
   // Posts with a peg through each mounting hole, as wide as there is room for. The pegs reach a bit further than the board, so they can be pressed flat with a warm
@@ -836,24 +935,13 @@ export function fit(parts, wants = {}) {
       if (by) body.add([circle(u, v, r + by)], from, to).add([circle(u, v, r - 0.3)], ...tip);
       return by;
     });
-  // The place nearest to each corner of a circuit board, in its own quarter, where a round post of this radius touches nothing but the board itself. Not where a peg is already, nor a soldered wire. The sheet
-  // of a board can be smaller than its display, and round
+  // The place nearest to each corner of a circuit board, in its own quarter, where a round post of this radius can stand. Not where a peg is already
   const perches = (p, r, from, to, pegs = [], wires = []) => {
-    const { sheet: [x0, y0, x1, y1], outline, spots, holes, edge } = p.part;
+    const [x0, y0, x1, y1] = p.part.sheet;
     const [w, d] = [x1 - x0, y1 - y0];
-    const bare = [];
-    for (let x = x0 + r + 0.2; x <= x1 - r - 0.2; x += 0.5) {
-      for (let y = y0 + r + 0.2; y <= y1 - r - 0.2; y += 0.5) {
-        if (p === board && p.part.round && Math.hypot(x - x0 - w / 2, y - y0 - w / 2) > w / 2 - r - 0.2) continue; // one can be longer towards its USB socket
-        if (outline && !circle(x, y, r + 0.2, 12).every((at) => isWithin(outline, at))) continue; // a corner that is cut off
-        const [u, v] = p.at(x, y);
-        const near = (list, by) => list.some(([a, b, c = 0]) => Math.hypot(a - x, b - y) < r + by + c);
-        if (near(spots, 1.1) || near(wires, 1.8) || near(holes, 1) || edge.some((e) => Math.abs(e.x - x) < (SIDES[e.side][0] ? 8 : e.w / 2 + 1) + r && Math.abs(e.y - y) < (SIDES[e.side][0] ? e.w / 2 + 1 : 8) + r)) continue;
-        if (free([u - r - air, v - r - air, u + r + air, v + r + air], from, to)) bare.push([x, y]);
-      }
-    }
+    const places = bare(p, r, (area) => free(area, from, to), wires);
     const far = Math.hypot(w, d) * 0.45;
-    const found = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].filter(([a, b]) => !pegs.some(([x, y]) => Math.hypot(x - a, y - b) < Math.min(9, far))).map(([a, b]) => bare.filter(([x, y]) => Math.abs(x - a) < w / 2 && Math.abs(y - b) < d / 2).map(([x, y]) => [Math.hypot(x - a, y - b), x, y]).sort((m, n) => m[0] - n[0])[0]).filter((s) => s && s[0] < far);
+    const found = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].filter(([a, b]) => !pegs.some(([x, y]) => Math.hypot(x - a, y - b) < Math.min(9, far))).map(([a, b]) => places.filter(([x, y]) => Math.abs(x - a) < w / 2 && Math.abs(y - b) < d / 2).map(([x, y]) => [Math.hypot(x - a, y - b), x, y]).sort((m, n) => m[0] - n[0])[0]).filter((s) => s && s[0] < far);
     return [...new Map(found.map(([, x, y]) => [`${x} ${y}`, p.at(x, y)])).values()];
   };
   for (const p of inBase) {

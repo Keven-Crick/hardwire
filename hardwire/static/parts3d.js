@@ -510,7 +510,7 @@ export class Model {
   front = []; // { kind, x, y, w, d or r, up, sink?, body?, glass? }: what has to be seen, heard or pressed from above, or has to see. sink: how far it goes into the lid. body: what of it does, if it is more than the opening. glass: how high
   // its glass can be above the board, the likeliest first, if its maker isn't sure. Then `up` is above all of them
   aerials = []; // [x0, y0, x1, y1, high]: where the board sends and receives. Its case keeps batteries and magnets away from there. high: the copper of the board is below it, so what lies below that does no harm
-  feet = []; // [x, y, h]: what it can stand on in a case, such as the head of a screw. h: how far that reaches down from its underside
+  feet = []; // [x, y, h]: what it can stand on in a case, such as the head of a screw or a socket on its back. h: how far that reaches down from its underside
   loud = null; // [x0, y0, from, x1, y1, to]: the plug of a loudspeaker and its wires, if one is in the case
   plugs = []; // { row, box }: the same for the plug in a socket of this row, if the plan uses it
   round = 0; // radius, if it is round
@@ -2387,6 +2387,8 @@ function battery(m, x, y, [u, v, way], contacts = m.contacts) {
 // Something on the back of a board. A case keeps batteries away from it
 const onBack = (m, x, y, w, d, h, material) => m.box(x, y, w, d, h, material, { up: m.floor - h });
 const SOCKET = () => plastic('#e3dcc8');
+// Such a socket for a cable also carries the board, where nothing else does. The post for it ends a bit lower, because its height isn't that exact
+const socketOnBack = (m, x, y, w, d, high) => (m.feet.push([x, y, high + 0.2]), onBack(m, x, y, w, d, high, SOCKET()));
 const CHIP = () => paint(EPOXY, 0.58);
 const CLEAR = () => paint('#e6eef1', 0.08, 0, { transparent: true, opacity: 0.38 }); // plastic that one can look through
 // The room for small parts there, which are too small to draw: [x0, y0, x1, y1, how high]
@@ -2425,7 +2427,7 @@ function tdisplay(m) {
   ribbon(m, 12.75, 53.1, 19, 1.8, m.top + 5.19);
   m.ports().aerial(12.75, 3.3, 15.5, 6.6).push(3.95, 58.4, '#e8e9ea', 3.4).push(21.9, 58.4, '#e8e9ea', 3.4).box(-0.2, 50.5, 1.2, 3.4, 1.2, plastic('#2a2c30'), { up: m.floor - 1.7 });
   const [high, cable] = m.plugged ? [2.4, 2.4] : [3.5, 2.8]; // a breadboard has no room for them: there it would stand on its sockets
-  onBack(m, 12.85, 57.8, 7, 5.1, high, SOCKET()).claim(new BoxGeometry(4.5, high - 0.2, 2.5), 12.85, 54, m.floor - high / 2); // with a plug in it
+  socketOnBack(m, 12.85, 57.8, 7, 5.1, high).claim(new BoxGeometry(4.5, high - 0.2, 2.5), 12.85, 54, m.floor - high / 2); // with a plug in it
   battery(m, 12.85, 52.4, [20.6, m.d, [0, 1]]);
   onBack(m, 4.2, 57.7, 6.3, 5.6, cable, SOCKET()); // for a Qwiic cable, which comes from the near edge
   onBack(m, 1.6, 50.4, 2.4, 4.6, 1.8, steel()); // the button at the edge
@@ -2459,7 +2461,7 @@ function heltec(m) {
   m.lamp(21.3, 43, '#eef3ff', pinIs('GPIO35')).lamp(19, 43, '#ff9a3c', never).chip(18.9, 38.9, 1.4, 2.6, { legs: 2, turn: 90 }).diode(8.9, 43.5, 2.4, 1.3, 1).chip(11, 39.3, 1.4, 2.6, { legs: 2, turn: 90 });
   m.grains([15.4, 42.6, 1], [13.6, 42.6, 1], [11.8, 42.6, 1], [5.6, 44.2], [21.3, 40.6]);
   const high = m.plugged ? 2.4 : 3.4; // as with the board above, a breadboard has no room for its socket
-  onBack(m, 12.7, 46.91, 7.5, 4.2, high, SOCKET()).claim(new BoxGeometry(4.5, high - 0.2, 2.5), 12.7, 43.55, m.floor - high / 2); // with a plug in it
+  socketOnBack(m, 12.7, 46.91, 7.5, 4.2, high).claim(new BoxGeometry(4.5, high - 0.2, 2.5), 12.7, 43.55, m.floor - high / 2); // with a plug in it
   battery(m, 12.7, 41.9, [20.6, m.d, [0, 1]]);
   onBack(m, 12.7, 40.01, 5, 5, 0.92, CHIP());
   onBack(m, 12.7, 27.77, 7, 7, 0.92, CHIP());
@@ -2501,7 +2503,7 @@ function heltec4(m) {
   m.grains([10.3, 43, 1], [12, 43.1, 1], [13.5, 43.1, 1], [15.4, 42.3, 1], [7.95, 43.7, 1], [4.9, 44.5]);
   const [high, dark] = [m.plugged ? 2.4 : 3.4, paint('#1a1917', 0.9)]; // a breadboard has no room for these sockets
   for (const [x, u, contacts] of [[8.1, 4.4, m.contacts.slice(0, 2)], [17.3, 21, m.contacts.slice(2)]]) {
-    onBack(m, x, 48, 7.6, 5.2, high, SOCKET()).box(x, 50.6, 5.4, 0.2, high - 1.2, dark, { up: m.floor - high + 0.6, round: 0 });
+    socketOnBack(m, x, 48, 7.6, 5.2, high).box(x, 50.6, 5.4, 0.2, high - 1.2, dark, { up: m.floor - high + 0.6, round: 0 });
     m.plugs.push({ row: contacts[0].row, box: [x - 2.25, 50.6, m.floor - 3.4, x + 2.25, 54.6, m.floor] }); // the plug ends level with the board, and there its wires turn
     battery(m, x, 52.4, [u, m.d, [0, 1]], contacts);
   }

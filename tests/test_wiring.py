@@ -1225,17 +1225,33 @@ class Verb(unittest.TestCase):
         stl = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stl)
         ask, board = agent(self, self.folder), {"id": "mcu", "type": "heltec-lora32-v3"}
-        about = ask(plan=plan([board, {**CELL, "mm": [34, 52, 6]}], IN_SOCKET), enclosure_export="case.3mf")[1]["enclosure"]                  # so wide that it lies behind the board
+        behind = {"bays": [{"id": "battery", "w": 34, "d": 52, "h": 6, "at": [0, -35]}]}
+        about = ask(plan={**plan([board], []), "enclosure": behind}, enclosure_export="case.3mf")[1]["enclosure"]
         (right, near, up), (wide, deep), base = about["places"]["mcu"], wiring.TYPES[board["type"]]["mm"], dict(stl.parts(about["file"]))["base"]
         (left, low, _), (w, d, _) = stl.box(base)
         top = lambda x, y: crossings(base, 2, left + w / 2 + right + x - wide / 2, low + d / 2 - near - (y - deep / 2))[-1]        # how high the base is below a place on the board, or beside it
         self.assertEqual({top(x, y) for x in (5.7, 19.7) for y in (5.71, 34.91)}, {round(up - 1.3, 2)})
+        self.assertEqual(top(12.7, 46.91), round(up - 3.6, 2))                                             # the end with the USB socket stands on that for the battery, which is 3.4 mm high
         self.assertEqual(top(1.6, 1.6), 2)                                                                 # only the floor, because there is no board above
         self.assertEqual([top(x, -1.1) > up for x in (1.6, 10, 15.4, 23.8)], [False, True, True, False])       # a fence right behind the edge
         about = ask(plan=plan([board, {**CELL, "mm": [20, 30, 4]}], IN_SOCKET), enclosure_preview=True)[1]["enclosure"]
         self.assertEqual((about["size"][1] < 62, [p for p in about["issues"] if "antenna" in p["message"]]), (True, []))
         beyond = lambda *more: (lambda about: about["size"][1] / 2 - about["places"]["mcu"][1])(ask(plan=plan([{**board, "type": "heltec-lora32-v4"}, *more], IN_SOCKET if more else []), enclosure_preview=True)[1]["enclosure"])
         self.assertAlmostEqual(beyond({**CELL, "mm": [20, 30, 4]}) - beyond(), 0.5, 1)                     # the plug of this one points at the wall with the USB socket, and its wires turn there
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_battery_lies_below_a_board_with_a_screen(self):
+        """Nobody sees it there. So it may also lie crosswise and stick out, if the case gets smaller that way than with the battery behind the board. Posts still carry the board then. Where nothing but the battery would
+        be below a board, it stays behind that."""
+        ask = agent(self, self.folder)
+        for kind, mm, is_below, most in (("heltec-lora32-v4", [34, 52, 6], True, [60, 60, 23]), ("lilygo-t-display-s3", [34, 52, 6], True, [60, 70, 21]), ("heltec-lora32-v4", [20, 30, 4], True, [47, 60, 19]),
+                                         ("waveshare-p4-touch-lcd-4-3", [34, 52, 6], True, [121, 88, 22]), ("waveshare-c6-lcd-1-47", [34, 52, 6], False, [44, 114, 14])):
+            with self.subTest(kind, mm=mm):
+                battery = dict(zip(("id", "w", "d", "h"), ("battery", *mm)))
+                about = ask(plan={**plan([{"id": "mcu", "type": kind}], []), "enclosure": {"bays": [battery]}}, enclosure_export="case.3mf")[1]["enclosure"]
+                (x, y, up), (u, v, _) = about["places"]["mcu"], about["places"]["battery"]
+                self.assertEqual((abs(x - u) < 20 and abs(y - v) < 20 and up >= 2 + mm[2] + 2, about["issues"]), (is_below, []))      # 2 mm for the floor, and 2 for wires between the battery and the board
+                self.assertTrue(all(size <= high for size, high in zip(about["size"], most)), about["size"])
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_the_opening_for_a_plug_is_as_high_as_its_socket(self):
