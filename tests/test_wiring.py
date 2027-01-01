@@ -1164,6 +1164,25 @@ class Verb(unittest.TestCase):
                 self.assertEqual((about["size"], [(p["level"], p["field"], why in p["message"]) for p in about["issues"]]), (usual["size"], [("error", "enclosure.flush", True)]))
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_board_on_battery_can_be_switched_on(self):
+        """Some boards run from a battery only after a press on a button at their edge. Then the case has an opening from there to the outside, and the agent hears if something lies in the way"""
+        spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
+        stl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stl)
+        ask, board = agent(self, self.folder, filament="PETG"), {"id": "mcu", "type": "waveshare-s3-lcd-1-85"}
+        (x, y, _, z, _), (wide, deep) = wiring.TYPES[board["type"]]["buttons"]["PWR"], wiring.TYPES[board["type"]]["mm"]
+        beside = {"id": "radio", "w": 6, "d": 20, "h": 9, "part": "mcu", "at": [52, 14]}
+        for parts, wires, case, closed, hears in (([board, {**CELL, "mm": [30, 40, 5]}], IN_SOCKET, {}, False, False), ([board], [], {}, True, False), ([board, {**CELL, "mm": [30, 40, 5]}], IN_SOCKET, {"bays": [beside]}, False, True)):
+            with self.subTest(wires=wires, case=case):
+                about = ask(plan={**plan(parts, wires), "enclosure": case}, enclosure_export="case.3mf")[1]["enclosure"]
+                (right, near, up), base = about["places"]["mcu"], dict(stl.parts(about["file"]))["base"]
+                (left, low, _), (w, d, _) = stl.box(base)
+                face = left + w / 2 + right + x - wide / 2                # what one presses
+                wall = [at for at in crossings(base, 0, low + d / 2 - near - (y - deep / 2), up + z - 1.5) if at > face]
+                self.assertEqual(bool(wall), closed)
+                self.assertEqual(["PWR of mcu" in p["message"] and p["level"] for p in about["issues"] if p["check"] == "plugs"], ["warning"] * hears)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_a_distance_sensor_looks_out_of_its_case(self):
         """It measures what is in front of the case, and not the lid. The two eyes of an HC-SR04 go through that and end level with it, and the laser of a VL53L0X has a hole."""
         spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")

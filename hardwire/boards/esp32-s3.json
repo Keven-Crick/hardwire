@@ -155,7 +155,7 @@
         "Look at its back before you choose a cell. A board marked 2.1 charges it with 0.5 A. The first version has no mark, charges with 2 A and needs a cell of 2000 mAh or more. For one marked 2.0 the maker gives no value."
       ],
       "traps": [
-        "On battery the board stays on only while GPIO7 is high. Set it first thing in the program, or the board goes off when you let go of the PWR button. GPIO6 is low while that is pressed.",
+        "On battery the board starts only when you press PWR, and stays on only while GPIO7 is high. Set that first thing in the program, or it goes off when you let go of the button. GPIO6 is low while PWR is pressed.",
         "The display is in reset until a program has set pin 1 of the TCA9554 expander (I2C address 0x20) low for some ms and then high.",
         "GPIO43 is the serial port of the boot ROM, so a lamp on it flickers while the board starts.",
         "The virtual one has the display, the loudspeaker and the BOOT button. Microphone, motion sensor, clock, battery and SD slot are missing: nothing answers there, which is no fault of the program."

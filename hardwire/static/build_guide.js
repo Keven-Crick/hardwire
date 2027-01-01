@@ -4,7 +4,7 @@ import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom }
 import { icon } from './js/icons.js';
 import { remember, remembered } from './js/store.js';
 import { isBattery } from './enclosure.js';
-import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, TYPES, typeOf, typeOn, WIRE_COLORS } from './netlist.js';
+import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, starter, TYPES, typeOf, typeOn, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
 
@@ -403,6 +403,7 @@ class Guide {
       }),
       ...plan.parts.filter((p) => p.type === 'relay' && c.net(`${p.id}:COM`).length > 1).map((p) => [`check ${p.id}`, `Keep mains voltage away from ${p.id}`, 'This guide is for low voltage only.']),
       ['check on', boards.length ? `Plug in the USB cable of ${nameOf(boards[0])}` : 'Switch it on', 'If anything gets hot or smells, pull the plug at once and look for a mistake.'],
+      ...boards.filter((p) => starter(c, p)).map((p) => [`start ${p.id}`, `To run it from the battery, switch ${nameOf(p)} on with ${starter(c, p)[0]}`, 'It doesn’t start by itself then. A printed case has an opening there, for the tip of a pencil.']),
     ];
     return this.section('Switch it on', h('ul.guide-steps', steps.map(([id, title, detail]) => this.step(id, title, detail))));
   }

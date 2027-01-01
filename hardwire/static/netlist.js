@@ -29,6 +29,12 @@ export function drawingOf(part) {
   const { own, looks = [] } = TYPES[part.type];
   return own ? null : `/static/parts/${[part.type, ...looks.map((name) => part[name])].join('-')}.webp`;
 }
+// What a board needs to run from the battery that is wired to it: [the name of the button, x, y, side, height, width], as in the catalogue, or null
+export function starter(circuit, { id, type }) {
+  const { buttons, starts, same } = TYPES[type];
+  return starts && [same?.['BAT+'], 'BAT+'].some((pin) => pin && circuit.net(`${id}:${pin}`).length > 1) ? [starts, ...buttons[starts]] : null;
+}
+
 // The type of the part on one of these pictures. pico2-w is no pico, so the longest name that fits is the right one.
 const byLength = Object.keys(TYPES).sort((a, b) => b.length - a.length);
 export const typeOn = (drawing) => byLength.find((type) => ['-', '.'].some((end) => drawing?.startsWith(`/static/parts/${type}${end}`)));

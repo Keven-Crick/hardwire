@@ -1176,7 +1176,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "holes", "pads", "plug", "plus", "settings", "takes", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if k in t}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "buttons", "starts", "holes", "pads", "plug", "plus", "settings", "takes", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if k in t}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}

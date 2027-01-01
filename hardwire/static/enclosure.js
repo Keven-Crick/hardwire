@@ -4,7 +4,7 @@
 //
 // x goes right, y towards you and z up, in mm, from the far left corner of the room inside. The case stands on z = 0.
 import { exactness, wallFor } from './bench.js';
-import { base as nameOnly, Circuit, hasPins, places as pinsOf, plugs as endsOf, turned, TYPES } from './netlist.js';
+import { base as nameOnly, Circuit, hasPins, places as pinsOf, plugs as endsOf, starter, turned, TYPES } from './netlist.js';
 import { Body, boxOf, circle, closed, rect, stl, volumeOf } from './solid.js';
 import { threeMf } from './threemf.js';
 
@@ -263,6 +263,7 @@ export function cellsIn(plan, { bays = [] }) {
 // bays, homeless: see baysOf()
 // pads: where a wire is soldered to the back of a board, as [part id, x, y]. What carries the board stays clear of it
 // plugged: the sockets for a cable or a battery that are in use, as "part id, row". Their plugs need room
+// switches: an opening for the button that a board needs to run from its battery, unless the plan has one there
 export function wishes(plan) {
   const [circuit, outside] = [new Circuit(plan), partsOutside(plan)];
   const cables = plan.parts.flatMap((part) => {
@@ -277,14 +278,20 @@ export function wishes(plan) {
   const pads = plan.parts.flatMap(({ id, type }) => Object.entries(TYPES[type].pads ?? {}).filter(([pin]) => circuit.net(`${id}:${pin}`).length > 1).map(([, at]) => [id, ...at]));
   const hasSockets = plan.parts.some(({ type }) => TYPES[type].cable || TYPES[type].plug);
   const plugged = hasSockets ? [...new Set(endsOf(plan).flat().filter(({ cable }) => cable).map(({ part, row }) => `${part}, ${row}`))] : [];
-  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, ...baysOf(plan), cables, pads, plugged };
+  const switches = plan.parts.flatMap((part) => {
+    const [button, x, y, face, z, wide] = starter(circuit, part) ?? [];
+    const isThere = (it) => it.part === part.id && it.face === face && it.at && Math.hypot(it.at[0] - x, it.at[1] - y) < 5;
+    if (!button || plan.enclosure?.cutouts?.some(isThere)) return [];
+    return { name: `${button} of ${part.id}`, part: part.id, face, at: [x, y], z, press: true, ...(wide > 6 ? { w: wide, h: 5 } : { diameter: wide }) };
+  });
+  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, ...baysOf(plan), cables, pads, plugged, switches };
 }
 
 // parts: the shape of each, from Model in parts3d.js. bench: the user's printer, see bench.js. The rest is what wishes() found. lane: mm to keep free along the far wall, because no wall had room for the
 // cables. collared: keep clear of the collars around the heads of the screws, because something was in their way. refused: { why the screws can't go through the board, wanted: does the plan insist on it },
 // if that was tried. stuck: why the display of the board can't be flush with the lid, if that was
 export function fit(parts, wants = {}) {
-  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], plugged = [], flush = false, stuck, lane = 0, collared = false } = wants;
+  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], plugged = [], switches = [], flush = false, stuck, lane = 0, collared = false } = wants;
   const { lid: loose, room: usual, thin, nozzle } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
   const frail = (mm) => mm < 1.5 * nozzle - 0.001; // a slicer leaves out a wall that is thinner than one line, and into less than one and a half it presses two
@@ -610,8 +617,8 @@ export function fit(parts, wants = {}) {
   // Openings that the plan wants. Those in a wall are made like the ones for sockets
   const [holes, doors] = [[], []];
   const vents = bays.filter(({ vent }) => vent).map(({ id, field, w, d }) => ({ name: `the slots below ${id}`, field, face: 'base', part: id, w: w - 3, h: d - 3, vent: true }));
-  for (const cutout of [...cutouts, ...vents]) {
-    const { id, name = id, field, face, part, diameter, w = diameter, h = diameter, vent, floor = 0, z } = cutout;
+  for (const cutout of [...cutouts, ...vents, ...switches.filter(({ part }) => anchor(part))]) {
+    const { id, name = id, field, face, part, diameter, w = diameter, h = diameter, vent, press, floor = 0, z } = cutout;
     const [[x, y], own] = [spot(cutout), part && anchor(part)];
     const [flat, way] = [face === 'base' || face === 'lid', own ? own.turn : seen];
     const [a, b] = flat && way % 180 ? [h, w] : [w, h];
@@ -627,7 +634,7 @@ export function fit(parts, wants = {}) {
       const height = z === undefined ? seam : z + (own?.z ?? 0);
       for (const [off, half] of vent ? slots(w, h) : [[0, h / 2]]) {
         const size = vent ? [SLOT, 2 * half, SLOT / 2] : [w, h, diameter ? w / 2 : Math.min(0.5, w / 3, h / 3)];
-        doors.push({ part: own, id, name, field, out, at: out[0] ? [u, v + off] : [u + off, v], w: size[0], own: size, height, floor });
+        doors.push({ part: own, id, name, field, press, out, at: out[0] ? [u, v + off] : [u + off, v], w: size[0], own: size, height, floor });
       }
     }
   }
@@ -723,6 +730,13 @@ export function fit(parts, wants = {}) {
     const areas = screws.map(([x, y]) => [x - collar, y - collar, x + collar, y + collar]);
     if (!collared && !areas.every((area) => free(grown(area, air), FLOOR, rise))) return fit(parts, { ...wants, collared: true });
     rooms.push(...areas.map((area, i) => ({ of: corners[i], name: names[i], bolt: !!bolted, round: collar, box: [...area, 0, rise] })));
+  }
+  // The tip of a pencil has to get from the opening for a button to the button
+  for (const { name, part, out, mid, away, height } of reached.filter(({ press }) => press)) {
+    const way = [...piece(out, mid, 1, -away, 0), height - 1, height + 1];
+    const other = rooms.find(({ of, open, box }) => of !== part && !open && meets(box, way) && box[4] < way[5] && box[5] > way[4]);
+    if (other) lost.push({ check: 'plugs', field: 'enclosure', message: `${other.name} lies between the wall and ${name}, so nobody gets there from outside`, level: 'warning' });
+    taken.push(way);
   }
   const made = {
     places: new Map(all.map((p) => [p.part.id, p])), seam, inside,
