@@ -712,8 +712,8 @@ class Bill:
 
     def known(self, part):
         """A board or module that Hardwire has in 3D, if each of its pins that the schematic uses is there"""
-        few = len(part["pins"]) < 3                             # such as an LED. But a netlist that names two pins of a board means that board
-        if part["kind"] and part["kind"] != "connector" or few and (self.by != "SPICE" or not all(pin["name"] for pin in part["pins"])):
+        few = len(part["pins"]) < 3                             # such as an LED. But if it has the name of a board, and its pins have names of pins there, it is that board
+        if part["kind"] and part["kind"] != "connector" or few and not all(pin["name"] for pin in part["pins"]):
             return False
         name = part["lib"].rpartition(":")[2].rpartition("\\")[2].replace("_", " ")
         said = re.sub(r"\bv\d+(?:\.[\dx]+)*\b", "", "%s %s" % (part["value"].replace("_", " "), "" if name == part["value"].replace("_", " ") else name), flags=re.I)
@@ -735,8 +735,12 @@ class Bill:
                 own = there.pin(pin["number"]) if chip else next((found for found in names if nets.get(found, self.net(pin)) == self.net(pin)), None)
                 if own is None and self.users[self.net(pin)] < 2:
                     continue
-                if own is None and there.numbers and self.by == "SPICE" and pin["name"].isdigit():
-                    raise wrong(part["ref"], there.unknown(pin["name"])[0])
+                if own is None and there.numbers and pin["name"].isdigit():
+                    words = there.unknown(pin["name"])[0]
+                    if self.by == "SPICE":
+                        raise wrong(part["ref"], words)
+                    self.tell(part["ref"], "%s. Until its symbol does, nobody checks the voltages at it" % words)
+                    return False
                 if own is None or chip and names and own not in names:
                     missing.append((there.type["name"], plain(pin["name"]) or pin["number"]))
                     break

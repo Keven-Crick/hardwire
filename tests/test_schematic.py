@@ -295,6 +295,9 @@ class Schematic(unittest.TestCase):
             made(lamp % "XPI GND:0 11:LAMP raspberry-pi-4", "x.cir")
         for name in ("Pi_40pin", "Raspberry_Pi", "RPI-GPIO"):                # by any of its names, and with two pins it isn't checked less
             self.assertIn("5 V reaches GPIO17 of PI", str(made("* too much\nV1 S 0 5\nR1 S 0 10k\nXPI PIN6:0 PIN11:S %s\n" % name, "x.cir")["problems"]))
+        files = {"x.asc": "Version 4\nSHEET 1 800 600\nFLAG 0 16 S\nFLAG 0 96 0\nFLAG 256 96 0\nFLAG 256 176 S\nSYMBOL voltage 0 0 R0\nSYMATTR InstName V1\nSYMATTR Value 5\nSYMBOL Pi_40pin 256 0 R0\nSYMATTR InstName PI\nSYMATTR Value Pi_40pin\n",
+                 "Pi_40pin.asy": "Version 4\nSymbolType CELL\nPIN 0 96 LEFT 0\nPINATTR PinName GND\nPINATTR SpiceOrder 1\nPIN 0 176 LEFT 0\nPINATTR PinName GPIO17\nPINATTR SpiceOrder 2\n"}
+        self.assertIn("5 V reaches GPIO17 of PI", str(schematic.plan("x.asc", files.get)["problems"]))             # nor in LTspice, where its symbol can be that small
         plan, _ = wiring.complete(r["wiring"])
         part = next(part for part in schematic.kicad("x", {"x": exported(plan)}.get)["parts"] if part["fields"].get("Hardwire") == "PI")
         self.assertEqual({pin["number"]: pin["name"] for pin in part["pins"]}, {number: wiring.split(pin)[0] for number, pin in wiring.Part({"id": "x", "type": "raspberry-pi-4"}, 0).numbers.items()})
