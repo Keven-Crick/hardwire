@@ -43,6 +43,7 @@ PLUG = 13, 30                                                              # mm 
 SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (1, 0, 180)}      # which way a side of a part is, and the turn that brings it to the left
 CLOSED = 0.01                                                              # ohms of a closed contact
 DROP = TYPES["diode"]["drops"]
+CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch"}        # they bring no voltage of their own
 COLUMN = "jihgf  edcba"                                                    # one column of a breadboard from above, with its gap. Where column 1 is on the left, row a is at the bottom
 MODELS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "model/stl", ".bin": "application/octet-stream",
           ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
@@ -705,6 +706,18 @@ class Circuit:
         far = (volts, *best[1:], 1 / siemens) if best else None
         return max(filter(None, (direct, far)), key=lambda got: got[0], default=None)       # the direct one if they are equal
 
+    def rests(self, n):
+        """Is there nothing but resistors, switches and diodes between pin n and the supplies and ground? Then what arrives() says is the voltage that stays there.
+        A signal changes it, and so does a transistor, a chip, a light or a motor."""
+        calm = lambda id, pin: id == n[0] or self.parts[id].kind == "breadboard" or self.parts[id].row["type"] in CALM or "drops" in self.parts[id].type and pin == "K"
+        nets = [self.nets.root(n)]
+        for net in nets:                                        # it grows on the way
+            if net not in self.levels:
+                if not all(calm(*m) for m in self.net.get(net, ())):
+                    return False
+                nets += [other for _, other, _, _ in self.ways.get(net, ()) if other not in nets]
+        return True
+
 
 # ---- Rules. Each takes a circuit and yields problems ---------------------------------------
 
@@ -982,7 +995,8 @@ def one_way(c):
             high, low = (c.arrives(n, path=(part.id,)) for n in ends)
             steady = high and c.role(high[1]) in ("supply", "ground")                # a signal can be low, too
             least = high[0] if steady else 0
-            if (c.level(a) or c.level(b)) and low and low[0] > least + 0.05:
+            known = c.level(a) or c.level(b) or steady and all(map(c.rests, ends))      # one end is on a supply or ground, or both get there through resistors
+            if known and low and low[0] > least + 0.05:
                 there = "%s%.3g V (%s)" % ("" if steady else "at times ", least, name(high[1])) if high else "nothing"
                 yield problem(part.field, "%s is the wrong way round: its %s gets %.3g V (%s), and its %s %s. %s" % (part.id, b[1], low[0], name(low[1]), a[1], there, part.type["harm"]))
             elif fixed(a) and least == 0 and not fixed(b):
