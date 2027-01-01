@@ -38,6 +38,21 @@
           "type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/id"},
           "additionalProperties": {"type": "array", "minItems": 3, "maxItems": 4, "items": {"type": "number", "minimum": -500, "maximum": 500}},
           "description": "where each part lies in your case, such as {\"mcu\": [0, 0, 3.6]}: x, y and z of the middle of its underside, as in base, where x goes right, y away from you and z up. Its far edge is the one with y 0 in its mm. A fourth number turns it clockwise: 90, 180 or 270. Only these parts are shown"
+        },
+        "pieces": {
+          "type": "object", "propertyNames": {"$ref": "#/$defs/line"},
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["file"],
+            "properties": {
+              "file": {"type": "string", "maxLength": 200, "pattern": "\\.stl$", "description": "its .stl file in the project folder, where it sits in base when the case is closed"},
+              "over": {"type": "boolean", "description": "is it printed upside down, such as a cap that lies on its face? Default false: as it sits in the case"},
+              "press": {"$ref": "#/$defs/id", "description": "the button below it, for a cap. It goes down with that on a virtual board, and a press on it is one on the button"},
+              "light": {"$ref": "#/$defs/id", "description": "the LED that shines through it"},
+              "inside": {"type": "boolean", "description": "is it something that isn't printed, such as a speaker, a magnet or a screw? Then it is only shown, also when the case is translucent. Default false"},
+              "color": {"type": "string", "pattern": "^#[0-9a-f]{6}$", "description": "such as #e9e0d0"}
+            }
+          },
+          "description": "what else your case has than base and lid, by name: caps of buttons, feet, a bracket, a clip, such as {\"cap\": {\"file\": \"cap.stl\", \"press\": \"button\", \"over\": true}}. They are shown, checked and saved for the printer with the rest"
         }
       }
     },

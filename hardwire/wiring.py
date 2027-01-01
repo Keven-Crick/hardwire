@@ -414,6 +414,13 @@ def complete(data, folder=None):
     if case.keys() & {"base", "lid", "high", "parts"} and not case.keys() >= {"base", "parts"}:
         found.append(problem("enclosure", "a case of your own needs base, its .stl file, and parts, which says where the board lies in it, such as {\"mcu\": [0, 0, 3.6]}"))
     found += [problem("enclosure." + key, "must be a file in the project folder") for key in ("base", "lid") if outside(case.get(key, ""))]
+    pieces = case.get("pieces", {})
+    if pieces and "base" not in case:
+        found.append(problem("enclosure.pieces", "are for a case of your own, so they need base and parts"))
+    found += [problem("enclosure.pieces.%s.file" % name, "must be a file in the project folder") for name, piece in pieces.items() if outside(piece["file"])]
+    found += [problem("enclosure.pieces." + name, "is the name of something else. Choose another one") for name in pieces if name in ("base", "lid", "both")]
+    found += [problem("enclosure.pieces.%s.%s" % (name, key), "there is no part called %s" % piece[key], accepted=list(parts))
+              for name, piece in pieces.items() for key in ("press", "light") if key in piece and piece[key] not in parts and piece[key] not in broken]
     found += [problem("enclosure.parts." + id, "there is no part called %s" % id, accepted=list(parts)) for id in case.get("parts", {}) if id not in parts and id not in broken]
     found += [problem("enclosure.outside.%d.part" % i, "there is no part called %s that could be in the case" % row["part"], accepted=[id for id, p in parts.items() if p.kind != "breadboard"])
               for i, row in enumerate(case.get("outside", ())) if row["part"] not in broken and (row["part"] not in parts or parts[row["part"]].kind == "breadboard")]
@@ -1553,7 +1560,7 @@ def case_maker(call):
 
 def case_in_node(node, call, plan, files, made):
     job, report = made.with_name("job.json"), made.with_name("report.json")
-    job.write_text(json.dumps({"plan": plan, "bench": call.app.settings()["bench"], "files": {key: str(path) for key, path in files.items()}, "out": str(made), "report": str(report)}), encoding="utf-8")
+    job.write_text(json.dumps({"plan": plan, "bench": call.app.settings()["bench"], "files": files, "out": str(made), "report": str(report)}, default=str), encoding="utf-8")
     adapters.run(call, [node, "--no-warnings", str(CASE), str(job)], "case_failed")
     return json.loads(report.read_text(encoding="utf-8"))
 
@@ -1563,7 +1570,7 @@ def case_in_page(page, call, plan, files, made):
     ASKED[id] = box
     call.on_stop(lambda: box.put(({"error": "It was stopped."}, b"")))
     try:
-        page.send({"t": "case", "id": id, "session": call.chat.id, "plan": plan, "bench": call.app.settings()["bench"], "files": {key: plan["enclosure"][key] for key in files}, "format": made.suffix[1:]})
+        page.send({"t": "case", "id": id, "session": call.chat.id, "plan": plan, "bench": call.app.settings()["bench"], "files": {**{key: plan["enclosure"][key] for key in ("base", "lid") if key in files}, "more": {name: plan["enclosure"]["pieces"][name]["file"] for name in files.get("more", {})}}, "format": made.suffix[1:]})
         for _ in range(PATIENCE):
             with contextlib.suppress(queue.Empty):
                 head, data = box.get(timeout=1)
@@ -1598,6 +1605,8 @@ def printed_case(call, plan, make):
     """make: see case_maker() -> {enclosure: what there is to say about the case, png: a picture, if an agent wants to look at it}, or None if the user has stopped it"""
     wanted, own, which = call.args.get("enclosure_export"), plan.get("enclosure", {}), ""
     files = {key: own_file(call.folder, own[key], (".stl",), LARGEST_MODEL, "3D model") for key in ("base", "lid") if key in own}
+    if "base" in own:
+        files["more"] = {name: own_file(call.folder, piece["file"], (".stl",), LARGEST_MODEL, "3D model") for name, piece in own.get("pieces", {}).items()}
     call.tell(stoppable=True)                       # until something gets written
     with tempfile.TemporaryDirectory() as lent:
         made, drawn = [pathlib.Path(lent) / name for name in ("case" + (pathlib.Path(wanted).suffix if wanted else ".3mf"), "case.png")]

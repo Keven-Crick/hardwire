@@ -12,7 +12,7 @@ import { api, download } from './js/api.js';
 import { attempt, button, fill, h, iconButton, notify, openMenu, segmented } from './js/dom.js';
 import { icon } from './js/icons.js';
 import { remember, remembered, state, watch } from './js/store.js';
-import { Case } from './case3d.js';
+import { Case, PIECE } from './case3d.js';
 import { cellsIn, fit, given, isBattery, partsInside, partsOutside, wishes } from './enclosure.js';
 import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, sizeNamed, turned, typeOf, WIRE_COLORS } from './netlist.js';
 import { bareWire, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
@@ -104,14 +104,14 @@ export class Desk {
     this.room = h('span.pill');
     this.print = h('small');
     this.slice = button('', () => this.toSlicer(this.slicer), { name: 'open' });
-    const files = [['3mf', 'For a slicer: base and lid as two objects, as they lie on the printer'], ['stl', 'Base and lid in one piece, for programs that don\u2019t know .3mf']];
+    const files = [['3mf', 'For a slicer: base, lid and other pieces as objects of their own, as they lie on the printer'], ['stl', 'All of it in one piece, for programs that don\u2019t know .3mf']];
     this.save = h(
       'div.wiring3d-save',
       { hidden: true },
       h('div.wiring3d-size', this.size, this.room, this.print),
       this.eye,
       this.slice,
-      h('div.wiring3d-export', files.map(([format, title]) => button(`Export .${format}`, () => this.export(this.case.fit.lid ? 'both' : 'base', format), { name: format === '3mf' && 'download', title })), this.more),
+      h('div.wiring3d-export', files.map(([format, title]) => button(`Export .${format}`, () => this.export(this.printed.length > 1 ? 'both' : 'base', format), { name: format === '3mf' && 'download', title })), this.more),
     );
     this.bar = h('div.wiring3d-case', { hidden: true }, this.save, h('div.wiring3d-casings', h('span.wiring3d-label', 'Enclosure'), this.casings));
     this.casings.select('off');
@@ -738,20 +738,21 @@ export class Desk {
   // What is in the .stl files of a case that an agent made: { base, lid }, or null until they are here. Then the picture is built again. With a new plan there can be other
   // files under the same names, so they are read again, while the picture still shows the old ones.
   filesOf(plan) {
-    const { base, lid } = plan.enclosure;
-    const names = JSON.stringify([this.session, base, lid]);
+    const { base, lid, pieces = {} } = plan.enclosure;
+    const files = Object.entries(pieces).map(([name, { file }]) => [name, file]);
+    const names = JSON.stringify([this.session, base, lid, files]);
     if (this.files?.plan !== plan) {
-      const files = (this.files = { plan, names, found: this.files?.names === names ? this.files.found : null });
+      const mine = (this.files = { plan, names, found: this.files?.names === names ? this.files.found : null });
       const read = async (path) => surfaceIn((await download(addressOf(this.session, path))).buffer);
-      Promise.all([read(base), lid && read(lid)]).then(
-        ([base, lid]) => {
-          if (this.files !== files) return; // another plan has come
-          files.found = { base, lid };
+      Promise.all([read(base), lid && read(lid), ...files.map(([, file]) => read(file))]).then(
+        ([base, lid, ...more]) => {
+          if (this.files !== mine) return; // another plan has come
+          mine.found = { base, lid, more: Object.fromEntries(files.map(([name], i) => [name, more[i]])) };
           this.build(this.plan);
           this.showTrouble(...this.wrong);
         },
         (error) => {
-          if (this.files !== files) return;
+          if (this.files !== mine) return;
           this.encase('off');
           this.facts.append(` \u00b7 This case can\u2019t be shown: ${error.message}`);
         },
@@ -850,14 +851,19 @@ export class Desk {
     const { bed_mm: bed } = state.settings.bench;
     if (!bed) return [];
     if (this.case.onBed('both', bed).fits) return ['ok', 'Fits your bed'];
-    const alone = (this.case.fit.lid ? ['base', 'lid'] : ['base']).map((which) => this.case.onBed(which, bed));
-    if (alone.every(({ fits }) => fits)) return ['warn', 'Needs two plates', `Base and lid don\u2019t fit on ${times(bed.slice(0, 2))} mm together. Print one after the other`];
+    const alone = this.printed.map((which) => this.case.onBed(which, bed));
+    if (alone.every(({ fits }) => fits)) return ['warn', `Needs ${alone.length > 2 ? 'more than one plate' : 'two plates'}`, `${alone.length > 2 ? 'Its pieces' : 'Base and lid'} don\u2019t fit on ${times(bed.slice(0, 2))} mm together. Print one after the other`];
     const [w, d, h] = alone.find(({ fits }) => !fits).size.map(Math.ceil);
     return ['bad', 'Larger than your bed', `${times([w, d, h])} mm on ${times(bed)}. Cut it in two in your slicer, or take smaller parts`];
   }
 
+  // The names of what gets printed: base, lid and the other pieces
+  get printed() {
+    return this.case.onBed().bodies.map(({ name }) => name);
+  }
+
   offer() {
-    const { screws, lid, exits, places, missing = [] } = this.case.fit;
+    const { screws, lid, pieces = [], exits, places, missing = [] } = this.case.fit;
     const [outside, homeless] = [[...exits.keys()], missing].map((ids) => ids.map((id) => this.circuit.parts.get(id).part));
     const names = (parts) => parts.map(nameOf).join(', ');
     const batteries = [...new Set(homeless.map((part) => (isBattery(part) && part.name) || 'your battery'))].join(' and '); // a charger stands for its own
@@ -872,7 +878,8 @@ export class Desk {
     const alone = (which, label, detail) => ['3mf', 'stl'].map((format) => ({ label: `${label} as .${format}`, detail, icon: icon('download', 14), pick: () => this.export(which, format) }));
     openMenu(this.more, [
       { heading: `${screws ? `Prints without supports, about ${grams} g` : `About ${grams} g of plastic`}, ${times([w, d])} mm on the bed` },
-      ...(lid ? [...alone('base', 'Only the base', 'Its floor lies on the bed'), ...alone('lid', 'Only the lid', 'Its face lies on the bed')] : []),
+      ...(lid ? [...alone('base', 'Only the base', 'Its floor lies on the bed'), ...alone('lid', 'Only the lid', 'Its face lies on the bed')] : pieces.length ? alone('base', 'Only the base', 'Its floor lies on the bed') : []),
+      ...pieces.filter(({ inside }) => !inside).flatMap(({ name, over }) => alone(name, `Only the ${name}`, over ? 'Its top lies on the bed' : 'It lies on the bed as it does in the case')),
       ...(this.session ? state.slicers : []).filter(({ id }) => id !== this.slicer.id).map((slicer) => ({ label: `Open in ${slicer.name}`, detail: 'Then the button does that, too', icon: icon('open', 14), pick: () => this.toSlicer(slicer) })),
       !state.slicers.length && { heading: 'Install OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, and a button here opens the case in it' },
       screws && { heading: `You also need 4 ${screws.heads === 'cap' ? 'cap head' : 'countersunk'} screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}, ${screws.wide} mm wide outside` : ''}` },
@@ -888,7 +895,7 @@ export class Desk {
   // which: both, base or lid. format: 3mf or stl -> { name, blob }
   fileOf(which, format) {
     const title = this.plan.title ?? 'Build';
-    const name = `${title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'build'}-${which === 'both' ? 'case' : which}.${format}`;
+    const name = `${slug(title) || 'build'}-${which === 'both' ? 'case' : slug(which)}.${format}`;
     return { name, blob: new Blob([this.case.file(title, which, format, state.settings.bench.bed_mm)], { type: `model/${format}` }) };
   }
 
@@ -905,8 +912,8 @@ export class Desk {
     this.showCase();
     const { bed_mm: bed } = state.settings.bench;
     const open = (which) => attempt(() => this.openIn(slicer, which));
-    if (!bed || !this.case.fit.lid || this.case.onBed('both', bed).fits) return open('both');
-    openMenu(this.slice, [['base', 'Open the base'], ['lid', 'Open the lid']].map(([which, label]) => ({ label, detail: `In ${slicer.name}, on a plate of its own`, icon: icon('open', 14), pick: () => open(which) })));
+    if (!bed || this.printed.length < 2 || this.case.onBed('both', bed).fits) return open('both');
+    openMenu(this.slice, this.printed.map((which) => ({ label: `Open the ${which}`, detail: `In ${slicer.name}, on a plate of its own`, icon: icon('open', 14), pick: () => open(which) })));
   }
 
   async openIn({ id, name }, which) {
@@ -1221,6 +1228,7 @@ export class Desk {
   showLive(live) {
     let changed = false;
     for (const model of this.placed.values()) changed = model.update(live?.parts.get(model.source), live?.pins ?? null) || changed;
+    changed = this.case?.update((id) => live?.parts.get(id)) || changed;
     for (const wire of this.wires) {
       const pin = wire.pin && live?.pins.get(wire.pin);
       const high = !!pin && (pin.duty ?? pin.level) > 0.5;
@@ -1490,7 +1498,7 @@ export class Desk {
     const models = [...this.placed.values()].filter(({ part }) => !this.later.has(part.id));
     for (const model of models) for (const { id, from, to } of model.sticks) consider(id, null, from, to, ...toSegment([x, y], this.onScreen(from), this.onScreen(to)));
     this.ray.setFromCamera(new Vector2((x / this.wide) * 2 - 1, 1 - (y / this.high) * 2), this.camera);
-    const shell = this.case && this.casing !== 'translucent' ? this.case.bodies : []; // what is behind it can't be seen
+    const shell = this.case?.halves.filter(({ inside }) => inside || this.casing !== 'translucent').map(({ body }) => body) ?? []; // what is behind it can't be seen
     const hit = this.ray.intersectObjects([...models.map((m) => m.group), ...shell], true).find((found) => found.object.isMesh);
     const use = hit && near?.d > 2.5 && this.control(hit.object.userData.part); // a knob under the pointer counts more than a wire beside it
     if (near && !use && !(hit && hit.distance < near.far - (hit.object.userData.part ? 4 : 0.5))) return near; // nothing stands in front of it
@@ -1513,7 +1521,7 @@ export class Desk {
     this.moment = null;
     if (!id) return;
     const wire = this.wires.find((w) => w.id === id);
-    const lines = wire ? this.aboutWire(wire) : this.placed.has(id) ? this.aboutPart(id) : this.aboutPin(id);
+    const lines = wire ? this.aboutWire(wire) : this.placed.has(id) ? this.aboutPart(id) : id.startsWith(PIECE) ? [h('strong', id.slice(PIECE.length))] : this.aboutPin(id);
     if (!wire) lines.push((this.moment = { element: h('p.wiring3d-now', { hidden: true }) }).element);
     this.tip.replaceChildren(...lines, ...this.wrongWith(id));
     this.tellMoment(this.live());
@@ -1768,6 +1776,8 @@ function stlPart(buffer, measured) {
   geometry.computeVertexNormals();
   return new Mesh(geometry, new Surface({ color: '#f69542', roughness: 0.48, side: DoubleSide }));
 }
+
+const slug = (text) => text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
 
 function loaderFor(session) {
   const manager = new LoadingManager();
@@ -2112,7 +2122,7 @@ class AirInCase {
       }
     });
     const [[xx, xz], [yx, yz]] = [turned([1, 0], turn), turned([0, 1], turn)];
-    [fit.base, fit.lid ?? []].forEach((mesh, i) => {
+    halves.forEach(({ mesh }, i) => {
       const at = new Float32Array(mesh.length);
       for (let k = 0; k < mesh.length; k += 3) {
         const x = mesh[k] - middle[0];
