@@ -281,7 +281,7 @@ class Schematic(unittest.TestCase):
             s.power("GND", (216.19, 100))
             return made(s.text())
         plain = "Connector_Generic:Conn_02x20_Odd_Even"
-        for lib, value, used, type, pin in (("Connector:Raspberry_Pi_4", "Raspberry_Pi_4", {1: "+3V3", 9: "GND", 11: "LAMP"}, "raspberry-pi-4", "GPIO17"), (plain, "RPi 5 GPIO", {6: "GND", 11: "LAMP"}, "raspberry-pi-5", "GPIO17"),
+        for lib, value, used, type, pin in (("Connector:Raspberry_Pi_4", "Raspberry_Pi_4", {1: "+3V3", 9: "GND", 11: "LAMP"}, "raspberry-pi-4", "GPIO17"), (plain, "RPi 5 GPIO", {6: "GND", 11: "LAMP"}, "raspberry-pi-5", "GPIO17"), (plain, "Pi_40pin", {6: "GND", 11: "LAMP"}, "raspberry-pi-4", "GPIO17"),
                                             (plain, "GPIO", {1: "+3V3", 2: "+5V", 6: "GND", 11: "LAMP"}, "raspberry-pi-4", "GPIO17"), (plain, "GPIO", {1: "+5V", 2: "+3V3", 6: "GND", 11: "LAMP"}, "chip", "Pin_11")):
             with self.subTest(value, used=used):
                 r = sheet(lib, value, used)

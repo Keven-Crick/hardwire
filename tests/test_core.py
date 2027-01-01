@@ -1236,7 +1236,8 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                 ("run", {"name": "script", "arguments": {"name": "bare-metal/project.py", "args": ["build", "uno", ".", "-include/etc/passwd"]}}, "args", None),
                 ("run", {"name": "script", "arguments": {"name": "bare-metal/project.py", "args": ["build", "uno", ".", "@flags"]}}, "args", None),
                 ("run", {"name": "build", "arguments": {"path": "no such folder"}}, "path", None),
-                ("find", {"query": "board:esp32-s9"}, "board", {"name": "lookup", "arguments": {"query": "esp32-s9"}})):
+                ("find", {"query": "board:esp32-s9"}, "board", {"name": "lookup", "arguments": {"query": "esp32-s9"}}),
+                ("find", {"query": "board:Orange Pi Zero"}, "board", {"name": "lookup", "arguments": {"query": "Orange Pi Zero"}})):          # and not a Raspberry Pi Zero
             with self.subTest(tool=tool, arguments=arguments):
                 failed, answer = self.tool(id, tool, arguments)
                 self.assertTrue(failed)
