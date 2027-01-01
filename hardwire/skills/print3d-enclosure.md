@@ -26,7 +26,7 @@ When: enclosures, cases, housings, boxes, lids, 3D printing, 3D models, CAD, Scu
 **Slicer:** {slicer} Slice only if the user asks you to, and with their own settings for the printer: a slicer without them slices for some other one.
 
 **What every shape needs**
-- **USB:** the plug has to go in, not only the socket. A USB-C plug is up to 12.4 x 6.5 mm, so the opening is 13 x 7.2.
+- **USB:** the plug has to go in, not only the socket. A USB-C plug is up to 12.4 x 6.5 mm, so the opening is 13 x 7.2. Its metal is 6.65 long and the socket 6.2 deep. So nothing may stop what you hold it by more than 0.4 before the socket, also when the board has given way: whoever plugs in a cable pushes it back by all the room that it has.
 - **Strain relief:** a ledge behind the far edge of the board takes the push of the plug, so that the solder joints don't. A cable that comes out of the case first goes around a post or through a cable tie.
 - **Printing without support:** nothing leans out by more than 45 degrees, and a flat ceiling is at most 6 mm wide. A round hole in a side wall gets a pointed roof. The box lies with its open side up, the lid with its outside down.
 - **Display:** the window shows the picture, not the whole glass, and its edge slopes outwards. **Button:** 0.3 mm of room around its cap. **Microphone:** a hole of 1 to 1.5 mm right above its port. **Speaker:** slots in front, closed behind. **Antenna:** at a wall, and metal such as a battery at least 10 mm away from it. Espressif recommends 15.

@@ -1285,7 +1285,7 @@ class Verb(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_the_opening_for_a_plug_is_as_high_as_its_socket(self):
         """A case holds the board from below, and its USB socket lies on top of it. So the opening also depends on how thick the board is. Both are from the makers' 3D models, with the middle of the socket above
-        the underside of the board."""
+        the underside of the board. And it is so deep that the plug gets all the way in, also when that pushes the board back."""
         spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
         stl = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stl)
@@ -1297,6 +1297,15 @@ class Verb(unittest.TestCase):
                 (left, low, _), (w, _, _) = stl.box(base)
                 edge = crossings(base, 2, left + w / 2 + right, low + 1)[-1]                          # of the opening, in the middle of the near wall. The plug with its sleeve gets in there
                 self.assertAlmostEqual(edge + half - up, middle, delta=0.2)
+        for kind in ("xiao-esp32-s3", "nano-esp32", "waveshare-s3-zero"):
+            with self.subTest(kind, pushed="back"):
+                about = ask(plan=plan([{"id": "mcu", "type": kind}], []), enclosure_export="case.3mf")[1]["enclosure"]
+                (right, near, up), base, (wide, deep) = about["places"]["mcu"], dict(stl.parts(about["file"]))["base"], wiring.TYPES[kind]["mm"]
+                (left, low, _), (w, d, _) = stl.box(base)
+                middle, far, out = left + w / 2 + right, low + d / 2 - near + deep / 2, abs(wiring.TYPES[kind]["usb_at"][0][2] - deep / 2) - deep / 2     # out: how far the socket sticks out of the board
+                play = next(at for at in crossings(base, 1, middle - wide / 2 + 2, up + 0.5) if at > far) - far
+                stop = far - deep - out - crossings(base, 1, middle + 5.6, up + 1)[0]                  # how far before the socket the wall holds the sleeve back
+                self.assertLess(play + stop, 0.45)                                                    # a USB-C plug is that much longer than its socket is deep
         # This one has sockets at both ends, so it lies turned by 180 degrees, and two of them end 0.3 mm deep in the far wall. From there on a sleeve has to fit through that, which is wider than the socket
         about = ask(plan=plan([{"id": "mcu", "type": "ch32v203-evt"}], []), enclosure_export="case.3mf")[1]["enclosure"]
         (right, near, up), base, (wide, deep) = about["places"]["mcu"], dict(stl.parts(about["file"]))["base"], wiring.TYPES["ch32v203-evt"]["mm"]

@@ -30,8 +30,8 @@ const PROUD = 0.2; // how far the outside of the lid stands above a glass that i
 const LEVER = 12; // how far a screw can be from the walls at its corner of the case. Beyond that the lid can gape there
 const PLAY = 0.1; // between a board that the screws go through and the posts above it. Its display has as much to the lid, so whoever presses on that doesn't press only on the glass
 const POCKET = 2.4; // how much further in the wall reaches at a USB socket. It holds the sleeve of the plug, so the cable doesn't pull at the solder
-const WEB = 1; // what stays of it around the socket itself, if the sleeve still gets near enough to that and the nozzle can print it
-const NEAR = 0.35; // that is: a USB-C plug is 6.65 long and its socket 6.2 deep, give or take 0.1 and 0.2, so one that stops further out may lose contact
+const WEB = 1; // what stays of it around the socket itself, if the sleeve still gets near enough to that and the nozzle can print it. At a USB-C socket it can be thinner
+const NEAR = 0.35; // that is: a USB-C plug is 6.65 long and its socket 6.2 deep, give or take 0.1 and 0.2, so one that stops further out may lose contact. The other kinds have at least 1.2 to spare, say the specifications of USB
 const REACH = 12; // how far behind the wall a socket can be, or a button. Beyond that nothing gets there
 const GIVE = 0.9; // of what is around a plug: few are as wide as the standard allows, and the opening for one also goes through a post, up to 0.8 mm from the screw
 const SKIN = 0.8; // what stays between a pocket and the outside
@@ -415,11 +415,12 @@ export function fit(parts, wants = {}) {
     return found;
   };
 
-  // The fence around a part: two pieces at each of its corners. side: where the part can't get past it, 0 left, 1 far, 2 right, 3 near. tries: its area, and those of shorter ones
-  const palings = (p) => {
-    const [x0, y0, x1, y1] = grown(p.part.modelHeight ? p.room() : p.area([0, 0, p.part.w, p.part.d]), air);
+  // The fence around a part, or around a slice of it, the area of what is as high as the fence: two pieces at each of its corners. side: where the part can't get past it, 0 left, 1 far, 2 right, 3 near.
+  // tries: its area, and those of shorter ones
+  const palings = (p, slice) => {
+    const [x0, y0, x1, y1] = grown(slice ?? (p.part.modelHeight ? p.room() : p.area([0, 0, p.part.w, p.part.d])), air);
     const [a, b, by] = [Math.min(5, (x1 - x0) / 3), Math.min(5, (y1 - y0) / 3), p.part.fence ?? fence];
-    const line = p.part.outline?.map((at) => p.at(...at));
+    const line = slice ? null : p.part.outline?.map((at) => p.at(...at));
     const begin = (k, side, way) => way * Math.min(...line.filter((at) => Math.abs(at[k] - side) < air + 0.3).map((at) => way * at[1 - k])); // of an edge whose corner is cut off
     return [[x0, 1], [x1, -1]].flatMap(([x, sx]) => [[y0, 1], [y1, -1]].flatMap(([y, sy]) => [[a, -by], [-by, b]].map(([dx, dy]) => {
       const [u, v, lap] = line ? [dx > 0 ? begin(1, y, sx) : x, dy > 0 ? begin(0, x, sy) : y, 0] : [x, y, by];
@@ -930,10 +931,10 @@ export function fit(parts, wants = {}) {
   lid.cut(rim(loose), 0, seam + RIM + loose); // the rim of the base goes in here
 
   // What holds a part: posts below it, or pegs through its own holes, and fences around its corners
-  const fences = (body, p, from, to) => {
-    for (const { tries } of palings(p)) {
-      // Where something of the part sticks out over its edge, such as a radio, a shorter piece holds it as well
-      const area = tries.map(([u0, v0, u1, v1]) => [...[u0, v0].map((n) => Math.max(0, n)), Math.min(W, u1), Math.min(L, v1)]).find(([u0, v0, u1, v1], i) => u1 - u0 > 0.5 && v1 - v0 > 0.5 && free(grown([u0, v0, u1, v1], i ? air / 2 : 0), from, to));
+  const fences = (body, p, from, to, slice) => {
+    for (const { tries } of palings(p, slice)) {
+      // Where something of the part sticks out over its edge, such as a radio, a shorter piece holds it as well. One that leans against a wall can be as thin as it has to, because it is a part of that
+      const area = tries.map(([u0, v0, u1, v1]) => [...[u0, v0].map((n) => Math.max(0, n)), Math.min(W, u1), Math.min(L, v1)]).find(([u0, v0, u1, v1], i) => u1 - u0 > 0.05 && v1 - v0 > 0.05 && free(grown([u0, v0, u1, v1], i ? air / 2 : 0), from, to));
       if (area) body.add([rect(...area)], from, to);
     }
   };
@@ -975,9 +976,10 @@ export function fit(parts, wants = {}) {
     const posts = held.length + stood.length + legs.length;
     if (p.over && posts < 3) lost.push({ field: p.over.bay.field, message: `${p.part.id} lies above ${p.over.part.id}, and too few posts carry it there: ${posts}. Put foam between them, or give ${p.over.part.id} a place beside it, in bays with at`, level: 'warning' });
     if (held.length < 2) fences(base, p, FLOOR - 1, Math.min(p.z + thick + 1, seam));
-    if (p === board && held.length < 2 && !level && seam < p.z) { // the base ends below it, because its USB socket is on its back. So the lid goes around its display
-      if (p.around(0)) lid.add([p.around(air + fence), p.around(air)], inside - 3, joined);
-      else fences(lid, p, inside - 3, joined);
+    if (p === board && held.length < 2 && !level && seam < p.z) { // the base ends below it, because its USB socket is on its back. So the lid goes around its display, also if something else makes the case higher
+      const low = Math.max(...p.boxes().map((box) => box[5])) - 2;
+      if (p.around(0)) lid.add([p.around(air + fence), p.around(air)], low, joined);
+      else fences(lid, p, low, joined, hull(p.boxes().filter((box) => box[5] > low)));
     }
     if (p === board && ((above && !level) || bolted)) continue;
     // from above, posts of the lid keep it down
@@ -999,7 +1001,7 @@ export function fit(parts, wants = {}) {
 
   // In the walls. from, to: distances from the inside of the wall, outwards. An opening is open up to the seam, and its round corners are only at the far side of it, so neither the base nor the lid has to
   // be printed over nothing.
-  const openings = reached.map(({ out, mid, away, height, own, sleeve, deep, floor = 0 }) => {
+  const openings = reached.map(({ kind, out, mid, away, height, own, sleeve, deep, floor = 0 }) => {
     const upright = !!out[0]; // the wall goes from the far end to the near one
     const strip = (from, to, half) => rect(...piece(out, mid, half, from, to));
     const cut = ([w, h, r], from, to) => {
@@ -1009,7 +1011,7 @@ export function fit(parts, wants = {}) {
       if (height - h / 2 < seam) base.cut([strip(from, to, w / 2)], (x, y) => Math.min(seam, height - h / 2 + round(x, y)), seam + RIM + 1, folds);
       if (height + h / 2 > seam) lid.cut([strip(from, to, w / 2)], 0, (x, y) => Math.max(seam, height + h / 2 - round(x, y)), folds);
     };
-    return { strip, cut, own, sleeve, away, deep, floor };
+    return { strip, cut, kind, own, sleeve, away, deep, floor };
   });
   // The wall around them has no rim, and at a USB socket it is thicker
   for (const { strip, own, sleeve, deep } of openings) {
@@ -1018,11 +1020,13 @@ export function fit(parts, wants = {}) {
     base.cut([strip(from, wall, side + loose)], seam, seam + RIM + 1);
     lid.add([strip(from, wall, side)], seam, inside);
   }
-  // The sleeve of a plug goes into the wall until it is near enough to the socket. What the wall has further in is as narrow as the socket itself
-  for (const { cut, own, sleeve, away, deep, floor } of openings) {
+  // The sleeve of a plug goes into the wall until it is near enough to the socket. What the wall has further in is as narrow as the socket itself. Whoever plugs in a cable pushes the board back by as much air
+  // as it has. With USB-C the sleeve still has to be near enough then, because such a plug has little to spare
+  for (const { cut, kind, own, sleeve, away, deep, floor } of openings) {
     const [inner, outer] = [deep ? -POCKET : 0, floor ? wall - floor : wall + 1];
     const reach = NEAR - away;
-    const seat = !sleeve || reach >= wall ? outer : reach >= inner + WEB && !frail(WEB) ? inner + WEB : inner - 0.5; // where the narrow part ends
+    const web = kind === 'c' ? between(0, WEB)(reach - air - inner) : reach < inner + WEB ? 0 : WEB;
+    const seat = !sleeve || reach >= wall ? outer : frail(web) ? inner - 0.5 : inner + web; // where the narrow part ends
     if (seat > inner) cut(own, inner - 0.5, seat);
     if (seat < outer) cut(sleeve, seat, outer);
   }
