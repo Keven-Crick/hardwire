@@ -21,7 +21,7 @@ Drop a schematic on **3D Wiring** or **Build Guide**, or press the arrow above t
 
 **What it can't do.** A plan takes 76 parts beside its breadboards. Hardwire doesn't follow a bus from one sheet to another, and names it. Negative supplies are only named.
 
-**Mains stays off the breadboard.** What is connected to mains or to more than 60 V isn't in the plan, and a note names these parts. Of a relay module only the contacts stay open. Hardwire knows it from the names of the wires, such as `LINE` and `NEUT`, `L` and `N` or `+170V`, from a source, from what a plug is called, and from the pins of an AC/DC module. If nothing in the file says it, Hardwire can't know it, so check that yourself.
+**Mains stays off the breadboard.** What is connected to mains or to more than 60 V isn't in the plan, and a note names these parts. Of a relay module only the contacts stay open. Hardwire knows it from the names of the wires, such as `LINE` and `NEUT`, `L` and `N` or `+170V`, from a source, from what a plug is called, and from the pins of an AC/DC module. If nothing in the file says it, Hardwire can't know it, so check that yourself. Of a source whose volts nobody can read, such as one in a file of its own, a note says so.
 
 ## From a breadboard to KiCad
 

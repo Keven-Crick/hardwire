@@ -341,8 +341,7 @@ def ltspice(name, read):
                 field, _, said = rest.partition(" ")
                 parts[-1]["fields"][field] = said.strip()
             elif word == "TEXT" and "!" in rest:
-                for order in re.findall(r"(?i)\.param(.*?)(?:\\n|$)", rest.partition("!")[2]):
-                    known.update({k.lower(): v for k, v in re.findall(r"(\w+)\s*=?\s*(\{[^}]*\}|[^\s={}]+)", order)})
+                known.update(parameters(rest.partition("!")[2].replace("\\n", "\n")))
         except ValueError:
             raise wrong(name, "this line isn't one of LTspice: %s" % line[:80])
 
@@ -352,7 +351,7 @@ def ltspice(name, read):
     for row in parts:
         kind, fields = row["symbol"].lower(), row["fields"]
         said = fields.get("Value", "") or fields.get("Value2", "")
-        row.update(ref=fields.get("InstName", ""), value=known.get(said[1:-1].strip().lower(), said) if said[:1] == "{" else said)
+        row.update(ref=fields.get("InstName", ""), value=filled(said, known))
         lib, ways = DRAWN.get(kind, (row["lib"], []))
         if not ways and kind not in beside:         # a symbol of the user beside the drawing
             beside[kind] = read(row["symbol"] + ".asy")
@@ -382,6 +381,16 @@ def ltspice(name, read):
     return netlist("LTspice", "", parts, nets, names)
 
 
+def parameters(text):
+    """.param Vac=325 R=10k -> {"vac": "325", "r": "10k"}"""
+    return {k.lower(): v for order in re.findall(r"(?im)\.param\b(.*)$", text) for k, v in re.findall(r"(\w+)\s*=?\s*(\{[^}]*\}|[^\s={}]+)", order)}
+
+
+def filled(text, known):
+    """With the values of these parameters where the text has {Vac}"""
+    return re.sub(r"\{\s*(\w+)\s*\}", lambda m: known.get(m[1].lower(), m[0]), text)
+
+
 # ---- SPICE ---------------------------------------------------------------------------------
 
 ELEMENTS = {"R": ("Device:R", "1 2"), "C": ("Device:C", "1 2"), "L": ("Device:L", "1 2"), "D": ("Device:D", "A K"), "Q": ("Device:Q", "C B E"), "M": ("Device:Q_MOS", "D G S"), "V": ("Simulation_SPICE:VDC", "+ -")}
@@ -392,7 +401,7 @@ def spice(name, read):
     An agent also writes down what it has seen in a picture like this."""
     nets, parts, names, inside, text = Groups(), [], [], False, re.sub(r"\r?\n\+", " ", read(name))
     models = {model.lower(): kind for model, kind in re.findall(r"(?im)^\s*\.model\s+(\S+)\s+([^\s(]+)", text)}          # mostly they stand at the end
-    title, *lines = text.splitlines() or [""]
+    title, *lines = filled(text, parameters(text)).splitlines() or [""]
     if re.match(r"\s*(?:[RCLDQMVX]\d+\s|X\w+\s+\S+:\S)", title, re.I):        # the first line is the title, but people forget that
         title, lines = "", [title, *lines]
     for line in lines:
@@ -400,7 +409,8 @@ def spice(name, read):
         if said.count('"') % 2 and said[:1] != "*":
             raise wrong(name, 'a " is missing in this line: %s' % line.strip()[:80])
         found = re.findall(r"(?:[^\s()\"]|\"[^\"]*\")+(?:\s*\([^)]*\))?", said)       # PULSE(0 5 1m) is one word, and so is name="Soil sensor"
-        given, found = {k.lower(): v.strip('"') for w in found if "=" in w for k, _, v in [w.partition("=")]}, [w.strip('"') for w in found if "=" not in w]
+        isSetting = lambda word: "=" in word and (found[0][:1] not in "Vv" or re.match(r"(?i)(?:name|note)=", word))        # of a source all the rest is its value: DC=5, PWL file=x.txt
+        given, found = {k.lower(): v.strip('"') for w in found if isSetting(w) for k, _, v in [w.partition("=")]}, [w.strip('"') for w in found if not isSetting(w)]
         order = found[0].lower() if found else "*"
         if order == ".end":
             break
@@ -523,11 +533,37 @@ def is_rail(name):
     return bool(POWER.fullmatch(name)) and not any(map(CONTROL.fullmatch, [name, *words])) and not any(map(SENDS.fullmatch, words[:first]))
 
 
+def written(part):
+    """The value of a source as SPICE writes it. KiCad has fields of its own for that: dc=0 ampl=325 f=50 is sine(0 325)"""
+    own, value = part["fields"], re.sub(r"(?i)^\s*V\s*=", "", part["value"])
+    given = {key.lower(): word.strip('"') for key, word in re.findall(r'(\w+)=("[^"]*"|\S+)', own.get("Sim.Params", "").replace('\\"', '"'))}
+    forms = (("model", "{model}"), ("pwl", "pwl({pwl})"), ("y1", "pulse({y1} {y2})"), ("ampl", "sine({dc} {ampl})"), ("dc", "{dc}"))
+    form = next((form for key, form in forms if key in given), "").format_map({"dc": "0", "y2": "0", **given})
+    return " ".join(filter(None, (own.get("Spice_Model"), form, value, own.get("Value2", "") if own.get("Value") else "", "ac %s" % given["ac"] if "ac" in given else "")))          # LTspice has AC 1 in its second one
+
+
 def source(text, by):
-    """What the value of a source says: 5, DC 12 or SINE(0 325 50) -> (volts or None, its signal or None, the most volts of that)"""
-    wave = re.match(r"(pulse|sine?|exp|pwl|sffm)\b\s*\(?([^)]*)", text, re.I)
-    steps = [amount(word.lstrip("-"), by) or 0 for word in re.split(r"[\s,]+", wave[2].strip())[:2]] if wave and wave[1][:3].lower() != "pwl" else []
-    return amount(text.lstrip("-"), by), wave, (sum if wave and wave[1].lower().startswith("sin") else max)(steps) if steps else 0
+    """What a source gives: 5, DC 12 AC 1, SINE(0 325 50), PWL(0 0 1m 170) -> (its steady volts or None, its signal or None, the most volts that it reaches, or None if nobody can read that)"""
+    of = lambda word: amount(word.lstrip("+-"), by)
+    steady, small = (re.search(r"(?:%s)[\s(=]*([-+]?\.?\d\S*)" % begins, text, re.I) for begins in (r"^|\b(?:dc|volts)\b", r"\bac\b"))
+    level, wave = steady and of(steady[1]), re.search(r"\b(pulse|sine?|exp|pwl|sffm|am|trrandom|trnoise)\b(.*)", text, re.I)
+    tops = [level, small and of(small[1])]
+    if wave:
+        kind, rest = wave[1].lower(), wave[2]
+        words = [of(word) for word in re.split(r"[\s,]+", " ".join(re.findall(r"\(([^()]*)\)", rest)).strip())]
+        if kind == "pwl":                           # a time, its volts, the next time, and so on
+            points, scale = words[1::2], re.search(r"value_scale_factor\s*=\s*(\S+)", rest, re.I)
+            times = of(scale[1]) if scale else 1
+            top = max(points) * times if len(words) % 2 == 0 and None not in (*points, times) else None
+        elif kind[:2] == "tr" or len(words) < 2 or None in words[:2]:
+            top = None
+        else:
+            one, two = words[:2]
+            top = max(one, two) if kind in ("pulse", "exp") else one * (two + 1) if kind == "am" else one + two
+        tops.append(top)
+    most = max((v for v in tops if v is not None), default=None)
+    isOpen = wave and tops[-1] is None and (most or 0) <= MOST_VOLTS
+    return -level if level and steady[1].startswith("-") else level, wave and wave[0].strip(), None if isOpen else most
 
 
 def zener(text):
@@ -613,8 +649,10 @@ class Bill:
         found = next((kind for kind, names in KINDS if names.fullmatch(name)), None)
         kind, pins = LETTERS.get(letter, (None, 0))
         kind = found or (kind if not pins or len(part["pins"]) == pins else None)
+        if re.match(r"V\s*=", part["value"], re.I) and len(part["pins"]) == 2:
+            kind = "voltage"                        # a source whose volts are a formula
         size = amount(part["value"], self.by)        # less than a milliohm is a wire, and with a source of 0 V LTspice measures a current
-        return "wire" if size is not None and (kind == "resistor" and size < 1e-3 or kind == "voltage" and self.by != "KiCad" and size == 0) else kind
+        return "wire" if kind == "resistor" and size is not None and size < 1e-3 or kind == "voltage" and self.by != "KiCad" and source(written(part), self.by) == (0, None, 0) else kind
 
     def tell(self, ref, message):
         self.review.append({**({"part": ref} if ref else {}), "message": message})
@@ -685,8 +723,7 @@ class Bill:
                 found.setdefault(net, "%s of %s" % (name, part["ref"]))
             level = 0
             if part["kind"] in ("battery", "voltage"):
-                steady, _, high = source(re.sub(r"(?i)^\s*[ad]c\b", "", value).strip(), self.by)
-                level = max(steady or 0, high)
+                level = source(written(part), self.by)[2] or 0
             elif part["kind"] == "connector" and (says := OUTLET.fullmatch(value.strip())):                 # 300V 16A is only what it could take
                 level = float(says[1] or 230)
             for _, net in pins if level > MOST_VOLTS else ():
@@ -712,7 +749,7 @@ class Bill:
         if not self.ground:                         # then it is the lower end of what feeds the circuit
             self.ground = {minus: True for _, _, minus in feeds[:1]}
         for part, plus, minus in feeds:
-            if minus in self.ground and plus not in self.ground and not self.power.get(plus) and (level := amount(part["value"], self.by)):
+            if minus in self.ground and plus not in self.ground and not self.power.get(plus) and (level := source(written(part), self.by)[0] or 0) > 0:
                 self.power[plus] = level
                 self.called.setdefault(plus, part["ref"])
 
@@ -991,20 +1028,22 @@ class Bill:
 
     def voltage(self, part):
         """A source that a simulation draws: a power supply, a signal, or nothing at all"""
-        said, ends = re.sub(r"(?i)^\s*dc\b", "", part["value"]).strip(), self.sides(part, ("+", "1"), ("-", "2"))
+        said, ends = part["value"], self.sides(part, ("+", "1"), ("-", "2"))
         if not ends:
             return False
-        sign, (level, wave, high) = -1 if said.startswith("-") else 1, source(said, self.by)
+        level, wave, most = source(written(part), self.by)
         if wave or part["lib"].rpartition(":")[2].upper() not in ("VDC", "V") and self.by == "KiCad":
-            self.tell(part["ref"], "It is a signal: %s. Here it is two contacts, for a pin of your board or a signal generator" % (said or part["lib"]))
-            grounded = self.net(ends[1]) in self.ground
+            said = wave or said or part["lib"]
+            self.tell(part["ref"], "It is a signal: %s. %sHere it is two contacts, for a pin of your board or a signal generator" % (said, "" if most is not None else "Nothing says how many volts it reaches, and with more than %d V it can kill you. " % MOST_VOLTS))
+            grounded, high = self.net(ends[1]) in self.ground, most or 0
             return self.add(part, {"type": "module", "name": ("Signal %s" % said)[:120], "pins": ["OUT out" if high >= 0.8 else "OUT contact", "GND ground" if grounded else "REF contact"], **({"logic": min(high, 24)} if high >= 0.8 else {})},
                             zip(("OUT", "GND" if grounded else "REF"), ends), False)
         if level is None:
             self.tell(part["ref"], "It doesn't say how many volts it gives%s. Taken as 5 V. Correct it before you build this" % (": " + said if said else ""))
             level = 5
-        if sign < 0:
+        if level < 0:
             ends.reverse()
+            level = -level
         high, low = (self.net(pin) in self.ground for pin in ends)
         if low and not high and level >= 1:
             return self.add(part, {"type": "supply", "volts": level}, zip("+-", ends), False)

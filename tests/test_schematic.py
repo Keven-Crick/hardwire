@@ -358,9 +358,27 @@ class Schematic(unittest.TestCase):
                 self.assertEqual(there.get("PSU"), "supply" if live else None)              # without its converter the rest gets another one
                 self.assertEqual("can kill you" in str(r["review_items"]), live)
                 self.assertTrue({"R1", "D1"} <= there.keys() and r["equivalence"]["ok"])
-        for name, source in (("HV", "170"), ("X", "SINE(0 325 50)")):
-            r = made("* t\nV1 %s 0 %s\nR1 %s A 47k\nV2 VCC 0 5\nR2 VCC A 1k\nD1 A 0 LED red\n" % (name, source, name), "x.cir")
-            self.assertEqual([p["id"] for p in r["wiring"]["parts"] if p["type"] != "breadboard"], ["R2", "D1", "V2"])
+        def fed(source, extra=""):
+            r = made("* t\nV1 X 0 %s\nR1 X A 47k\nV2 VCC 0 5\nR2 VCC A 1k\nD1 A 0 LED red\n%s" % (source, extra), "x.cir")
+            return "V1" in {p["id"] for p in r["wiring"]["parts"]}, str(r["review_items"])
+        for source in ("170", "DC -170", "DC=170", "AC 230", ".17k", "SINE(0 325 50)", "DC 0 AC 1 SIN(0,325,50)", "SINE(100 -80 1k)", "PULSE(-170 0)", "EXP(0 170 1u)", "SFFM(40 40 1k)", "PWL(0 0 1m 170)", "PWL(0 0 +1m -170)", "PWL REPEAT FOREVER (0 0 1m 170) ENDREPEAT",
+                       "PWL VALUE_SCALE_FACTOR=170 (0 0 1 1)", "SINE(0 {Vp} 50)"):
+            there, said = fed(source, ".param Vp=325\n")
+            self.assertEqual((there, "can kill you: that is mains" in said), (False, True), source)
+        for source, isOpen in (("5", False), ("PWL(0 0 200 5)", False), ("SINE(0 5 1k)", False), ("PULSE(0 5 0 1n 1n 1m 2m)", False), ("PWL file=mains.txt", True), ("SINE(0 {Vp} 50)", True)):          # 200 is a time, and what nobody can read isn't safe
+            there, said = fed(source)
+            self.assertEqual((there, "with more than 60 V it can kill you" in said), (True, isOpen), source)
+        for value, live in (("SINE(0 {Vp} 50)", True), ("PWL(0 0 1m 170)", True), ("SINE(0 {Vlow} 50)", False)):
+            r = made(ASC.replace("SYMATTR InstName V1\nSYMATTR Value 5\n", "SYMATTR InstName V1\nSYMATTR Value 5\nFLAG 200 616 X\nFLAG 200 696 0\nSYMBOL voltage 200 600 R0\nSYMATTR InstName V2\nSYMATTR Value %s\n" % value) + "TEXT 0 540 Left 2 !.param Vp=325 Vlow=5\n", "x.asc")
+            self.assertEqual("V2" not in {p["id"] for p in r["wiring"]["parts"]}, live, value)
+        SYMBOLS["Simulation_SPICE:VSIN"] = [(1, "+", "passive", 0, 5.08), (2, "-", "passive", 0, -5.08)]
+        for field, text, live in (("Sim.Params", "dc=0 ampl=325 f=50 ac=1", True), ("Sim.Params", 'pwl=\\"0 0 1m 170\\"', True), ("Spice_Model", "sin(0 325 50)", True), ("Sim.Params", "dc=0 ampl=5 f=1k", False)):           # KiCad calls each of them VSIN
+            s = blinker()
+            s.part("Simulation_SPICE:VSIN", "V1", "VSIN", 200, 100, more='(property "%s" "%s" (at 0 0 0))' % (field, text))
+            s.label("X", (200, 94.92))
+            s.power("GND", (200, 105.08))
+            r = made(s.text())
+            self.assertEqual(("V1" not in {p["id"] for p in r["wiring"]["parts"]}, "can kill you: that is mains" in str(r["review_items"])), (live, live), text)
         r = made("* a lamp\nXMCU 5V:V GND:0 D7:SIG uno\nXK1 VCC:V GND:0 IN:SIG COM:LINE NO:LAMP NC:NC1 relay\nXH1 A:LAMP B:NEUT lamp\n", "x.cir")
         self.assertEqual({p["id"] for p in r["wiring"]["parts"] if p["type"] != "breadboard"}, {"MCU", "K1"})               # its contacts are apart from its other side
         self.assertEqual({end for wire in r["wiring"]["wires"] for end in wire.values() if end.startswith("K1:")}, {"K1:VCC", "K1:GND", "K1:IN"})
