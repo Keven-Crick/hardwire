@@ -513,6 +513,7 @@ export class Model {
   loud = null; // [x0, y0, from, x1, y1, to]: the plug of a loudspeaker and its wires, if one is in the case
   plugs = []; // { row, box }: the same for the plug in a socket of this row, if the plan uses it
   round = 0; // radius, if it is round
+  rim = null; // [x, y] of points around its display, if that is neither round nor a rectangle
   covered = false; // a display of its own lies over its pins, so in a case the wires come out below it
   proud = []; // [x0, y0, from, x1, y1, to] of what sticks out of a case, such as the cap of a knob. Wires and names on the desk keep clear of it too
   #pieces = []; // what is in `bulk`, or an object to measure
@@ -583,7 +584,7 @@ export class Model {
     }
     if (type.own && part.mm?.[2]) boxes.push([0, 0, 0, w, d, part.mm[2]]); // nobody knows its shape, so all of that stays free
     return {
-      id: part.id, kind: type.kind, guessed: !!type.own && !part.model_mm && !part.mm?.[2], w, d, under, round, sheet: [x0, y0, x1, y1], boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
+      id: part.id, kind: type.kind, guessed: !!type.own && !part.model_mm && !part.mm?.[2], w, d, under, round, rim: this.rim, sheet: [x0, y0, x1, y1], boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
       edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, loud: this.loud && lying(this.loud), plugs: this.plugs.map(({ row, box }) => ({ row, box: lying(box) })), spots: this.spots.map(({ x, y }) => [x, y]),
     };
   }
@@ -2489,17 +2490,51 @@ function roundAmoled(m) {
   }
 }
 
-// Only its display is where it is on the real one. Nobody has measured what is on its back
+// Places and heights on its back are from the maker's 3D model. The sound chip, the coil and the microphone aren't there in that, so they are from its photo
 function roundLcd(m) {
-  const [x, y] = [m.w / 2, m.d / 2];
-  m.covered = m.pads = true;
-  [m.floor, m.top] = [9, 10.6];
+  const [x, y] = [24.04, 23.98]; // the middle of its display, which is round, but wider towards the USB socket. There it ends in a straight edge, `flat` to each side, where its own cable is folded
+  const drop = (r, flat, near, [a, b, c]) => new Shape().absarc(x, -y, r, Math.PI, 0, true).bezierCurveTo(x + r, -y - a, x + flat + b, c - near, x + flat, -near).lineTo(x - flat, -near).bezierCurveTo(x - flat - b, c - near, x - r, -y - a, x - r, -y);
+  m.covered = true;
   m.round = m.w / 2;
-  m.pcb('#17191c', { labels: false }).usb('c', x, m.d, 'near', true, 0).rod(x, y, y, 5.4, GLASS(), { sides: 96 });
-  m.top = 16;
-  m.screen(x, y, 45.9, 45.9, m.top, { sharp: false, round: true });
-  onBack(m, x, y, 14, 16, 3.2, CHIP());
-  for (const s of m.spots) m.pins.push({ ...s, up: m.floor, way: [0, -1] });
+  [m.floor, m.top] = [4, 5.6];
+  m.pcb('#18406a', { outline: drop(23.94, 5.5, 49.75, [16, 5, 1.5]), labels: false }).ports(true, 0).aerial(24.12, 2.4, 8, 4.8);
+  const glass = drop(x, 6, 50.48, [15.5, 7.5, 5]);
+  m.rim = glass.getPoints(24).map((p) => [p.x, -p.y]);
+  m.solid(soften(new ExtrudeGeometry(glass, { depth: 2.9, bevelEnabled: false, curveSegments: 48 }).rotateX(-Math.PI / 2)), GLASS(), 0, 0, m.top);
+  m.top = 8.5;
+  m.screen(x, y, 45.68, 45.68, m.top, { sharp: false, round: true });
+  for (const [u, v] of [[39.77, 9.88], [39.77, 38.88], [2.77, 23.98]]) m.rod(u, v, 2, 4, steel(), { up: 0 }); // threads for M2
+  onBack(m, 38.15, 16.96, 7.65, 5.2, 2.9, SOCKET());
+  m.plugs.push({ row: m.contacts[0].row, box: [35.9, 19.56, m.floor - 3.1, 40.4, 22.06, m.floor] });
+  battery(m, 38.15, 22.36, [47.3, 19, [1, 0]]);
+  // I2C and UART stand at an angle, each with its mouth at the edge of the board
+  for (const [row, name, side, mu, mv] of [[0, 'I2C', 1, 36.85, 45.43], [1, 'UART', -1, 11.56, 45.25]]) {
+    const [turn, sin, cos] = [-38 * side, 0.616 * side, 0.788];
+    const at = (along, out) => [mu + along * cos + out * sin, mv - along * sin + out * cos]; // from the middle of its mouth: to the right, and out of it
+    m.box(...at(0, -2.15), 6, 4.3, 3.05, SOCKET(), { up: m.floor - 3.05, turn });
+    const plug = [[-2.5, 0], [2.5, 0], [-2.5, PLUGGED], [2.5, PLUGGED]].map((p) => at(...p));
+    const [us, vs] = [0, 1].map((k) => plug.map((p) => p[k]));
+    m.plugs.push({ row, box: [Math.min(...us), Math.min(...vs), m.floor - 3.1, Math.max(...us), Math.max(...vs), m.floor] });
+    if (!m.boxed) m.decal(...at(6 * side, 3.4), 7.6, 2.6, 0, (ink) => ink.text(name, 3.8, 1.3, 2.2, { color: '#8a9099' }));
+    m.spots.filter((s) => s.row === row).forEach((s, i) => {
+      const [u, v] = at(i - 1.5, m.boxed ? 1 : 0);
+      m.pins.push({ ...s, x: u, y: v, up: m.floor - 1.5, way: [sin, cos] });
+    });
+  }
+  m.box(4.73, 32.06, 5.7, 10.25, 3, SOCKET(), { up: m.floor - 3, turn: -21 }); // SPK. Its plug comes from the left
+  m.loud = [-4.3, 29.9, m.floor - 3.1, 3.3, 38.2, m.floor];
+  onBack(m, 25.08, 37.51, 5.2, 4.35, 3.05, SOCKET()); // for the coin cell of the clock
+  m.box(9.56, 16.49, 11.25, 11.35, 1.35, steel(), { up: m.floor - 1.35, turn: 27 }); // the SD card
+  for (const [u, v, turn] of [[44.45, 14.32, -25], [46.62, 23.98, 0], [44.73, 33.64, 25]]) { // PWR, BOOT and RST. Each sticks out over the edge
+    const [cos, sin] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
+    m.box(u, v, 2.9, 4.55, 1.8, steel(), { up: m.floor - 1.8, turn }).box(u + 1.8 * cos, v + 1.8 * sin, 0.8, 2, 1.1, plastic(), { up: m.floor - 1.5, turn });
+  }
+  for (const [u, v, w, d, h] of [[24.03, 12.56, 7, 7, 1], [21.67, 19.39, 6.2, 5, 1.75], [29.27, 25.95, 5.1, 6.4, 1.35], [22.1, 31.4, 6.4, 6.5, 1.2], [12.67, 30.89, 5.8, 9.8, 1.75], [34.44, 8.86, 3.1, 3.15, 0.9], [36.3, 32.75, 10.2, 3, 1.3], [35.54, 36.86, 3, 3, 1.3], [30.2, 43.27, 1.7, 3.75, 1.2]]) onBack(m, u, v, w, d, h, CHIP()); // the ESP32-S3, its flash, the expander, two for sound, the charger and transistors
+  onBack(m, 34.9, 11.7, 2.5, 2, 1.2, inductor());
+  onBack(m, 18.57, 38.53, 3.4, 3.5, 2.05, steel()); // how loud it is
+  onBack(m, 14.27, 5.61, 3, 3, 1.25, steel()); // for an external antenna
+  m.box(7.92, 39.78, 3.5, 2.65, 1, steel(), { up: m.floor - 1, turn: 42 }); // the microphone. It hears at the back
+  onBack(m, 24.12, 1.6, 6.5, 2, 1, plastic('#b8282b')); // its own
 }
 
 // Sold in a case, like a watch without its strap. No pin comes out of it.

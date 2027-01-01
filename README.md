@@ -293,7 +293,7 @@ Fourteen of those boards run right in the browser page with their built-in displ
 | **Waveshare ESP32-S3-Touch-AMOLED-1.75** | `sim:waveshare-s3-amoled-1-75` | CO5300 466x466 round (QSPI) | CST9217 touch panel (0x5A on GPIO15/14, INT GPIO11, RST GPIO40), AXP2101 (0x34), TCA9554 (0x20), BOOT button (ES8311, ES7210, QMI8658, PCF85063 and SD not simulated) |
 | **Waveshare ESP32-S3-Touch-AMOLED-1.8** | `sim:waveshare-s3-amoled-1-8` | CO5300 368x448 (QSPI) | CST820 touch panel, TCA9554 / AXP2101 display control, BOOT button |
 | **Waveshare ESP32-S3-Touch-AMOLED-1.43** | `sim:waveshare-s3-amoled-1-43` | CO5300 466x466 round (QSPI) | FT3168 touch panel, BOOT button |
-| **Waveshare ESP32-S3-LCD-1.85** | `sim:waveshare-s3-lcd-1-85` | ST77916 360x360 round (QSPI) | BOOT button, loudspeakers (I2S) |
+| **Waveshare ESP32-S3-LCD-1.85** | `sim:waveshare-s3-lcd-1-85` | ST77916 360x360 round (QSPI) | BOOT button, loudspeaker (I2S) |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.41** | `sim:waveshare-s3-amoled-2-41` | RM690B0 450x600 (QSPI) | FT6336 touch panel, TCA9554 display power, BOOT button |
 | **Waveshare ESP32-C6-LCD-1.47** | `sim:waveshare-c6-lcd-1-47` | ST7789 172x320 (SPI) | WS2812 RGB LED, BOOT button |
 | **Hosyond ES3C35P** | `sim:hosyond-es3c35p` | ST77922 320x480 (QSPI) | Touch panel of the ST77922 (0x55, by polling), loudspeaker, microphone, WS2812 RGB LED, BOOT button (the ES8311 at 0x18 only answers; touch interrupt, TE, battery and SD not simulated) |

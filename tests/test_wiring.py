@@ -13,6 +13,7 @@ import importlib.util
 import io
 import itertools
 import json
+import math
 import os
 import pathlib
 import re
@@ -1119,7 +1120,7 @@ class Verb(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_a_display_is_level_with_the_front(self):
         """With flush all of its glass goes through the lid, which ends 0.2 mm above that. The inserts are so short that 0.8 mm of plastic stay in front of them. If its maker isn't sure how high it is, the agent hears that it has to be
-        measured. If a plug is in the way, or no board has a display, the case is the usual one, and the agent hears why."""
+        measured. The opening has the shape of the glass. If a plug is in the way, or no board has a display, the case is the usual one, and the agent hears why."""
         spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
         stl = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stl)
@@ -1136,6 +1137,14 @@ class Verb(unittest.TestCase):
                 self.assertEqual([through(x, y) for x in (-0.2, 27, 54.7) for y in (9.05, 50, 92.45)], [[]] * 9)     # its glass is 54.5 x 83, and in the maker's drawing it begins 9.25 from the far end
                 self.assertEqual([through(27, y) for y in (8.7, 92.8)], [[0, 2]] * 2)
                 self.assertEqual([through(x, y) for x, y, _ in wiring.TYPES[remote]["holes"]], [[0, 0.8]] * 4)
+        kind = "waveshare-s3-lcd-1-85"                                # round, but wider towards its USB socket. How far its glass reaches from the middle in some directions is from the maker's 3D model
+        about = look(kind, flush=True)
+        (right, near, _), (wide, deep), lid = about["places"]["mcu"], wiring.TYPES[kind]["mm"], dict(stl.parts(about["file"]))["lid"]
+        (left, low, _), (w, d, _) = stl.box(lid)
+        for angle, reach in ((-90, 23.98), (0, 24.04), (48, 24.81), (66, 25.83), (90, 26.5)):
+            x, y = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+            through = [crossings(lid, 2, left + w / 2 - (right + 24.04 + r * x - wide / 2), low + d / 2 - near - (23.98 + r * y - deep / 2)) for r in (reach + 0.1, reach + 0.8)]
+            self.assertEqual([line[:1] for line in through], [[], [0]], angle)
         for kind, why in (("lilygo-t-display-s3", "USB-C socket"), ("pico", "no board with one")):
             with self.subTest(kind):
                 usual, about = look(kind), look(kind, flush=True)

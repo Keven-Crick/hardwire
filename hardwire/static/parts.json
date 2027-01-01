@@ -631,12 +631,20 @@
       "about": ["The two double rows on the back have pins 1.27 mm apart. Leave GPIO19 and GPIO20 for USB and GPIO38 to GPIO41 for the SD card.", "From pin 1, J8 (I2C) has SCL, SDA, 3V3, GND and J10 (UART) has RX, TX, 3V3, GND. J1 pin 4 only supplies 5V with USB connected."]
     },
     "waveshare-s3-lcd-1-85": {
-      "kind": "board", "name": "Waveshare ESP32-S3-LCD-1.85", "chip": "ESP32-S3", "mm": [50, 48], "usb": "USB-C", "usb_at": [["c", 25, 48, "near"]], "solder": "wires",
-      "rows": [[22.5, 3, "right", "3V3 GND GPIO43 GPIO44 5V", 1.25]], "labels": {"GPIO43": "TXD", "GPIO44": "RXD"}, "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6,
-      "gives": {"3V3": 3.3}, "takes": {"5V": [4.5, 5.5]},
-      "also": {"TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"}, "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
-      "notes": {"GPIO43": "Flickers while the board starts"},
-      "about": ["Round display, two loudspeakers and an SD slot are wired inside and need no wires here.", "Its sockets take plugs with small pitch, not jumper wires. Where they are on the back isn't drawn here."]
+      "kind": "board", "name": "Waveshare ESP32-S3-LCD-1.85", "chip": "ESP32-S3", "mm": [48.1, 50.5], "usb": "USB-C", "usb_at": [["c", 24.2, 49.6, "near"]], "sideways": true,
+      "rows": [
+        [34.15, 43.8, "right", "GPIO10 GPIO11 3V3 GND", 1],
+        [11.27, 43.6, "right", "GPIO44 GPIO43 3V3 GND", 1],
+        [37.55, 17, "right", "BAT- BAT+", 1.25, "battery"]
+      ],
+      "labels": {"GPIO10": "I2C", "GPIO11": "I2C", "3V3.1": "I2C", "GND.1": "I2C", "GPIO44": "UART", "GPIO43": "UART", "3V3.2": "UART", "GND.2": "UART", "BAT+": "BAT +", "BAT-": "BAT −"},
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO10", "GPIO11"], "analog": [],
+      "gives": {"3V3": [3.3, 300]}, "takes": {"BAT+": [3, 4.2]}, "same": {"BAT-": "GND"},
+      "cable": "SH 1.0 mm cable, 4 wires with loose ends", "plug": "MX1.25", "plus": "the contact at the + on the board",
+      "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO11", "SCL": "GPIO10", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3"},
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
+      "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO10": "Expander, motion sensor and clock of the board are on the same I2C lines", "GPIO11": "Expander, motion sensor and clock of the board are on the same I2C lines", "GPIO43": "Flickers while the board starts"},
+      "about": ["Round display, SD slot, microphone, motion sensor and clock are wired on the board and need no wires here. The loudspeaker that comes with it goes into the socket SPK.", "Its sockets are on the back. I2C and UART take plugs with 1 mm between the pins, not jumper wires, and two such cables come with the board. Seen from the back with USB at the bottom, both have GND, 3V3 and then SDA, SCL or TXD, RXD, from left to right.", "The first version charges a battery with 2 A, so that needs a cell of 2000 mAh or more. A board that is marked 2.1 on its back charges it with 0.5 A."]
     },
     "hosyond-es3c35p": {
       "kind": "board", "name": "Hosyond ES3C35P", "chip": "ESP32-S3", "mm": [54.5, 101.5], "usb": "USB-C",
@@ -743,7 +751,7 @@
       "careful": {"GPIO36": "is read when the chip starts", "GPIO34": "is read when the chip starts"},
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO7": "Also the I2C of the touch panel and the audio chips on the board", "GPIO8": "Also the I2C of the touch panel and the audio chips on the board", "GPIO37": "Sends to the socket USB TO UART", "GPIO38": "Receives from the socket USB TO UART", "GPIO46": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO47": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO48": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "VO4": "The chip's regulator VO4, off until the program switches it on", "BAT": "The battery, 3.0 to 4.2 V"},
       "cable": "PH 2.0 mm cable with loose ends",
-      "about": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here.", "Its sockets are on the back and take plugs with 2 mm between the pins, not jumper wires.", "The sockets I2C and UART give 3.3 V. A bridge on the board changes that to 5 V."]
+      "about": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here.", "Its sockets are on the back and take plugs with 2 mm between the pins, not jumper wires.", "The sockets I2C and UART give 3.3 V. A bridge on the board changes that to 5 V.", "The battery socket takes a single LiPo cell of 2000 mAh or more, because the board charges it with about 2 A."]
     },
     "cyd": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 86.8, 33.8, "right"]], "name": "ESP32-2432S028R (Cheap Yellow Display)", "chip": "ESP32", "mm": [86, 50], "holes": [[4, 4, 3.2], [82, 4, 3.2], [4, 46, 3.2], [82, 46, 3.2]], "sideways": true,

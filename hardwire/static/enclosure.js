@@ -547,7 +547,10 @@ export function fit(parts, wants = {}) {
       if (level && p === board) {
         const box = grown(p.area(glass), air);
         const round = p.part.round && Math.abs(glass[2] - glass[0] - 2 * p.part.round) < 0.1 ? p.part.round + air : 0;
-        return { ...view, x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2, round, box, whole: true };
+        const middle = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+        const outwards = (at) => at.map((n, k) => n + (air * (n - middle[k])) / Math.hypot(at[0] - middle[0], at[1] - middle[1]));
+        const whole = p.part.rim ? p.part.rim.map((at) => outwards(p.at(...at))) : round ? circle(...middle, round, 96) : rect(...box, air);
+        return { ...view, x: middle[0], y: middle[1], round, box, whole };
       }
       const pane = p.z + Math.max(f.z, p.part.modelHeight ?? 0) + 0.1;
       const beside = f.r ? (u, v) => Math.hypot(u - x, v - y) - f.r - 0.2 : (u, v) => Math.hypot(Math.max(0, Math.abs(u - x) - w / 2 + 0.2), Math.max(0, Math.abs(v - y) - d / 2 + 0.2)) - 0.4;
@@ -786,11 +789,11 @@ export function fit(parts, wants = {}) {
   // of a board can be smaller than its display, and round
   const perches = (p, r, from, to, pegs = [], wires = []) => {
     const { sheet: [x0, y0, x1, y1], spots, holes, edge } = p.part;
-    const [w, d, middle] = [x1 - x0, y1 - y0, [(x0 + x1) / 2, (y0 + y1) / 2]];
+    const [w, d] = [x1 - x0, y1 - y0];
     const bare = [];
     for (let x = x0 + r + 0.2; x <= x1 - r - 0.2; x += 0.5) {
       for (let y = y0 + r + 0.2; y <= y1 - r - 0.2; y += 0.5) {
-        if (p === board && p.part.round && Math.hypot(x - middle[0], y - middle[1]) > w / 2 - r - 0.2) continue;
+        if (p === board && p.part.round && Math.hypot(x - x0 - w / 2, y - y0 - w / 2) > w / 2 - r - 0.2) continue; // one can be longer towards its USB socket
         const [u, v] = p.at(x, y);
         const near = (list, by) => list.some(([a, b, c = 0]) => Math.hypot(a - x, b - y) < r + by + c);
         if (near(spots, 1.1) || near(wires, 1.8) || near(holes, 1) || edge.some((e) => Math.abs(e.x - x) < (SIDES[e.side][0] ? 8 : e.w / 2 + 1) + r && Math.abs(e.y - y) < (SIDES[e.side][0] ? e.w / 2 + 1 : 8) + r)) continue;
@@ -859,9 +862,9 @@ export function fit(parts, wants = {}) {
   }
 
   // In the lid, for what is behind it
-  for (const { p, f, x, y, w, d, glass, beside, framed, wider, round, box, whole } of views) {
+  for (const { p, f, x, y, w, d, glass, beside, framed, wider, whole } of views) {
     if (f.body) lid.cut([rect(...grown(p.area(f.body), 0.25), 0.4)], seam, inside + f.sink);
-    if (whole) lid.cut([round ? circle(x, y, round, 96) : rect(...box, air)], Math.min(seam, upper) - 1, top + 1);
+    if (whole) lid.cut([whole], Math.min(seam, upper) - 1, top + 1);
     else if (f.kind === 'window') {
       const pane = (by) => (f.r ? circle(x, y, f.r + 0.2 + by, 96) : rect(x - w / 2 - 0.2 - by, y - d / 2 - 0.2 - by, x + w / 2 + 0.2 + by, y + d / 2 + 0.2 + by, 0.4 + by, 32));
       if (framed) lid.add([pane(wider + 1.2)], (u, v) => between(glass, inside)(glass + beside(u, v) - 1.2), joined, [closed(pane(1.2))]);

@@ -137,20 +137,32 @@
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": {
         "runner": "browser",
-        "parts": {"screen": "the round display of the board, 360x360", "speaker": "the loudspeakers, over I2S", "boot": "the BOOT button, from GPIO0 to ground"}
+        "parts": {"screen": "the round display of the board, 360x360", "speaker": "the loudspeaker, over I2S", "boot": "the BOOT button, from GPIO0 to ground"}
       },
       "screen": {"driver": "ST77916", "w": 360, "h": 360, "bus": "qspi"},
       "pins": {
         "screen CS": "21", "screen SCK": "40", "screen D0 to D3": "46, 45, 42, 41", "screen backlight": "5 (active high)", "screen reset": "pin 1 of the expander (active low)",
-        "I2C SDA": "11", "I2C SCL": "10", "audio BCLK": "48", "audio LRCK": "38", "audio to the speaker": "47", "free on the UART socket": "43, 44"
+        "I2C SDA": "11", "I2C SCL": "10", "audio BCLK": "48", "audio LRCK": "38", "audio to the speaker": "47",
+        "microphone WS": "2", "microphone SCK": "15", "audio from the microphone": "39", "SD CLK": "14", "SD CMD": "17", "SD D0": "16", "SD CS": "pin 2 of the expander",
+        "screen TE": "18", "clock interrupt": "9", "stays on while this is high": "7", "PWR button": "6", "a third of the battery voltage": "8", "free on the UART socket": "43, 44", "free on two round pads": "12, 13"
       },
-      "facts": ["Round 1.85 inch IPS display and two loudspeakers. Sold with and without a touch panel; this card is for the one without."],
+      "facts": [
+        "Round 1.85 inch IPS display, microphone, motion sensor (QMI8658), clock (PCF85063) and SD slot. A loudspeaker comes with it. Sold with and without a touch panel; this card is for the one without. In an Arduino sketch for this board, Serial is the USB port.",
+        "Its sockets I2C and UART take 4-pin plugs with 1 mm between the contacts. Seen from the back with USB at the bottom, both have GND, 3V3 and then SDA, SCL or TXD, RXD, from left to right. No socket gives 5 V.",
+        "Its battery socket is on the back and takes one LiPo cell of 3.7 V with an MX1.25 plug. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in.",
+        "Look at its back before you choose a cell. A board marked 2.1 charges it with 0.5 A. The first version has no mark, charges with 2 A and needs a cell of 2000 mAh or more. For one marked 2.0 the maker gives no value."
+      ],
       "traps": [
+        "On battery the board stays on only while GPIO7 is high. Set it first thing in the program, or the board goes off when you let go of the PWR button. GPIO6 is low while that is pressed.",
         "The display is in reset until a program has set pin 1 of the TCA9554 expander (I2C address 0x20) low for some ms and then high.",
         "GPIO43 is the serial port of the boot ROM, so a lamp on it flickers while the board starts.",
-        "The virtual one has the display, the loudspeakers and the BOOT button. Microphone, motion sensor, clock and SD slot are missing: nothing answers there, which is no fault of the program."
+        "The virtual one has the display, the loudspeaker and the BOOT button. Microphone, motion sensor, clock, battery and SD slot are missing: nothing answers there, which is no fault of the program."
       ],
-      "sources": ["https://docs.waveshare.com/ESP32-S3-LCD-1.85"]
+      "sources": [
+        "https://docs.waveshare.com/ESP32-S3-LCD-1.85",
+        "https://files.waveshare.com/wiki/ESP32-S3-LCD-1.85/ESP32-S3-Touch-LCD-1.85_V2.1.pdf",
+        "https://files.waveshare.com/wiki/ESP32-S3-LCD-1.85/ESP32-S3-LCD-1.85.pdf"
+      ]
     },
     {
       "id": "hosyond-es3c35p", "name": "Hosyond ES3C35P", "aliases": ["es3c35p", "hosyond 3.5"],

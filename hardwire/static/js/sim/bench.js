@@ -671,7 +671,7 @@ export const BENCHES = {
     name: 'Waveshare ESP32-S3-LCD-1.85',
     psram: { size: 8 * MB, lines: 8 },
     print: 'LCD-1.85',
-    top: ['5V', 'GND', '3V3', 'TX', 'RX'], // its plugs. The rest is taken by what is on the board
+    top: ['10', '11', '3V3', 'GND', '', 'RX', 'TX', '3V3', 'GND'], // its sockets I2C and UART, each from contact 1 on. The rest is taken by what is on the board
     bottom: [],
   },
   'hosyond-es3c35p': {
