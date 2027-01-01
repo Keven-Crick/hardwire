@@ -855,6 +855,7 @@ export class Model {
   // The print beside each pin, on the side away from the edge, or from the other row of a double one
   #labels(ink, { color, size, edge, outside, all }) {
     const gap = this.type.sockets ? 1.75 : size < 1 ? 1.36 : 1.65;
+    const tall = this.#feet.filter(({ high }) => high > 3).map((foot) => roomOf(foot, 0.2));
     const at = (x, y, column) => this.spots.find((o) => Math.abs(o.x - x) < 0.1 && Math.abs(o.y - y) < 0.1 && this.#inColumn(o) === column);
     const rows = Map.groupBy(this.spots.filter((s) => all || !s.bare), (s) => (this.#inColumn(s) ? `x${s.x}` : `y${s.y}`));
     for (const [key, spots] of rows) {
@@ -877,7 +878,9 @@ export class Model {
           const from = x + (right ? gap : -gap);
           if (at(x + (right ? 2.54 : -2.54), y, false)) return void ink.text(words[i], x + (right ? 0.72 : -0.72), y + (y < this.d / 2 ? 1.27 : -1.27), size, { color, align: right ? 'left' : 'right' }); // a row across the end begins beside it
           const cut = this.holes.find(([hx, hy, wide]) => Math.abs(hy - y) < wide / 2 + size * 0.36 && (hx - from) * (right ? 1 : -1) > -wide / 2 && Math.abs(hx - from) < wide / 2 + words[i].length * size * 0.6);
-          ink.text(words[i], from, cut ? cut[1] + (cut[1] < this.d / 2 ? -1 : 1) * (cut[2] / 2 + 0.45) : y, size, { color, align: right ? 'left' : 'right', room: size < 1 ? size * 1.8 : undefined }); // of three letters
+          const width = words[i].length * size * 0.6;
+          const beside = tall.filter(([, y0, , y1]) => y > y0 && y < y1).map(([x0, , x1]) => (right ? x0 - from : from - x1)).filter((n) => n > 0.6 * width && n < width - 0.1); // it ends before what would hide the rest of it
+          ink.text(words[i], from, cut ? cut[1] + (cut[1] < this.d / 2 ? -1 : 1) * (cut[2] / 2 + 0.45) : y, size, { color, align: right ? 'left' : 'right', room: size < 1 ? size * 1.8 : beside.length ? Math.min(...beside) : undefined }); // 1.8: three letters
         } else if (inside) {
           ink.text(words[i], x, Math.max(y, other.y) + (y < other.y ? 2.5 : 3.8), 1, { color, room: 2.3 }); // below each other
         } else if (spots.length === 2) {
@@ -2316,7 +2319,6 @@ function ch32v003(m) {
   m.grains([19.4, 11.4, 1], [21, 11.4, 1], [28.2, 9.6], [28.2, 11.5], [28.2, 13.6], [14.6, 17, 1], [16.4, 17, 1], [13.6, 30.6, 1], [15.2, 30.6, 1], [21.6, 36.2, 1], [15.6, 39.6, 1], [17.4, 39.6, 1], [19.2, 39.6, 1]);
 }
 
-// Both USB-A sockets are drawn 1.7 mm further right to leave room for the names
 function ch32v203(m) {
   m.pcb(GREEN, {
     radius: 1.6, size: 1, chip: [18.1, 28.2, 4.4],
@@ -2330,7 +2332,7 @@ function ch32v203(m) {
     },
   }).header();
   slider(m, 33.8, 2.7, 8.6, 3.6);
-  m.through(TABS, [27.7, 1.2, 39.9, 4.2], [28.7, 22.7, 31.7, 30.6], [9.6, 8.5, 26.1, 13.9], [9.6, 42.1, 26.1, 47.4]); // that switch, the crystal, and both USB-A sockets where they really are
+  m.through(TABS, [27.7, 1.2, 39.9, 4.2], [28.7, 22.7, 31.7, 30.6]); // that switch and the crystal
   m.ports().push(41.9, 51.8, '#17181a', 4).chip(18.1, 28.2, 7, 7, { text: 'V203' });
   m.crystal(29.6, 25.1, 90).quartz(29.6, 34, 1.5, 3.2, 0.8).chip(29.5, 13.4, 1.4, 2.8, { legs: 2 }).ceramic(26.6, 15.4, 2.2, 3.2, 1.6, '#c08a5a').box(30.9, 7.8, 1.8, 1, 0.7, plastic('#3a6b4c'));
   m.lamp(41.6, 7.8, '#ff5a5a', always).lamp(41.6, 10.2, '#4b8dff', never).lamp(41.6, 12.6, '#4b8dff', never);

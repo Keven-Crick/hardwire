@@ -1156,7 +1156,7 @@
       "about": ["The USB socket only supplies power. To load programs you need a WCH-LinkE at PD1, VCC and GND.", "No LED is wired to the chip: connect LED1 or LED2 to a pin."]
     },
     "ch32v203-evt": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["a", 19.6, -1, "far"], ["a", 19.6, 57, "near"], ["c", 32.3, 57, "near"]], "name": "CH32V203 EVT", "chip": "CH32V203C8T6", "mm": [45.8, 56],
+      "kind": "board", "usb": "USB-C", "usb_at": [["a", 17.9, -1, "far"], ["a", 17.9, 57, "near"], ["c", 32.3, 57, "near"]], "name": "CH32V203 EVT", "chip": "CH32V203C8T6", "mm": [45.8, 56],
       "rows": [
         [2.54, 17.67, "down", "GND PA0 PA2 PA4 PA6 PB0 PB2 PB11 PB13 PB15 BOOT0 BOOT1"],
         [5.08, 17.67, "down", "3V3 PA1 PA3 PA5 PA7 PB1 PB10 PB12 PB14 3V3 GND GND"],
