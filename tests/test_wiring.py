@@ -59,6 +59,7 @@ MKR, IN_SOCKET = {"id": "mcu", "type": "mkr-wifi-1010"}, ["cell:+ mcu:BAT+", "ce
 FILL = ["mcu:VBUS rel:VCC", "mcu:GND rel:GND", "mcu:GP15 rel:IN", "psu:+ rel:COM"]
 CHIP = {"id": "timer", "type": "chip", "name": "NE555", "ma": 6, "on": "bb:9b.f", "turn": 270, "pins": ["1 ground", "2 in", "3 out", "4 in", "5 none", "6 in", "7 out", "8 power"]}
 PORTS = {"id": "mcu", "type": "board", "name": "Board with ports", "logic": 3.3, "gives": {"VDD": 3.3}, "pins": ["P0.13 io", "P0.26 io", "P0.27 io", "P0.26 io", "P1.2 io", "OUT.A io", "P0.a io", "VDD supply", "GND.1 ground", "GND.2 ground"]}
+CARD, LDO = {"id": "mcu", "type": "m5stack-cardputer-adv"}, {"id": "ldo", "type": "module", "name": "3.3 V regulator", "ma": 1, "gives": {"OUT": 3.3}, "pins": ["IN power", "GND ground", "OUT supply"]}
 WIDE, MINI = {"id": "mcu", "type": "esp32-c6-devkitc-1", "on": "bb"}, {**BREAD, "type": "breadboard-mini"}    # this board leaves one open hole beside each pin
 XIAO = {"id": "mcu", "type": "xiao-esp32-c6", "on": "bb:12b.g", "turn": 270}                              # its USB socket points at the free strips on the left
 BUTTONS = [{**BUTTON, "id": "b%d" % i} for i in range(7)]
@@ -88,6 +89,8 @@ FAULTS = {
     "12 V from a converter": (([PICO, BOOST], ["mcu:VBUS up:IN", "mcu:GND up:GND.1", "up:OUT mcu:GP2"], "wires.2", "12 V reaches GP2 of mcu, which can take 3.6 V: OUT of up is wired to it"),
                               ([PICO, BOOST, {**R, "value": "10k"}, {**R, "id": "r2", "value": "2.2k"}], ["mcu:VBUS up:IN", "mcu:GND up:GND.1", "up:OUT r:1", "r:2 mcu:GP2", "mcu:GP2 r2:1", "r2:2 up:GND.2"])),
     "5 V from pull-ups": (([PICO, OLED], ["mcu:VBUS oled:VCC"] + I2C[1:], "wires.0", "puts that on GP4 and GP5 of mcu"), ([PICO, OLED], I2C)),
+    "5 V from pull-ups, and the board gives no 3.3 V": (([CARD, OLED], ["mcu:5VOUT oled:VCC", "mcu:GND oled:GND", "mcu:SDA oled:SDA", "mcu:SCL oled:SCL"], "wires.0", "mcu gives no such voltage, so put a regulator in between"),
+                                                       ([CARD, OLED, LDO], ["mcu:5VOUT ldo:IN", "mcu:GND ldo:GND", "ldo:OUT oled:VCC", "ldo:GND oled:GND", "mcu:SDA oled:SDA", "mcu:SCL oled:SCL"])),
     "5 V from pull-ups on another sensor": (([UNO, OLED, {**AIR, "type": "bme280-6pin"}], ["mcu:5V oled:VCC"] + TWO, "wires.0", "puts that on SDA and SCL of air"), ([UNO, OLED, {**AIR, "type": "bme280-6pin"}], ["mcu:3V3 oled:VCC"] + TWO)),
     "3.3 V from pull-ups on a board that works at 1.8 V": (([H4, OLED], ["mcu:3V3 oled:VCC", "mcu:GND oled:GND", "mcu:GPIO26 oled:SDA", "mcu:GPIO27 oled:SCL"], "wires.2", "3.3 V reaches GPIO26 of mcu, which can take 2.1 V"),
                                                            ([H4, {**AIR, "type": "bme280-6pin"}], ["mcu:VIO air:VCC", "mcu:GND air:GND", "mcu:GPIO26 air:SDA", "mcu:GPIO27 air:SCL"])),
@@ -460,7 +463,7 @@ class Checks(unittest.TestCase):
             globalThis.document = { createElement: () => ({ getContext: () => ink }) };
             const { Model } = await import(%s), { BENCHES } = await import(%s);
             const rolesOf = (r) => new Circuit({ parts: [r], wires: [] }).parts.get(r.id).roles;
-            const dead = Object.entries(BENCHES).filter(([, b]) => !b.top).map(([id, b]) => [id, [...rolesOf({ id: 'x', type: b.type ?? id })].filter(([pin, role]) => role === 'io' && !b.pins.includes(pin)).map(([pin]) => pin).join(' ')]);
+            const dead = Object.entries(BENCHES).map(([id, b]) => [id, [...rolesOf({ id: 'x', type: b.type ?? id })].filter(([pin, role]) => role === 'io' && !b.pins.includes(pin)).map(([pin]) => pin).join(' ')]);
             const long = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.up ?? 0) - (b.up ?? 0)); // the sockets of some boards lie above each other
             const close = whole.flatMap((r) => {
               const [{ pins }, there] = [new Model(r), new Map(places(r).filter((p) => p.x !== undefined).map((p) => [p.pin, p]))];

@@ -712,6 +712,52 @@
       "cable": "Grove cable with loose ends",
       "about": ["Display, keys, sound, motion sensor and infrared are wired inside and need no wires here.", "The double row of sockets at its far end takes jumper wires. Go by the names on the sticker on its back: which of the two rows is the upper one in the drawing isn't checked.", "Port A at the near end takes a Grove cable."]
     },
+    "m5stack-atoms3": {
+      "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack AtomS3", "chip": "ESP32-S3", "mm": [24, 24], "holes": [[12, 12, 2]], "sockets": true, "sideways": true,
+      "rows": [
+        [4.38, 12.1, "down", "GPIO39 GPIO38 5V GND"],
+        [19.62, 9.56, "down", "3V3 GPIO5 GPIO6 GPIO7 GPIO8"],
+        [9, 24, "right", "GPIO1 GPIO2 5V GND", 2]
+      ],
+      "labels": {"GND": "G"},
+      "prefix": "GPIO", "short": "G", "logic": 3.3, "max": 3.6, "pullups": ["GPIO38", "GPIO39"],
+      "gives": {"5V": [5, 500], "3V3": [3.3, 500]},
+      "also": {"SDA": "GPIO38", "SCL": "GPIO39", "3.3V": "3V3"},
+      "analog": ["GPIO1", "GPIO2", "GPIO5", "GPIO6", "GPIO7", "GPIO8"],
+      "notes": {"GPIO2": "In port A, yellow wire", "GPIO1": "In port A, white wire", "GPIO38": "SDA of the motion sensor, which has the address 0x68. Other I2C parts can share it", "GPIO39": "SCL of the motion sensor. Other I2C parts can share it", "5V": "Comes from USB. In port A and on the back it is the same line"},
+      "cable": "Grove cable with loose ends",
+      "about": ["Display, button, motion sensor and infrared are wired inside and need no wires here.", "The two rows of sockets on its back take jumper wires. The drawing shows those wires at its left and right edge.", "G38 and G39 are the I2C lines of its motion sensor (0x68). Other I2C parts can share them.", "Port A, below the USB socket, takes a Grove cable."]
+    },
+    "m5stack-cardputer": {
+      "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack Cardputer", "chip": "ESP32-S3", "mm": [84, 54], "sideways": true,
+      "rows": [[0, 5, "down", "GND 5V GPIO2 GPIO1", 2]],
+      "labels": {"GND": "G"},
+      "prefix": "GPIO", "short": "G", "logic": 3.3, "max": 3.6, "pullups": ["GPIO1", "GPIO2"],
+      "gives": {"5V": [5, 500]},
+      "also": {"SDA": "GPIO2", "SCL": "GPIO1"},
+      "analog": ["GPIO1", "GPIO2"],
+      "notes": {"GPIO2": "In port A, yellow wire", "GPIO1": "In port A, white wire", "5V": "Only while the switch beside port A is at 5VOUT. At 5VIN this pin takes 5 V instead"},
+      "cable": "Grove cable with loose ends",
+      "about": ["Display, keys, sound, SD slot and infrared are wired inside and need no wires here.", "Port A, at its left side, takes a Grove cable with 2 mm sockets, not jumper wires. Use one with loose ends.", "Slide the switch beside port A to 5VOUT, or there is no 5 V in it."]
+    },
+    "m5stack-cardputer-adv": {
+      "like": "m5stack-cardputer", "name": "M5Stack Cardputer-Adv", "sockets": true,
+      "rows": [
+        [34.38, 0, "right", "GPIO5 GPIO39 GPIO14 GPIO40 GPIO6 GPIO4 GPIO3"],
+        [34.38, 0, "right", "GPIO15 GPIO13 GPIO9 GPIO8 5V GND VIN"],
+        [0, 5, "down", "GND 5V GPIO2 GPIO1", 2]
+      ],
+      "labels": {"5V.1": "5VOUT", "VIN": "5VIN", "GND.2": "G"}, "pullups": ["GPIO1", "GPIO2", "GPIO8", "GPIO9"],
+      "takes": {"VIN": [4.5, 5.5]}, "from_usb": {"VIN": 5},
+      "also": {"SDA": "GPIO8", "SCL": "GPIO9", "TX": "GPIO13", "RX": "GPIO15", "SCK": "GPIO40", "MOSI": "GPIO14", "MISO": "GPIO39", "CS": "GPIO5", "5VOUT": "5V", "5VIN": "VIN"},
+      "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO13", "GPIO14", "GPIO15"],
+      "notes": {
+        "GPIO2": "In port A, yellow wire", "GPIO1": "In port A, white wire", "5V": "In port A only while the switch beside it is at 5VOUT", "VIN": "One line with USB. 5 V here run the board and charge its battery",
+        "GPIO8": "SDA of the keys (0x34), the sound chip (0x18) and the motion sensor (0x69). Only I2C parts with other addresses can share it", "GPIO9": "SCL of the keys, the sound chip and the motion sensor. Only I2C parts can share it",
+        "GPIO14": "MOSI of the SD slot", "GPIO39": "MISO of the SD slot", "GPIO40": "SCK of the SD slot"
+      },
+      "about": ["Display, keys, sound, motion sensor, SD slot and infrared are wired inside and need no wires here.", "The double row of sockets at its far side takes jumper wires. Seen from there with the keys up, the upper row is G3 G4 G6 G40 G14 G39 G5 from left to right, and the lower one 5VIN GND 5VOUT G8 G9 G13 G15.", "G8 and G9 are the I2C lines of its keys (0x34), sound chip (0x18) and motion sensor (0x69), so only I2C parts with other addresses fit there. G14, G39 and G40 also go to its SD slot.", "Port A, at its left side, takes a Grove cable. Slide the switch beside it to 5VOUT, or there is no 5 V in it."]
+    },
     "waveshare-rp2040-zero": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 9, -1.2, "far"]], "name": "Waveshare RP2040-Zero", "chip": "RP2040", "mm": [18, 23.5], "thick": 1.1, "solder": "headers",
       "rows": [

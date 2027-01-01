@@ -849,8 +849,9 @@ def voltages(c):
         yield problem(c.field[pins[0]], "%s runs on %g V, but a high signal from %s has only %g V. That is too low for %s. Put a level-shifter in between" % (id, supply, board, volts, name(*pins)), "warning")
     for (feed, volts), harmed in hot.items():
         pins, limits = zip(*harmed)
-        yield problem(c.field[feed], "%s runs on %g V and puts that on %s, which can take %g V. Power it from %g V instead"
-                      % (feed[0], volts, name(*pins), min(limits), rail(min(limits))))
+        gives, other = c.parts[pins[0][0]].gives.values(), ". %s gives no such voltage, so put a regulator in between" % pins[0][0]
+        yield problem(c.field[feed], "%s runs on %g V and puts that on %s, which can take %g V. Power it from %g V instead%s"
+                      % (feed[0], volts, name(*pins), min(limits), rail(min(limits)), other if gives and min(gives) > min(limits) else ""))
     for part in c.parts.values():
         for a, b in part.type.get("closes", ()):
             la, lb = c.level((part.id, a)), c.level((part.id, b))

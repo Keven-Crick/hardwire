@@ -2794,6 +2794,139 @@ function sticks3(m) {
   for (const s of m.spots) m.pins.push({ ...s, up: [4.1, 1.6, 3][s.row], way: [0, s.y ? 1 : -1] });
 }
 
+// What is in a wall of a device that comes in a case. side: which wall, along: where on that, from its far or its left end, up: how high. Each is the middle of the thing
+const WALLS = { near: (m, at) => [at, m.d, 0], far: (m, at) => [at, 0, 180], left: (m, at) => [0, at, 90], right: (m, at) => [m.w, at, -90] };
+// An opening, a button or a socket with round corners. out: how far it sticks out
+function inWall(m, side, along, up, w, h, r, material, out = 0.06) {
+  const [x, y, turn] = WALLS[side](m, along);
+  return m.trim(new ExtrudeGeometry(roundRect(new Shape(), -w / 2, -h / 2, w, h, r), { depth: out, bevelEnabled: false, curveSegments: 8 }), material, x, y, up, turn, 0.15);
+}
+// Print
+function onWall(m, side, along, up, w, h, draw) {
+  const [x, y, turn] = WALLS[side](m, along);
+  const print = new Surface({ map: m.own(picture(w, h, draw)), transparent: true, roughness: 0.6, depthWrite: false });
+  return m.mesh(new PlaneGeometry(w, h).translate(0, 0, 0.04).rotateY((-turn * Math.PI) / 180).translate(x, up, y), m.own(print), false);
+}
+function usbIn(m, side, along, up) {
+  inWall(m, side, along, up, 9.2, 3.5, 1.7, steel(), 0.12);
+  inWall(m, side, along, up, 8.5, 2.8, 1.35, hollow(), 0.16);
+  inWall(m, side, along, up, 6.6, 0.7, 0.2, plastic('#222326'), 0.2);
+}
+// Its port for a Grove cable, which is the row with a cable in the catalogue. low: how high its underside lies
+function grove(m, side, low) {
+  const [port, k] = [m.spots.filter((s) => s.cable), side === 'near' ? 'x' : 'y'];
+  const middle = port.reduce((sum, s) => sum + s[k], 0) / port.length;
+  inWall(m, side, middle, low + 2.6, 10.4, 5.2, 0.4, plastic('#e4e5e3'), 0.35);
+  inWall(m, side, middle, low + 2.8, 8.6, 3.8, 0.3, plastic('#8b8d90'), 0.38);
+  for (const s of port) {
+    inWall(m, side, s[k], low + 2.8, 0.6, 0.6, 0.1, tin(), 0.5);
+    m.pins.push({ ...s, up: low + 2.8, way: side === 'near' ? [0, 1] : [-1, 0] });
+  }
+}
+
+// Its two rows of sockets are on its back, so their wires come out at the edge beside them. Sizes and places are from the maker's 3D model, and colours from its photos
+function atoms3(m) {
+  const white = plastic('#e9eaeb');
+  m.plate(12, 12, 24, 24, 12.7, 3, white, { up: 0.2, bevel: 0.6 }).plate(12, 12, 24.04, 24.04, 0.1, 3.02, plastic('#a9abae'), { up: 5.3 });
+  m.top = 12.9;
+  m.box(12, 12, 17, 17, 0.1, GLASS(), { round: 0 }).screen(12, 12, 15.21, 15.21, m.top + 0.1, { sharp: false });
+  inWall(m, 'left', 7.5, 6.35, 6.2, 8.9, 1, plastic('#77797c'));
+  inWall(m, 'left', 7.5, 6.35, 5, 7.7, 0.7, white, 0.3); // RESET
+  onWall(m, 'near', 12, 10.9, 17.6, 2.1, (ink) => { // the tape below its display, which shows through a slot
+    ink.box(0, 0, 17.6, 2.1, '#141517');
+    for (let x = -1; x < 17; x += 2.6) ink.shape([[x, 2.1], [x + 1.3, 2.1], [x + 2.5, 0], [x + 1.2, 0]], '#e9c81e');
+  });
+  usbIn(m, 'near', 12, 7.6);
+  grove(m, 'near', 0.3);
+  for (const s of m.spots) if (!s.cable) m.pins.push({ ...s, x: s.x < 12 ? 0 : 24, up: 1.6, way: [s.x < 12 ? -1 : 1, 0] });
+}
+
+// The keys of a Cardputer, row by row. Behind each is what it gives with shift
+const KEYS = ['esc 1! 2@ 3# 4$ 5% 6^ 7& 8* 9( 0) -_ =+ del', 'tab Q W E R T Y U I O P [{ ]} \\|', 'fn Aa A S D F G H J K L ;: \'" ok', 'ctrl opt alt Z X C V B N M ,< .> /? ␣'].map((row) => row.split(' '));
+const KEY_COLORS = { esc: '#ee6a35', fn: '#ee6a35', Aa: '#2f66ad', opt: '#36b98b', del: '#17181a', ok: '#17181a', tab: '#c3c5c8', ctrl: '#c3c5c8', alt: '#c3c5c8' };
+
+// Both of them. Sizes and places are from the maker's 3D models, and colours, print and the places at the far side from its photos. The Adv has a double row of sockets there, and one for headphones
+function cardputer(m) {
+  const isAdv = m.part.type === 'm5stack-cardputer-adv';
+  const [shell, light, black] = [plastic('#b9bbbe'), plastic('#dcdde0'), paint('#08090a', 0.9)];
+  m.plate(42, 27, 83.4, 53.4, isAdv ? 8.8 : 7.8, 2.8, isAdv ? plastic('#54575b') : shell, { up: 0.2, bevel: 0.6 });
+  if (!isAdv) m.plate(42, 27, 83.6, 53.6, 1, 2.8, paint('#8f9c86', 0.6), { up: 8 }); // its circuit board shows between the halves of its case
+  m.plate(42, 27, 84, 54, 7, 3, shell, { up: 9, bevel: 0.3 });
+  // The higher part at the far side, with an opening for the display, and the slope in front of it
+  const high = new Shape().moveTo(0, -18).lineTo(84, -18).lineTo(84, -3).absarc(81, -3, 3, 0, Math.PI / 2).lineTo(3, 0).absarc(3, -3, 3, Math.PI / 2, Math.PI).lineTo(0, -18);
+  high.holes.push(roundRect(new Path(), 20.9, -17.7, 25.2, 14.8, 0.8));
+  m.solid(soften(new ExtrudeGeometry(high, { depth: 5.1, bevelSize: 0.25, bevelThickness: 0.25, bevelOffset: -0.25, bevelSegments: 2, curveSegments: 10 }).rotateX(-Math.PI / 2)), shell, 0, 0, 14.25);
+  m.solid(new ExtrudeGeometry(new Shape([[-17.9, 14], [-17.9, 19.6], [-18, 19.6], [-21.6, 16], [-21.6, 14]].map((p) => new Vector2(...p))), { depth: 84, bevelEnabled: false }).rotateY(Math.PI / 2), shell, 0, 0, 0);
+  m.top = 19.6;
+  m.box(33.5, 10.3, 25.2, 14.8, 1, GLASS(), { up: 17.3, round: 0 }).screen(33.6, 10.4, 24.4, 14.3, 18.35, { sharp: false }); // in the real one it lies deeper, and who looks from the side doesn't see all of it
+  for (const x of [13, 54.5]) m.rod(x, 17.6, 2.6, 3.62, shell, { up: 16 }).rod(x, 17.6, 1.9, 0.15, steel(), { up: 19.6 }).rod(x, 17.6, 0.9, 0.03, black, { up: 19.75, sides: 6 });
+  m.decal(10.1, 8.9, 17, 13.8, m.top, (ink) => {
+    ink.box(0, 0, 17, 13.8, '#eceded', 1);
+    for (const [x, y, color] of [[1, 1.2, '#2f9fd0'], [16, 1.2, '#ee6a35'], [1, 9.6, '#ee6a35'], [16, 9.6, '#2f9fd0']]) ink.line([[x, y + (y < 5 ? 1.6 : -1.6)], [x, y], [x + (x < 5 ? 1.6 : -1.6), y]], color, 0.35);
+    const [small, large] = [{ color: '#2a2c2f', font: SANS, weight: 500 }, { color: '#17181a', font: SANS, weight: 800 }];
+    if (isAdv) (ink.text('CARDPUTER', 8.5, 3.4, 2, small), ink.text('ADV', 8.5, 7.2, 4.4, large));
+    else (ink.text('CARD', 8.5, 3.9, 4, large), ink.text('COMPUTER', 8.5, 7.5, 2.1, small));
+    ink.text('MIC', 8.5, 12, 1.5, small);
+  });
+  m.decal(52.2, 5, 9.4, 6, m.top, (ink) => ink.text('M5', 4.7, 3, 6, { color: '#b4b7ba', font: SANS, weight: 700 }));
+  // The module with its chip, which has its pins printed on it
+  m.box(69.8, 10.5, 23.6, 17.8, 1.3, plastic('#17181a'), { up: 18.7, round: 0.3 }).decal(69.8, 10.4, 21.8, 16.2, 20, (ink) => {
+    ink.box(0, 0, 21.8, 16.2, '#eceef0', 0.6);
+    ink.text('STAMP', 1.6, 8.6, 1.9, { color: '#17181a', turn: -90, font: SANS });
+    ink.text(isAdv ? 'S3A' : 'S3', 3.9, 8.6, 3, { color: '#d8452c', turn: -90, font: SANS, weight: 800 });
+    ink.box(6.2, 3.6, 3, 7.8, '#17181a', 0.5);
+    ink.text('BTN', 7.7, 7.5, 1.6, { turn: -90, font: SANS });
+    for (let i = 0; i < 6; i++) ink.box(10.4 + 1.5 * i, 3.8 + 0.5 * (i % 2), 0.6, 7 - 0.9 * (i % 3), '#6c7076', 0.2);
+    for (let i = 0; i < 15; i++) ink.disc(1.5 + 1.34 * i, 14.6, 0.55, i < 10 ? '#2aa5dc' : ['#17181a', '#36b98b', '#d8452c', '#e9c81e', '#8e59b5'][i - 10]);
+    for (let i = 0; i < 12; i++) ink.disc(5.5 + 1.34 * i, 1.6, 0.55, ['#e9c81e', '#8e59b5', '#36b98b', '#2aa5dc', '#d8452c'][i % 5]);
+  });
+  // Its 56 keys, and above each row a strip that says what they are
+  m.claim(new BoxGeometry(80, 1.1, 25.4), 42, 38.25, 16.55).decal(42, 34.5, 80.8, 26.1, 16, (ink) =>
+    KEYS.forEach((row, j) => {
+      const y = 1.8 + 7.5 * j;
+      ink.box(0, y - 1.75, 80.8, 3.5, '#e6e7e9', 0.5);
+      row.forEach((key, i) => {
+        const [x, fill] = [2.7 + 5.8 * i, KEY_COLORS[key]];
+        if (fill) return (ink.box(x - 2.5, y - 1.6, 5, 3.2, fill, 0.3), ink.text(key, x, y, 1.8, { color: fill === '#c3c5c8' ? '#26282b' : '#ffffff', font: SANS }));
+        const way = ',.;/'.indexOf(key[0]); // these are its arrows too
+        if (way >= 0) ink.shape([0, 1, 2].map((k) => [Math.PI, Math.PI / 2, -Math.PI / 2, 0][way] + (k * 2 * Math.PI) / 3).map((a) => [x + 1.7 * Math.cos(a), y + 1.7 * Math.sin(a)]), '#ee6a35');
+        ink.text(key[0], x - (key[1] ? 0.5 : 0), y, 2.4, { color: '#26282b', font: SANS });
+        if (key[1]) ink.text(key[1], x + 1.2, y - 0.5, 1.6, { color: '#2f66ad', font: SANS });
+      });
+    }),
+  );
+  for (let i = 0; i < 56; i++) m.trim(new RoundedBoxGeometry(3.8, 1.1, 2.3, 2, 0.5), plastic('#1a1b1d'), 4.3 + 5.8 * (i % 14), 27 + 7.5 * Math.floor(i / 14), 16.5);
+
+  grove(m, 'left', 9);
+  inWall(m, 'left', 19.1, 10.3, 4.6, 2.2, 0.2, black);
+  inWall(m, 'left', 18.1, 10.3, 1.9, 1.5, 0.2, light, 0.4); // at 5VOUT
+  onWall(m, 'left', 11.75, 14.5, 18.4, 5.4, (ink) => { // what is in the port, and which way to slide the switch
+    [['G', '#17181a'], ['5V', '#d8452c'], ['G2', '#efb612'], ['G1', '#c3c5c8']].forEach(([name, fill], i) => (ink.box(0.2 + 2.5 * i, 0.2, 2.5, 2.3, fill), ink.text(name, 1.45 + 2.5 * i, 1.4, 1.5, { color: i < 2 ? '#ffffff' : '#17181a', font: SANS })));
+    ink.text('PORT.A', 13, 1.35, 1.3, { color: '#d8452c', font: SANS });
+    const [takes, gives, right, left] = isAdv ? [15, 14.5, 12.2, 17.8] : [14.5, 15.6, 16.6, 13.1]; // the middle of both words, and where the arrow to each side begins
+    ink.text('5VIN', takes, 3.1, 1.4, { color: '#26282b', font: SANS });
+    ink.text('5VOUT', gives, 4.65, 1.4, { color: '#26282b', font: SANS });
+    ink.shape([[right, 2.5], [right + 0.8, 3.1], [right, 3.7]], '#26282b');
+    ink.shape([[left, 4.05], [left - 0.8, 4.65], [left, 5.25]], '#26282b');
+  });
+  usbIn(m, 'right', 10.5, 17.6);
+  for (const [n, up] of [[4, 14.1], [5, 12.5], [4, 10.9]]) for (let i = 0; i < n; i++) inWall(m, 'right', 10.3 + 1.85 * (i - (n - 1) / 2), up, 0.9, 0.9, 0.44, black); // in front of its loudspeaker
+  for (const x of [62.4, 14.5]) inWall(m, 'far', x, 12.3, 5.2, 7.2, 1.2, light, 0.6); // G0 and RST
+  inWall(m, 'far', 50.7, 12.5, 4.8, 3, 1.45, black);
+  inWall(m, 'far', 51.6, 12.5, 2.2, 2.2, 1.05, plastic('#3a3c40'), 0.5); // ON and OFF
+  inWall(m, 'far', 28.9, 10, 12.6, 1.3, 0.2, black); // the SD card
+  if (!isAdv) return;
+  inWall(m, 'right', 10.5, 5.4, 5.4, 5.4, 2.65, plastic('#1a1b1d'), 0.1);
+  inWall(m, 'right', 10.5, 5.4, 3.6, 3.6, 1.75, hollow(), 0.14);
+  inWall(m, 'far', 42, 5.05, 18.2, 5.1, 0.2, plastic(), 0.1);
+  for (const s of m.spots) {
+    if (s.cable) continue;
+    const up = s.row ? 3.8 : 6.3;
+    inWall(m, 'far', s.x, up, 1, 1, 0.1, hollow(), 0.14);
+    m.pins.push({ ...s, up, way: [0, -1] });
+  }
+}
+
 // The names are printed on the front of the 4.0 and 4.1, and on the back of the 3.2
 function teensy(m) {
   const kind = m.part.type;
@@ -3793,7 +3926,7 @@ const ART = {
     devkitm(m, { module: 'ESP32-S2-WROVER', wide: 18, long: 30, size: 1.05, keys: [['BOOT', 7.4, 50.6], ['RST', 20.4, 50.6]], rgb: [8, 40.4], print: ['RGB@IO18', 8.9, 43.7], ldo: [13.6, 31], bridge: [14.6, 39] })
       .chip(20.6, 36, 1.4, 2.8, { legs: 2 }).chip(20.6, 42.4, 1.4, 2.8, { legs: 2 }).lamp(7.6, 30.4, '#ff5a5a', always).grains([7.4, 33.4], [7.4, 35.4], [19.4, 29, 1], [19.4, 32, 1], [11.6, 36.4, 1], [18.2, 39, 1], [13, 43.6], [16, 43.6]),
   'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'feather-rp2040': featherC, 'feather-esp32-s3': featherC, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic,
-  'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec, 'heltec-lora32-v4': heltec4,
+  'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, 'm5stack-atoms3': atoms3, 'm5stack-cardputer': cardputer, 'm5stack-cardputer-adv': cardputer, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec, 'heltec-lora32-v4': heltec4,
   'waveshare-rp2040-zero': zeroRp2040, 'waveshare-s3-zero': zeroS3, 'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
   'hosyond-es3c35p': es3c35p, 'waveshare-s3-lcd-1-85': roundLcd, 'waveshare-s3-amoled-1-75': roundAmoledLarge, 'waveshare-s3-amoled-1-75c': roundInMetal,
   'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,

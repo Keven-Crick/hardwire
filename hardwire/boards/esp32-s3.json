@@ -497,7 +497,7 @@
       "screen": {"driver": "ST7789", "w": 240, "h": 135, "bus": "spi"},
       "pins": {
         "button G0": "0", "keyboard I2C SDA": "8 (TCA8418 at 0x34)", "keyboard I2C SCL": "9 (TCA8418 at 0x34)", "keyboard INT": "11 (active low)",
-        "I2C SDA": "8 (internal: TCA8418 0x34, ES8311 0x18, BMI270)", "I2C SCL": "9 (internal)", "port SDA": "2", "port SCL": "1",
+        "I2C SDA": "8 (internal: TCA8418 0x34, ES8311 0x18, BMI270 0x69)", "I2C SCL": "9 (internal)", "port SDA": "2", "port SCL": "1",
         "SPI MOSI": "14 (SD card)", "SPI MISO": "39 (SD card)", "SPI SCK": "40 (SD card)", "SPI CS": "12 (SD card)",
         "screen MOSI": "35", "screen SCK": "36", "screen CS": "37", "screen DC": "34", "screen reset": "33", "backlight": "38",
         "audio BCLK": "41 (ES8311)", "audio LRCK": "43 (ES8311)", "audio speaker": "42 (ES8311)", "audio mic": "46 (ES8311)",
@@ -507,7 +507,7 @@
       "facts": ["Stamp-S3A (ESP32-S3FN8), 56-key TCA8418 I2C keyboard, 240x135 ST7789V2 screen, SD slot, ES8311 audio codec, 3.5 mm jack, MEMS mic, BMI270 6-axis IMU, IR emitter, HY2.0-4P port, EXT 2.54-14P header, 1500 mAh battery. Serial is the USB port."],
       "traps": [
         "Use M5Cardputer (>= 1.2.0) with M5Unified and M5GFX. M5GFX autodetects Cardputer-Adv from the TCA8418 at 0x34 on GPIO8 and 9 and routes M5Cardputer.Keyboard through TCA8418KeyboardReader (INT on GPIO11).",
-        "Internal I2C (TCA8418 0x34, ES8311 0x18, BMI270) is on GPIO8 (SDA) and GPIO9 (SCL). The HY2.0-4P Grove port uses GPIO2 (SDA) and GPIO1 (SCL): write Wire.begin(2, 1) for port devices.",
+        "Internal I2C (TCA8418 0x34, ES8311 0x18, BMI270 0x69) is on GPIO8 (SDA) and GPIO9 (SCL). The HY2.0-4P Grove port uses GPIO2 (SDA) and GPIO1 (SCL): write Wire.begin(2, 1) for port devices.",
         "On physical Stamp-S3A hardware, the RGB LED (GPIO21) shares its power switch with the display backlight on GPIO38; drive GPIO38 high before lighting the LED.",
         "If flashing doesn't start: switch on the side to OFF, hold G0 while you plug it in. The battery charges only with the switch on ON.",
         "The original Cardputer (M5StampS3) is another board: its keyboard is a 74HC138 GPIO matrix instead of a TCA8418 on I2C; use board:m5stack-cardputer (sim:m5stack-cardputer) for that model.",

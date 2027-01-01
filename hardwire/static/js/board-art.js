@@ -16,12 +16,8 @@ const SHAPES = {
 
 // The pins of a board where the real one has them, from the catalogue: { usb, top, bottom, end }. Each row is a list of { name, label }: what the chip calls a pin, and what is printed there. null is a
 // gap. Rows run across here, so a board with its pins at the left and the right edge is laid on its left side. usb: the side that its socket is on then. end: columns at the right end, as a list of rows.
-// shape: that of its drawing. If the USB socket is at the other end of that, the board is turned around. A board that isn't in the catalogue brings its rows along.
-function rowsOf(bench, type, shape) {
-  if (bench.top) {
-    const [top, bottom] = [bench.top, bench.bottom].map((row) => row.map((label) => label && { name: bench.same[label] ?? label, label }));
-    return { usb: 'left', top, bottom };
-  }
+// shape: that of its drawing. If the USB socket is at the other end of that, or a column at the left end, the board is turned around.
+function rowsOf(type, shape) {
   const part = { id: '', type };
   const pins = places(part).filter(({ x, pad }) => x !== undefined && !pad);
   const lines = [...Map.groupBy(pins, ({ row }) => row).values()];
@@ -29,10 +25,10 @@ function rowsOf(bench, type, shape) {
   const stands = lines.filter(isColumn).flat().length > pins.length / 2;
   const side = TYPES[type].usb_at?.[0][3];
   const usb = (stands ? { far: 'left', near: 'right' } : { left: 'left', right: 'right' })[side]; // a socket at a long side isn't drawn: there are the pins
-  const isTurned = !!shape && usb !== (shape.usb ?? 'left');
-
   const [w, d] = sizeOf(part);
   const [long, deep] = stands ? [d, w] : [w, d];
+  const isAtLeft = ([a, b]) => b && (stands ? a.y === b.y && a.y < long / 2 : a.x === b.x && a.x < long / 2);
+  const isTurned = shape ? usb !== (shape.usb ?? 'left') : lines.some(isAtLeft);
   const labelOf = ({ pin }) => {
     const [name, label] = [base(pin), printed(part, pin)];
     if (name === 'NC') return '';
@@ -57,7 +53,7 @@ function rowsOf(bench, type, shape) {
       const free = before === undefined ? (line[0].x - start) / 2.54 : line[0].x > before ? Math.min(3, (line[0].x - before) / 2.54 - 1) : 1; // of a double row the one at the edge comes first
       return [...row, ...new Array(Math.max(0, Math.round(free))).fill(null), ...line];
     }, []);
-  return { usb: isTurned ? shape.usb ?? 'left' : usb, top: inRow(across.slice(0, cut)), bottom: inRow(across.slice(cut).reverse()), end: columns[0]?.map((_, i) => columns.map((line) => line[i])) };
+  return { usb: isTurned ? { left: 'right', right: 'left' }[usb] : usb, top: inRow(across.slice(0, cut)), bottom: inRow(across.slice(cut).reverse()), end: columns[0]?.map((_, i) => columns.map((line) => line[i])) };
 }
 
 // A board without a drawing of its own: as long as its headers, with the chip in the middle
@@ -80,7 +76,7 @@ let drawings = 0;
 
 // Returns the drawing, where each pin is, and the pieces that light up. type: what the board is called in the catalogue
 export function drawBoard(bench, type) {
-  const rows = rowsOf(bench, type, SHAPES[bench.print]);
+  const rows = rowsOf(type, SHAPES[bench.print]);
   const { shape, art: draw } = SHAPES[bench.print] ? { shape: SHAPES[bench.print], art: ART[bench.print] } : plain(bench, rows);
   const { w, h, r, first } = shape;
   const [cx, cy, cw, ch] = shape.chip;

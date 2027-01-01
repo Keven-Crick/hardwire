@@ -279,8 +279,6 @@ const s3Devkit = {
 
 // A board with a display and more of its own, see own-parts.js.
 const s3Complete = { ...s3, pins: [...range('GPIO', 0, 21), ...range('GPIO', 26, 48)], serial: ['USB_DEVICE'], flash: 16 * MB, parts: [], demos: [] };
-// The same for one that isn't in the catalogue, and is printed with bare numbers
-const s3Numbered = { ...s3Complete, same: { ...Object.fromEntries(s3Complete.pins.map((name) => [name.slice(4), name])), TX: 'GPIO43', RX: 'GPIO44' } };
 
 // Pico and Pico 2 have the same pins in the same places.
 const pico = {
@@ -335,8 +333,7 @@ const feather = {
   same: {},
 };
 
-// Where its pins are is in the catalogue, parts.json. Only a board that isn't there says it here: top and bottom are its header rows seen from above, left to right, with the USB socket on the left.
-// Names that aren't in `pins` are power or not simulated. An empty name is a gap.
+// Where its pins are is in the catalogue, parts.json. Names there that aren't in `pins` are power or not simulated.
 // same: what the chip calls a pin that has another name on the board. TX is the one where its first serial port sends.
 // type: what it is called in a wiring plan, if that isn't its name here. A chip that nobody has said the board of stands for its DevKit.
 // flash: how large it is, in bytes, if not 4 MB. base: its first address, if not 0. psram: { size, lines }, if there is one.
@@ -527,28 +524,22 @@ export const BENCHES = {
     print: 'LILYGO',
   },
   'm5stack-atoms3': {
-    ...s3Numbered,
+    ...s3Complete,
     name: 'M5Stack AtomS3',
     flash: 8 * MB,
     print: 'ATOMS3',
-    top: ['GND', '5V', '2', '1'], // its port. The other pins are on the back
-    bottom: ['3V3', '5', '6', '7', '8', '', '39', '38', '5V', 'GND'],
   },
   'm5stack-cardputer': {
-    ...s3Numbered,
+    ...s3Complete,
     name: 'M5Stack Cardputer',
     flash: 8 * MB,
     print: 'CARD',
-    top: ['GND', '5V', '2', '1'], // its port
-    bottom: [],
   },
   'm5stack-cardputer-adv': {
-    ...s3Numbered,
+    ...s3Complete,
     name: 'M5Stack Cardputer-Adv',
     flash: 8 * MB,
     print: 'CARD-ADV',
-    top: ['GND', '5V', '2', '1'], // its HY2.0-4P port
-    bottom: ['3', '4', '6', '8', '9', '13', '15', '', '40', '14', '39', '5', 'GND', '5V'], // EXT 2.54-14P header
   },
   'heltec-lora32-v3': {
     ...s3Complete,
