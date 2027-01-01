@@ -54,6 +54,8 @@ def fixtures():
         item = dict(id=f'p{i}', type=key)
         if t.get('own'):
             item.update(name='Δ "meter" \\ µΩ', pins=['IN in','P0.13 io','GND ground','GND ground','NC none'])
+        if key == 'zener': # the only one that has no usual voltage
+            item['volts'] = 3.3
         types.append(item)
     assert len(types) >= 103
     for i in range(0, len(types), 52):

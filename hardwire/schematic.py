@@ -1345,7 +1345,7 @@ def layout(bill):
 
 # ---- The plan ------------------------------------------------------------------------------
 
-ONES = {"resistor": "resistor", "capacitor": "capacitor", "capacitor-ceramic": "capacitor", "diode": "diode", "led": "LED", "rgb-led": "RGB LED", "button": "button", "switch": "switch", "chip": "chip", "ne555": "chip", "74hc595": "chip",
+ONES = {"resistor": "resistor", "capacitor": "capacitor", "capacitor-ceramic": "capacitor", "diode": "diode", "zener": "diode", "led": "LED", "rgb-led": "RGB LED", "button": "button", "switch": "switch", "chip": "chip", "ne555": "chip", "74hc595": "chip",
         "transistor": "transistor", "mosfet": "MOSFET", "supply": "power supply", "battery": "battery", "potentiometer": "potentiometer", "buzzer": "buzzer", "dc-motor": "motor"}
 
 

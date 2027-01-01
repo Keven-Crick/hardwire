@@ -12,6 +12,7 @@ import bisect
 import collections
 import contextlib
 import functools
+import heapq
 import json
 import math
 import pathlib
@@ -44,7 +45,8 @@ SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (
 CLOSED = 0.01                                                              # ohms of a closed contact
 DROP = TYPES["diode"]["drops"]
 GLOWS = 1.8                                                                # volts that a red LED takes, and any other more
-CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch"}        # they bring no voltage of their own
+CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch", "zener"}        # they bring no voltage of their own
+STEPS = 1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10       # the resistors that one can buy, and the same times 10, 100 and so on
 COLUMN = "jihgf  edcba"                                                    # one column of a breadboard from above, with its gap. Where column 1 is on the left, row a is at the bottom
 MODELS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "model/stl", ".bin": "application/octet-stream",
           ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
@@ -382,8 +384,8 @@ def complete(data, folder=None):
             row = {**row, **{k: v for k in settings if k not in row and (v := usual(t, k, row.get("size"))) is not None}}
             if row["type"] == "resistor" and not ohms(row["value"]):
                 found.append(problem(field + "value", "must be a resistance, such as 220 or 4.7k. One of 0 ohms is a wire: leave it out and join its two ends"))
-            if row["type"] == "battery" and "volts" not in row and len(found) == before:
-                found.append(problem(field + "volts", "is missing. A %s has no usual voltage" % row["size"]))
+            if row["type"] in ("battery", "zener") and "volts" not in row and len(found) == before:
+                found.append(problem(field + "volts", "is missing. A %s has no usual voltage" % row.get("size", "zener diode")))
             if row["type"] == "battery" and "mm" in row:
                 *flat, high = row["mm"]
                 row = {**row, "mm": [*sorted(flat), high]}              # its wires come out at a short side
@@ -495,6 +497,18 @@ def ohms(value):
     return float(number) * {"": 1, "r": 1, "k": 1e3, "m": 1e6}.get(unit.lower(), 0)
 
 
+def resistor(least):
+    """The smallest one that people can buy with so many ohms or more: 1740 -> 1.8k"""
+    ten = 10 ** math.floor(math.log10(least))
+    fits = next(step * ten for step in STEPS if step * ten > 0.999 * least)
+    return "%gk" % (fits / 1000) if fits >= 1000 else "%g ohms" % fits
+
+
+def zener(volts, amps):
+    """What such a diode holds with this current: its volts with 5 mA, and below 5 V a good deal more with more. The formula is that of analog-mna.js"""
+    return volts + (0.05 + 0.35 / (1 + math.exp(4 * (volts - 5.1)))) * math.log(amps / 0.005) + 5 * (amps - 0.005)
+
+
 class Groups:
     """Things that belong together, joined pair by pair."""
 
@@ -544,6 +558,7 @@ class Circuit:
                 if "links" in part.type or not self.level(a) and not self.level(b):
                     self.signals.join(self.nets.root(a), self.nets.root(b))
         self.lights = collections.defaultdict(list)             # the same as ways, through an LED
+        self.zeners = collections.defaultdict(list)             # the same as ways, through a zener diode
         self.closed, self.ways, self.power = Groups(), collections.defaultdict(list), {}    # nets that closed contacts join; net -> [(part, other net, ohms, volts that are lost)]
         for part in self.parts.values():
             for a, b, r in [(a, b, CLOSED) for a, b in part.type.get("closes", ())] + ([("1", "2", ohms(part.row["value"]))] if part.row["type"] == "resistor" else []):
@@ -554,6 +569,10 @@ class Circuit:
                     self.closed.join(a, b)
             if "drops" in part.type:                            # a diode: nothing comes back to A
                 self.ways[self.nets.root((part.id, "K"))].append((part.id, self.nets.root((part.id, "A")), CLOSED, part.type["drops"]))
+            if part.row["type"] == "zener":                     # from A to K it is a diode like any other
+                a, k = (self.nets.root((part.id, pin)) for pin in "AK")
+                self.zeners[a].append((part.id, k, CLOSED, part.row["volts"]))
+                self.zeners[k].append((part.id, a, CLOSED, 0.7))
             anodes, cathodes = ([self.nets.root((part.id, pin)) for pin, role in part.roles.items() if role == side] for side in ("anode", "cathode"))
             for minus in cathodes:
                 self.lights[minus] += [(part.id, plus, CLOSED, GLOWS) for plus in anodes]
@@ -687,7 +706,7 @@ class Circuit:
 
     def arrives(self, n, net=None, been=None, path=(), idle=False):
         """The most that the rest of the circuit can put on the net of pin n: (volts, the pin they come from, how they get here, ohms on the way),
-        or None. Resistors divide a voltage. A contact counts as closed if that makes it higher, and so does a diode. idle: while no transistor lets anything through, and also what comes through an LED."""
+        or None. Resistors divide a voltage, and a zener diode holds what comes through them. A contact counts as closed if that makes it higher, and so does a diode. idle: while no transistor lets anything through, and also what comes through an LED."""
         net, been = net or self.nets.root(n), set() if been is None else been
         if net in self.levels and path:
             return (*self.levels[net], "is wired to it", 0)     # a supply or ground decides alone
@@ -696,7 +715,7 @@ class Circuit:
             return direct
         been.add(net)
         far = []
-        ways = [way for way in self.ways.get(net, ()) if not (idle and self.parts[way[0]].row["type"] == "transistor")] + idle * self.lights.get(net, [])
+        ways = [way for way in self.ways.get(net, ()) if not (idle and self.parts[way[0]].row["type"] == "transistor")] + self.zeners.get(net, []) + idle * self.lights.get(net, [])
         for id, other, r, lost in ways:                         # a relay or switch can't be passed from one side to the other
             got = other not in been and id not in path and self.arrives(n, other, been, (*path, id), idle)
             if got and (got[0] > lost or not lost):
@@ -710,7 +729,29 @@ class Circuit:
             siemens += 1 / r
             best = min(best or (minus, source, how), (minus, source, how), key=lambda b: b[0])
         far = (volts, *best[1:], 1 / siemens) if best else None
-        return max(filter(None, (direct, far)), key=lambda got: got[0], default=None)       # the direct one if they are equal
+        got = max(filter(None, (direct, far)), key=lambda got: got[0], default=None)       # the direct one if they are equal
+        held = got and got[3] >= 1 and self.held(net, path)                                 # against a supply it can do nothing
+        if not held or got[0] <= held[0]:
+            return got
+        low, high = 0.005, (got[0] - held[0]) / got[3]
+        while high > 1.001 * low:                               # how many amps the resistors let through
+            amps = (low + high) / 2
+            low, high = (amps, high) if self.held(net, path, amps)[0] + amps * got[3] < got[0] else (low, amps)
+        return (round(self.held(net, path, low)[0], 2), *got[1:])
+
+    def held(self, net, but=(), amps=0.005):
+        """How high this net can get until zener diodes lead the rest to ground: (volts, their ids), or None. In a row they add up. but: these don't count. amps: what goes through them"""
+        ways, been = sorted((0, at, ()) for at, (volts, _) in self.levels.items() if not volts) if net in self.zeners else [], set()
+        while ways:
+            volts, at, ids = heapq.heappop(ways)                # the lowest first
+            if at == net:
+                return (volts, ids) if ids else None
+            if at not in been and not (ids and at in self.levels):
+                been.add(at)
+                for id, other, _, lost in self.zeners.get(at, ()):
+                    if id not in but:
+                        heapq.heappush(ways, (volts + (zener(lost, amps) if lost >= 1 else lost), other, (id, *ids)))
+        return None
 
     def rests(self, n):
         """Is there nothing but resistors, switches and diodes between pin n and the supplies and ground? Then what arrives() says is the voltage that stays there.
@@ -721,7 +762,7 @@ class Circuit:
             if net not in self.levels:
                 if not all(calm(*m) for m in self.net.get(net, ())):
                     return False
-                nets += [other for _, other, _, _ in self.ways.get(net, ()) if other not in nets]
+                nets += [other for _, other, _, _ in (*self.ways.get(net, ()), *self.zeners.get(net, ())) if other not in nets]
         return True
 
     def base(self, n, type):
@@ -876,7 +917,7 @@ def voltages(c):
     for n, field in c.field.items():
         part, limit, got = c.parts[n[0]], c.limit(n), c.arrives(n)
         if limit and got and got[0] > limit + 0.05:
-            volts, source, how, _ = got
+            volts, source, how, r = got
             other, here = c.parts[source[0]], how in ("sends it", "is pulled up to it")
             links = [low for low, high in other.type.get("links", ()) if high == source[1]]
             follows = here and not links and other.kind != "board" and "logic" not in other.type and c.feed(source)     # as high as what it runs on
@@ -888,6 +929,13 @@ def voltages(c):
                 fix = "Use %s instead" % name((other.id, lower[0])) if lower else "Take that wire out"
             else:
                 fix = "Wire it to %s instead" % links[0] if links else "Put two resistors in between that divide the voltage" if c.role(source) == "analog" else "Put a level-shifter in between"
+            held = r >= 1 and c.held(c.nets.root(n))
+            if held and (free := c.arrives(n, path=held[1])[0]) > volts:                     # there is a zener diode, but not a good one
+                ids, fits = " and ".join(held[1]), next((v for v in (5.1, 3.3) if v < limit), None)
+                if held[0] <= limit:
+                    fix = "With so much current %s can't hold it any lower. Use a larger resistor, such as %s" % (ids, resistor((free - held[0]) / 0.005))
+                elif fits:
+                    fix = "%s %s it there. Take a zener diode of %g V instead" % (ids, "hold" if held[1][1:] else "holds", fits)
             yield problem(c.field[source] if here else field, "%.3g V reaches %s, which can take %g V: %s %s. %s" % (volts, name(n), limit, name(source), how, fix))
         supply = c.logic(n)
         if supply and got and got[2] == "sends it" and c.role(n) in HEARS and c.role(got[1]) == "io" and got[0] < 0.6 * supply - 0.05:
@@ -1001,7 +1049,8 @@ def one_way(c):
     fixed = lambda n: c.level(n) and (c.level(n)[0] or any(c.role(m) == "ground" and c.parts[m[0]].kind in ("board", "power") for m in c.net[c.nets.root(n)]))        # the GND of a pump alone is no ground yet
     for part in c.parts.values():
         ends = [(part.id, pin) for pin in part.higher]
-        if ends and all(n in c.field for n in ends) and c.nets.root(ends[0]) != c.nets.root(ends[1]):
+        against = part.row["type"] == "zener" and not c.level(ends[1]) and any(m != ends[1] and m[1] == "A" and c.parts[m[0]].row["type"] == "zener" for m in c.net.get(c.nets.root(ends[1]), ()))        # of such a pair one is always turned
+        if ends and not against and all(n in c.field for n in ends) and c.nets.root(ends[0]) != c.nets.root(ends[1]):
             a, b = ends
             high, low = (c.arrives(n, path=(part.id,)) for n in ends)
             steady = high and c.role(high[1]) in ("supply", "ground")                # a signal can be low, too
@@ -1022,6 +1071,25 @@ def one_way(c):
             if plus and ground and plus[0] > part.type["drops"] and plus[3] < 1 and c.role(plus[1]) == "supply":
                 yield problem(part.field, "a short circuit: the current from %s goes through %s from A to K and on to %s, with nothing in between. This can destroy the board. If %s is there to protect something, turn it around: K, the end with the ring, belongs to plus"
                               % (name(plus[1]), part.id, name(ground), part.id))
+
+
+def zeners(c):
+    """A resistor in front of each zener diode, and not too small a one"""
+    for part in (p for p in c.parts.values() if p.row["type"] == "zener"):
+        net = c.nets.root((part.id, "K"))
+        held = c.held(net)
+        if not held or held[1][0] != part.id:                   # another one does it
+            continue
+        seen = next((n for n in c.net.get(net, ()) if c.role(n).startswith("i2c")), (part.id, "K"))      # the lines of I2C a board only ever pulls low
+        got = c.arrives(seen, path=held[1])
+        over = got[0] - held[0] if got else 0
+        if over < 0.05:                                         # it has nothing to do
+            continue
+        fits = resistor(over / 0.005)                           # with 5 mA, as its datasheet has it
+        if got[3] < 1:
+            yield problem(part.field, "%s has no resistor between its K and %s. It can't hold %.3g V at %.3g V, gets hot and burns out. Put %s in between" % (part.id, name(got[1]), got[0], held[0], fits))
+        elif part.row["volts"] * over / got[3] > 0.5:
+            yield problem(part.field, "%s would get %.2g W, and many zener diodes take only 0.5 W: %s %s. Use a larger resistor there, such as %s" % (part.id, part.row["volts"] * over / got[3], name(got[1]), got[2], fits), "warning")
 
 
 def lamps(c):
@@ -1116,7 +1184,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, lamps, crowded) for p in rule(c)]
+    found = [*plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, zeners, lamps, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 

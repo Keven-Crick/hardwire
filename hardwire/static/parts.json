@@ -32,7 +32,7 @@
     "drops": "the volts that are lost in a diode. A current goes through it from A to K only",
     "columns, hole": "a breadboard: number of columns, and where hole 1t.j is. Column 3 is 3t.j to 3t.f and 3b.e to 3b.a, named as on a real one that lies with column 1 on the left. rails: y of tp, tn, bp and bn. Their holes are in groups of five, as many as there is room for: tp.1, tp.2 and so on",
     "links": "pins that carry the same signal at different voltages",
-    "settings": "what a plan can set. A list: only these values, the first is the default. An object: anything that fits the schema. volts sets the voltage that a supply gives",
+    "settings": "what a plan can set. A list: only these values, the first is the default. An object: anything that fits the schema. volts sets the voltage that a supply gives, or that a zener diode holds",
     "looks": "the settings that change how it looks. Each has a picture of its own in static/parts/, made by scripts/pictures.mjs",
     "called": "a pattern for what people call such a part, so that the Hardware Explorer can show one that somebody owns. A board goes by its names in the board files",
     "usb": "the plug of the cable that a board needs",
@@ -1685,6 +1685,18 @@
       "pins": {"A": "contact", "K": "contact"}, "needs": ["A", "K"], "drops": 0.3, "also": {"C": "K", "ANODE": "A", "CATHODE": "K"},
       "notes": {"A": "Here the current goes in", "K": "Here it comes out. The ring is at this end"},
       "about": ["A current goes through it from A to K only. Between a battery and a board it keeps the 5 V of USB out of the battery. A 1N5817 takes 1 A, and 0.3 to 0.45 V are lost in it."]
+    },
+    "zener": {
+      "kind": "small", "name": "Zener diode", "called": "^(?!.*(?:sm[dt]|\\bsod|\\bsot|melf|\\bbzt52|\\bbzx84|\\bmmsz|tester)).*(?:\\bzeners?\\b|\\bbzx ?[578]\\d|\\b1n(?:47[2-6]|52[2-8])\\d)", "mm": [7.62, 1.8],
+      "rows": [[0, 0.9, "right", "A K", 7.62]],
+      "pins": {"A": "contact", "K": "contact"}, "needs": ["A", "K"], "also": {"C": "K", "ANODE": "A", "CATHODE": "K"}, "settings": {"volts": {}},
+      "higher": ["K", "A"], "harm": "That way it conducts from 0.7 V on, like any other diode. K is the end with the ring",
+      "notes": {"A": "Mostly to GND", "K": "To what it protects. The ring is at this end"},
+      "about": [
+        "It holds what comes through a resistor at its volts, and lets the rest go to A. So 12 V through 2.4k with one of 3.3 V to GND don't hurt a pin. Without the resistor it burns. About 5 mA through it are best, and many take 0.5 W at most.",
+        "It can't power a board. For that take a regulator.",
+        "Those below 5 V are soft: one of 3.3 V holds 2.6 V with 1 mA and 3.9 V with 20 mA, and already takes a little from 2 V on. So at a pin that measures a voltage the result gets too low."
+      ]
     },
     "transistor": {
       "kind": "small", "name": "Transistor", "called": "^(?!.*(?:mosfet|photo|darlington|\\bj?fet|igbt|sm[dt]|\\bsot|\\bto-?(?:220|3|126|247)|\\btip ?\\d|\\bbd ?\\d|2n3055|module|board|tester|socket)).*(?:\\btransistors?\\b|\\bp?2?n(?:2222|3904|3906)|\\bbc ?(?:3[23]7|5[45]\\d)|\\bss?8[05]50)", "mm": [4.8, 3.8],

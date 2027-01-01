@@ -243,9 +243,10 @@ class Schematic(unittest.TestCase):
         custom = {"schema": "hardwire-wiring/1", "parts": [
             {"id": "mcu", "type": "esp32-c3-supermini"}, {"id": "bb", "type": "breadboard"}, {"id": "q", "type": "transistor", "size": "PNP EBC", "name": "2N5401", "on": "bb"},
             {"id": "gas", "type": "module", "name": "MQ-2 \"gas\"", "pins": ["VCC power", "GND ground", "DO out", "AO analog", "NC none", "NC none"], "takes": [4.5, 5.5], "ma": 150, "mm": [32, 20, 22]},
-            {"id": "io", "type": "chip", "name": "PCF8574", "pins": ["A0 in", "P0 io", "P1 io", "GND ground", "P2 io", "SCL i2c-scl", "SDA i2c-sda", "VCC power"], "address": "0x20", "on": "bb"}],
+            {"id": "io", "type": "chip", "name": "PCF8574", "pins": ["A0 in", "P0 io", "P1 io", "GND ground", "P2 io", "SCL i2c-scl", "SDA i2c-sda", "VCC power"], "address": "0x20", "on": "bb"},
+            {"id": "r", "type": "resistor", "value": "1k", "on": "bb"}, {"id": "z", "type": "zener", "volts": 3.3, "on": "bb"}],
             "wires": [{"from": a, "to": b} for a, b in (("mcu:5V", "gas:VCC"), ("bb:tn", "gas:GND"), ("mcu:3V3", "bb:tp"), ("bb:tp", "io:VCC"), ("bb:tn", "io:GND"), ("bb:tn", "io:A0"), ("mcu:GND", "bb:tn"), ("mcu:GPIO6", "io:SDA"),
-                                                        ("mcu:GPIO7", "io:SCL"), ("mcu:GPIO2", "gas:AO"), ("q:E", "bb:tp"), ("q:B", "io:P0"))]}
+                                                        ("mcu:GPIO7", "io:SCL"), ("r:1", "gas:AO"), ("mcu:GPIO2", "r:2"), ("z:K", "r:2"), ("bb:tn", "z:A"), ("q:E", "bb:tp"), ("q:B", "io:P0"))]}
         for name, raw in (("egg-watch", json.loads((ROOT / "examples/what-i-own/egg-watch/wiring.json").read_bytes())), ("custom", custom)):
             with self.subTest(name):
                 plan, found = wiring.complete(raw)

@@ -82,6 +82,8 @@ TWIN = ["psu:+ r:1", "r:2 led:A", "led:C q:C", "c:+ q:C", "c:- p:B", "psu:+ r2:1
 swapped = lambda wires, a, b: [" ".join({a: b, b: a}.get(end, end) for end in wire.split()) for wire in wires]
 TURNED = swapped(swapped(TWIN, "c:+", "c:-"), "e:+", "e:-")
 PNP_TWINS = [{**part, "size": "2N3906"} if part["type"] == "transistor" else part for part in TWINS]                                  # with these everything is the other way round
+HELD = [PICO, {"id": "psu", "type": "supply", "volts": 12}, {**R, "value": "2.4k"}, {"id": "z", "type": "zener", "volts": 3.3}]             # a zener diode keeps what is left of 12 V away from a pin
+HOLDS = ["psu:- mcu:GND", "psu:+ r:1", "r:2 mcu:GP26", "z:K mcu:GP26", "z:A mcu:GND"]
 
 # what is wrong: (parts, wires, field, words of the message), and the same done right: (parts, wires)
 FAULTS = {
@@ -143,6 +145,13 @@ FAULTS = {
                                                                 (PNP_TWINS, swapped(swapped(swapped(TURNED, "psu:+", "psu:-"), "led:A", "led:C"), "two:A", "two:C"))),
     "an electrolytic capacitor between 5 V and a signal": (([UNO, CAN], ["mcu:5V c:-", "mcu:D2 c:+"], "parts.1", "and its + at times 0 V (D2 of mcu)"), ([UNO, CAN], ["mcu:5V c:+", "mcu:3V3 c:-"])),
     "a diode from plus to ground": (([UNO, DIODE], ["mcu:5V d:A", "d:K mcu:GND"], "parts.1", "a short circuit: the current from 5V of mcu goes through d from A to K and on to GND of mcu"), ([UNO, DIODE], ["mcu:5V d:K", "d:A mcu:GND"])),
+    "a zener diode for too many volts": (([*HELD[:3], {**HELD[3], "volts": 5.1}], HOLDS, "wires.2", "5.1 V reaches GP26 of mcu, which can take 3.6 V: + of psu comes through r. z holds it there. Take a zener diode of 3.3 V instead"), (HELD, HOLDS)),
+    "a zener diode with more current than it can hold": (([*HELD[:2], {**R, "value": "470"}, HELD[3]], HOLDS, "wires.2", "3.86 V reaches GP26 of mcu, which can take 3.6 V: + of psu comes through r. With so much current z can't hold it any lower. Use a larger resistor, such as 1.8k"),
+                                                         ([*HELD[:2], R, HELD[3]], HOLDS)),
+    "a zener diode the wrong way round": ((HELD, swapped(HOLDS, "z:A", "z:K"), "parts.3", "z is the wrong way round: its A gets 12 V (+ of psu), and its K 0 V"),
+                                           ([UNO, *HELD[1:], {**HELD[3], "id": "y"}], [*HOLDS[:2], "r:2 mcu:A0", "z:K mcu:A0", "z:A y:A", "y:K mcu:GND"])),         # of two against each other one is always turned
+    "a zener diode without a resistor": (([UNO, HELD[3]], ["mcu:5V z:K", "z:A mcu:GND"], "parts.1", "z has no resistor between its K and 5V of mcu. It can't hold 5 V at 3.3 V, gets hot and burns out. Put 390 ohms in between"),
+                                          ([UNO, {**AIR, "type": "bme280-6pin"}, *HELD[2:]], ["mcu:3V3 air:VCC", "mcu:GND air:GND", "mcu:A4 air:SDA", "mcu:A5 air:SCL", "mcu:5V r:1", "r:2 air:SDA", "z:K air:SDA", "z:A mcu:GND"])),         # a board only ever pulls that line low
     "a diode beside a motor the wrong way round": (([PICO, NPN, FAN, DIODE, R], swapped(DRIVEN, "d:A", "d:K"), "parts.3", "a short circuit"), ([PICO, NPN, FAN, DIODE, R], DRIVEN)),
     "a transistor with nothing to switch": (([PICO, NPN, R], [*DRIVEN[:3], "q:C mcu:VBUS"], "parts.1", "q joins VBUS of mcu and GND of mcu when it closes: a short circuit"), ([PICO, NPN, R, FAN], DRIVEN[:5])),
     "C and E swapped": (([PICO, NPN, FAN, R], swapped(DRIVEN[:5], "q:C", "q:E"), "parts.1", "q is the wrong way round"), ([PICO, {**NPN, "size": "BC557"}, FAN, R], [*DRIVEN[:2], "q:E mcu:3V3", "q:C fan:+", "fan:- mcu:GND"])),        # a PNP one is at plus
@@ -163,6 +172,7 @@ WARNINGS = {
     "LED behind a button without a resistor": ([PICO, BUTTON, LED], ["mcu:3V3 b:1", "b:2 led:A", "led:C mcu:GND"], "parts.2", "no resistor"),
     "LED at a transistor without a resistor": ([PICO, NPN, R, LED], [*DRIVEN[:3], "mcu:3V3 led:A", "led:C q:C"], "parts.3", "led has no resistor"),
     "a transistor without a resistor": ([PICO, NPN, FAN], ["mcu:GP2 q:B", *DRIVEN[2:5]], "parts.1", "q has no resistor between its B and GP2 of mcu"),
+    "a zener diode with too small a resistor": ([HELD[1], {**R, "value": "47"}, {**HELD[3], "volts": 9.1}], ["psu:+ r:1", "r:2 z:K", "z:A psu:-"], "parts.2", "z would get 0.56 W, and many zener diodes take only 0.5 W: + of psu comes through r. Use a larger resistor there, such as 680 ohms"),
     "plus of a capacitor on ground, and who knows what at its minus": ([UNO, CAN, SPEAKER], ["mcu:GND c:+", "c:- voice:+"], "parts.1", "c is the wrong way round, unless its - gets less than 0 V"),
     "one colour without a resistor": ([PICO, {"id": "rgb", "type": "rgb-led"}, R, R2], ["mcu:GP6 r:1", "r:2 rgb:R", "mcu:GP7 r2:1", "r2:2 rgb:G", "mcu:GP8 rgb:B", "rgb:COM mcu:GND"], "parts.1", "no resistor from B to COM"),
     "3.3 V data for 5 V pixels": ([PICO, STRIP, R], ["mcu:VBUS strip:VCC", "mcu:GND strip:GND", "mcu:GP2 r:1", "r:2 strip:DIN"], "wires.3", "wants 3.5 V or more"),
@@ -489,7 +499,7 @@ class Checks(unittest.TestCase):
         for part in ({"id": "psu", "type": "supply"}, {"id": "sun", "type": "supply", "name": "Solar cell"}):
             self.assertEqual(wiring.complete(plan([part], []))[0]["parts"][0]["type"], "supply")
         self.assertEqual(wiring.complete(plan([{**CELL, "mm": [62, 34, 5]}], []))[0]["parts"][0]["mm"], [34, 62, 5])                      # its wires are at a short side
-        for row, field in (({"mm": [34, 62]}, "mm"), ({"size": "pack"}, "volts"), ({"size": "lipo"}, "size")):
+        for row, field in (({"mm": [34, 62]}, "mm"), ({"size": "pack"}, "volts"), ({"type": "zener"}, "volts"), ({"size": "lipo"}, "size")):
             self.assertEqual([p["field"] for p in wiring.complete(plan([{**CELL, **row}], []))[1]], ["parts.0." + field])
 
     def test_catalogue(self):
@@ -522,7 +532,7 @@ class Checks(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_page_sees_the_same_pins_and_nets(self):
         """netlist.js draws what wiring.py checks, so both have to agree on where a pin is and what it is joined to. And no two pins lie on each other in 3D, else nobody can see the wires there."""
-        rows = [{"id": "x", "type": kind, **({"size": size} if size else {}), **({"count": 16} if "count" in t.get("settings", {}) else {}), **({"volts": 12} if size == "pack" else {})}
+        rows = [{"id": "x", "type": kind, **({"size": size} if size else {}), **({"count": 16} if "count" in t.get("settings", {}) else {}), **({"volts": 12} if size == "pack" or kind == "zener" else {})}
                 for kind, t in wiring.TYPES.items() if not t.get("own") for size in t.get("settings", {}).get("size", [None])]
         rows += [{**own, "id": "x"} for own in (SENSOR, OWN, PORTS, CHIP, {**CHIP, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30, 12]})]
         whole = [wiring.complete(plan([{key: value for key, value in row.items() if key not in ("on", "turn")}], []))[0]["parts"][0] for row in rows]       # with all their settings, as the 3D view gets them

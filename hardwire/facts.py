@@ -25,7 +25,7 @@ CATEGORIES = [(category, re.compile(r"\b(?:%s)\b" % words, re.I)) for category, 
     ("power", r"batter(?:y|ies)|lipo|li-?ion|18650|buck|boost|regulator|ldo|ams1117\S*|lm?78\d\d\w*|lm2596\w*|lm317\w*|mt3608|mp1584\w*|tp40\d\d|charger|power (?:supply|module)|psu|solar|"
               r"adapter|bms|fuses?|step[ -]?(?:up|down)|dc-?dc|ac-?dc"),
     ("passive", r"res(?:istors?)?|cap(?:acitors?)?|inductors?|crystals?|ferrite|trim ?pots?|\d+(?:\.\d+)? ?[kKM]? ?(?:Ω|ohms?)|\d+(?:\.\d+)? ?(?:[uµμnp]F|[uµμnm]H)"),
-    ("chip", r"ics?|transistors?|mosfets?|diodes?|op-?amps?|ne555\w*|74\w{2,4}\d+\w*|cd4\d{3}\w*|lm3\d\d\w*|2n\d{4}\w*|bc\d{3}\w*|ir[fl]z?\d+\w*|bss138|eeprom|shift register|level (?:shifter|converter)|"
+    ("chip", r"ics?|transistors?|mosfets?|diodes?|zeners?|bzx ?\d\d\w*|op-?amps?|ne555\w*|74\w{2,4}\d+\w*|cd4\d{3}\w*|lm3\d\d\w*|2n\d{4}\w*|bc\d{3}\w*|ir[fl]z?\d+\w*|bss138|eeprom|shift register|level (?:shifter|converter)|"
              r"mcp\d{4,5}\w*|pca9\d{3}\w*|pcf8\d{3}\w*|ads1\d{3}\w*|atmega\w+|attiny\w+|uln28\d\d\w*|optocouplers?|1n\d{4}\w*|at24\w+|w25q\w+|rtc|ds3231|ds1307|multiplexer|expander"),
     ("wiring", r"breadboards?|jumpers?|wires?|cables?|dupont|headers?|connectors?|terminals?|jst\S*|sockets?|pcbs?|perf ?board|proto\w*|stripboard|heat ?shrink|stemma|qwiic|grove|ribbon|crocodile clips?"),
     ("board", r"arduino|esp32\S*|esp8266|esp-?(?:01|07|12)\w?|rp2040|rp2350|pico|stm32\S*|gd32\S*|nrf5\d+|ch32[vx]\d+\S*|samd\d\d|microcontroller|raspberry pi"),

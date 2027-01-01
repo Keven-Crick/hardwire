@@ -417,7 +417,7 @@ What can be wired to a board in the page, by its driver chip:
 | Colour displays | ST7735, ST7789, ILI9341 with the touch chip XPT2046, and GC9A01, also with the touch chip CST816S |
 | Other displays | OLEDs with SSD1306 or SH1106, e-paper with SSD1680 or SSD1681, character LCDs with 16x2 or 20x4 letters, TM1637, plain 7-segment digits |
 | Light and sound | LEDs, NeoPixels, relay, SG90 servo, DRV8833 dual H-bridge, N20 DC motor, buzzer, the amplifier MAX98357A, the microphones INMP441 and PDM |
-| Power and wiring | bench power supply, batteries (LiPo, 18650, AA and 9 V), TP4056 1S LiPo charger breakout (with DW01A/FS8205A protection), resistors, electrolytic and ceramic capacitors, Schottky diode, BSS138 level shifter, breadboards with 170, 400 and 830 points |
+| Power and wiring | bench power supply, batteries (LiPo, 18650, AA and 9 V), TP4056 1S LiPo charger breakout (with DW01A/FS8205A protection), resistors, electrolytic and ceramic capacitors, Schottky and zener diodes, BSS138 level shifter, breadboards with 170, 400 and 830 points |
 | Switching and logic | NPN and PNP transistors, N-channel MOSFETs, the timer NE555, the shift register 74HC595 |
 | Input | buttons, switches, knobs, light sensor, soil moisture sensor, TMP36, BME280, BMP280, MPU-6050, ADS1115, VL53L0X, HC-SR04, SHT40 |
 
@@ -445,7 +445,8 @@ gets too much current, or if there is a short circuit, the page says so, and age
 has plain high and low levels instead.
 
 A transistor is calculated after Ebers and Moll and a MOSFET with the square law, both with typical values from datasheets. So two transistors can also blink by themselves, or remember
-something. Of 13 usual circuits, 12 have currents within 3 % of what ngspice says with the makers' models, and an amplifier stage is 6 % off. A motor or a buzzer that a transistor switches
+something. Of 13 usual circuits, 12 have currents within 3 % of what ngspice says with the makers' models, and an amplifier stage is 6 % off. A zener diode keeps to the ranges in the datasheet
+of the BZX84C, so below 5 V it is as soft as a real one: one of 3.3 V holds 2.6 V with 1 mA and 3.9 V with 20 mA. A motor or a buzzer that a transistor switches
 takes a current there like a resistor of 60 or 167 ohms. For a motor that is a guess, because no plan says what it takes. Its start and the spike when it is switched off are not part of that.
 What gets its power through a transistor, such as a strip of LEDs behind a MOSFET, isn't calculated yet. Then `pins` lists the transistor under `not_emulated`.
 

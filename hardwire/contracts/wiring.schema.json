@@ -88,7 +88,7 @@
         "value": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?[a-zA-Z]{0,2}$", "description": "of a resistor or capacitor: 220, 4.7k, 100uF"},
         "common": {"enum": ["cathode", "anode"], "description": "what the LEDs in it share"},
         "active": {"enum": ["low", "high"], "description": "the level that switches it on"},
-        "volts": {"type": "number", "minimum": 1, "maximum": 60, "description": "of a power supply or a battery"},
+        "volts": {"type": "number", "minimum": 1, "maximum": 60, "description": "of a power supply, a battery or a zener diode"},
 
         "on": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}(:[0-9]{1,2}[tb]\\.[a-j])?$", "description": "plugged into a breadboard. Its id alone, such as bb: Hardwire finds a free place and writes it down. Or the hole of the first pin, such as bb:3t.j"},
         "at": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": -2000, "maximum": 2000}, "description": "middle of the part on the desk in mm: right, towards you. Default: Hardwire finds a place"},

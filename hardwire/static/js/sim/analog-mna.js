@@ -55,11 +55,10 @@ const CHANNELS = { IRLZ44N: [1.5, 11.4], IRLB8721: [1.8, 23], IRL540N: [1.5, 5.4
 class Curve {
   slope = 0; // siemens at the voltage that somebody has asked for last
 
-  // volts: with this many amps through it
-  constructor(volts, amps = 0.01, thermal = THERMAL, series = SERIES) {
-    Object.assign(this, { thermal, series });
-    this.leak = amps * Math.exp((amps * series - volts) / thermal);
-    this.start = Math.log((series * this.leak) / thermal);
+  // volts: with this many amps through it. from: below these volts nothing goes through it, of a zener diode
+  constructor(volts, amps = 0.01, thermal = THERMAL, series = SERIES, from = 0) {
+    const leak = Math.log(amps) + (amps * series - volts) / thermal; // as a logarithm. What leaks through a zener diode of 50 V is less than the smallest number there is
+    Object.assign(this, { thermal, series, from, leak: Math.exp(leak), start: leak + Math.log(series / thermal), knee: thermal * (Math.log(thermal / Math.SQRT2) - leak) });
   }
 
   // The amps. The equation above can't be solved for them, but with u = series * (amps + leak) / thermal it becomes u + ln(u) = y. In that form nothing overflows, however many volts
@@ -74,10 +73,9 @@ class Curve {
 
   // Where to take the next tangent if the last one was at `was` and says that the voltage is this
   near(volts, was) {
-    const { thermal } = this;
-    const knee = thermal * Math.log(thermal / (Math.SQRT2 * this.leak));
+    const { thermal, knee, from } = this;
     if (volts <= knee || Math.abs(volts - was) <= 2 * thermal) return volts;
-    if (was <= 0) return thermal * Math.log(volts / thermal);
+    if (was <= from) return from + thermal * Math.log((volts - from) / thermal);
     return volts > was ? was + thermal * Math.log1p((volts - was) / thermal) : volts;
   }
 }
@@ -176,6 +174,14 @@ const PARTS = {
     for (const [pin, volts] of Object.entries(RGB)) Object.assign(common === 'anode' ? join('COM', pin) : join(pin, 'COM'), { curve: new Curve(volts), limit: TOO_MUCH });
   },
   diode: (part, join) => void Object.assign(join('A', 'K'), { curve: new Curve(...SCHOTTKY), limit: 1 }),
+  // From K to A nothing goes through it until it gets its volts, and those are with 5 mA. Below 5 V that begins softly, and above it is sharp. With this formula all sizes from 2.4 to 75 V lie in the ranges that
+  // onsemi gives for a BZX84C at 1, 5 and 20 mA. A BZX55 and a BZX79 are like it. From A to K it is a diode of silicon, as in Vishay's datasheet of the BZX55.
+  zener: ({ volts }, join) => {
+    const soft = 0.05 + 0.35 / (1 + Math.exp(4 * (volts - 5.1)));
+    const has = (amps) => volts + soft * Math.log(amps / 0.005) + 5 * (amps - 0.005);
+    Object.assign(join('K', 'A'), { curve: new Curve(volts, 0.005, soft, 5, Math.max(0, volts - 10 * soft)), limit: 0.5 / has(0.5 / has(0.1)) }); // 0.5 W. The second time that is exact enough
+    Object.assign(join('A', 'K'), { curve: new Curve(0.77, 0.01, KELVIN, 0.7), limit: 0.25 });
+  },
   // Its base is a diode to E and another one to C (Ebers and Moll). What these take, times a gain, goes from C to E. In a PNP transistor all of that is the other way round.
   transistor: ({ id, size, flow: [from, to] = ['C', 'E'] }, join) => {
     const [usual, most] = GAINS[size] ?? GAINS.other;
@@ -253,7 +259,7 @@ const LISTENS = new Set(['in', 'none', 'spi-sck', 'spi-mosi', 'spi-cs', 'uart-rx
 
 // A plan as data that can be sent to a worker. circuit: its Circuit from netlist.js. board: the id of the board in it. pins and volts: of that board, from bench.js.
 // -> { board, volts,
-//      parts: [{ id, type, value, color, common, size, flow, pins: { pin: net } }],
+//      parts: [{ id, type, value, color, common, size, volts, flow, pins: { pin: net } }],
 //      rails: { net: volts },          nets with a fixed voltage: supplies and ground
 //      pins: { D9: net },              of the chip, and what parts.js calls '@knob:OUT' or '@q:C', a voltage that another part gets from here
 //      outs: { '@sr:QA': volts },      those of the pins that are outputs of another chip, and how many volts high is there
@@ -300,7 +306,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
   };
   const known = [...circuit.parts.values()].filter(({ part }) => part.type in PARTS).map(({ part, type, roles }) => {
     const setting = (name) => part[name] ?? type.settings?.[name]?.default ?? type.settings?.[name]?.[0];
-    const settings = ['value', 'color', 'common', 'size'].map((name) => [name, setting(name)]).filter(([, value]) => value !== undefined);
+    const settings = ['value', 'color', 'common', 'size', 'volts'].map((name) => [name, setting(name)]).filter(([, value]) => value !== undefined);
     const flow = type.closes && type.higher?.[setting('size')]; // of a transistor
     return { id: part.id, type: part.type, ...Object.fromEntries(settings), ...(flow && { flow }), pins: Object.fromEntries([...roles.keys()].map((pin) => [pin, netOf(`${part.id}:${pin}`)])) };
   });
@@ -670,7 +676,7 @@ export class AnalogCircuit {
     for (const { id, type, branches: mine } of this.parts.values()) {
       const felt = mine.flatMap(({ taps }) => taps?.map(([tap]) => tap) ?? []); // with the gate of a MOSFET, where nothing goes in
       const pins = Object.fromEntries([...mine, ...felt].flatMap(({ from, to }) => [from, to]).filter((pin) => pin !== INSIDE).map((pin) => [pin, 0]));
-      branches[id] = { ...((mine.length === 1 || mine[0].taps) && { v: 0 }), i_ma: 0, pins, ...(isLamp({ type }) && { brightness: 0 }), ...(type === 'rgb-led' && { rgb: [0, 0, 0] }), warnings: [] };
+      branches[id] = { ...((Object.keys(pins).length === 2 || mine[0].taps) && { v: 0 }), i_ma: 0, pins, ...(isLamp({ type }) && { brightness: 0 }), ...(type === 'rgb-led' && { rgb: [0, 0, 0] }), warnings: [] };
     }
     for (const id of [...this.sources.map(({ net }) => net), ...[...this.pins.values()].map((pin) => pin.id)]) branches[id] = { i_ma: 0, warnings: [] };
     this.report = { nodes, branches, warnings: [] };
@@ -698,9 +704,9 @@ export class AnalogCircuit {
         if (most[size + i] > one.limit) row.warnings.push(tooMuch(part, one, most[size + i] * 1e3));
         i++;
       });
-      const [first, second] = part.branches;
-      if ('v' in row) row.v = out[first.a] - out[first.b];
-      row.i_ma = second && !first.taps ? Object.values(row.pins).reduce((sum, ma) => sum + Math.max(ma, 0), 0) : row.pins[first.from]; // with more than two pins: what goes in
+      const [first] = part.branches;
+      if ('v' in row) [row.v, row.i_ma] = [out[first.a] - out[first.b], row.pins[first.from]];
+      else row.i_ma = Object.values(row.pins).reduce((sum, ma) => sum + Math.max(ma, 0), 0); // with more than two pins: what goes in
       if (isLamp(part)) row.brightness = row.rgb ? Math.max(...row.rgb) : light(row.i_ma);
       if (row.warnings.length && row.warnings[0] !== this.trouble) warnings.push(...row.warnings);
     }
@@ -1010,8 +1016,8 @@ const light = (ma) => Math.min(Math.max(ma / 1e3 / RATED, 0), 1);
 const about = (ma) => `~${+ma.toPrecision(2)} mA`; // no plan says enough about a real part for more digits
 const short = (why, part) => ({ code: 'SHORT_CIRCUIT', ...(part && { part }), message: `A short circuit: ${why}. Nothing has power until that is gone` });
 const tooMuch = ({ id, type, size }, { from, to, limit }, ma) => {
-  const name = type === 'diode' ? 'A 1N5817' : size in GAINS ? `A ${size}` : 'Many a small transistor';
-  const why = isLamp({ type }) ? `More than ${TOO_MUCH * 1e3} mA ruins an LED. Put 220 to 470 ohms in series` : `${name} carries no more than ${limit * 1e3} mA`;
+  const name = type === 'diode' ? 'A 1N5817' : type === 'zener' ? 'One of 0.5 W' : size in GAINS ? `A ${size}` : 'Many a small transistor';
+  const why = isLamp({ type }) ? `More than ${TOO_MUCH * 1e3} mA ruins an LED. Put 220 to 470 ohms in series` : `${name} carries no more than ${+(limit * 1e3).toPrecision(2)} mA`;
   return { code: 'OVERCURRENT', part: id, message: `${id}${type === 'rgb-led' ? ` (${from === 'COM' ? to : from})` : ''} gets ${about(ma)} (estimated). ${why}` };
 };
 const overload = ({ net, most, sag }, ma, starting, isTooLow) => {

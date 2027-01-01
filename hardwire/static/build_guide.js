@@ -51,9 +51,9 @@ export function seatOf(part) {
 export function inWords(part) {
   const { kind, name } = TYPES[part.type];
   const isLoose = ['light', 'small', 'input'].includes(kind);
-  const value = ['resistor', 'potentiometer'].includes(part.type) && part.value ? `${part.value.replace(/r$/i, '')} ohm` : part.value;
+  const value = ['resistor', 'potentiometer'].includes(part.type) && part.value ? `${part.value.replace(/r$/i, '')} ohm` : (part.value ?? (part.volts && `${part.volts} V`));
   const look = isLoose && (value ?? part.color ?? (part.size?.includes(' ') ? null : part.size)); // NPN ECB is no name that is printed on it
-  const usual = name.replace(/^(?!Schottky)[A-Z](?=[a-z]+( [a-z]|$))/, (letter) => letter.toLowerCase());
+  const usual = name.replace(/^(?!Schottky|Zener)[A-Z](?=[a-z]+( [a-z]|$))/, (letter) => letter.toLowerCase());
   return [look, isLoose || !part.name ? usual : part.name, isLoose && part.name, /^[A-Za-z]{1,3}\d+$/.test(part.id) && part.id].filter(Boolean).join(' ');
 }
 
@@ -295,7 +295,7 @@ class Guide {
       const t = typeOf(part); // its name is that of the type; a module, chip or board of the user's own has only its own
       const name = isBattery(part) ? nameOf(part) : t.name; // what a battery is called says how large it is
       const detail = [t.kind !== 'board' && !t.name.includes(t.chip) && t.chip, !name.includes(part.size) && part.size, part.color, part.count && `${part.count} pixels`, part.value, part.volts && part.size !== `${part.volts}V` && `${part.volts} V`, isBattery(part) && this.boardFor(part) && `${typeOf(this.boardFor(part)).plug} plug`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
-      const value = ['resistor', 'capacitor', 'capacitor-ceramic'].includes(part.type) && part.value;
+      const value = part.type === 'zener' ? `${part.volts}V` : ['resistor', 'capacitor', 'capacitor-ceramic'].includes(part.type) && part.value;
       const queries = isBattery(part) ? [part.name ?? `${part.size} battery`] : value ? [`${t.name} ${value}`] : t.own ? [t.name] : part.type === 'led' && part.color ? [`${t.name} ${part.color}`, t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')];
       const kits = value && ['kit', 'assortment', 'assorted', 'set'].map((word) => `${t.name} ${word}`);
       const key = JSON.stringify([part.type, name, detail, part.item]);
@@ -488,7 +488,7 @@ class Guide {
         if (board) return [`check ${p.id}`, `Compare the plug of ${source} with its socket on ${nameOf(board)} before you plug it in`, `Plus is ${typeOf(board).plus}, and the red wire has to meet it. ${isBattery(p) ? 'Batteries' : `It has to give ${p.volts} V. Cables`} are sold both ways round, and the wrong one can destroy the board.`];
         return [`check ${p.id}`, isBattery(p) ? `Find plus and minus of ${source} before you connect it` : `Set ${nameOf(p).toLowerCase()} ${p.id} to ${p.volts} V before you connect it`, 'Measure it if you can. Plus and minus must not be swapped.'];
       }),
-      ...plan.parts.filter((p) => TYPES[p.type].drops).map((p) => [`check ${p.id}`, `Look at the ring on the diode ${p.id}`, 'It is at the end called K. The other way round no current comes through.']),
+      ...plan.parts.filter((p) => TYPES[p.type].drops || p.type === 'zener').map((p) => [`check ${p.id}`, `Look at the ring on the diode ${p.id}`, `It is at the end called K. ${p.type === 'zener' ? 'The other way round it holds only 0.7 V' : 'The other way round no current comes through'}.`]),
       ...plan.parts.filter((p) => p.type === 'relay' && c.net(`${p.id}:COM`).length > 1).map((p) => [`check ${p.id}`, `Keep mains voltage away from ${p.id}`, 'This guide is for low voltage only.']),
       ['check on', boards.length ? `Plug in the USB cable of ${nameOf(boards[0])}` : 'Switch it on', 'If anything gets hot or smells, pull the plug at once and look for a mistake.'],
       ...boards.filter((p) => starter(c, p)).map((p) => [`start ${p.id}`, `To run it from the battery, switch ${nameOf(p)} on with ${starter(c, p)[0]}`, 'It doesn’t start by itself then. A printed case has an opening there, for the tip of a pencil.']),

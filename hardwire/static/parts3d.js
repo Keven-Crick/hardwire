@@ -3776,13 +3776,13 @@ function legsOf(m, up) {
   }
 }
 
-// A round black body with a ring at the end where the current comes out
-function rectifier(m) {
-  const up = m.plugged ? 2.7 : 1.7;
+// A diode: a round body with a ring at the end called K. half: of its length
+function ringed(m, r, half, body, ring) {
+  const up = r + (m.plugged ? 1.35 : 0.35);
   const [x, y] = [(m.spots[0].x + m.spots[1].x) / 2, m.spots[0].y];
   const lying = (g) => g.rotateZ(-Math.PI / 2);
-  m.solid(lying(new LatheGeometry([[0, -2.6], [1.15, -2.6], [1.35, -2.4], [1.35, 2.4], [1.15, 2.6], [0, 2.6]].map(([r, v]) => new Vector2(r, v)), 32)), paint(EPOXY, 0.45), x, y, up);
-  m.solid(lying(new CylinderGeometry(1.37, 1.37, 0.7, 32, 1, true)), paint('#cfd2d6', 0.5), x + 1.7, y, up);
+  m.solid(lying(new LatheGeometry([[0, -half], [r - 0.2, -half], [r, 0.2 - half], [r, half - 0.2], [r - 0.2, half], [0, half]].map(([out, v]) => new Vector2(out, v)), 32)), body, x, y, up);
+  m.solid(lying(new CylinderGeometry(r + 0.02, r + 0.02, 0.7, 32, 1, true)), ring, x + half - 0.9, y, up);
   legsOf(m, up);
 }
 
@@ -4082,6 +4082,8 @@ const ART = {
   vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1]).window({ kind: 'eye', x: m.w / 2, y: m.d * 0.58, r: 3, up: m.top + 1 })),
   hcsr04: hcsr04,
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
-  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'capacitor-ceramic': disc, diode: rectifier, transistor, mosfet, 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
+  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'capacitor-ceramic': disc, diode: (m) => ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5)),
+  zener: (m) => ringed(m, 0.9, 1.95, paint('#a8501e', 0.1, 0, { transparent: true, opacity: 0.82 }), paint('#111214', 0.4)), // a tube of glass
+  transistor, mosfet, 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
   module: plain, chip: dip, ne555: dip, '74hc595': dip, board: plain,
 };

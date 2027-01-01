@@ -152,6 +152,29 @@ function current(supply, ohms, volts, amps = 0.01, thermal = 2 * 0.02585, series
   console.log(`ok   LEDs with 220 ohms, none the wrong way round, and RGB LEDs. ${says.join('; ')}`);
 }
 
+// A zener diode, against the ranges that onsemi gives for a BZX84C at 1, 5 and 20 mA, and from 27 V on at 0.1, 2 and 10 mA
+{
+  const zener = (id, k, a, volts) => ({ id, type: 'zener', volts, pins: { A: a, K: k } });
+  for (const [volts, ...ranges] of [[2.4, [1.7, 2.1], [2.2, 2.6], [2.6, 3.2]], [3.3, [2.3, 2.9], [3.1, 3.5], [3.6, 4.2]], [5.1, [4.2, 5.3], [4.8, 5.4], [5, 5.9]], [12, [11.2, 12.7], [11.4, 12.7], [11.4, 12.9]], [33, [30.8, 35], [31, 35], [31.1, 35.4]]]) {
+    ranges.forEach(([low, high], i) => {
+      const ma = (volts < 27 ? [1, 5, 20] : [0.1, 2, 10])[i];
+      const { v, i_ma } = new AnalogCircuit({ rails: { V: 200, GND: 0 }, parts: [r('r', 'V', 'k', `${Math.round(((200 - volts) / ma) * 1e3)}`), zener('z', 'k', 'GND', volts)] }).solve().branches.z;
+      near(i_ma, ma, ma * 0.02, `the current through one of ${volts} V`);
+      assert.ok(v >= low && v <= high, `one of ${volts} V holds ${v} V with ${ma} mA, expected ${low} to ${high}`);
+    });
+  }
+  // 12 V for a pin through 2.4k. Turned, it is a diode like any other. Without a resistor it burns. Two against each other hold both ways.
+  const solved = (...parts) => [{ rails: { V: 12, GND: 0 }, parts }].map((net) => [net, isFinite(new AnalogCircuit(net).solve())])[0];
+  const [, right] = solved(r('r', 'V', 'k', '2.4k'), zener('z', 'k', 'GND', 3.3));
+  near(right.nodes.k.v, 3.2, 0.1, 'what it lets a pin get');
+  near(solved(r('r', 'V', 'k', '2.4k'), zener('z', 'GND', 'k', 3.3))[1].nodes.k.v, 0.75, 0.05, 'turned');
+  assert.deepEqual([codes(right), codes(solved(zener('z', 'V', 'GND', 3.3))[1])], [[], ['OVERCURRENT']]);
+  const [net, both] = solved(r('r', 'V', 'k', '1k'), zener('z', 'k', 'm', 4.7), zener('y', 'GND', 'm', 4.7));
+  near(both.nodes.k.v, 5.5, 0.2, 'two against each other');
+  assert.ok(gap(net, both) < 1e-9, 'the currents at a net add up to 0');
+  console.log(`ok   zener diodes of 2.4 to 33 V hold what their datasheet says. 12 V through 2.4k and one of 3.3 V: ${right.nodes.k.v.toFixed(2)} V with ${right.branches.z.i_ma.toFixed(1)} mA`);
+}
+
 // ---- Transistors -----------------------------------------------------------------------------
 
 {
