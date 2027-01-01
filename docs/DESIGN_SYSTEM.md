@@ -154,7 +154,7 @@ that is only a colour needs a word beside it.
 | E-paper | `js/sim/epaper.js` | carries out the program's waveform pulse by pulse, so it flashes, takes its time and shows traces as a real one, and it keeps its picture without power. Its controller can't turn the picture, so the page can hold it in four ways |
 | Sound | `js/sound.js` | says how loud it is and its pitch, agents get the same in words. Nothing plays and no microphone listens before a click on that part |
 | NeoPixels | `js/displays.js` | placed as `pixelsOf()` in `netlist.js` says, 2.15 px per mm, brightness as an eye sees it |
-| Board | `js/board-art.js` | seen from above, pins where the real one has them, one trace per pin |
+| Board | `js/board-art.js` | seen from above, pins where the real one has them (from `parts.json`), one trace per pin |
 | Pins | `js/signals.js`, and `data-state` and `--glow` in `css/screen.css` | green is high, amber changes faster than you can see, grey is a bus, an analog input or idle. Amber glows evenly as long as the pin is busy and then fades, and PWM is as bright as an LED on it. A pin that blinks slowly shows each change at once. Point at one and it says what it does, such as "1 Hz, 50% high". Agents get the same words, from `rhythm()` in `js/sim/board.js` |
 
 The Uno, the Nano, the Mega, the Picos, the ESP32, the ESP32-S3 and the ESP32-C3 run in the page, so all of this works. Boards that run on the server, in QEMU or Renode, have no pins and no display:

@@ -194,7 +194,6 @@ const esp32 = (model, core) => ({
   files: ['.bin'],
   engine: { wasm: `/static/js/sim/${core}.wasm`, rom: `/static/vendor/rom/${model}.bin`, registers: `/api/registers/${model}` },
   serial: ['UART0', 'USB_DEVICE'],
-  same: {},
   demos: [face(model)],
 });
 
@@ -209,12 +208,8 @@ const small = (at) => [
   { id: 'knob', type: 'potentiometer', pins: { OUT: at.knob } },
 ];
 
-// The real boards are printed with bare numbers.
-const printed = (numbers) => Object.fromEntries(numbers.map((n) => [n, `GPIO${n}`]));
-
 const c3 = {
   ...esp32('esp32-c3', 'rv32'),
-  same: printed([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 18, 19, 20, 21]),
   pins: [...range('GPIO', 0, 10), ...range('GPIO', 18, 21)],
   parts: [
     ...small({ tft: { SCK: 'GPIO4', MOSI: 'GPIO6', CS: 'GPIO7', DC: 'GPIO2', RST: 'VCC' }, sda: 'GPIO8', scl: 'GPIO9', ring: 'GPIO10', a: 'GPIO1', b: 'GPIO3', knob: 'GPIO0' }),
@@ -226,15 +221,12 @@ const c3Devkit = {
   ...c3,
   type: 'esp32-c3-devkitm-1',
   print: 'C3',
-  usb: 'right',
-  top: ['GND', '21', '20', 'GND', '9', '8', 'GND', '7', '6', '5', '4', 'GND', '18', '19', 'GND'],
-  bottom: ['GND', '3V3', '3V3', '2', '3', 'GND', 'RST', 'GND', '0', '1', '10', 'GND', '5V', '5V', 'GND'],
 };
 
 const C6_PINS = [...range('GPIO', 0, 13), ...range('GPIO', 15, 23)]; // GPIO24 to 30 belong to the flash
 const c6 = {
   ...esp32('esp32-c6', 'rv32'),
-  same: { ...printed(C6_PINS.map((name) => +name.slice(4))), TX: 'GPIO16', RX: 'GPIO17' },
+  same: { TX: 'GPIO16' },
   pins: C6_PINS,
 };
 
@@ -246,9 +238,6 @@ const c6Devkit = {
     tft: { SCK: 'GPIO21', MOSI: 'GPIO19', CS: 'GPIO18', DC: 'GPIO7', RST: 'VCC' },
   }),
   print: 'C6',
-  usb: 'right',
-  top: ['GND', 'TX', 'RX', '15', '23', '22', '21', '20', '19', '18', '9', 'GND', '13', '12', 'GND', 'NC'],
-  bottom: ['3V3', 'RST', '4', '5', '6', '7', '0', '1', '8', '10', '11', '2', '3', '5V', 'GND', 'NC'],
 };
 
 // The first ESP32. GPIO6 to 11 belong to the flash.
@@ -260,21 +249,18 @@ const first = {
 const firstDevkit = {
   ...first,
   type: 'esp32-devkitc',
-  same: { ...printed(first.pins.map((name) => +name.slice(4))), TX: 'GPIO1', RX: 'GPIO3', VP: 'GPIO36', VN: 'GPIO39' },
+  same: { TX: 'GPIO1' },
   parts: bench({
     sda: 'GPIO21', scl: 'GPIO22', clk: 'GPIO25', dio: 'GPIO26', ring: 'GPIO4', led: 'GPIO2', a: 'GPIO32', b: 'GPIO33', knob: 'GPIO34', temp: 'GPIO35',
     tft: { SCK: 'GPIO18', MOSI: 'GPIO23', CS: 'GPIO5', DC: 'GPIO16', RST: 'VCC' },
   }),
   print: 'ESP32',
-  usb: 'right',
-  top: ['GND', '23', '22', 'TX', 'RX', '21', 'GND', '19', '18', '5', '17', '16', '4', '0', '2', '15', '8', '7', '6'],
-  bottom: ['3V3', 'EN', 'VP', 'VN', '34', '35', '32', '33', '25', '26', '27', '14', '12', 'GND', '13', '9', '10', '11', '5V'],
 };
 
 const S3_PINS = [...range('GPIO', 0, 21), ...range('GPIO', 35, 48)]; // GPIO26 to 34 belong to the memory
 const s3 = {
   ...esp32('esp32-s3', 'xtensa'),
-  same: { ...printed(S3_PINS.map((name) => +name.slice(4))), TX: 'GPIO43', RX: 'GPIO44' },
+  same: { TX: 'GPIO43' },
   pins: S3_PINS,
 };
 
@@ -289,13 +275,12 @@ const s3Devkit = {
     tft: { SCK: 'GPIO12', MOSI: 'GPIO11', CS: 'GPIO10', DC: 'GPIO14', RST: 'VCC' },
   }),
   print: 'S3',
-  usb: 'right',
-  top: ['GND', 'TX', 'RX', '1', '2', '42', '41', '40', '39', '38', '37', '36', '35', '0', '45', '48', '47', '21', '20', '19', 'GND', 'GND'],
-  bottom: ['3V3', '3V3', 'RST', '4', '5', '6', '7', '15', '16', '17', '18', '8', '3', '46', '9', '10', '11', '12', '13', '14', '5V', 'GND'],
 };
 
 // A board with a display and more of its own, see own-parts.js.
-const s3Complete = { ...s3, pins: [...range('GPIO', 0, 21), ...range('GPIO', 26, 48)], serial: ['USB_DEVICE'], flash: 16 * MB, parts: [], demos: [], usb: 'left' };
+const s3Complete = { ...s3, pins: [...range('GPIO', 0, 21), ...range('GPIO', 26, 48)], serial: ['USB_DEVICE'], flash: 16 * MB, parts: [], demos: [] };
+// The same for one that isn't in the catalogue, and is printed with bare numbers
+const s3Numbered = { ...s3Complete, same: { ...Object.fromEntries(s3Complete.pins.map((name) => [name.slice(4), name])), TX: 'GPIO43', RX: 'GPIO44' } };
 
 // Pico and Pico 2 have the same pins in the same places.
 const pico = {
@@ -308,10 +293,6 @@ const pico = {
     sda: 'GP4', scl: 'GP5', clk: 'GP6', dio: 'GP7', ring: 'GP2', led: 'GP3', a: 'GP14', b: 'GP15', knob: 'GP26', temp: 'GP27',
     tft: { SCK: 'GP10', MOSI: 'GP11', CS: 'GP9', DC: 'GP8', RST: 'GP12' },
   }),
-  usb: 'right',
-  top: ['GP15', 'GP14', 'GND', 'GP13', 'GP12', 'GP11', 'GP10', 'GND', 'GP9', 'GP8', 'GP7', 'GP6', 'GND', 'GP5', 'GP4', 'GP3', 'GP2', 'GND', 'GP1', 'GP0'],
-  bottom: ['GP16', 'GP17', 'GND', 'GP18', 'GP19', 'GP20', 'GP21', 'GND', 'GP22', 'RUN', 'GP26', 'GP27', 'AGND', 'GP28', 'VREF', '3V3', 'EN', 'GND', 'VSYS', 'VBUS'],
-  same: {},
 };
 const rp2040 = {
   ...pico,
@@ -345,23 +326,19 @@ const xiao = {
   parts: small({ tft: { SCK: 'D8', MOSI: 'D10', CS: 'D3', DC: 'D6', RST: 'VCC' }, sda: 'D4', scl: 'D5', ring: 'D7', a: 'D2', b: 'D0', knob: 'D1' }),
   demos: [],
   print: 'XIAO',
-  usb: 'left',
-  same: {},
-  top: ['5V', 'GND', '3V3', 'D10', 'D9', 'D8', 'D7'],
-  bottom: ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'],
 };
 const feather = {
   led: null,
   parts: small({ tft: { SCK: 'SCK', MOSI: 'MOSI', CS: 'D10', DC: 'D9', RST: 'VCC' }, sda: 'SDA', scl: 'SCL', ring: 'D6', a: 'D11', b: 'D12', knob: 'A0' }),
   demos: [],
   print: 'FEATHER',
-  usb: 'left',
   same: {},
   top: ['', '', '', '', 'BAT', 'EN', 'USB', 'D13', 'D12', 'D11', 'D10', 'D9', 'D6', 'D5', 'SCL', 'SDA'],
 };
 
-// top and bottom are the header rows of the real board seen from above, left to right, with the USB socket where
-// `usb` says. end is a header with two columns at the other end, from above. Names that aren't in `pins` are power or not simulated. An empty name is a gap.
+// Where its pins are is in the catalogue, parts.json. Only a board that isn't there says it here: top and bottom are its header rows seen from above, left to right, with the USB socket on the left.
+// Names that aren't in `pins` are power or not simulated. An empty name is a gap.
+// same: what the chip calls a pin that has another name on the board. TX is the one where its first serial port sends.
 // type: what it is called in a wiring plan, if that isn't its name here. A chip that nobody has said the board of stands for its DevKit.
 // flash: how large it is, in bytes, if not 4 MB. base: its first address, if not 0. psram: { size, lines }, if there is one.
 // families: of the .uf2 files that the chip takes.
@@ -370,29 +347,16 @@ export const BENCHES = {
     ...atmega328,
     name: 'Arduino Uno',
     print: 'UNO',
-    usb: 'left',
-    top: ['SCL', 'SDA', 'AREF', 'GND', 'D13', 'D12', 'D11', 'D10', 'D9', 'D8', '', 'D7', 'D6', 'D5', 'D4', 'D3', 'D2', 'D1', 'D0'],
-    bottom: ['', '', '', '', '', 'IOREF', 'RST', '3V3', '5V', 'GND', 'GND', 'VIN', '', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5'],
-    same: { SCL: 'A5', SDA: 'A4' }, // two holes for one pin
   },
   mega: {
     ...atmega2560,
     name: 'Arduino Mega 2560',
     print: 'MEGA',
-    usb: 'left',
-    top: ['SCL', 'SDA', 'AREF', 'GND', 'D13', 'D12', 'D11', 'D10', 'D9', 'D8', '', ...down('D', 7, 0), '', ...range('D', 14, 21)],
-    bottom: ['', '', '', '', '', 'IOREF', 'RST', '3V3', '5V', 'GND', 'GND', 'VIN', '', ...range('A', 0, 7), '', ...range('A', 8, 15)],
-    end: [['5V', '5V'], ...Array.from({ length: 16 }, (_, i) => [`D${22 + 2 * i}`, `D${23 + 2 * i}`]), ['GND', 'GND']],
-    same: { SCL: 'D21', SDA: 'D20' },
   },
   nano: {
     ...atmega328,
     name: 'Arduino Nano',
     print: 'NANO',
-    usb: 'left',
-    top: ['D12', 'D11', 'D10', 'D9', 'D8', 'D7', 'D6', 'D5', 'D4', 'D3', 'D2', 'GND', 'RST', 'D0', 'D1'],
-    bottom: ['D13', '3V3', 'AREF', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', '5V', 'RST', 'GND', 'VIN'],
-    same: {},
   },
   pico: { ...rp2040, name: 'Raspberry Pi Pico', print: 'PICO' },
   'pico-w': { ...rp2040, ...wireless, name: 'Raspberry Pi Pico W', print: 'PICO' },
@@ -406,9 +370,6 @@ export const BENCHES = {
     parts: small({ tft: { SCK: 'GP14', MOSI: 'GP15', CS: 'GP13', DC: 'GP11', RST: 'VCC' }, sda: 'GP4', scl: 'GP5', ring: 'GP2', a: 'GP6', b: 'GP7', knob: 'GP26' }),
     demos: [],
     print: 'ZERO',
-    usb: 'left',
-    top: ['GP0', 'GP1', 'GP2', 'GP3', 'GP4', 'GP5', 'GP6', 'GP7', 'GP8', '', 'GP9', 'GP10', 'GP11', 'GP12', 'GP13'], // the last five are at the other end of the real one
-    bottom: ['5V', 'GND', '3V3', 'GP29', 'GP28', 'GP27', 'GP26', 'GP15', 'GP14'],
   },
   'xiao-rp2040': {
     ...rp2040,
@@ -458,15 +419,11 @@ export const BENCHES = {
     ...c3,
     name: 'ESP32-C3 SuperMini',
     pins: [...range('GPIO', 0, 10), 'GPIO20', 'GPIO21'],
-    same: { ...printed([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 21]), TX: 'GPIO21', RX: 'GPIO20' },
     serial: ['USB_DEVICE'],
     flash: 4 * MB,
     parts: small({ tft: { SCK: 'GPIO4', MOSI: 'GPIO6', CS: 'GPIO7', DC: 'GPIO2', RST: 'VCC' }, sda: 'GPIO8', scl: 'GPIO9', ring: 'GPIO10', a: 'GPIO1', b: 'GPIO3', knob: 'GPIO0' }),
     demos: [],
     print: 'MINI',
-    usb: 'left',
-    top: ['5V', 'GND', '3V3', '4', '3', '2', '1', '0'],
-    bottom: ['5', '6', '7', '8', '9', '10', '20', '21'],
   },
   'xiao-esp32-c3': {
     ...c3,
@@ -477,10 +434,6 @@ export const BENCHES = {
     parts: small({ tft: { SCK: 'D8', MOSI: 'D10', CS: 'D3', DC: 'D6', RST: 'VCC' }, sda: 'D4', scl: 'D5', ring: 'D7', a: 'D2', b: 'D0', knob: 'D1' }),
     demos: [face('xiao-esp32-c3')],
     print: 'XIAO',
-    usb: 'left',
-    same: {},
-    top: ['5V', 'GND', '3V3', 'D10', 'D9', 'D8', 'D7'],
-    bottom: ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'],
   },
   'esp32-c6': { ...c6Devkit, name: 'ESP32-C6' },
   'esp32-c6-devkitc-1': { ...c6Devkit, name: 'ESP32-C6-DevKitC-1', flash: 8 * MB }, // two USB connectors: UART bridge and native USB
@@ -493,23 +446,16 @@ export const BENCHES = {
     parts: small({ tft: { SCK: 'D8', MOSI: 'D10', CS: 'D3', DC: 'D6', RST: 'VCC' }, sda: 'D4', scl: 'D5', ring: 'D7', a: 'D2', b: 'D0', knob: 'D1' }),
     demos: [face('xiao-esp32-c6')],
     print: 'XIAO',
-    usb: 'left',
     same: {},
-    top: ['5V', 'GND', '3V3', 'D10', 'D9', 'D8', 'D7'],
-    bottom: ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'],
   },
   'waveshare-c6-lcd-1-47': {
     ...c6,
     name: 'Waveshare ESP32-C6-LCD-1.47',
     pins: range('GPIO', 0, 23),
-    same: { ...printed(Array.from({ length: 24 }, (_, i) => i)), TX: 'GPIO16', RX: 'GPIO17' },
     serial: ['USB_DEVICE'],
     parts: [],
     demos: [],
     print: 'LCD',
-    usb: 'right',
-    top: ['9', '18', '19', '20', '23', '12', '13', 'RX', 'TX'],
-    bottom: ['5', '4', '3', '2', '1', '0', '3V3', 'GND', '5V'],
   },
   esp32: { ...firstDevkit, name: 'ESP32' },
   'esp32-devkitc': { ...firstDevkit, name: 'ESP32-DevKitC' },
@@ -526,10 +472,7 @@ export const BENCHES = {
     parts: small({ tft: { SCK: 'D8', MOSI: 'D10', CS: 'D3', DC: 'D6', RST: 'VCC' }, sda: 'D4', scl: 'D5', ring: 'D7', a: 'D2', b: 'D0', knob: 'D1' }),
     demos: [face('xiao-esp32-s3')],
     print: 'XIAO',
-    usb: 'left',
     same: {},
-    top: ['5V', 'GND', '3V3', 'D10', 'D9', 'D8', 'D7'],
-    bottom: ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6'],
   },
   'waveshare-s3-zero': {
     ...s3,
@@ -540,9 +483,6 @@ export const BENCHES = {
     parts: small({ tft: { SCK: 'GPIO12', MOSI: 'GPIO11', CS: 'GPIO10', DC: 'GPIO6', RST: 'VCC' }, sda: 'GPIO8', scl: 'GPIO9', ring: 'GPIO7', a: 'GPIO4', b: 'GPIO5', knob: 'GPIO1' }),
     demos: [],
     print: 'ZERO',
-    usb: 'left',
-    top: ['TX', 'RX', '13', '12', '11', '10', '9', '8', '7'],
-    bottom: ['5V', 'GND', '3V3', '1', '2', '3', '4', '5', '6'],
   },
   'esp32-s3-supermini': {
     ...s3,
@@ -553,9 +493,6 @@ export const BENCHES = {
     parts: small({ tft: { SCK: 'GPIO12', MOSI: 'GPIO11', CS: 'GPIO10', DC: 'GPIO6', RST: 'VCC' }, sda: 'GPIO8', scl: 'GPIO9', ring: 'GPIO7', a: 'GPIO4', b: 'GPIO5', knob: 'GPIO1' }),
     demos: [],
     print: 'MINI',
-    usb: 'left',
-    top: ['5V', 'GND', '3V3', '13', '12', '11', '10', '9', '8'],
-    bottom: ['TX', 'RX', '1', '2', '3', '4', '5', '6', '7'],
   },
   'nano-esp32': {
     ...s3,
@@ -568,7 +505,6 @@ export const BENCHES = {
     parts: small({ tft: { SCK: 'D13', MOSI: 'D11', CS: 'D10', DC: 'D9', RST: 'VCC' }, sda: 'A4', scl: 'A5', ring: 'D6', a: 'D2', b: 'D3', knob: 'A0' }),
     demos: [],
     print: 'NANO',
-    usb: 'left',
     same: { D0: 'RX', D1: 'TX' },
     top: ['D12', 'D11', 'D10', 'D9', 'D8', 'D7', 'D6', 'D5', 'D4', 'D3', 'D2', 'GND', 'RST', 'RX', 'TX'],
     bottom: ['D13', '3V3', 'B0', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'VBUS', 'B1', 'GND', 'VIN'],
@@ -588,20 +524,15 @@ export const BENCHES = {
     name: 'M5Stack CoreS3',
     psram: { size: 8 * MB, lines: 4 },
     print: 'CORES3',
-    top: ['GND', '5V', '2', '1', '', '8', '9', '5V', 'GND', '', '18', '17', '5V', 'GND'], // its ports A, B and C
-    bottom: [],
   },
   'lilygo-t-display-s3': {
     ...s3Complete,
     name: 'LilyGO T-Display-S3',
     psram: { size: 8 * MB, lines: 8 },
     print: 'LILYGO',
-    usb: 'right',
-    top: ['3V3', '1', '2', '3', '10', '11', '12', '13', '', '', 'GND', '5V'],
-    bottom: ['GND', 'GND', 'TX', 'RX', '18', '17', '21', '16', '', 'GND', 'GND', '3V3'],
   },
   'm5stack-atoms3': {
-    ...s3Complete,
+    ...s3Numbered,
     name: 'M5Stack AtomS3',
     flash: 8 * MB,
     print: 'ATOMS3',
@@ -609,7 +540,7 @@ export const BENCHES = {
     bottom: ['3V3', '5', '6', '7', '8', '', '39', '38', '5V', 'GND'],
   },
   'm5stack-cardputer': {
-    ...s3Complete,
+    ...s3Numbered,
     name: 'M5Stack Cardputer',
     flash: 8 * MB,
     print: 'CARD',
@@ -617,7 +548,7 @@ export const BENCHES = {
     bottom: [],
   },
   'm5stack-cardputer-adv': {
-    ...s3Complete,
+    ...s3Numbered,
     name: 'M5Stack Cardputer-Adv',
     flash: 8 * MB,
     print: 'CARD-ADV',
@@ -625,7 +556,7 @@ export const BENCHES = {
     bottom: ['3', '4', '6', '8', '9', '13', '15', '', '40', '14', '39', '5', 'GND', '5V'], // EXT 2.54-14P header
   },
   'heltec-lora32-v3': {
-    ...s3Complete,
+    ...s3Numbered,
     name: 'Heltec WiFi LoRa 32 V3',
     serial: ['UART0'],
     flash: 8 * MB,
@@ -638,16 +569,12 @@ export const BENCHES = {
     name: 'Waveshare ESP32-S3-Touch-AMOLED-1.43',
     psram: { size: 8 * MB, lines: 8 },
     print: 'AMOLED',
-    top: ['1', '0', '2', '7', '3', '17', '5', '16', '6', 'GND', '19', '5V', '20', 'VBAT'],
-    bottom: ['45', '3V3', '46', 'TX', '41', 'RX', '40', 'GND', '39', '47', '38', '48', '18', '3V3'],
   },
   'waveshare-s3-amoled-2-41': {
     ...s3Complete,
     name: 'Waveshare ESP32-S3-Touch-AMOLED-2.41',
     psram: { size: 8 * MB, lines: 8 },
     print: 'AMOLED',
-    top: ['GND', '3V3', '3V3', '46', '45', '42', '48', '47', 'GND', '3V3', 'RX', 'TX', 'EXIO7', 'EXIO6', 'EXIO5', 'GND', 'VBAT'],
-    bottom: ['GND', '5V', '19', '20', '41', '40', '39', '38', '18', '8', '7', '6', '5', '4', '2', '1', 'GND'],
   },
   'waveshare-s3-amoled-1-75c': {
     ...s3Complete,
@@ -655,39 +582,29 @@ export const BENCHES = {
     flash: 32 * MB,
     psram: { size: 8 * MB, lines: 8 },
     print: '1.75C',
-    top: ['5V', 'GND', '15', '14', 'TX', 'RX', 'GND', '3V3', 'GND', '42', '41', '40', '39', '18', '17', 'GND', '3V3'], // round pads on its back, inside the case
-    bottom: [],
   },
   'waveshare-s3-amoled-1-75': {
     ...s3Complete,
     name: 'Waveshare ESP32-S3-Touch-AMOLED-1.75',
     psram: { size: 8 * MB, lines: 8 },
     print: '1.75',
-    top: ['5V', 'GND', '3V3', 'TX', 'RX', '16', '17', '18'], // 8-pin header H2
-    bottom: [],
   },
   'waveshare-s3-lcd-1-85': {
     ...s3Complete,
     name: 'Waveshare ESP32-S3-LCD-1.85',
     psram: { size: 8 * MB, lines: 8 },
     print: 'LCD-1.85',
-    top: ['10', '11', '3V3', 'GND', '', 'RX', 'TX', '3V3', 'GND'], // its sockets I2C and UART, each from contact 1 on. The rest is taken by what is on the board
-    bottom: [],
   },
   'hosyond-es3c35p': {
     ...s3Complete,
     name: 'Hosyond ES3C35P',
     psram: { size: 8 * MB, lines: 8 },
     print: 'ES3C35P',
-    top: ['3V3', 'GND', '46', '45', '', '3V3', 'GND', '39', '38', '', '5V', 'GND', 'TX', 'RX'], // its sockets IO, I2C and UART, each from contact 1 on
-    bottom: [],
   },
   'waveshare-s3-amoled-1-8': {
     ...s3Complete,
     name: 'Waveshare ESP32-S3-Touch-AMOLED-1.8',
     psram: { size: 8 * MB, lines: 8 },
     print: 'AMOLED',
-    top: ['5V', 'GND', '3V3', 'GND', 'TX', 'RX', '14', '15', '17', '18', '38', '39', '40', '41', '42'], // small pads. The rest is taken by what is on the board
-    bottom: [],
   },
 };

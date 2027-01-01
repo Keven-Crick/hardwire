@@ -456,16 +456,20 @@ class Checks(unittest.TestCase):
         script = """import { Circuit, describe, places, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
             globalThis.document = { createElement: () => ({ getContext: () => ink }) };
-            const { Model } = await import(%s);
+            const { Model } = await import(%s), { BENCHES } = await import(%s);
+            const rolesOf = (r) => new Circuit({ parts: [r], wires: [] }).parts.get(r.id).roles;
+            const dead = Object.entries(BENCHES).filter(([, b]) => !b.top).map(([id, b]) => [id, [...rolesOf({ id: 'x', type: b.type ?? id })].filter(([pin, role]) => role === 'io' && !b.pins.includes(pin)).map(([pin]) => pin).join(' ')]);
             const long = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.up ?? 0) - (b.up ?? 0)); // the sockets of some boards lie above each other
             const close = whole.flatMap((r) => {
               const [{ pins }, there] = [new Model(r), new Map(places(r).filter((p) => p.x !== undefined).map((p) => [p.pin, p]))];
               return pins.flatMap((a, i) => pins.slice(i + 1).filter((b) => there.has(a.pin) && there.has(b.pin) && long(a, b) < Math.min(2.54, long(there.get(a.pin), there.get(b.pin))) - 0.05).map((b) => `${a.pin} and ${b.pin} of ${r.type}`));
             });
-            console.log(JSON.stringify({ close, colors: describe(plans.at(-1)).map(({ color }) => color), sizes: rows.map((r) => sizeOf(r)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(new Circuit({ parts: [r], wires: [] }).parts.get(r.id).roles)),
-              nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % tuple(json.dumps((ROOT / "hardwire" / "static" / name).as_uri()) for name in ("netlist.js", "parts3d.js"))
+            console.log(JSON.stringify({ close, dead: Object.fromEntries(dead.filter(([, pins]) => pins)), colors: describe(plans.at(-1)).map(({ color }) => color), sizes: rows.map((r) => sizeOf(r)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(rolesOf(r))),
+              nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % tuple(json.dumps((ROOT / "hardwire" / "static" / name).as_uri()) for name in ("netlist.js", "parts3d.js", "js/sim/bench.js"))
         page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "whole": whole, "plans": plans})], capture_output=True, text=True, check=True).stdout)
         self.assertEqual((page["close"], page["colors"]), ([], ["red", "red", "red", "black"]))                # plus of a battery stays red behind a switch and a diode
+        flash = "GPIO9 GPIO10 GPIO11 GPIO8 GPIO7 GPIO6"                                            # a virtual board has its pins from the catalogue, too. Its chip knows all but these
+        self.assertEqual(page["dead"], {"nano": "A6 A7", "esp32": flash, "esp32-devkitc": flash, "waveshare-s3-amoled-2-41": "EXIO7 EXIO6 EXIO5"})
         for row, size, places, roles in zip(rows, page["sizes"], page["places"], page["roles"]):
             part = wiring.Part(row, 0)
             self.assertEqual(part.size or size, size, row)

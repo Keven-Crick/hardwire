@@ -552,7 +552,7 @@ const VIEWS = {
 
 function drawPins(board) {
   const { bench } = board;
-  const art = drawBoard(bench);
+  const art = drawBoard(bench, board.type);
   const users = new Map(); // pin -> what is wired to it
   for (const { spec, name, frame } of board.parts.values()) {
     if (spec.quiet && !frame) continue;

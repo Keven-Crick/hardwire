@@ -1,37 +1,87 @@
 // Draws a board from above: outline, chip, headers, and one trace from the chip to every pin, which the bench
 // lights up when that pin does something.
+import { base, places, printed, sizeOf, TYPES } from '../netlist.js';
 import { s } from './dom.js';
 
 const PITCH = 16;
 const EDGE = 12; // from the edge of the board to the middle of a pad
 
-// w, h: size of the board. first: x of the first pad. end: x of the first column of the header at the end. chip: x, y, w, h.
+// w, h: size of the board. first: x of the first pad. end: x of the first column of the header at the end. chip: x, y, w, h. usb: the side of its USB socket, if that isn't the left one.
 const SHAPES = {
   UNO: { w: 366, h: 178, r: 8, first: 60, chip: [176, 96, 152, 28] },
   MEGA: { w: 640, h: 214, r: 8, first: 60, end: 594, chip: [280, 65, 84, 84] },
   NANO: { w: 288, h: 150, r: 5, first: 32, chip: [122, 58, 34, 34] },
-  PICO: { w: 350, h: 166, r: 8, first: 23, chip: [140, 62, 42, 42] },
+  PICO: { w: 350, h: 166, r: 8, first: 23, chip: [140, 62, 42, 42], usb: 'right' },
 };
 
-// A board without a drawing of its own: as long as its headers, the chip in the middle, the USB socket where `usb` says.
-function plain(bench) {
-  const count = Math.max(bench.top.length, bench.bottom.length);
-  const [w, h] = [Math.max(200, (count - 1) * PITCH + 40), 150];
-  const isLeft = bench.usb === 'left';
+// The pins of a board where the real one has them, from the catalogue: { usb, top, bottom, end }. Each row is a list of { name, label }: what the chip calls a pin, and what is printed there. null is a
+// gap. Rows run across here, so a board with its pins at the left and the right edge is laid on its left side. usb: the side that its socket is on then. end: columns at the right end, as a list of rows.
+// shape: that of its drawing. If the USB socket is at the other end of that, the board is turned around. A board that isn't in the catalogue brings its rows along.
+function rowsOf(bench, type, shape) {
+  if (bench.top) {
+    const [top, bottom] = [bench.top, bench.bottom].map((row) => row.map((label) => label && { name: bench.same[label] ?? label, label }));
+    return { usb: 'left', top, bottom };
+  }
+  const part = { id: '', type };
+  const pins = places(part).filter(({ x, pad }) => x !== undefined && !pad);
+  const lines = [...Map.groupBy(pins, ({ row }) => row).values()];
+  const isColumn = ([a, b]) => b && a.x === b.x;
+  const stands = lines.filter(isColumn).flat().length > pins.length / 2;
+  const side = TYPES[type].usb_at?.[0][3];
+  const usb = (stands ? { far: 'left', near: 'right' } : { left: 'left', right: 'right' })[side]; // a socket at a long side isn't drawn: there are the pins
+  const isTurned = !!shape && usb !== (shape.usb ?? 'left');
+
+  const [w, d] = sizeOf(part);
+  const [long, deep] = stands ? [d, w] : [w, d];
+  const labelOf = ({ pin }) => {
+    const [name, label] = [base(pin), printed(part, pin)];
+    if (name === 'NC') return '';
+    const says = label.length < 5 && pins.every((other) => base(other.pin) === name || printed(part, other.pin) !== label); // else it is too long, or the name of a whole socket
+    return says ? label : name.replace(/^GPIO(?=\d)/, '');
+  };
+  const laid = lines.map((line) => line.map((spot) => {
+    const [x, y] = stands ? [spot.y, w - spot.x] : [spot.x, spot.y];
+    return { name: base(spot.pin), label: labelOf(spot), x: isTurned ? long - x : x, y: isTurned ? deep - y : y };
+  }));
+
+  const across = laid.filter((line) => !isColumn(line)).map((line) => line.toSorted((a, b) => a.x - b.x)).sort(([a], [b]) => a.y - b.y);
+  const columns = laid.filter(isColumn).map((line) => line.toSorted((a, b) => a.y - b.y)).sort(([a], [b]) => a.x - b.x);
+  // The lines above the widest gap between them are the upper row. If all are at one edge, they are one row.
+  const gaps = across.slice(1).map(([pin], i) => pin.y - across[i][0].y);
+  const widest = Math.max(0, ...gaps);
+  const cut = widest > 2 ? gaps.indexOf(widest) + 1 : across[0][0].y < deep / 2 ? across.length : 0;
+  const start = Math.min(...across.map(([pin]) => pin.x));
+  const inRow = (some) =>
+    some.sort(([a], [b]) => a.x - b.x).reduce((row, line) => {
+      const before = row.at(-1)?.x;
+      const free = before === undefined ? (line[0].x - start) / 2.54 : line[0].x > before ? Math.min(3, (line[0].x - before) / 2.54 - 1) : 1; // of a double row the one at the edge comes first
+      return [...row, ...new Array(Math.max(0, Math.round(free))).fill(null), ...line];
+    }, []);
+  return { usb: isTurned ? shape.usb ?? 'left' : usb, top: inRow(across.slice(0, cut)), bottom: inRow(across.slice(cut).reverse()), end: columns[0]?.map((_, i) => columns.map((line) => line[i])) };
+}
+
+// A board without a drawing of its own: as long as its headers, with the chip in the middle
+function plain(bench, { usb, top, bottom, end }) {
+  const count = Math.max(top.length, bottom.length);
+  const long = Math.max(200, (count - 1) * PITCH + 40);
+  const [w, h] = [end ? long + 36 : long, 150];
+  const isRight = usb === 'right';
+  const at = isRight || end ? long / 2 - 34 - bench.print.length * 9 : long / 2 + 34; // of its name, where no traces are
   return {
-    shape: { w, h, r: 7, first: (w - (count - 1) * PITCH) / 2, chip: [w / 2 - 22, h / 2 - 22, 44, 44] },
+    shape: { w, h, r: 7, first: (long - (count - 1) * PITCH) / 2, end: w - EDGE, chip: [long / 2 - 22, h / 2 - 22, 44, 44] },
     art: ({ glow, metal }) => ({
-      lights: bench.led ? [glow('green', isLeft ? w - 24 : 24, h / 2)] : [],
-      nodes: [box(isLeft ? -9 : w - 25, h / 2 - 15, 34, 30, 2, { fill: metal }), print(isLeft ? w / 2 + 34 : w / 2 - 34 - bench.print.length * 9, h / 2 + 5, bench.print, 13)],
+      lights: bench.led ? [glow('green', isRight ? 24 : w - 24, h / 2)] : [],
+      nodes: [...(usb ? [box(isRight ? w - 25 : -9, h / 2 - 15, 34, 30, 2, { fill: metal })] : []), print(at, h / 2 + 5, bench.print, 13)],
     }),
   };
 }
 
 let drawings = 0;
 
-// Returns the drawing, where each pin is, and the pieces that light up.
-export function drawBoard(bench) {
-  const { shape, art: draw } = SHAPES[bench.print] ? { shape: SHAPES[bench.print], art: ART[bench.print] } : plain(bench);
+// Returns the drawing, where each pin is, and the pieces that light up. type: what the board is called in the catalogue
+export function drawBoard(bench, type) {
+  const rows = rowsOf(bench, type, SHAPES[bench.print]);
+  const { shape, art: draw } = SHAPES[bench.print] ? { shape: SHAPES[bench.print], art: ART[bench.print] } : plain(bench, rows);
   const { w, h, r, first } = shape;
   const [cx, cy, cw, ch] = shape.chip;
   const id = `board-${++drawings}`;
@@ -40,8 +90,7 @@ export function drawBoard(bench) {
   const pads = s('g', { class: 'pads' });
 
   // A pad with its name. words: where that goes. Returns the pin if it still needs a trace.
-  const place = (label, x, y, words) => {
-    const name = bench.same[label] ?? label;
+  const place = ({ name, label }, x, y, words) => {
     const isPin = bench.pins.includes(name);
     const face = s('rect', { x: x - 4.5, y: y - 4.5, width: 9, height: 9, rx: 2 });
     const element = isPin ? s('g', { class: 'pad' }, s('circle', { class: 'halo', cx: x, cy: y, r: 11, fill: `url(#${id}-amber)` }), face) : s('g', { class: 'pad power' }, face);
@@ -54,13 +103,13 @@ export function drawBoard(bench) {
   };
   const lead = (pin, d) => traces.append((pin.trace = s('path', { class: 'trace', d })));
 
-  for (const [row, top] of [[bench.top, true], [bench.bottom, false]]) {
+  for (const [row, top] of [[rows.top, true], [rows.bottom, false]]) {
     const y = top ? EDGE : h - EDGE;
     const signals = [];
-    row.forEach((label, i) => {
-      if (!label) return;
+    row.forEach((it, i) => {
+      if (!it) return;
       const x = first + i * PITCH;
-      const pin = place(label, x, y, { transform: `translate(${x + 2.7} ${top ? y + 9 : y - 9}) rotate(-90)`, 'text-anchor': top ? 'end' : 'start' });
+      const pin = place(it, x, y, { transform: `translate(${x + 2.7} ${top ? y + 9 : y - 9}) rotate(-90)`, 'text-anchor': top ? 'end' : 'start' });
       if (pin) signals.push({ pin, x });
     });
     const edge = top ? cy : cy + ch;
@@ -72,15 +121,15 @@ export function drawBoard(bench) {
     });
   }
 
-  // A header with two columns at the end. The traces of the second one go through between the pads of the first, and all of them turn beside the header,
+  // A header at the end, with one column or two. The traces of the second one go through between the pads of the first, and all of them turn beside the header,
   // out of the way of the others.
-  if (bench.end) {
-    const [step, between, edge] = [(h - 2 * EDGE) / (bench.end.length - 1), shape.end + PITCH / 2, cx + cw];
+  if (rows.end) {
+    const [step, between, edge] = [(h - 2 * EDGE) / (rows.end.length - 1), shape.end + PITCH / 2, cx + cw];
     const signals = [];
-    bench.end.forEach((labels, row) =>
-      labels.forEach((label, column) => {
+    rows.end.forEach((pair, row) =>
+      pair.forEach((it, column) => {
         const [x, y] = [shape.end + column * PITCH, EDGE + row * step];
-        const pin = place(label, x, y, { x: x + (column ? 7 : -7), y: y + 2.3, 'text-anchor': column ? 'start' : 'end' });
+        const pin = place(it, x, y, { x: x + (column ? 7 : -7), y: y + 2.3, 'text-anchor': column ? 'start' : 'end' });
         if (pin) signals.push(column ? { pin, y: y + step / 2, x: between, before: `M${x - 5} ${y}H${between}V${y + step / 2}` } : { pin, y, x: x - 5, before: '' });
       }),
     );
