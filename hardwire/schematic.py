@@ -715,6 +715,23 @@ class Bill:
             self.tell(None, self.danger)
         return rest
 
+    def rises(self, parts):
+        """The volts of the nets that batteries and steady sources join, added up along them -> [{net: volts}, ...]. In the first one ground has 0 V, and in each other one the lowest net"""
+        steps = [(*map(self.net, ends), level) for part in parts if part["kind"] in ("battery", "voltage") for ends in [self.sides(part, ("+", "1"), ("-", "2"))] for level in [self.says(part)[0]] if ends and level]
+        islands, island = [], {net: 0 for net, some in self.names.items() if any(map(GROUND.fullmatch, some))}
+        while True:
+            while near := [step for step in steps if step[0] in island or step[1] in island]:
+                for plus, minus, level in near:
+                    if minus in island:
+                        island.setdefault(plus, round(island[minus] + level, 2))
+                    else:
+                        island[minus] = round(island[plus] - level, 2)
+                steps = [step for step in steps if step not in near]
+            islands.append({net: level - min(island.values()) * bool(islands) for net, level in island.items()})
+            if not steps:
+                return islands
+            island = {steps[0][1]: 0}
+
     def live(self, parts, strong):
         """The nets with mains or more than 60 V -> {net: what it is called}. Their own names say it, or a source, a plug or the pins of a part on them"""
         found, names = {}, [(name, net) for net, some in self.names.items() for name in some]
@@ -730,13 +747,18 @@ class Bill:
             for name, net in look(pins) + [(name, net) for name, net in pins if name.upper() == "AC" and not isBridge]:
                 found.setdefault(net, "%s of %s" % (name, part["ref"]))
             level = 0
-            if part["kind"] in ("battery", "voltage"):
-                level = max(filter(None, self.says(part)[::2]), default=0)
+            if part["kind"] == "voltage":            # also a signal. What steady ones give together comes below
+                level = self.says(part)[2] or 0
             elif part["kind"] == "connector" and (says := OUTLET.fullmatch(value.strip())):                 # 300V 16A is only what it could take
                 level = float(says[1] or 230)
             for _, net in pins if level > MOST_VOLTS else ():
                 if not any(map(GROUND.fullmatch, self.names.get(net, ()))):                                # such as the earth of a plug
                     found.setdefault(net, self.names.get(net, [part["ref"]])[0])
+        for island in self.rises(parts):
+            low, high = min([0, *island.values()]), max([0, *island.values()])
+            for net, level in island.items():
+                if max(level - low if level > 0 else 0, high - level if level < 0 else 0) > MOST_VOLTS:            # from ground, or from a supply on the other side of it
+                    found.setdefault(net, self.names.get(net, ["The plus of several batteries in a row"])[0])
         return found
 
     def says(self, part):
@@ -760,9 +782,10 @@ class Bill:
         feeds = [(part, *map(self.net, ends)) for part in parts if part["kind"] in ("battery", "voltage") for ends in [self.sides(part, ("+", "1"), ("-", "2"))] if ends]
         if not self.ground:                         # then it is the lower end of what feeds the circuit
             self.ground = {minus: True for _, _, minus in feeds[:1]}
-        for part, plus, minus in feeds:
-            if minus in self.ground and plus not in self.ground and not self.power.get(plus) and (level := self.says(part)[0] or 0) > 0:
-                self.power[plus] = level
+        self.above = {net: level for island in self.rises(parts) if any(net in self.ground for net in island) for net, level in island.items()}
+        for part, plus, _ in feeds:
+            if plus not in self.ground and not self.power.get(plus) and self.above.get(plus, 0) > 0:
+                self.power[plus] = self.above[plus]
                 self.called.setdefault(plus, part["ref"])
 
     def is_spare(self, net, other):
@@ -1025,9 +1048,16 @@ class Bill:
     def source(self, part, kind, level, name=None):
         """A battery or a power supply between two nets"""
         ends = self.sides(part, ("+", "1"), ("-", "2"))
-        if not ends or [self.net(pin) in self.ground for pin in ends] != [False, True]:
+        if not ends:
             return False
-        return self.add(part, {"type": kind, "volts": level, **(name or {})}, zip("+-", ends), False)
+        plus, minus = map(self.net, ends)
+        if plus not in self.ground and minus in self.ground:
+            return self.add(part, {"type": kind, "volts": level, **(name or {})}, zip("+-", ends), False)
+        above = self.above.get(plus, 0)
+        if above < 1 or not self.above.get(minus, 0) > 0:
+            return False
+        self.tell(part["ref"], "It stands on another one, so its plus has %g V" % above)
+        return self.add(part, {"type": "module", "name": "%s %g V" % (kind.capitalize(), level), "pins": ["+ supply", "- contact"], "gives": {"+": above}}, zip("+-", ends), False)
 
     def battery(self, part):
         said = "%s %s" % (part["value"], " ".join(self.called.get(self.net(pin), "") for pin in part["pins"][:1]))
@@ -1057,8 +1087,8 @@ class Bill:
             ends.reverse()
             level = -level
         high, low = (self.net(pin) in self.ground for pin in ends)
-        if low and not high and level >= 1:
-            return self.add(part, {"type": "supply", "volts": level}, zip("+-", ends), False)
+        if level >= 1 and self.source({**part, "pins": [{**pin, "name": sign} for pin, sign in zip(ends, "+-")]}, "supply", level):
+            return True
         self.tell(part["ref"], "A source of %g V %s. Hardwire can show it, but not check it" % (level, "below ground" if high else "that doesn't stand on ground" if not low else "is very low"))
         return self.add(part, {"type": "module", "name": "Supply %g V" % level, "pins": ["+ contact", "- contact"]}, zip("+-", ends), False)
 

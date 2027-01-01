@@ -360,14 +360,15 @@ class Schematic(unittest.TestCase):
                 self.assertTrue({"R1", "D1"} <= there.keys() and r["equivalence"]["ok"])
         def fed(source, extra=""):
             r = made("* t\nV1 X 0 %s\nR1 X A 47k\nV2 VCC 0 5\nR2 VCC A 1k\nD1 A 0 LED red\n%s" % (source, extra), "x.cir")
-            return "V1" in {p["id"] for p in r["wiring"]["parts"]}, str(r["review_items"])
-        for source in ("170", "DC -170", "DC=170", "AC 230", ".17k", "SINE(0 325 50)", "DC 0 AC 1 SIN(0,325,50)", "SINE(100 -80 1k)", "PULSE(-170 0)", "EXP(0 170 1u)", "SFFM(40 40 1k)", "PWL(0 0 1m 170)", "PWL(0 0 +1m -170)", "PWL REPEAT FOREVER (0 0 1m 170) ENDREPEAT",
-                       "PWL VALUE_SCALE_FACTOR=170 (0 0 1 1)", "SINE(0 {Vp} 50)"):
-            there, said = fed(source, ".param Vp=325\n")
-            self.assertEqual((there, "can kill you: that is mains" in said), (False, True), source)
-        for source, isOpen in (("5", False), ("PWL(0 0 200 5)", False), ("SINE(0 5 1k)", False), ("PULSE(0 5 0 1n 1n 1m 2m)", False), ("PWL file=mains.txt", True), ("SINE(0 {Vp} 50)", True)):          # 200 is a time, and what nobody can read isn't safe
-            there, said = fed(source)
-            self.assertEqual((there, "with more than 60 V it can kill you" in said), (True, isOpen), source)
+            return {p["id"] for p in r["wiring"]["parts"]} - {"bb"}, str(r["review_items"])
+        for source in ("170", "DC -170", "DC=170", "AC 230", ".17k", "SINE(0 325 50)", "DC 0 AC 1 SIN(0,325,50)", "SINE(100 -80 1k)", "PULSE(-170 0)", "EXP(0 170 1u)", "SFFM(40 40 1k)", "PWL(0 0 +1m -170)", "PWL REPEAT FOREVER (0 0 1m 170) ENDREPEAT", "PWL VALUE_SCALE_FACTOR=170 (0 0 1 1)"):
+            self.assertGreater(schematic.source(source, "SPICE")[2], 60, source)
+        for source, most in (("5", 5), ("PWL(0 0 200 5)", 5), ("SINE(0 5 1k)", 5), ("PULSE(0 5 0 1n 1n 1m 2m)", 5), ("SINE(0 {Vp} 50)", None)):            # 200 is a time, and what nobody can read isn't safe
+            self.assertEqual(schematic.source(source, "SPICE")[2], most, source)
+        for source, extra, live, words in (("170", "", True, "'X can kill you: that is mains"), ("PWL(0 0 1m 170)", "", True, "'X can kill you: that is mains"), ("SINE(0 {Vp} 50)", ".param Vp=325\n", True, "'X can kill you: that is mains"),
+                                           ("PWL file=mains.txt", "", False, "with more than 60 V it can kill you"), ("PWL(0 0 1m 5)", "", False, "two contacts")):
+            there, said = fed(source, extra)
+            self.assertEqual((there, words in said.replace('"', "'")), ({"V2", "R2", "D1"} | (set() if live else {"V1", "R1"}), True), source)           # what has 5 V stays
         for value, live in (("SINE(0 {Vp} 50)", True), ("PWL(0 0 1m 170)", True), ("SINE(0 {Vlow} 50)", False)):
             r = made(ASC.replace("SYMATTR InstName V1\nSYMATTR Value 5\n", "SYMATTR InstName V1\nSYMATTR Value 5\nFLAG 200 616 X\nFLAG 200 696 0\nSYMBOL voltage 200 600 R0\nSYMATTR InstName V2\nSYMATTR Value %s\n" % value) + "TEXT 0 540 Left 2 !.param Vp=325 Vlow=5\n", "x.asc")
             self.assertEqual("V2" not in {p["id"] for p in r["wiring"]["parts"]}, live, value)
@@ -394,6 +395,14 @@ class Schematic(unittest.TestCase):
         self.assertIn("isn't in the plan: the contacts of K1 and H1", str(r["review_items"]))
         with self.assertRaisesRegex(Refused, "makes no plan for x.cir. L and N can kill you"):
             made("* t\nV1 L N 230VAC\nR1 L A 47k\nD1 A N LED red\n", "x.cir")
+
+    def test_batteries_in_a_row(self):
+        """Their volts add up. The plus of the last one gets no power supply beside it, and the check knows how much it has"""
+        timer = "* row\nV1 A 0 %d\nV2 B A %d\nXU1 GND:0 TRIG:T OUT:OUT RESET:B CONT:C THRES:T DISCH:D VCC:B NE555\nR1 A L 1k\nD1 L 0 LED red\n"
+        for volts, given, said in ((9, {"V1": 9, "V2": {"+": 18}}, "gets 18 V and takes 16 V at most"), (50, {"V1": 50}, "can kill you")):
+            r = made(timer % (volts, volts), "x.cir")
+            self.assertEqual({p["id"]: p.get("volts") or p.get("gives") for p in r["wiring"]["parts"] if p["id"][:1] in "VP"}, given)
+            self.assertIn(said, str(r["problems"] + r["review_items"]))
 
     def test_a_signal_is_no_power_supply(self):
         """A name with a voltage in it can also be a signal. That gets no power supply, and no false mistake because of one"""
