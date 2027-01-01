@@ -34,6 +34,7 @@ export function buildSteps({ parts }, wires) {
 export const beforeWires = ({ parts }) => [
   'Unplug the USB cable first, and leave it out until the last wire is in.',
   ...new Set(parts.filter(({ type }) => TYPES[type].kind === 'breadboard').flatMap((part) => typeOf(part).about ?? [])),
+  ...parts.filter(({ type, note }) => note && TYPES[type].kind === 'board').map((part) => `${nameOf(part)}: ${part.note}`),
 ];
 
 const FRONTS = { transistor: 'Flat side', tmp36: 'Flat side', mosfet: 'Printed side' }; // what looks towards you, if the part isn't turned
@@ -199,9 +200,9 @@ class Guide {
   }
 
   // place: the part that the step is about, if it is about one
-  step(id, title, detail, place) {
+  step(id, title, detail, place, note) {
     const part = this.parts.get(place);
-    return h('li', { dataset: { id: place } }, h('label', this.tick(id), part && tile(lookOf(part)), h('span', h('span', title), detail && h('small', detail))));
+    return h('li', { dataset: { id: place } }, h('label', this.tick(id), part && tile(lookOf(part)), h('span', h('span', title), detail && h('small', detail), note && h('small', note))));
   }
 
   keep() {
@@ -415,7 +416,7 @@ class Guide {
     const steps = this.order.filter(({ part }) => part).map(({ id, part }) => {
       const { way, legs } = seatOf(part);
       const ends = legs.length > 1 ? [legs[0], legs.at(-1)] : legs;
-      const row = this.step(id, capital(inWords(part)), `${way && `${way}. `}${ends.map(({ pin, hole }) => `${pin} in hole ${hole}`).join(', ')}`, part.id);
+      const row = this.step(id, capital(inWords(part)), `${way && `${way}. `}${ends.map(({ pin, hole }) => `${pin} in hole ${hole}`).join(', ')}`, part.id, part.note);
       row.append(this.cube(part.id, nameOf(part)));
       return row;
     });

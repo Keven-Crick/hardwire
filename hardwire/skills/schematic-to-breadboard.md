@@ -3,28 +3,32 @@ When: schematic, circuit diagram, photo of a circuit, hand drawing, sketch, text
 
 You read, Hardwire builds. Write down the parts and the nets, and `run("wiring", {"import_file": "..."})` finds a hole for each leg and each wire, compares the breadboard with what you wrote, and checks the circuit.
 **A file beats its picture.** For a .kicad_sch or an .asc, import that file and skip the rest. If a picture comes from one of these programs, ask for the file.
-Never make up in silence what you can't read. Say it, and go on with an assumption that you name.
+Never make up in silence what you can't read. What is clear goes straight into the plan. If you are unsure about something that changes the circuit, ask, and until that is settled the plan is a draft.
 
 ## read: Read a picture
 
-1. **Parts.** Go through the picture from left to right and list each symbol in a table: name, what it is, value, its pins, and whether you are certain. Count the symbols once more at the end. A part without a name gets one.
+1. **Parts.** Go through the picture from left to right and list each symbol in a table: name, what it is, value, its pins, and whether you are certain. Count the symbols once more at the end. A part without a name gets one, and if two have the same name, the second one gets another. Write down what is drawn, also where it looks wrong to you.
 2. **Nets.** For each line, list all pins that it joins, and give the net a name. Each pin is in one net only, and none is left over: one without a line gets a net of its own, such as NC1.
-   - A dot joins. Two lines that cross without a dot don't. A line that ends at another one joins it.
-   - The same name is the same net, wherever it stands: VCC, +5V, GND. All ground symbols are net 0.
+   - A dot joins. Two lines that cross without a dot don't, and neither do two where one makes a bow over the other. A line that ends at another one joins it.
+   - The same name is the same net, wherever it stands: VCC, +5V, GND. All ground symbols are net 0. So is the minus of the supply, also if no symbol stands there: say that you took it so.
 3. **Which way round.**
    - LED and diode: the current goes the way the triangle points. Its flat side is A, the bar is K.
-   - Capacitor: the side with the + is plus, the curved plate is minus. Two straight lines without a + are a ceramic one.
+   - Capacitor: the side with the + is plus, the curved or filled plate is minus. Two straight lines without a + are a ceramic one.
    - Transistor: the arrow is at E. Pointing out: NPN. Pointing in: PNP.
    - Battery: the long line is plus.
-4. **Values.** 4k7 is 4.7k. 104 on a capacitor is 100nF, 10 alone beside an electrolytic one is 10uF. M is a million for a resistor, so write Meg.
+4. **Values.** 4k7 is 4.7k. 104 on a capacitor is 100nF, 10 alone beside an electrolytic one is 10uF. M is a million for a resistor, so write Meg. A value belongs to the symbol that it fits, which isn't always the nearest one: 1N4003 is a diode.
 5. **Chips.** The numbers beside the lines are the numbers of the legs, and a symbol shows them in any order. Without numbers, take them from the datasheet of exactly this chip, and say so.
 6. **Look again** at what changes the circuit: each crossing, each dot, each value that could be another one (1k or 1.1k, 47 or 4.7, n or u). Zoom in if you can.
 
-Then show the user the table. Mark what is uncertain and ask about it in one message, but only about what changes the circuit. If nobody can answer now, go on with your assumption.
+Then show the user the table and mark what is uncertain.
+
+**Is something uncertain that changes the circuit?** That is a line that may or may not join, a plus that could be on either side, a pin, or a value that could be several times as large. Then ask about just that, in one message, and wait for the answer. If nobody can answer now, make a draft: begin the title of the netlist with Draft, and begin your answer with the questions. A draft shows how you understood the drawing. Don't call it ready and don't send anybody to the Build Guide with it. After the answer, take Draft out of the title and import it again.
+
+Only what you can't read makes a draft. What the drawing leaves open, such as a value that isn't there, the type of a transistor or the colour of an LED, you choose yourself and say so. And a mistake in the drawing that you can read well is a matter for section check.
 
 ## netlist: Write it down and build it
 
-Write the netlist as a file in the project folder, such as circuit.cir, and import it. One line for each part: its name, the nets at its pins, its value. The first line is the title.
+Write the netlist as a file in the project folder, such as circuit.cir, and import it. One line for each part: its name, the nets at its pins, its value. The first line is the title. Write it exactly as it is drawn, mistakes too, because then the check finds them.
 
 ```
 * NE555 blinker
@@ -41,7 +45,7 @@ D1 A 0 LED red
 | Line | Pins in this order |
 |---|---|
 | R, C | either way round. Of an electrolytic C plus comes first, and the word electrolytic stands behind the value |
-| D | A, K. With LED and a colour as its value, or the name of the diode |
+| D | A, K. With LED and a colour as its value, or the name of the diode. A zener diode needs its volts in it, such as BZX55C3V3 or Zener-5V1 |
 | Q | C, B, E, and what is printed on it, such as 2N2222. Else NPN or PNP |
 | M | D, G, S, and what is printed on it, such as IRLZ44N |
 | V | plus, minus, and the volts: a power supply |
@@ -57,16 +61,33 @@ XRV1 GND:0 OUT:POT VCC:3V3 potentiometer value=10k
 XBAT +:VCC -:0 battery size=9V
 ```
 
-Then `run("wiring", {"import_file": "circuit.cir"})`.
+For a part that Hardwire doesn't know, the last word says where it goes:
+
+- its own name, in one word: into the breadboard, with its legs in one row. That is for a phototransistor, a trimmer or a voltage regulator
+- chip: across the gap, with two rows of legs
+- module or board: beside the breadboard, with wires
+
+Behind that goes what else you know: name, logic (volts of its signals), takes (volts at its supply pin) and ma. With logic the check finds 5 V at a pin for 3.3 V:
+
+```
+XPI 3V3:3V3 GPIO17:SOIL GPIO27:LIGHT GND:0 board name="Raspberry Pi" logic=3.3
+XQ1 C:3V3 E:LIGHT phototransistor
+XS2 VCC:3V3 GND:0 DO:SOIL module name="Soil sensor" takes=3-5.5 ma=20
+XK1 COIL1:+9V COIL2:SW COM:NC1 NO:NC2 NC:NC3 module name="Relay 9V"
+```
+
+The relay that Hardwire knows is a module with a driver. One with nothing but a coil and contacts is a module of your own, as in the last line. Every line can end with note="...", a short sentence of 120 characters at most. The Build Guide shows it beside the part, such as what you chose yourself or what isn't in the drawing.
+
+Then `run("wiring", {"import_file": "circuit.cir"})`. Where each part sits is Hardwire's job, so don't import variants of the same circuit to get a nicer layout.
 
 ## check: Before anybody builds it
 
-- **problems** is what is wrong with the circuit: an LED the wrong way round, one without a resistor, 5 V at a 3.3 V pin. Look at the picture again first. If you misread it, correct the file and import it again. If the drawing itself is wrong, tell the user what, why, and how you would change it. Don't change it without a word.
+- **problems** is what is wrong with the circuit: an LED the wrong way round, one without a resistor, 5 V at a 3.3 V pin. Look at the picture again first. If you misread it, correct the file and import it again. Is the drawing itself wrong, and would that destroy something, such as an electrolytic capacitor the wrong way round? Then correct it, import it again, and begin your answer with what you changed and why. Anything else stays as it is drawn, and you say how you would change it. Work out the current of each LED, too: a resistor can be there and still be far too small.
 - **equivalence** compares the breadboard with your netlist, hole by hole. ok means that Hardwire has built what you wrote. It doesn't mean that you have read the picture correctly, so never say that the picture is verified.
 - **review_items** is what nobody can know from a drawing. Give each of them to the user.
 - Compare your table with the plan once more: as many parts as symbols, and every value.
 - Small changes afterwards go with add and remove of wiring. An import replaces the whole plan, and with it such changes.
-- Tell the user what to do first: open the Build Guide, put the parts in and then the wires, and connect the power at the very end.
+- Unless it is a draft, tell the user what to do first: open the Build Guide, put the parts in and then the wires, and connect the power at the very end.
 
 ## photo: Look over a real breadboard in a photo (advice only)
 

@@ -306,6 +306,58 @@ class Schematic(unittest.TestCase):
         self.assertTrue(r["equivalence"]["ok"])                                          # a 1N4148 is shorter than other diodes
         self.assertEqual((parts["R1"]["value"], parts["Q1"]["size"], parts["U1"]["type"], parts["V1"]["volts"]), ("1M", "BC547", "chip", 9))
 
+    def test_from_a_picture(self):
+        """What people draw, as an agent writes it down: two parts with one name, a bare relay, modules and boards that Hardwire doesn't know"""
+        r = made("* two C1\nV1 VCC 0 9\nR1 VCC TC 10k\nC1 TC 0 10uF electrolytic\nC1 CV 0 10nF\nXU1 GND:0 TRIG:TC OUT:OUT RESET:VCC CONT:CV THRES:TC DISCH:NC1 VCC:VCC NE555\n", "x.cir")
+        self.assertEqual(nets(r["wiring"])[:3], [["C1.+", "R1", "U1.THRES", "U1.TRIG"], ["C1.-", "C1_2", "U1.GND"], ["C1_2", "U1.CONT"]])
+        self.assertEqual([item["part"] for item in r["review_items"]], ["C1_2"])
+
+        r = made("* relay\nV1 VCC 0 9\nQ1 COL B 0 2N2222\nR1 VCC B 1k\nD1 COL VCC 1N4002\nXK1 COIL1:VCC COIL2:COL COM:X1 NO:X2 NC:X3 9V-relay\n", "x.cir")
+        self.assertIn(["D1.K", "K1.COIL1", "R1"], nets(r["wiring"]))
+
+        r = made("* legs\nV1 VCC 0 9\nR1 VCC B 1k\nQ1 VCC B 0 BC548B\nQ2 0 B VCC BC558\nQ3 VCC B 0 C1815\nQ4 VCC B 0 2SC9999\n", "x.cir")
+        self.assertEqual({p["id"]: (p["size"], p["name"]) for p in r["wiring"]["parts"] if p["type"] == "transistor"},
+                         {"Q1": ("NPN CBE", "BC548B"), "Q2": ("PNP CBE", "BC558"), "Q3": ("NPN ECB", "C1815"), "Q4": ("NPN EBC", "2SC9999")})
+        self.assertEqual([item["part"] for item in r["review_items"]], ["Q4"])         # of this one nobody knows the legs
+        r = made("* models at the end\nV1 VCC 0 9\nR1 VCC B 1k\nR2 B 0 1k\nQ1 0 B VCC QP\nQ2 0 B VCC BC558\n.model QP PNP(Bf=100)\n.model BC558 NPN\n", "x.cir")
+        self.assertEqual({p["id"]: p["size"] for p in r["wiring"]["parts"] if p["type"] == "transistor"}, {"Q1": "PNP EBC", "Q2": "PNP CBE"})
+        self.assertRegex(next(item["message"] for item in r["review_items"] if item["part"] == "Q2"), "BC558 is PNP, but the schematic shows NPN")
+
+        r = made('* notes\nV1 VCC 0 9 ; the supply\nR1 VCC A 1k\nXU1 GND:0 TRIG:A OUT:Q RESET:VCC CONT:C THRES:A DISCH:D VCC:VCC NE555 name=Timer note="Not named in the drawing; taken as a 555 (by its legs)"\n', "x.cir")
+        self.assertEqual([(p["type"], p.get("name"), p.get("note")) for p in r["wiring"]["parts"] if p["id"] == "U1"], [("ne555", "Timer", "Not named in the drawing; taken as a 555 (by its legs)")])
+
+        r = made("* dimmer\nV1 VCC 0 9\nXVR1 GND:N OUT:VCC VCC:VCC potentiometer value=10k\nR1 N 0 1k\n", "x.cir")
+        self.assertEqual(r["problems"], [])         # a variable resistor needs no supply
+        r = made("* knob\nXU1 3V3:V GND:0 A0:P uno\nXRV1 GND:0 OUT:P VCC:NC1 potentiometer value=10k\n", "x.cir")
+        self.assertIn("RV1 has no power", r["problems"][0]["message"])               # but at a pin of a board it is a knob, and one of its legs has been forgotten
+
+        r = made("* limits\nV1 V5 0 5\nR1 V5 A 1k\n" + "".join("XS%d VCC:V5 GND:0 OUT:A module %s\n" % (i, said) for i, said in enumerate(("takes=3V3-5V", "takes=3..5.5 ma=0.5A", "takes=5", "logic=1.2.3"))), "x.cir")
+        parts = {p["id"]: p for p in r["wiring"]["parts"]}
+        self.assertEqual([parts["S%d" % i].get("takes") for i in range(4)] + [parts["S1"]["ma"], parts["S3"].get("logic")], [[3.3, 5], [3, 5.5], [4.5, 5.5], None, 500, None])
+        self.assertIn("logic=1.2.3 can't be read", str(r["review_items"]))
+        lit = "* a button for 12 V at a board\nV1 V12 0 12\nXS1 V12 N button\nR1 N SIG 2.4k\nXPI GPIO17:SIG GND:0 board logic=3.3\n"
+        self.assertIn("12 V reaches GPIO17", str(made(lit, "x.cir")["problems"]))
+        r = made(lit + "D1 0 SIG BZX55C3V3\n", "x.cir")           # with a zener diode that is right
+        self.assertEqual((r["problems"], [(p["type"], p["volts"], p["name"]) for p in r["wiring"]["parts"] if p["id"] == "D1"]), ([], [("zener", 3.3, "BZX55C3V3")]))
+        r = made(lit + "D1 0 SIG 1N5226B-zener\n", "x.cir")      # whose volts are only in its datasheet
+        self.assertIn("nothing says for how many volts", str(r["review_items"]))
+        r = made("* diodes\nV1 V 0 5\nR1 V A 1k\nD1 A 0 D\nD2 A 0 1N4003\nD3 A 0 UF4004\nD4 A 0 SS34\nD5 A 0 Schottky\n", "x.cir")
+        self.assertEqual({p["id"]: (p.get("size"), p.get("name")) for p in r["wiring"]["parts"] if p["type"] == "diode"},
+                         {"D1": ("1N4007", None), "D2": (None, "1N4003"), "D3": ("1N4007", "UF4004"), "D4": (None, "SS34"), "D5": (None, "Schottky")})         # without a size the type knows it from the name
+        for name, volts in {"BZX84-C12,215": 12, "BZX84C6V2L": 6.2, "1N4733A": 5.1, "3V6 Device:D_Zener": 3.6, "Zener 0.5W 5,1 V": 5.1, "MMSZ3V3": 3.3, "ZPD5.1": 5.1, "SMAJ5.0A Device:D_Zener": None, "Zener 500mW": None, "1N4148": None, "1N4759A": None}.items():
+            self.assertEqual(schematic.zener(name), volts, name)
+
+        r = made("* data lines\nXB1 5V:V GND:0 USB_D+:A GPIO1:B board logic=3.3\nR1 A 0 1k\nR2 B V 1k\n", "x.cir")
+        self.assertEqual(next(p for p in r["wiring"]["parts"] if p["id"] == "B1")["pins"], ["5V supply", "GND ground", "USB_D+ io", "GPIO1 io"])
+
+        r = made("* 5 V at a pin for 3.3 V\nV1 V5 0 5\nXPI 3V3:V33 GND:NC1 GPIO17:SIG GND:0 GND:NC2 board name=\"Raspberry Pi\" logic=3.3 note=\"Not in the drawing\"\nR1 V5 SIG 1k\nXS1 VCC:V5 GND:0 OUT:SIG module name=Sensor takes=4.5-5.5 ma=20\nXS2 GND:0 3V3:V33 SCL:A SDA:B HTU21D\nXQ1 C:V33 E:A \"NPN phototransistor\"\n", "x.cir")
+        parts = {p["id"]: p for p in r["wiring"]["parts"]}
+        self.assertEqual(parts["PI"], {"id": "PI", "type": "board", "name": "Raspberry Pi", "logic": 3.3, "gives": {"3V3": 3.3}, "note": "Not in the drawing", "pins": ["3V3 supply", "GND ground", "GPIO17 io", "GND ground", "GND ground", "NC none"]})
+        self.assertEqual((parts["Q1"]["name"], [id for id in ("PI", "S1", "Q1") if "on" in parts[id]]), ("NPN phototransistor", ["Q1"]))        # bare legs go into the breadboard
+        self.assertIn("PI:GND.2", [end for wire in r["wiring"]["wires"] for end in wire.values()])           # the one of its three GND that is drawn
+        self.assertEqual((parts["S1"]["name"], parts["S1"]["takes"], parts["S1"]["ma"], parts["S2"]["type"]), ("Sensor", [4.5, 5.5], 20, "module"))
+        self.assertRegex(" ".join(p["message"] for p in r["problems"] if p["level"] == "error"), r"5 V reaches GPIO17 of PI, which can take 3\.6 V")
+
     def test_tight(self):
         """Strips that are full, and nets that need more wires than a strip has holes"""
         dice = "* dice\nV1 VCC 0 9\n" + "".join("R%d VCC N%d 330\nD%d N%d C%d LED red\nD%d N%d C%d LED red\nQ%d C%d B%d 0 2N3904\nR2%d IN B%d 10k\n" % (i, i, i, i, i, i + 10, i, i, i, i, i, i, i) for i in range(1, 5)) + "XS1 IN VCC button\n"
@@ -320,10 +372,10 @@ class Schematic(unittest.TestCase):
         """The netlists in the skill are ones that an agent copies"""
         text = skills.open_skill("schematic-to-breadboard", "netlist")
         some = re.findall(r"```\n(.*?)```", text, re.S)
-        self.assertEqual(len(some), 2)
-        for example, parts in zip(some, (8, 5)):
+        self.assertEqual(len(some), 3)
+        for example, parts, unknown in zip(some, (8, 5, 5), (0, 0, 4)):
             r = made(example, "circuit.cir")
-            self.assertEqual((len([p for p in r["wiring"]["parts"] if p["type"] != "breadboard"]), r["equivalence"]["ok"], r["review_items"]), (parts, True, []))
+            self.assertEqual((len([p for p in r["wiring"]["parts"] if p["type"] != "breadboard"]), r["equivalence"]["ok"], len(r["review_items"])), (parts, True, unknown))
             self.assertEqual([p for p in r["problems"] if p["level"] != "warning"], [])
 
     def test_refused(self):
@@ -332,7 +384,7 @@ class Schematic(unittest.TestCase):
         many = "* many\n" + "".join("R%d A%d 0 1k\n" % (i, i) for i in range(90))
         for name, text, why in (("a.cir", "* t\nXV1 +:VCC -:0 supply volts=notnum\n", "doesn't become a wiring plan"), ("a.kicad_sch", good[:3000], "isn't a whole"), ("a.kicad_sch", good.replace("(at 101.6 101.6 0)", "(at here)"), "isn't as the program writes it"), ("a.kicad_sch", "\x89PNG\r\n", "neither"),
                                 ("a.kicad_sch", "EESchema Schematic File Version 4", "KiCad 5"), ("a.kicad_sch", "(kicad_sch (version 20231120))", "no parts"), ("a.kicad_sch", loop.text(), "itself inside"),
-                                ("a.asc", "Version 4\nWIRE 1 2 x 4", "isn't one of LTspice"), ("a.cir", "* t\nR1 A 1k", "needs the nets"), ("a.cir", "* t\nXD GND:0 FOO:1 ssd1306", "has no pin FOO"), ("a.cir", many, "90 parts")):
+                                ("a.asc", "Version 4\nWIRE 1 2 x 4", "isn't one of LTspice"), ("a.cir", "* t\nR1 A 1k", "needs the nets"), ("a.cir", "* t\nXD GND:0 FOO:1 ssd1306", "has no pin FOO"), ("a.cir", "* t\nXQ C:1 E:0 NPN phototransistor", "is the word NPN"), ("a.cir", '* t\nR1 A 0 1k note="5; off', "is missing in this line"), ("a.cir", '* t\nR7 A 0 1k note="%s"' % ("long " * 30), "note of R7 is longer than 120"), ("a.cir", many, "90 parts")):
             with self.subTest(why), self.assertRaisesRegex(Refused, why):
                 made(text, name)
 

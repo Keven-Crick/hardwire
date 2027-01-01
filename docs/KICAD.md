@@ -8,13 +8,13 @@ Drop a schematic on **3D Wiring** or **Build Guide**, or press the arrow above t
 |---|---|
 | `.kicad_sch` | KiCad 6 and newer: sheets in sheets, chips of several units, hidden power pins, names and power symbols. Drop all sheets of a project together |
 | `.asc` | LTspice: resistors, capacitors, coils, diodes, LEDs, transistors, MOSFETs, sources, the NE555 and op-amps. Drop the `.asy` files of other symbols with it. Without one, the pins of a symbol are where wires end, and somebody has to name them |
-| `.cir`, `.net` | a netlist for SPICE: R, C, L, D, Q, M, V and X |
-| `.png`, `.jpg`, `.webp` | a photo or a drawing. It goes to your agent, who writes such a netlist from it and tells you what it couldn't read. An AI can misread a picture, so compare its list with the drawing |
+| `.cir`, `.ckt`, `.net`, `.sp`, `.spice` | a netlist for SPICE: R, C, L, D, Q, M, V and X. A line can end with `name="..."` and `note="..."`, which the Build Guide shows |
+| `.png`, `.jpg`, `.webp` | a photo or a drawing. It goes to your agent, who writes such a netlist from it and tells you what it couldn't read. If that changes the circuit, it asks you, and the plan is called a draft until you have answered. An AI can still misread a picture, so compare its list with the drawing |
 
 **Three answers come back with the plan.**
 
 * `equivalence`: is the breadboard the same circuit as the file? Hardwire works that out a second time from the finished plan alone, through its holes, strips, rails and wires, and compares each net. A plan that joins anything else is never saved. This says nothing about a picture from which somebody has read the netlist.
-* `problems`: what is wrong with the circuit, such as an LED the wrong way round, one without a resistor, or 5 V at a pin for 3.3 V. A mistake in the schematic is still one on the breadboard.
+* `problems`: what is wrong with the circuit, such as an LED the wrong way round, one without a resistor or with one that is far too small, or 5 V at a pin for 3.3 V. A mistake in the schematic is still one on the breadboard.
 * `review_items`: what the file doesn't say. A symbol that Hardwire doesn't know keeps the legs of its symbol, and you check them in the datasheet. A value that can't be read, a power supply without volts, a case that goes into no breadboard: each is named, and none is guessed in silence.
 
 **What becomes what.** Boards and modules that Hardwire knows become these, with their 3D models. Fuses, ferrite beads, closed jumpers and resistors of 0 ohms become plain wires. A net such as +5V that nothing feeds gets a power supply. Parts that are marked as not fitted stay out.

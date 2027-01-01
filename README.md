@@ -372,7 +372,7 @@ make up a name and a password for the test.
 
 Drop a `.kicad_sch` of KiCad, an `.asc` of LTspice or a SPICE netlist on *3D Wiring*. Hardwire puts the circuit on a breadboard, hole by hole, works out from the finished breadboard what it joins, and compares that with
 your schematic. Then it checks the circuit itself, and lists what the file doesn't say, such as the legs of a symbol that it doesn't know. This needs no agent and no AI. A photo or a drawing goes to your agent, who reads it into a
-netlist first. It can misread one, so compare its list with your drawing.
+netlist first. If it can't make out something that changes the circuit, it asks you, and until you have answered the plan is called a draft. It can still misread a drawing, so compare its list with yours.
 
 *Export KiCad* in the Build Guide saves your wiring as a schematic for KiCad 8 or 9, or as a netlist. It is a start for a circuit board of your own, not a finished one:
 [docs/KICAD.md](docs/KICAD.md) says what to check first.

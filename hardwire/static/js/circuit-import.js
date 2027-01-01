@@ -3,9 +3,9 @@ import { api } from './api.js';
 import { attempt, button, h, openDialog } from './dom.js';
 import { currentSession } from './store.js';
 
-const SCHEMATIC = /\.(kicad_sch|asc|asy|cir|net)$/i;
+const SCHEMATIC = /\.(kicad_sch|asc|asy|cir|ckt|net|sp|spice)$/i;
 const PICTURE = /\.(png|jpe?g|webp)$/i;
-export const CIRCUITS = '.kicad_sch,.asc,.asy,.cir,.net,.png,.jpg,.jpeg,.webp'; // what a file picker shows
+export const CIRCUITS = '.kicad_sch,.asc,.asy,.cir,.ckt,.net,.sp,.spice,.png,.jpg,.jpeg,.webp'; // what a file picker shows
 export const isCircuit = ({ name }) => SCHEMATIC.test(name) || PICTURE.test(name);
 
 // actions: { ask(text, attachments), open(tab, item) }
@@ -16,7 +16,7 @@ export function takeCircuit(files, actions) {
   if (!pictures.length) throw new Error('Hardwire reads schematics of KiCad (.kicad_sch) and LTspice (.asc), netlists (.cir), and photos or drawings of a circuit (.png, .jpg, .webp).');
   const where = pictures.length > 1 ? 'these pictures' : 'this picture';
   return actions.ask(
-    `Build the circuit in ${where} on a breadboard. Follow skill:schematic-to-breadboard: first list every part with its value and its pins, and say what you can\u2019t read for certain. Then make the wiring plan, and check it.`,
+    `Build the circuit in ${where} on a breadboard. Follow skill:schematic-to-breadboard: first list every part with its value and its pins, and say what you can\u2019t read for certain. Ask me first if that changes the circuit. Then make the wiring plan, and check it.`,
     pictures,
   );
 }
