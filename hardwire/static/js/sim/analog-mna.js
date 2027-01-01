@@ -47,8 +47,8 @@ const TOO_MUCH = 0.025; // amps
 
 // What a Curve needs, which begins with the volts at so many amps, and the most amps. The one of a 1N4148 is that in the datasheet of onsemi, and a 1N4007 lies between those of onsemi and Vishay
 const DIODES = { '1N5817': [[0.39, 1, 1.05 * KELVIN, 0.1], 1], '1N4148': [[0.733, 0.01, 1.93 * KELVIN, 0.7], 0.3], '1N4007': [[0.92, 1, 1.85 * KELVIN, 0.035], 1] };
-// How many times the current into its base a transistor lets through, at a few mA, and the most mA that it carries. Typical values from the datasheets. Any other small one has those at the end.
-const GAINS = { '2N3904': [200, 200], '2N2222': [200, 600], BC547: [300, 100], BC337: [250, 800], S8050: [200, 500], '2N3906': [200, 200], BC557: [300, 100], BC327: [250, 800], S8550: [200, 500], other: [200, 100] };
+// How many times the current into its base a transistor lets through, at a few mA. Typical values from the datasheets. Any other small one has that at the end.
+const GAINS = { '2N3904': 200, '2N2222': 200, BC547: 300, BC337: 250, S8050: 200, '2N3906': 200, BC557: 300, BC327: 250, S8550: 200, other: 200 };
 const BACK = 2; // the same with C and E swapped
 // At how many volts a MOSFET begins to open, and how steep it is then. That gives the ohms in its datasheet: 0.035 at 4 V and 0.025 at 5 V for an IRLZ44N. Any other is like an IRFZ44N.
 const CHANNELS = { IRLZ44N: [1.5, 11.4], IRLB8721: [1.8, 23], IRL540N: [1.5, 5.4], other: [3, 8] };
@@ -187,13 +187,13 @@ const PARTS = {
     Object.assign(join('A', 'K'), { curve: new Curve(0.77, 0.01, KELVIN, 0.7), limit: 0.25 });
   },
   // Its base is a diode to E and another one to C (Ebers and Moll). What these take, times a gain, goes from C to E. In a PNP transistor all of that is the other way round.
-  transistor: ({ id, size, flow: [from, to] = ['C', 'E'] }, join) => {
-    const [usual, most] = GAINS[size] ?? GAINS.other;
+  transistor: ({ id, size, carries = 100, flow: [from, to] = ['C', 'E'] }, join) => {
+    const usual = GAINS[size] ?? GAINS.other;
     const gain = usual * (1 - ([...id].reduce((sum, letter) => sum + letter.charCodeAt(), 0) % 7) / 100); // no two are quite the same, and without that a circuit with two halves would never begin to swing
     const main = join(from, to);
     join('B', INSIDE).ohms = 20;
     const junction = (end, times) => Object.assign(from === 'E' ? join(end, INSIDE) : join(INSIDE, end), { curve: new Curve(0.72, 0.01 / times, KELVIN, 0.5) });
-    Object.assign(main, { taps: [[junction('E', gain), gain], [junction('C', BACK), -BACK]], limit: most / 1e3 });
+    Object.assign(main, { taps: [[junction('E', gain), gain], [junction('C', BACK), -BACK]], limit: carries / 1e3 });
   },
   // What goes from D to S depends on the volts from G to S, less what those from G to D would let back. Nothing goes into G. And there is always a diode from S to D in it.
   mosfet: ({ size }, join, sense) => {
@@ -266,7 +266,7 @@ const LISTENS = new Set(['in', 'none', 'spi-sck', 'spi-mosi', 'spi-cs', 'uart-rx
 
 // A plan as data that can be sent to a worker. circuit: its Circuit from netlist.js. board: the id of the board in it. pins and volts: of that board, from bench.js.
 // -> { board, volts,
-//      parts: [{ id, type, value, color, common, size, volts, flow, pins: { pin: net } }], and { id, type: 'load', ohms, full, pins } for one that gets its power through a transistor or a switch
+//      parts: [{ id, type, value, color, common, size, volts, flow, carries, pins: { pin: net } }], and { id, type: 'load', ohms, full, pins } for one that gets its power through a transistor or a switch
 //      rails: { net: volts },          nets with a fixed voltage: supplies and ground
 //      pins: { D9: net },              of the chip, and what parts.js calls '@knob:OUT' or '@q:C', a voltage that another part gets from here
 //      outs: { '@sr:QA': volts },      those of the pins that are outputs of another chip, and how many volts high is there
@@ -341,8 +341,8 @@ export function netlistOf(circuit, { board, pins, volts }) {
   const known = [...circuit.parts.values()].filter(({ part }) => part.type in PARTS).map(({ part, type, roles }) => {
     const setting = (name) => part[name] ?? type.settings?.[name]?.default ?? type.settings?.[name]?.[0];
     const settings = ['value', 'color', 'common', 'size', 'volts'].map((name) => [name, setting(name)]).filter(([, value]) => value !== undefined);
-    const flow = type.closes && type.higher?.[setting('size')]; // of a transistor
-    return { id: part.id, type: part.type, ...Object.fromEntries(settings), ...(flow && { flow }), pins: Object.fromEntries([...roles.keys()].map((pin) => [pin, netOf(`${part.id}:${pin}`)])) };
+    const [flow, carries] = [type.closes && type.higher, type.carries].map((of) => of?.[setting('size')]); // of a transistor
+    return { id: part.id, type: part.type, ...Object.fromEntries(settings), ...(flow && { flow }), ...(carries && { carries }), pins: Object.fromEntries([...roles.keys()].map((pin) => [pin, netOf(`${part.id}:${pin}`)])) };
   });
   const islands = islandsOf({ parts: [...known, ...fed.values()], rails, pins: {} })
     .filter((island) => netsOf(island).every((net) => net in rails || !nets[net].some(isOther)))

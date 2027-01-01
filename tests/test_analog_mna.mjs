@@ -2,6 +2,7 @@
 //   node tests/test_analog_mna.mjs, or with everything else: node tests/sim.test.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { TYPES } from '../hardwire/static/netlist.js';
 import { circuitOf, partsOf } from '../hardwire/static/js/plan.js';
 import { SerialLog } from '../hardwire/static/js/serial-log.js';
 import { Signals } from '../hardwire/static/js/signals.js';
@@ -19,7 +20,7 @@ const r = (id, a, b, value) => ({ id, type: 'resistor', value, pins: { 1: a, 2: 
 const c = (id, a, b, value) => ({ id, type: 'capacitor', value, pins: { '+': a, '-': b } });
 const led = (id, a, b, color) => ({ id, type: 'led', color, pins: { A: a, C: b } });
 const button = (id, a, b) => ({ id, type: 'button', pins: { 1: a, 2: b } });
-const transistor = (id, c, b, e, size = '2N3904') => ({ id, type: 'transistor', size, flow: size === '2N3906' ? ['E', 'C'] : ['C', 'E'], pins: { C: c, B: b, E: e } });
+const transistor = (id, c, b, e, size = '2N3904') => ({ id, type: 'transistor', size, carries: TYPES.transistor.carries[size], flow: size === '2N3906' ? ['E', 'C'] : ['C', 'E'], pins: { C: c, B: b, E: e } });
 const mosfet = (id, d, g, s) => ({ id, type: 'mosfet', size: 'IRLZ44N', pins: { D: d, G: g, S: s } });
 const knob = (id, vcc, out, gnd, value) => ({ id, type: 'potentiometer', value, pins: { VCC: vcc, OUT: out, GND: gnd } });
 const rails = { V: 5, GND: 0 };

@@ -46,6 +46,7 @@ CLOSED = 0.01                                                              # ohm
 DROP = TYPES["diode"]["drops"]["1N5817"]                                    # of a Schottky diode
 GLOWS = 1.8                                                                # volts that a red LED takes, and any other more
 CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch", "zener"}        # they bring no voltage of their own
+STARTS = 400                                                               # mA that a small motor takes at least, until it turns
 STEPS = 1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10       # the resistors that one can buy, and the same times 10, 100 and so on
 COLUMN = "jihgf  edcba"                                                    # one column of a breadboard from above, with its gap. Where column 1 is on the left, row a is at the bottom
 MODELS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "model/stl", ".bin": "application/octet-stream",
@@ -192,7 +193,7 @@ class Part:
         size = row.get("size")
         self.size, self.places, self.clash, self.screws = size_of(t, size), places(t, size), [], screws(t, size)
         self.higher, self.sockets = (sized(t, t.get(what), size) or () for what in ("higher", "usb_at"))
-        self.drops = sized(t, t.get("drops"), size)             # volts, of a diode
+        self.drops, self.carries = (sized(t, t.get(what), size) for what in ("drops", "carries"))        # volts, of a diode. mA, of a transistor
         self.covers, self.cables = boxes(t, *self.size, size) if self.size else ([], [])
         if self.size and "model_mm" in row:
             w, d, _ = row["model_mm"]["size"]
@@ -650,6 +651,10 @@ class Circuit:
         """(volts, the pin they come from) if a supply or ground is on the net of this pin, else None"""
         return self.levels.get(self.nets.root(n))
 
+    def fixed(self, n):
+        """Does a supply or the ground of a board or a supply decide what is on the net of this pin? The GND of a pump alone is no ground yet."""
+        return bool(self.level(n)) and bool(self.level(n)[0] or any(self.role(m) == "ground" and self.parts[m[0]].kind in ("board", "power") for m in self.net.get(self.nets.root(n), ())))
+
     def grounded(self, net, been=(), path=()):
         """The ground that is on this net, or gets there when contacts close, or None"""
         if net in self.levels:                                  # a supply or ground decides alone
@@ -876,7 +881,7 @@ def supplied(c):
                 yield problem(field, "%s only charges the battery of %s, and the plan has none there. Wire one to %s" % (name(n), part.id, name(*((part.id, other) for other in takes if other != pin))), "warning")
             else:
                 fed[part.id].add(level[1])
-                ma = part.type["ma_each"] * pixels(part.row) if "ma_each" in part.type else part.type.get("ma")
+                ma = most_ma(part)
                 if ma is None:
                     if part is not c.parts[level[1][0]] and part not in unknown[level[1]]:
                         unknown[level[1]].append(part)
@@ -911,6 +916,11 @@ def pixels(row):
         return row["count"]
     w, h = row["size"].split("x")
     return int(w) * int(h)
+
+
+def most_ma(part):
+    """The most current that a part draws, in mA, or None if nobody knows"""
+    return part.type["ma_each"] * pixels(part.row) if "ma_each" in part.type else part.type.get("ma")
 
 
 def rail(limit):
@@ -1054,7 +1064,6 @@ def choice(c):
 
 def one_way(c):
     """What only works one way round, and the other way breaks itself or something else: an electrolytic capacitor, a transistor, and a diode straight from plus to ground"""
-    fixed = lambda n: c.level(n) and (c.level(n)[0] or any(c.role(m) == "ground" and c.parts[m[0]].kind in ("board", "power") for m in c.net[c.nets.root(n)]))        # the GND of a pump alone is no ground yet
     for part in c.parts.values():
         ends = [(part.id, pin) for pin in part.higher]
         against = part.row["type"] == "zener" and not c.level(ends[1]) and any(m != ends[1] and m[1] == "A" and c.parts[m[0]].row["type"] == "zener" for m in c.net.get(c.nets.root(ends[1]), ()))        # of such a pair one is always turned
@@ -1072,13 +1081,30 @@ def one_way(c):
                 far = c.arrives(b if top else a, path=(part.id,), idle=True) or (0, None)
                 if top and far[0] > volts + 1.5 or not top and far[0] < volts - 1.5:
                     yield problem(part.field, "%s is the wrong way round: its %s is at B of %s and stays near %.3g V, and its %s gets %.3g V at times. %s" % (part.id, a[1] if top else b[1], id, volts, b[1] if top else a[1], far[0], part.type["harm"]))
-            elif fixed(a) and least == 0 and not fixed(b):
+            elif c.fixed(a) and least == 0 and not c.fixed(b):
                 yield problem(part.field, "%s is the wrong way round, unless its %s gets less than 0 V: its %s is on %s. %s" % (part.id, b[1], a[1], name(c.level(a)[1]), part.type["harm"]), "error" if "closes" in part.type else "warning")
         if part.drops and (part.id, "A") in c.field:
             plus, ground = c.arrives((part.id, "A")), c.grounded(c.nets.root((part.id, "K")))
             if plus and ground and plus[0] > part.drops and plus[3] < 1 and c.role(plus[1]) == "supply":
                 yield problem(part.field, "a short circuit: the current from %s goes through %s from A to K and on to %s, with nothing in between. This can destroy the board. If %s is there to protect something, turn it around: K, the end with the ring, belongs to plus"
                               % (name(plus[1]), part.id, name(ground), part.id))
+
+
+def carried(c):
+    """No transistor switches more than it can carry"""
+    for part in (p for p in c.parts.values() if p.carries):
+        ends = [(part.id, pin) for pin in "CE" if (part.id, pin) in c.field and not c.fixed((part.id, pin))]
+        behind = {m[0]: c.parts[m[0]] for end in ends for m in c.net[c.nets.root(end)] if c.role(m) in ("power", "ground") or c.parts[m[0]].row["type"] == "dc-motor"}
+        loads = {id: STARTS if one.row["type"] == "dc-motor" else most_ma(one) or 0 for id, one in behind.items()}
+        need = sum(loads.values())
+        if need <= part.carries:
+            continue
+        most = max(loads, key=loads.get)
+        takes = "%s takes %d or more when it starts, like most small motors" % (most, STARTS) if len(loads) == 1 and behind[most].row["type"] == "dc-motor" else "%s %s up to %d" % (listed(sorted(loads)), "take" if loads.keys() - {most} else "takes", need)
+        better = [size for size, ma in part.type["carries"].items() if ma >= 1.25 * need and sized(part.type, part.type["higher"], size) == part.higher]
+        better += ["a MOSFET such as an IRLZ44N"] if part.higher[0] == "C" and (part.id, "C") in ends else [] if better else ["a MOSFET such as an IRLZ44N between its minus and ground"]
+        dim = ", or keep its brightness below %d %% in code" % (100 * part.carries / need) if "ma_each" in behind[most].type and len(loads) == 1 and part.carries > 0.05 * need else ""
+        yield problem(part.field, "%s carries %d mA at most, but %s. Take %s instead%s" % (part.id, part.carries, takes, " or ".join(filter(None, (", ".join(better[:-1]), better[-1]))), dim), "warning")
 
 
 def zeners(c):
@@ -1192,7 +1218,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, zeners, lamps, crowded) for p in rule(c)]
+    found = [*plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, lamps, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 
@@ -1204,7 +1230,7 @@ def power(plan):
     tenths = lambda ma: round(ma, 1) or float("%.1g" % ma)              # only for what is worked out, not for what the plan says. A board that sleeps needs little, but not 0
     for i, row in enumerate(plan["parts"]):
         part = Part(row, i)
-        peak = part.type["ma_each"] * pixels(row) if "ma_each" in part.type else part.type.get("ma")
+        peak = most_ma(part)
         has_avg, has_sleep = "avg_ma" in row, "sleep_ma" in row
         if has_avg or has_sleep:
             duty = float(row.get("duty", 1.0))

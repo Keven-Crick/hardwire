@@ -72,7 +72,7 @@ STEREO = EAR + [w.replace("mic:", "two:") for w in EAR] + ["mcu:GND mic:LR"]
 H4 = {"id": "mcu", "type": "esp32-h4-devkitc-1"}                                                           # its pins work at 1.8 V
 TIMER = ["mcu:5V timer:8", "mcu:GND timer:1", "mcu:D2 timer:3", "timer:2 timer:6"]
 FULL, CAN, DISC = {**BREAD, "type": "breadboard-full"}, {"id": "c", "type": "capacitor"}, {"id": "k", "type": "capacitor-ceramic"}
-NPN, GATE, FAN = {"id": "q", "type": "transistor"}, {"id": "q", "type": "mosfet"}, {"id": "fan", "type": "dc-motor"}
+NPN, GATE, FAN = {"id": "q", "type": "transistor", "size": "2N2222"}, {"id": "q", "type": "mosfet"}, {"id": "fan", "type": "dc-motor"}
 DRIVEN = ["mcu:GP2 r:1", "r:2 q:B", "q:E mcu:GND", "q:C fan:-", "fan:+ mcu:VBUS", "d:A q:C", "d:K mcu:VBUS"]                 # a transistor that switches a motor, with a diode beside that
 PUMPED = ["mcu:GP2 q:G", "r:1 q:G", "r:2 mcu:GND", "q:S psu:-", "psu:- mcu:GND", "pump:- q:D", "pump:+ psu:+"]                    # a MOSFET that switches a pump with a supply of its own
 BLINK = [{"id": "psu", "type": "supply", "volts": 9}, {"id": "t", "type": "ne555"}, {**R, "value": "10k"}, {**R2, "value": "68k"}, {**R, "id": "r3", "value": "470"}, CAN, DISC, LED]
@@ -154,7 +154,7 @@ FAULTS = {
                                           ([UNO, {**AIR, "type": "bme280-6pin"}, *HELD[2:]], ["mcu:3V3 air:VCC", "mcu:GND air:GND", "mcu:A4 air:SDA", "mcu:A5 air:SCL", "mcu:5V r:1", "r:2 air:SDA", "z:K air:SDA", "z:A mcu:GND"])),         # a board only ever pulls that line low
     "a diode beside a motor the wrong way round": (([PICO, NPN, FAN, DIODE, R], swapped(DRIVEN, "d:A", "d:K"), "parts.3", "a short circuit"), ([PICO, NPN, FAN, DIODE, R], DRIVEN)),
     "a transistor with nothing to switch": (([PICO, NPN, R], [*DRIVEN[:3], "q:C mcu:VBUS"], "parts.1", "q joins VBUS of mcu and GND of mcu when it closes: a short circuit"), ([PICO, NPN, R, FAN], DRIVEN[:5])),
-    "C and E swapped": (([PICO, NPN, FAN, R], swapped(DRIVEN[:5], "q:C", "q:E"), "parts.1", "q is the wrong way round"), ([PICO, {**NPN, "size": "BC557"}, FAN, R], [*DRIVEN[:2], "q:E mcu:3V3", "q:C fan:+", "fan:- mcu:GND"])),        # a PNP one is at plus
+    "C and E swapped": (([PICO, NPN, FAN, R], swapped(DRIVEN[:5], "q:C", "q:E"), "parts.1", "q is the wrong way round"), ([PICO, {**NPN, "size": "BC327"}, FAN, R], [*DRIVEN[:2], "q:E mcu:3V3", "q:C fan:+", "fan:- mcu:GND"])),        # a PNP one is at plus
     "D and S swapped": (([PICO, GATE, TANK[1], PUMP, R], swapped(PUMPED, "q:D", "q:S"), "parts.1", "the current goes through it all the time"), ([PICO, GATE, TANK[1], PUMP, R], PUMPED)),
     "no common ground behind a MOSFET": (([PICO, GATE, TANK[1], PUMP, R], [w.replace("mcu:GND", "q:S") for w in PUMPED if w != "psu:- mcu:GND"], "wires.3", "psu has no common ground with mcu"), ([PICO, GATE, TANK[1], PUMP, R], PUMPED)),
     "a timer that joins plus and ground": ((BLINK, [*BLINKS, "t:DISCH psu:+"], "parts.1", "t joins + of psu and - of psu when it closes"), (BLINK, BLINKS)),
@@ -171,6 +171,9 @@ WARNINGS = {
     "LED without a resistor": ([PICO, LED, {**LED, "id": "good"}, R], ["mcu:GP6 led:A", "led:C mcu:GND", "mcu:GP7 good:A", "good:C r:1", "r:2 mcu:GND"], "parts.1", "no resistor"),
     "LED behind a button without a resistor": ([PICO, BUTTON, LED], ["mcu:3V3 b:1", "b:2 led:A", "led:C mcu:GND"], "parts.2", "no resistor"),
     "LED at a transistor without a resistor": ([PICO, NPN, R, LED], [*DRIVEN[:3], "mcu:3V3 led:A", "led:C q:C"], "parts.3", "led has no resistor"),
+    "a transistor that is too small for a pump": ([PICO, {**NPN, "size": "2N3904"}, TANK[1], PUMP, R], ["psu:- mcu:GND", *DRIVEN[:2], "q:E psu:-", "pump:- q:C", "pump:+ psu:+"], "parts.1", "q carries 200 mA at most, but pump takes up to 300. Take 2N2222, BC337, S8050 or a MOSFET such as an IRLZ44N instead"),
+    "a transistor that is too small for a motor": ([PICO, {**NPN, "size": "2N3906"}, FAN, R], [*DRIVEN[:2], "q:E mcu:3V3", "q:C fan:+", "fan:- mcu:GND"], "parts.1", "but fan takes 400 or more when it starts, like most small motors. Take BC327 or S8550 instead"),
+    "a transistor that is too small for a ring of LEDs": ([PICO, NPN, {**STRIP, "count": 16}, R], [*DRIVEN[:2], "q:E mcu:GND", "strip:GND q:C", "strip:VCC mcu:VBUS", "strip:DIN mcu:GP3"], "parts.1", "or keep its brightness below 62 % in code"),
     "a transistor without a resistor": ([PICO, NPN, FAN], ["mcu:GP2 q:B", *DRIVEN[2:5]], "parts.1", "q has no resistor between its B and GP2 of mcu"),
     "a zener diode with too small a resistor": ([HELD[1], {**R, "value": "47"}, {**HELD[3], "volts": 9.1}], ["psu:+ r:1", "r:2 z:K", "z:A psu:-"], "parts.2", "z would get 0.56 W, and many zener diodes take only 0.5 W: + of psu comes through r. Use a larger resistor there, such as 680 ohms"),
     "plus of a capacitor on ground, and who knows what at its minus": ([UNO, CAN, SPEAKER], ["mcu:GND c:+", "c:- voice:+"], "parts.1", "c is the wrong way round, unless its - gets less than 0 V"),
