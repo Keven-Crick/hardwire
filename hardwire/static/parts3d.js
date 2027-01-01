@@ -3257,7 +3257,7 @@ function cell(m) {
   const { size, volts, mm, loose } = m.part;
   const [w, d, h] = bodyOf(m.part);
   const end = Math.min(5, 0.16 * d);
-  let high = 0.7 * h; // of what the wires come out of
+  let high = 0.7 * h; // of what the wires come out of. Lower than the rest, so that they have room below the lid of a case
   m.top = 0;
   m.pads = true;
   if (/18650|AA/.test(size)) {
@@ -3273,7 +3273,6 @@ function cell(m) {
       rod(0.3 * r0, 1.2, tin(), way * (d / 2 - end + 0.6));
     }
   } else {
-    if (size === 'pack') high = h;
     const [wrap, tip, color] = { '9V': [paint('#2b2e35', 0.36, 0.4), plastic(), '#e4e6ea'], pack: [paint('#27508c', 0.3), paint('#27508c', 0.3), '#e4e6ea'] }[size] ?? [paint('#b4b8bd', 0.4, 0.75), paint('#c08a1e', 0.34), '#26292e'];
     m.box(w / 2, (d + end) / 2, w, d - end, h, wrap, { round: Math.min(2.4, 0.4 * h) }).box(w / 2, end / 2 + 0.3, w - 1, end, high, tip, { round: 0.4 });
     if (size === '9V') m.box(w / 2, end + 6, w + 0.2, 6, h + 0.1, paint('#b5342c', 0.4), { round: 0.4 });

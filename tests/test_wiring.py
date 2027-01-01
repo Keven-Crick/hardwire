@@ -662,6 +662,7 @@ class Checks(unittest.TestCase):
         plans["a strip outside"] = {**plan([PICO, {**STRIP, "count": 30}], ["mcu:VBUS strip:VCC", "mcu:GND strip:GND", "mcu:GP2 strip:DIN"]), "enclosure": {"outside": [{"part": "strip"}]}}   # with pins at both ends
         plans["a battery behind a switch"] = {**plan([XIAO, BREAD, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]), "enclosure": {"bays": [{"id": "battery", "w": 30, "d": 20, "h": 6}]}}     # to a pad on the back of the board
         plans["a battery in its socket"] = plan([MKR, {**CELL, "mm": [34, 62, 5]}], IN_SOCKET)         # a pin GND of this board is nearer
+        plans["a battery higher than all the rest"] = plan([UNO, {**CELL, "size": "pack", "volts": 12, "mm": [40, 70, 20]}], ["cell:+ mcu:VIN", "cell:- mcu:GND"])
         plans["a charger"] = {**plan([PICO, CHARGER], CHARGED[:2]), "enclosure": {"bays": [{"id": "battery", "w": 34, "d": 56, "h": 10}]}}                 # as wide as the case, so its wires go over it
         plans = {name: wiring.complete(data)[0] for name, data in {**plans, "two rooms": plan([PICO, OLED], I2C)}.items()}
         script = """const [at, plans] = process.argv.slice(1);
@@ -730,8 +731,9 @@ class Checks(unittest.TestCase):
         for name, one in seen.items():
             with self.subTest(name):
                 guides = 4 if name in ("two rooms", "pins in the floor", "under the case", "a metre apart") else 0
-                many = {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15, "a strip outside": 3, "a battery behind a switch": 3, "a battery in its socket": 2}
+                many = {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15, "a strip outside": 3, "a battery behind a switch": 3, "a battery in its socket": 2, "a battery higher than all the rest": 2}
                 cells = {"a battery behind a switch": [["cell", [30, 6, 20], ["cell:+ s:COM", "cell:- mcu:BAT-"]]], "a battery in its socket": [["cell", [34, 5, 62], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]]],
+                         "a battery higher than all the rest": [["cell", [40, 20, 70], ["cell:+ mcu:VIN", "cell:- mcu:GND.2"]]],
                          "a charger": [["battery", [34, 10, 56], ["battery:+ chg:BAT+", "battery:- chg:BAT-"]]]}
                 self.assertEqual(one, {"through": [], "guides": guides, "said": guides, "stems": True, "wires": many.get(name.split(",")[0], 4), "cells": cells.get(name.split(",")[0], [])})
 
