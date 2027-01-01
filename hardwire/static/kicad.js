@@ -9,7 +9,8 @@ const electrical = {
   'i2s-sck': 'input', 'i2s-ws': 'input', in: 'input', out: 'output', analog: 'output',
   anode: 'passive', cathode: 'passive', contact: 'passive', none: 'no_connect',
 };
-const prefixes = { resistor: 'R', capacitor: 'C', diode: 'D', button: 'SW', switch: 'SW', led: 'D', 'rgb-led': 'D', supply: 'J', battery: 'BT' };
+const prefixes = { resistor: 'R', capacitor: 'C', 'capacitor-ceramic': 'C', transistor: 'Q', mosfet: 'Q', diode: 'D', button: 'SW', switch: 'SW', led: 'D', 'rgb-led': 'D', supply: 'J', battery: 'BT' };
+const OWN = ['pins', 'takes', 'gives', 'ma', 'logic', 'max', 'pullups', 'mm']; // what a plan says about a module, chip or board of its own
 function requireThat(ok, why) {
   if (!ok) throw new Error(`KiCad: ${why}`);
 }
@@ -111,6 +112,8 @@ function extract(circuit, uuid) {
     const value = part.value ?? (part.volts ? `${part.volts}V` : nameOf(part));
     const fields = { Hardwire: id, Type: part.type };
     for (const k of Object.keys(type.settings ?? {}).sort()) if (part[k] != null && k !== 'value') fields[k] = String(part[k]);
+    if (part.name && !type.own) fields.Name = part.name;
+    if (type.own) fields.Part = JSON.stringify(Object.fromEntries(OWN.filter(k => part[k] != null).map(k => [k, part[k]]))); // for schematic.py, because KiCad has no word for what these say
     const spots = places(part), half = Math.ceil(spots.length / 2);
     const around = type.dip || /^pico2?(-w)?$/.test(part.type);
     const driven = new Set();

@@ -13,13 +13,15 @@ This project has no coin or token. Any that uses its name or links here isn't ou
 
 - **Build from what you own.** Toss in your orders, receipts, spreadsheets and photos, and it knows what is in your drawers. It also [looks up the sizes](#build-from-what-you-own) that
   you don't know.
+- **From a schematic to a breadboard.** Drop a schematic of KiCad or LTspice on the page, or give your agent a photo of a drawing. Every leg and every wire gets a hole, and Hardwire
+  [compares the finished breadboard with the schematic](#kicad-and-ltspice), net by net.
 - **No board needed.** Virtual Arduino, Pico and ESP32 boards run the same firmware image as the real ones, with displays, knobs, sensors and sound. Three kinds of ESP32
   have Wi-Fi, too: inside the page, without a radio and without the Internet.
 - **Causal Logic Analyzer.** It reads I2C, SPI, serial and PWM from the pins of a virtual board. When a part doesn't answer, it leads you from the fault on the wire back to
   [the line of your own code](#causal-logic-analyzer) that called it.
 - **Measure before you build.** While a virtual board runs, the 3D view shows the volts at a wire and the milliamps through an LED, and warns you if that is too much.
   [The traps of real electronics](#the-traps-of-real-electronics) are in there, too: a pin that keeps the chip from starting, a missing pull-up, a motor that pulls the supply down.
-- **All the way to the thing.** A build guide to print, a schematic for KiCad, a shopping list for what is missing, and a case that fits itself around the parts and opens in your
+- **All the way to the thing.** *Build steps* shows in 3D what goes where, one part or wire at a time. There is a build guide to print, a schematic for KiCad, a shopping list for what is missing, and a case that fits itself around the parts and opens in your
   slicer. Your agent can [check that case](#a-case-that-your-agent-checks) by itself.
 - **Talk with it while your hands are busy.** Press the telephone in the message box and speak. [Any voice goes with any agent](#voice-calls), and Chrome's own needs no key.
 - **Change your mind while it works.** Write another message, and your agent [takes it in](#redirect-it-while-it-works) without starting over. What is just being written to a
@@ -366,7 +368,11 @@ program, and press *Apply*. The board starts again and joins a network that exis
 program serves. For a network that your program opens itself, choose *SoftAP*. ESP-NOW works, too, with a partner that sends back what it gets. There is no Internet in there, so
 make up a name and a password for the test.
 
-### KiCad
+### KiCad and LTspice
+
+Drop a `.kicad_sch` of KiCad, an `.asc` of LTspice or a SPICE netlist on *3D Wiring*. Hardwire puts the circuit on a breadboard, hole by hole, works out from the finished breadboard what it joins, and compares that with
+your schematic. Then it checks the circuit itself, and lists what the file doesn't say, such as the legs of a symbol that it doesn't know. This needs no agent and no AI. A photo or a drawing goes to your agent, who reads it into a
+netlist first. It can misread one, so compare its list with your drawing.
 
 *Export KiCad* in the Build Guide saves your wiring as a schematic for KiCad 8 or 9, or as a netlist. It is a start for a circuit board of your own, not a finished one:
 [docs/KICAD.md](docs/KICAD.md) says what to check first.

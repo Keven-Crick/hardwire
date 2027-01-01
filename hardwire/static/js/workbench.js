@@ -1,7 +1,9 @@
 // The right column: 3D Wiring, Virtual Screen, Build Guide and Hardware Explorer, one at a time. Tabs that were opened
 // once stay alive in the background, so nothing starts over when you come back.
 import { api } from './api.js';
-import { button, dot, h, iconButton } from './dom.js';
+import { useImage } from './boards.js';
+import { CIRCUITS, isCircuit, takeCircuit } from './circuit-import.js';
+import { attempt, button, dot, h, iconButton, takeDrops } from './dom.js';
 import { icon } from './icons.js';
 import { onMessage } from './live.js';
 import { ScreenPane } from './screen.js';
@@ -47,11 +49,13 @@ export class Workbench {
       this.panes[id] = h('section.pane', { id: `pane-${id}`, role: 'tabpanel', 'aria-label': tab.name, inert: true });
     }
     this.panes.screen.append(this.screen.element);
+    this.takeDrops('screen', 'Drop firmware to run it, or a schematic to build it');
+    this.picker = h('input', { type: 'file', multiple: true, hidden: true, accept: CIRCUITS, onchange: () => this.take([...this.picker.files]) });
     this.wide = iconButton('maximize', 'Use the whole width', actions.widen);
     this.element = h(
       'section.work',
       { 'aria-label': 'Workbench' },
-      h('header.work-head', h('div.segmented', { role: 'tablist', 'aria-label': 'Workbench', onkeydown: (event) => this.arrow(event) }, Object.values(this.tabs)), h('span', this.wide, iconButton('x', 'Hide the workbench', actions.close))),
+      h('header.work-head', h('div.segmented', { role: 'tablist', 'aria-label': 'Workbench', onkeydown: (event) => this.arrow(event) }, Object.values(this.tabs)), h('span', this.picker, iconButton('upload', 'Import a schematic, a photo or a drawing', () => this.picker.click()), this.wide, iconButton('x', 'Hide the workbench', actions.close))),
       h('div.panes', Object.values(this.panes)),
     );
     this.show(remembered('tab', 'screen'));
@@ -95,6 +99,27 @@ export class Workbench {
     this.onmark?.(id, on);
   }
 
+  // ---- Files -------------------------------------------------------------------------------
+
+  // The Hardware Explorer has a place of its own for them: a photo there is one of a part.
+  takeDrops(id, hint) {
+    takeDrops(this.panes[id], h('div.drop', icon('upload', 20), hint), (files) => this.take(files));
+  }
+
+  take(files) {
+    const actions = { ask: this.actions.ask, open: (tab, item) => this.bring(tab, item) };
+    this.picker.value = ''; // so that the same file can be picked again
+    return attempt(() => (this.open === 'screen' && !files.some(isCircuit) ? useImage(state.target, files[0]) : takeCircuit(files, actions)));
+  }
+
+  // item: what to open in it, such as a parts list or a step of the build
+  bring(tab, item) {
+    this.show(tab);
+    this.actions.front(tab);
+    this.wanted[tab] = item;
+    this.reveal(tab);
+  }
+
   // ---- Modules -----------------------------------------------------------------------------
 
   async mount(id) {
@@ -110,6 +135,7 @@ export class Workbench {
       this.views[id].highlight?.(this.picked); // it may have been picked before this tab was there
       this.tell();
       this.reveal(id);
+      if (id !== 'parts') this.takeDrops(id, 'Drop a schematic, a photo or a drawing');
     } catch (error) {
       console.error(error);
       delete this.views[id];
@@ -124,12 +150,7 @@ export class Workbench {
       run: api.run,
       on: onMessage,
       select: (item) => this.highlight(item, id),
-      open: (tab, item) => {
-        this.show(tab);
-        this.actions.front(tab);
-        this.wanted[tab] = item;
-        this.reveal(tab);
-      },
+      open: (tab, item) => this.bring(tab, item),
       ask: this.actions.ask,
       live: () => (this.isLive ? this.screen.live() : null),
       // Moves a control of the virtual board: true or false for a button, a number for a knob or a sensor.

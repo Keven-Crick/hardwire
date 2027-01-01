@@ -48,6 +48,7 @@ This page describes the design. [Status](#status) says what has been run so far.
 | `skills.py`, `skills/*.md`, `registers/*.json` | know-how that an agent loads when it needs it |
 | `outside.py`, `rea.py`, `sculta.py` | pass calls on to [REA](#rea) and [Sculta](#sculta), if the user has them |
 | `wiring.py`, `contracts/wiring.schema.json` | the wiring plan and what is wrong with it |
+| `schematic.py` | [a schematic becomes a wiring plan](#from-a-schematic-to-holes), with a hole for each leg |
 | `inventory.py` | the parts the user owns, and parts lists |
 | `documents.py`, `pdf_text.py` | open a dropped file and give its tables and text |
 | `importers.py`, `facts.py` | which rows of a file are parts, and what a name says about a part |
@@ -283,6 +284,23 @@ checks the arguments itself and says what is wrong with them.
   it is on the `PATH`; `rea doctor` says what is missing.
 - **It is never installed by itself.** `npx` could do that, but it would fetch 50 MB and unpack 200 MB in the middle of a tool call, and take a new
   version whenever there is one.
+
+## From a schematic to holes
+
+`schematic.py` turns a file of KiCad, LTspice or SPICE into a wiring plan, in four steps that know nothing of each other:
+
+1. **Read.** `kicad()`, `ltspice()` and `spice()` give the same kind of netlist: parts, and which of their pins are joined. The first two work that out from the places in the file. What KiCad doesn't join, such as a line that ends at another one
+   without a dot, isn't joined here either, and `review_items` says so. LTspice keeps its symbols in files of its own, so `DRAWN` has the places of the pins of the common ones.
+2. **Translate.** `Bill` turns each symbol into a part of `parts.json`, by its name, its pins and its value, or else into a `chip` or `module` with the pins that it has. To teach it a symbol, add a word to `KINDS`, or `called` to the part.
+3. **Place.** `Bench` puts the chips over the gap and then one part after the other where it needs the fewest wires, because a leg in a strip of its own net needs none. Never do two nets share a strip, and each strip keeps a hole for its wire. Then each
+   part may move once more. Of several such tries the cheapest wins. The same file always gives the same plan.
+4. **Compare.** `equivalence()` takes the finished plan, follows its copper from hole to hole, and compares that with the netlist of step 1. If they differ, nothing is saved.
+
+*Build steps* in the 3D view and the build guide go through a build in the same order, which both get from `buildSteps()` in `static/build_guide.js`: the parts on the breadboard as the plan lists them, then the wires for power and ground, then those for
+signals, and at the end those of a battery or a power supply. The 3D view always draws the whole plan and only hides what comes after the current step, so no wire looks for another way and the camera doesn't jump. A step that is done is kept in the browser as
+`place <id> <on> <turn>` or the id of its wire, and goes through `ticks` in `js/store.js`, so both views show it at once.
+
+A photo takes the same way. The skill `schematic-to-breadboard` tells the agent how to read it into a netlist, and from there on no AI is involved. What the agent misreads, step 4 can't find.
 
 ## The printed case
 
@@ -548,6 +566,7 @@ On macOS only a part of it was run, see the first row, and on Windows nothing. A
 | The 3D view on a slow computer | new in 1.1, in Chromium on Linux, without a graphics card and with only two cores of the processor: the picture has half the pixels along each side while you turn it, and all of them when it rests | a laptop with a small graphics chip, a phone |
 | The printed case for an agent | new, on Linux (x86-64): a case for the Hosyond ES3C35P with room for a battery and a pocket for a magnet. Hardwire found no Node.js and asked its open page, in Chromium, Firefox 162 and WebKit 27.2. All three made the same file as Node.js 22, byte for byte. Node.js 22.7 and 24 could make a case too, 22.6 and 20.19 could not. Stopping it, and closing the page meanwhile. On macOS 26.6 without Node.js, in Chrome 159: the picture, and a `.3mf` file whose two parts are closed | printing one; Safari itself; macOS with Node.js; Windows |
 | A part of any shape | new in 1.1, on Linux (x86-64): a stand for a XIAO ESP32-S3 and an OLED, which leans back and has a front that snaps on, drawn with build123d 0.13 and 0.15. Both its parts are closed, no part of it is where a board, the display or the plug is, and it stood around their models in the 3D view in Chromium. lib3mf 2.5.0 reads the .3mf file of `pack3mf.py` in strict mode without a warning, and Bambu Studio 2.9.2 and OrcaSlicer 2.5.3 sliced it without supports. The examples of the skill with build123d, with OpenSCAD 2021.01 and 2026.12.29, and with plain Python. `stl.py` read .3mf files of build123d, OpenSCAD, Bambu Studio and OrcaSlicer. On ARM the three scripts gave the same files, byte for byte | printing one; an agent that does all of it from one message; macOS and Windows |
+| Schematics from others | new in 1.3, on 1 January 2027, on Linux. 294 schematics in the formats of KiCad 6 to 10, out of 93 open projects: in 281 Hardwire found the same nets as the command line of KiCad 10.0.9. Eight have buses, which it doesn't follow and names. 411 files of KiCad and 471 of LTspice, one after the other: none crashed it. 823 became a plan, and each breadboard joined what its file joins. The others had no parts, more than 76, or were none of these formats. On a Raspberry Pi 5 it typically took a quarter of a second, and 2.5 seconds at most. 16 examples exported to KiCad came back with the same parts, settings and warnings. In Chrome: an NE555 blinker dropped as `.kicad_sch` and as `.asc`, and a picture of it handed to the message box | a breadboard that somebody has built from one; the file of an LTspice newer than those in open projects; how often an AI misreads a photo |
 | KiCad | new in 1.1. The command line of KiCad 8.0.8 and 9.0.8 read 21 schematics with 284 parts, 15 of our 16 examples among them, and found the same nets as Hardwire. In Chromium on Linux: the schematic and the netlist saved from the build guide | a circuit board made from one, the netlist in KiCad itself |
 | The parts you own | GPT-6.2 Sol, from one message with an order as PDF, an Excel list, a mail, a photographed receipt, a photo of six boards (5 MB) and a sentence: 32 kinds of parts, every number right, in 60 and 62 seconds. Then it built something for the desk from them, and as a new agent something for the kitchen, both on the virtual XIAO ESP32-C3. Five other files, with a note and a photo of an Arduino kit: 33 entries in 56 seconds, all 27 numbers on the papers right, and then a gadget for a plant from these parts. A scan of four orders: 39 seconds, all right. Without an agent: order papers in nine layouts; on a tenth, a very narrow one, the numbers are right but the names garbled. The smaller copy of a photo in Chromium, Firefox and WebKitGTK | another model with these files; photos in the format of an iPhone (HEIC) |
 | The circuit of a wiring plan | in Chromium, Firefox 162 and WebKitGTK 2.52.6 on Linux: volts and milliamps in the 3D view while a program dims an LED on the virtual Uno, and the warning for an LED with a resistor that is too small. In Node.js, compared with formulas: dividers, LEDs, a capacitor that fills, on the Uno, the Pico, the ESP32, S3 and C3 | the same circuit with real parts beside it |
@@ -584,7 +603,7 @@ On every flashed board we checked the entire flash against a saved backup before
 
 ### The tests
 
-`python3 tests/test_core.py`, the same for `test_wiring.py`, `test_inventory_concurrency.py`, `test_voice.py`, `test_speech.py` and `test_kicad.py`, and `node tests/sim.test.mjs`, the same for
+`python3 tests/test_core.py`, the same for `test_wiring.py`, `test_inventory_concurrency.py`, `test_voice.py`, `test_speech.py`, `test_schematic.py` and `test_kicad.py`, and `node tests/sim.test.mjs`, the same for
 `test_analog_mna.mjs`, `test_logic.mjs`, `logic-worker.mjs` and `test_kicad.mjs`. They need no board and no network. `python3 tests/fake_voices.py PORT` is the scripted provider of `test_speech.py` by itself: a local server that hears, answers with a tone and has a live
 voice. `test_kicad.py` also asks KiCad itself if `KICAD_CLI` names its program `kicad-cli`.
 `node tests/test_wifi_espnow.mjs FOLDER` runs the programs that `tests/build_radio.sh FOLDER` has built with arduino-cli.

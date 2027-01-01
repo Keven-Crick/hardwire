@@ -15,6 +15,28 @@
   gap: 8px;
 }
 
+/* What became of a schematic */
+.import-report {
+  display: grid;
+  gap: 8px;
+
+  h3 {
+    margin-top: 10px;
+    font-size: var(--fs-3);
+  }
+  ul {
+    display: grid;
+    gap: 8px;
+    padding-left: 16px;
+    color: var(--muted);
+    font-size: var(--fs-3);
+    list-style: disc;
+  }
+  b {
+    color: var(--text);
+  }
+}
+
 /* A file of the project */
 .sheet.file {
   --sheet-width: 960px;

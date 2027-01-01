@@ -1496,6 +1496,9 @@ def wiring(call):
         return explain(call.args["about"])
     if not call.folder:
         raise Refused("no_folder", "The wiring plan is a file in a project folder. Open a chat first.")
+    if "import_file" in call.args:                  # a schematic becomes the plan
+        from . import schematic
+        return schematic.import_file(call)
     path, make = pathlib.Path(call.folder) / FILE, None
     if call.args.keys() & MAKE:                     # what can't work is refused before anything changes
         make = case_maker(call)

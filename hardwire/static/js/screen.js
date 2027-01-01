@@ -2,8 +2,8 @@
 // a chip emulated in this page, one emulated on the server (QEMU, Renode), or a real one on USB.
 import { api } from './api.js';
 import { BenchView } from './bench-view.js';
-import { buildAndRun, canBuild, needs, openBoardMenu, pickImage, RUNNERS, usbBoards, useImage, virtualBoards } from './boards.js';
-import { attempt, bytes, dot, h, iconButton, keep, openMenu, segmented, takeDrops, write } from './dom.js';
+import { buildAndRun, canBuild, needs, openBoardMenu, pickImage, RUNNERS, usbBoards, virtualBoards } from './boards.js';
+import { attempt, bytes, dot, h, iconButton, keep, openMenu, segmented, write } from './dom.js';
 import { gutter } from './gutter.js';
 import { icon } from './icons.js';
 import { JobView } from './job-view.js';
@@ -42,7 +42,6 @@ export class ScreenPane {
     this.logic = h('button.strip-button', { type: 'button', onclick: () => openLogic(this.board) }, 'Logic');
     this.strip = h('div.screen-strip', this.firmware, this.speed, h('span.strip-actions', this.empty, this.logic));
     this.element = h('div.screen', h('header.screen-head', this.kind, this.name, h('span.space'), this.make, this.pause, this.reset), this.strip, this.job.element, this.fault, this.wrong, this.sags, this.stage, gutter({ across: true, name: 'stage', label: 'Height of the board', start: 68, apply: (share) => this.stage.style.setProperty('--stage', `${share}%`) }), this.serial.element);
-    takeDrops(this.element, h('div.drop', icon('zap', 20), 'Drop firmware to run it'), ([file]) => attempt(() => useImage(state.target, file)));
     watch('online target session boards devices jobs sims', () => this.update());
     watch('devices', () => usbBoards().forEach(reopen));
   }

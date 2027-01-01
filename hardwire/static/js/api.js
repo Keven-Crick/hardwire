@@ -53,6 +53,10 @@ export const api = {
     const copy = isTooMuch && (await smaller(file).catch(() => null)); // none if this browser can't
     return copy ? { ...block, small: (await keep(copy)).uri } : block;
   },
+  importSchematic: async (session, files, replace) => {
+    const pack = async (file) => ({ name: file.name, data: new Uint8Array(await file.arrayBuffer()).toBase64() });
+    return request('POST', '/api/wiring/import', { session, replace, files: await Promise.all(files.map(pack)) });
+  },
   findFiles: async (session, text) => (await request('GET', `/api/files?session=${q(session)}&q=${q(text)}`)).files,
   folder: (path) => request('GET', path ? `/api/fs?path=${q(path)}` : '/api/fs'),
   makeFolder: (path, name) => request('POST', '/api/fs', { path, name }),
