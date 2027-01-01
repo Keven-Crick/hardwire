@@ -296,9 +296,9 @@ export function wishes(plan) {
 // cables. collared: keep clear of the collars around the heads of the screws, because something was in their way. refused: { why the screws can't go through the board, wanted: does the plan insist on it },
 // if that was tried. stuck: why the display of the board can't be flush with the lid, if that was. aside: { out, most }, if the key that the board needs to run from its battery was too far behind its wall.
 // out: the way that it looks. With one that looks left or right the board lies at that wall. If it is across from the main socket, the other parts were between it and the wall. Then they lie beside the board
-// and not behind it, and most is how long the room can be. null: that didn't help
+// and not behind it, and most is how long the room can be. null: that didn't help. below: whether a battery may lie below a board without a screen, once that is settled. draft: only the facts, without surfaces
 export function fit(parts, wants = {}) {
-  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], plugged = [], switches = [], flush = false, stuck, lane = 0, collared = false, aside = false } = wants;
+  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], plugged = [], switches = [], flush = false, stuck, lane = 0, collared = false, aside = false, below, draft } = wants;
   const { lid: loose, room: usual, thin, nozzle } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
   const frail = (mm) => mm < 1.5 * nozzle - 0.001; // a slicer leaves out a wall that is thinner than one line, and into less than one and a half it presses two
@@ -464,7 +464,17 @@ export function fit(parts, wants = {}) {
     return p.part.boxes.map((box) => [p.area([box[0], box[1], box[3], box[4]]), FLOOR + high + (wired(box) ? WIRES : clear) - box[2]]).sort(([, a], [, b]) => b - a);
   };
   const heightOver = (pieces, area) => pieces.find(([piece]) => meets(piece, area))?.[1] ?? -Infinity;
-  const lone = above && rest.length === 1 && (rest[0].bay.cell || isForBattery(rest[0].bay)) ? rest.pop() : null; // a battery. It gets the best place there is, see below
+  const isLone = board && rest.length === 1 && (rest[0].bay.cell || isForBattery(rest[0].bay));
+  // Below a board without a screen it lies only if the case takes less room than with the battery behind the board, and nothing else suffers, such as a magnet that has no place in the floor then. Only the
+  // finished cases say that: a has it below, b behind
+  if (isLone && !above && below === undefined) {
+    const [a, b] = [true, false].map((below) => {
+      const made = fit(parts, { ...wants, below, draft: true });
+      return { room: made.size.reduce((m, n) => m * n), harm: checked(made).issues.reduce((sum, { level }) => sum + (level === 'warning' ? 1 : 100), 0) };
+    });
+    return fit(parts, { ...wants, below: a.room < b.room && a.harm <= b.harm });
+  }
+  const lone = isLone && (above || below) ? rest.pop() : null; // a battery. It gets the best place there is, see below
   if (above && rest.length) {
     const { w, d, holes } = board.part;
     const [x0, y0, x1, y1] = board.area([0, 0, w, d]);
@@ -549,7 +559,7 @@ export function fit(parts, wants = {}) {
     const ground = Math.max(FLOOR + 2.5, FLOOR + 0.6 - low, ...mine.map((s) => FLOOR + 0.3 + clear(s) - s.z));
     const hung = FLOOR + lone.part.boxes[0][5] + LID + (shown.length ? WIRES + Math.max(...shown.map((p) => face(p) - p.part.low)) : 1);
     const behind = roomFor([...hidden, lone]);
-    let least = { cost: plastic(behind.wide, behind.long, Math.max(ground + crown, hung)) };
+    let least = { cost: above ? plastic(behind.wide, behind.long, Math.max(ground + crown, hung)) : Infinity }; // without a screen that is settled, see above
 
     const tight = bolted || aside || fixed.length; // then it stays within the outline of the board
     const end = y1 + gap; // the near wall
@@ -571,6 +581,7 @@ export function fit(parts, wants = {}) {
             if (cost >= least.cost || (broad && y + b > end - corner) || (tight && (wide > best.wide || long > best.long)) || barred.some((it) => meets(it, area))) continue;
             const ends = a > b ? [(wide - a) / 2 + off, (wide - a) / 2 - off] : [y - end + long, end - pocket - y - b]; // its wires come out at one of its short sides
             if (Math.max(...ends) < WIRES || !isStopped(area, long - end + y0 < air + 1)) continue;
+            if (below && (held(area) < 3 || near(area).length)) continue; // there it has to be as good as behind the board
             // With too few posts somebody has to put foam below the board, or it presses on the battery. That is worth it if the case gets much smaller. On an aerial a battery costs range, and nothing helps
             // against that. So it only lies there if the case would be twice as large otherwise
             const dear = cost * (1 + 0.3 * Math.max(0, 3 - held(area)) + (near(area).length ? 1 : 0));
@@ -785,6 +796,7 @@ export function fit(parts, wants = {}) {
     })[0];
     if (!found && lane && aside) return fit(parts, { ...wants, lane: 0, aside: null });
     if (!found && lane && bolted) return inCorners('There is no wall with room for the cables');
+    if (!found && lane && below) return fit(parts, { ...wants, lane: 0, below: false });
     if (!found && lane) throw new Error('There is no wall with room for the cables.');
     if (!found) return fit(parts, { ...wants, lane: 8 });
     cables.forEach(({ id }, i) => exits.push({ id, r: bores[i], out: found.out, at: piece(found.out, found.mid + bores.slice(0, i).reduce((sum, r) => sum + 2 * (r + 1.8), bores[i] + 1.8) - reach, 0, 0, 0).slice(0, 2) }));
@@ -884,6 +896,7 @@ export function fit(parts, wants = {}) {
   // If the plan leaves it open, they go through the board only if nothing speaks against it
   const against = bolted && mounting === 'auto' && checked(made).issues.find(({ check }) => check === 'screws');
   if (against) return inCorners(against.message);
+  if (draft) return made;
 
   // ---- Shapes
 

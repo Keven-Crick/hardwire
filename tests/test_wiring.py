@@ -766,7 +766,7 @@ class Checks(unittest.TestCase):
             with self.subTest(name):
                 guides = 4 if name in ("two rooms", "pins in the floor", "under the case", "a metre apart") else 0
                 many = {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15, "a strip outside": 3, "a battery behind a switch": 3, "a battery in its socket": 2, "a battery higher than all the rest": 2}
-                cells = {"a battery behind a switch": [["cell", [30, 6, 20], ["cell:+ s:COM", "cell:- mcu:BAT-"]]], "a battery in its socket": [["cell", [34, 5, 62], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]]],
+                cells = {"a battery behind a switch": [["cell", [30, 6, 20], ["cell:+ s:COM", "cell:- mcu:BAT-"]]], "a battery in its socket": [["cell", [62, 5, 34], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]]],
                          "a battery higher than all the rest": [["cell", [40, 20, 70], ["cell:+ mcu:VIN", "cell:- mcu:GND.2"]]],
                          "a charger": [["battery", [34, 10, 56], ["battery:+ chg:BAT+", "battery:- chg:BAT-"]]]}
                 self.assertEqual(one, {"through": [], "guides": guides, "said": guides, "stems": True, "wires": many.get(name.split(",")[0], 4), "cells": cells.get(name.split(",")[0], [])})
@@ -1264,15 +1264,17 @@ class Verb(unittest.TestCase):
         self.assertAlmostEqual(beyond({**CELL, "mm": [20, 30, 4]}) - beyond(), 0.5, 1)                     # the plug of this one points at the wall with the USB socket, and its wires turn there
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
-    def test_a_battery_lies_below_a_board_with_a_screen(self):
-        """Nobody sees it there. So it may also lie crosswise and stick out, if the case gets smaller that way than with the battery behind the board. Posts still carry the board then. Where nothing but the battery would
-        be below a board, it stays behind that."""
-        ask = agent(self, self.folder)
-        for kind, mm, is_below, most in (("heltec-lora32-v4", [34, 52, 6], True, [60, 60, 23]), ("lilygo-t-display-s3", [34, 52, 6], True, [60, 70, 21]), ("heltec-lora32-v4", [20, 30, 4], True, [47, 60, 19]),
-                                         ("waveshare-p4-touch-lcd-4-3", [34, 52, 6], True, [121, 88, 23]), ("waveshare-c6-lcd-1-47", [34, 52, 6], False, [44, 114, 16])):
-            with self.subTest(kind, mm=mm):
+    def test_a_battery_lies_below_its_board(self):
+        """Nobody sees it below a screen. So it may also lie crosswise and stick out, if the case gets smaller that way than with the battery behind the board. Posts still carry the board then. Where nothing but the
+        battery would be below a board, it stays behind that. So it does behind one without a screen if the case would take more room, two posts would have to carry the board, or a magnet would lose its place."""
+        ask, magnet = agent(self, self.folder), {"pockets": [{"id": "magnet", "diameter": 8, "depth": 3}]}
+        for kind, mm, is_below, most, *more in (("heltec-lora32-v4", [34, 52, 6], True, [60, 60, 23]), ("lilygo-t-display-s3", [34, 52, 6], True, [60, 70, 21]), ("heltec-lora32-v4", [20, 30, 4], True, [47, 60, 19]),
+                                                ("waveshare-p4-touch-lcd-4-3", [34, 52, 6], True, [121, 88, 23]), ("waveshare-c6-lcd-1-47", [34, 52, 6], False, [44, 114, 16]),
+                                                ("feather-esp32-s3", [34, 52, 6], True, [60, 59, 21]), ("feather-esp32-s3", [34, 52, 6], False, [49, 129, 15], magnet), ("pico", [30, 35, 5], True, [42, 60, 20]),
+                                                ("pico", [34, 50, 10], False, [42, 120, 15]), ("nano-esp32", [30, 35, 5], False, [39, 104, 15])):
+            with self.subTest(kind, mm=mm, more=more):
                 battery = dict(zip(("id", "w", "d", "h"), ("battery", *mm)))
-                about = ask(plan={**plan([{"id": "mcu", "type": kind}], []), "enclosure": {"bays": [battery]}}, enclosure_export="case.3mf")[1]["enclosure"]
+                about = ask(plan={**plan([{"id": "mcu", "type": kind}], []), "enclosure": {"bays": [battery], **(more[0] if more else {})}}, enclosure_export="case.3mf")[1]["enclosure"]
                 (x, y, up), (u, v, _) = about["places"]["mcu"], about["places"]["battery"]
                 self.assertEqual((abs(x - u) < 20 and abs(y - v) < 20 and up >= 2 + mm[2] + 2, about["issues"]), (is_below, []))      # 2 mm for the floor, and 2 for wires between the battery and the board
                 self.assertTrue(all(size <= high for size, high in zip(about["size"], most)), about["size"])
@@ -1321,8 +1323,8 @@ class Verb(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_metal_stays_away_from_the_antenna(self):
-        """A battery, a loudspeaker or a magnet there costs range. Below a board with a screen they keep out of the area of its antenna, and behind any other board they are 10 mm away from it. If the plan puts one
-        there, the agent hears about it."""
+        """A battery, a loudspeaker or a magnet there costs range. Below a board they keep out of the area of its antenna, and behind it they are 10 mm away from that. If the plan puts one there, the agent hears
+        about it."""
         ask = agent(self, self.folder)
         look = lambda kind, **case: ask(plan={**plan([{"id": "mcu", "type": kind}], []), "enclosure": case}, enclosure_export="case.3mf")[1]["enclosure"]
         battery, speaker = {"id": "battery", "w": 34, "d": 54, "h": 10}, {"id": "speaker", "w": 20, "d": 30, "h": 5, "vent": True}
@@ -1330,10 +1332,11 @@ class Verb(unittest.TestCase):
         about = look("hosyond-es3c35p", bays=[battery, speaker])
         ends = near(about, "mcu") - 101.5 / 2 + 6                                                    # in the maker's drawing the antenna reaches 6 mm from the far edge
         self.assertEqual(([bay["id"] for bay in (battery, speaker) if near(about, bay["id"]) - bay["d"] / 2 < ends], about["issues"]), ([], []))
-        about = look("esp32-devkitc", bays=[battery])
-        begins = near(about, "mcu") - 48.3 / 2 - 6.35                                                 # its module sticks out over the far edge
-        self.assertGreaterEqual(begins - near(about, "battery") - 54 / 2, 10)
-        self.assertEqual(about["issues"], [])
+        for bay, least, most in ((battery, 6.35 + 34 / 2, 40), ({**battery, "w": 50, "d": 60, "h": 6}, -99, -10 - 60 / 2)):       # one lies crosswise below the board, and one behind it
+            about = look("esp32-devkitc", bays=[bay])
+            far = near(about, "mcu") - 48.3 / 2 - 6.35                                               # there its module ends, which sticks out over the edge as far as its antenna goes
+            self.assertTrue(least <= near(about, "battery") - far <= most, about["places"])
+            self.assertEqual(about["issues"], [])
         issues = look("hosyond-es3c35p", bays=[{**battery, "part": "mcu", "at": [27, 28]}])["issues"]
         self.assertEqual([(p["check"], p["field"], p["level"], "antenna of mcu" in p["message"]) for p in issues], [("interference", "enclosure.bays.0", "warning", True)])
         for at, warned in (([12.7, 28], False), ([-14, 28], True)):                                    # its antenna is on top of the display, so the board itself keeps a battery below it away
