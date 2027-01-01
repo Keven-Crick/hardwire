@@ -308,28 +308,37 @@ const SIDE = { board: 0, breadboard: 1 };
 export function describe(plan, spots = []) {
   const c = new Circuit(plan);
   const supplies = [...new Set(plan.wires.map((w) => c.level(w.from)?.volts).filter(Boolean))].sort((a, b) => b - a);
-  const colors = new Map(); // of the signals that have no usual one
-  return plan.wires.map((wire, i) => {
-    const { from, to, note } = wire;
+  const signals = plan.wires.map(({ from, to, color }, i) => {
     const level = c.level(from) ?? c.level(to) ?? c.switched(from);
     const all = c.reach(from);
     const users = all.filter((n) => !['board', 'breadboard', 'small'].includes(c.kind(n)) && !['power', 'ground', 'none'].includes(c.role(n)));
     const [role, words, usual] = (!level && CARRIES.find(([r]) => users.some((n) => c.role(n) === r))) || [];
+    const normal = level ? (level.volts === 0 ? 'black' : supplies.length > 1 && level.volts === supplies.at(-1) ? 'orange' : 'red') : usual;
+    return { level, all, users, role, words, fixed: color ?? spots[i]?.find((s) => s.color)?.color ?? normal };
+  });
+  // Signals without a usual colour take turns. Each skips those of other wires to the same part, as long as one is left
+  const [colors, taken] = [new Map(), new Map(plan.parts.map(({ id }) => [id, new Set()]))];
+  const take = (users, color) => users.forEach((n) => taken.get(partOf(n)).add(color));
+  for (const { users, fixed } of signals) if (fixed) take(users, fixed);
+  for (const { all, users, fixed } of signals) {
+    const key = all.toSorted()[0];
+    if (fixed || colors.has(key)) continue;
+    const turns = OTHERS.map((_, k) => OTHERS[(colors.size + k) % OTHERS.length]);
+    colors.set(key, turns.find((color) => !users.some((n) => taken.get(partOf(n)).has(color))) ?? turns[0]);
+    take(users, colors.get(key));
+  }
+  return plan.wires.map((wire, i) => {
+    const { from, to, note } = wire;
+    const { level, all, users, role, words, fixed } = signals[i];
     const chief = users.find((n) => c.role(n) === role);
     const pin = all.find((n) => c.role(n) === 'io');
-    let color = level ? (level.volts === 0 ? 'black' : supplies.length > 1 && level.volts === supplies.at(-1) ? 'orange' : 'red') : usual;
-    if (!color) {
-      const key = all.toSorted()[0];
-      if (!colors.has(key)) colors.set(key, OTHERS[colors.size % OTHERS.length]);
-      color = colors.get(key);
-    }
     return {
       id: wireId(wire),
       from,
       to,
       flip: (SIDE[c.kind(from)] ?? 2) > (SIDE[c.kind(to)] ?? 2),
       note,
-      color: wire.color ?? spots[i]?.find((s) => s.color)?.color ?? color,
+      color: fixed ?? colors.get(all.toSorted()[0]),
       carries: level ? (level.volts ? 'power' : 'ground') : role === 'contact' ? c.parts.get(partOf(chief)).type.name.toLowerCase() : (words ?? 'signal'),
       volts: level?.volts ?? (role === 'analog' ? c.logic(chief) : ((pin && c.logic(pin)) ?? (chief && c.logic(chief)))),
       gpio: level ? undefined : pin,

@@ -155,7 +155,7 @@ def sketch(c, part, x, y, w, h):
 
 # ---- The wiring ----------------------------------------------------------------------------
 
-# what a signal does -> the usual colour of its wire, the first that fits. The same as CARRIES and OTHERS in netlist.js, so a wire looks alike in 3D and here
+# what a signal does -> the usual colour of its wire, the first that fits. The same as CARRIES and OTHERS in netlist.js
 USUAL = [("i2c-sda", "blue"), ("i2c-scl", "yellow"), ("spi-sck", "yellow"), ("spi-mosi", "green"), ("spi-miso", "white"), ("spi-cs", "gray"), ("i2s-sck", "yellow"), ("i2s-ws", "purple"), ("uart-rx", "green"), ("uart-tx", "white")]
 OTHERS = ["green", "white", "blue", "yellow", "gray", "brown", "purple"]
 EDGE, SIDE, MIDDLE, ROW, HEAD, LANE, GAP = 30, 372, 300, 26, 74, 14, 26      # pixels: the margin, how wide a part and the board are, a pin, the head of a part, from wire to wire, between two parts
@@ -163,24 +163,78 @@ EDGE, SIDE, MIDDLE, ROW, HEAD, LANE, GAP = 30, 372, 300, 26, 74, 14, 26      # p
 Net = collections.namedtuple("Net", "name colour pins kind")      # kind: supply, ground, signal, or error for a wire that must not be there
 
 
+def in_cable(t):
+    """{pin of a board: the colour that its wire has in the cable for this board}, for the pins that are only in a socket for one"""
+    rows = [(names.split(), more not in ([], [wiring.PITCH]) and "battery" not in more) for _, _, _, names, *more in t["rows"]] if "cable_colors" in t else []
+    others = {pin for names, takes_cable in rows if not takes_cable for pin in names}
+    return {pin: colour for names, takes_cable in rows if takes_cable for pin, colour in zip(names if names[0] == "GND" else names[::-1], t["cable_colors"].split()) if pin not in others}
+
+
+def switched(c, net):
+    """The volts on a net over which a part gets its power, but only through contacts or a diode, or None. The same as switched() in netlist.js"""
+    def feeds(at, been):
+        on = [c.nets.root((id, "K")) for id, pin in c.net.get(at, ()) if pin == "A" and "drops" in c.parts[id].type] + [other for _, other, ohms, lost in c.ways.get(at, ()) if ohms == wiring.CLOSED and not lost]
+        return any(c.role(n) == "power" for n in c.net.get(at, ())) or any(feeds(other, been | {other}) for other in on if other not in been and other not in c.levels)
+
+    def comes(at, been):
+        for _, other, ohms, lost in c.ways.get(at, ()):
+            if ohms == wiring.CLOSED and other not in been:
+                volts = c.levels[other][0] if other in c.levels else comes(other, been | {other})
+                if volts and volts > lost:
+                    return round(volts - lost, 3)
+
+    return None if any(c.role(n) == "io" for n in c.net[net]) or not feeds(net, {net}) else comes(net, {net})
+
+
+def colours(c):
+    """{net: the colour of its wires}, by the rules of describe() in netlist.js. So an agent that looks at this picture means the same wire as the guide and the 3D view"""
+    cables = {id: in_cable(part.type) for id, part in c.parts.items()}
+    wires = []                                      # (its net, its colour if the plan or a cable says that)
+    for wire in c.plan["wires"]:
+        ends = [wiring.node(wire[k]) for k in ("from", "to")]
+        wires.append((c.nets.root(ends[0]), wire.get("color") or next((cables[id][pin] for id, pin in ends if pin in cables[id]), None)))
+    supplies = sorted({c.levels[net][0] for net, _ in wires if net in c.levels and c.levels[net][0]})
+    wired = {net for net, _ in wires}
+    wires += [(net, None) for net in c.net if net not in wired]         # last, what only meets in a breadboard
+    users = {net: c.users(c.signal[c.signals.root(net)]) for net, _ in wires}
+
+    def normal(net):
+        volts = c.levels[net][0] if net in c.levels else switched(c, net)
+        if volts is not None:
+            return "black" if not volts else "orange" if supplies[1:] and volts == supplies[0] else "red"
+        return next((colour for role, colour in USUAL if any(c.role(n) == role for n in users[net])), None)
+
+    usual, said, turns, taken = {net: normal(net) for net in users}, {}, {}, collections.defaultdict(set)
+    for net, own in wires:
+        if own:
+            said.setdefault(net, own)
+        for id, _ in users[net]:
+            taken[id].add(own or usual[net])
+    for net, own in wires:
+        signal = c.signals.root(net)
+        if not (own or usual[net] or signal in turns):
+            order = [OTHERS[(len(turns) + i) % len(OTHERS)] for i in range(len(OTHERS))]
+            turns[signal] = next((colour for colour in order if not any(colour in taken[id] for id, _ in users[net])), order[0])
+            for id, _ in users[net]:
+                taken[id].add(turns[signal])
+    return {net: said.get(net) or usual[net] or turns[c.signals.root(net)] for net in users}
+
+
 def nets(plan):
     """-> (the circuit, what copper joins: a Net each). A breadboard only joins, so it isn't among the pins."""
-    c, found, others = wiring.Circuit(plan), [], {}
-    said = {c.nets.root(wiring.node(w["from"])): w["color"] for w in reversed(plan["wires"]) if "color" in w}
-    volts = sorted({c.level(wiring.node(w["from"]))[0] for w in plan["wires"] if (c.level(wiring.node(w["from"])) or [0])[0]})
+    c, found = wiring.Circuit(plan), []
+    colour = colours(c)
     for root, nodes in c.net.items():
         pins = [n for n in nodes if c.parts[n[0]].kind != "breadboard"]
         if len(pins) < 2:
             continue
-        level, users = c.level(root), c.users(c.signal[c.signals.root(root)])
+        level = c.level(root)
         first = next((n for n in pins if c.parts[n[0]].kind == "board"), pins[0])
         if level:
             kind, name = "supply" if level[0] else "ground", level[1][1]
-            colour = "black" if not level[0] else "orange" if volts[1:] and level[0] == volts[0] else "red"
         else:
             kind, name = "signal", first[1]
-            colour = next((colour for role, colour in USUAL if any(c.role(n) == role for n in users)), None) or others.setdefault(c.signals.root(root), OTHERS[len(others) % len(OTHERS)])
-        found.append(Net(name, said.get(root, colour), pins, kind))
+        found.append(Net(name, colour[root], pins, kind))
     for wire in plan["wires"]:
         ends = [wiring.node(wire[k]) for k in ("from", "to")]
         if c.nets.root(ends[0]) != c.nets.root(ends[1]) and all(c.parts[n[0]].kind != "breadboard" for n in ends):       # a short circuit. Whoever looks at this has to see it

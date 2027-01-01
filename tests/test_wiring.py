@@ -33,7 +33,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hardwire import bench, contract, drawings, facts, schema, skills, tool_router, wiring  # noqa: E402
+from hardwire import bench, contract, drawings, facts, headless_render, schema, skills, tool_router, wiring  # noqa: E402
 from hardwire.contract import Refused  # noqa: E402
 
 PICO, UNO = {"id": "mcu", "type": "pico"}, {"id": "mcu", "type": "uno"}
@@ -60,6 +60,7 @@ FILL = ["mcu:VBUS rel:VCC", "mcu:GND rel:GND", "mcu:GP15 rel:IN", "psu:+ rel:COM
 CHIP = {"id": "timer", "type": "chip", "name": "NE555", "ma": 6, "on": "bb:9b.f", "turn": 270, "pins": ["1 ground", "2 in", "3 out", "4 in", "5 none", "6 in", "7 out", "8 power"]}
 PORTS = {"id": "mcu", "type": "board", "name": "Board with ports", "logic": 3.3, "gives": {"VDD": 3.3}, "pins": ["P0.13 io", "P0.26 io", "P0.27 io", "P0.26 io", "P1.2 io", "OUT.A io", "P0.a io", "VDD supply", "GND.1 ground", "GND.2 ground"]}
 CARD, LDO = {"id": "mcu", "type": "m5stack-cardputer-adv"}, {"id": "ldo", "type": "module", "name": "3.3 V regulator", "ma": 1, "gives": {"OUT": 3.3}, "pins": ["IN power", "GND ground", "OUT supply"]}
+RADIO = {"id": "radio", "type": "module", "name": "LoRa module", "takes": [3, 3.6], "ma": 120, "pins": ["GND ground", "VCC power", "SCK spi-sck", "MOSI spi-mosi", "MISO spi-miso", "NSS in", "BUSY out", "RST in", "INT out"]}
 ATOM, UNIT = {"id": "mcu", "type": "m5stack-atoms3"}, {"id": "unit", "type": "module", "name": "ToF unit", "takes": [4.5, 5.5], "logic": 3.3, "ma": 40, "pins": ["GND ground", "5V power", "SDA i2c-sda", "SCL i2c-scl"]}
 WIDE, MINI = {"id": "mcu", "type": "esp32-c6-devkitc-1", "on": "bb"}, {**BREAD, "type": "breadboard-mini"}    # this board leaves one open hole beside each pin
 XIAO = {"id": "mcu", "type": "xiao-esp32-c6", "on": "bb:12b.g", "turn": 270}                              # its USB socket points at the free strips on the left
@@ -456,7 +457,8 @@ class Checks(unittest.TestCase):
         # four wires in the port of this board, and then four at its back. The first has a colour that the plan chose
         port = wiring.complete(plan([ATOM, UNIT, AIR], ["mcu:5V unit:5V", "mcu:GND unit:GND", "mcu:G2 unit:SDA", "mcu:G1 unit:SCL", "mcu:3V3 air:VIN", "mcu:GND air:GND", "mcu:G38 air:SDA", "mcu:G39 air:SCL"]))[0]
         port["wires"][0]["color"] = "brown"
-        plans = [port, wiring.read(ROOT / "examples" / "desk-station" / "wiring.json")[0], wiring.complete(plan([BREAD, UNO, CHIP, odd], TIMER + ["mcu:D3 odd:4", "mcu:D4 odd:3", "mcu:D5 odd:2", "mcu:D6 odd:1", "mcu:GND odd:GND"]))[0],
+        radio = wiring.complete(plan([PICO, RADIO], ["mcu:3V3 radio:VCC", "mcu:GND radio:GND", "mcu:GP18 radio:SCK", "mcu:GP19 radio:MOSI", "mcu:GP16 radio:MISO", "mcu:GP17 radio:NSS", "mcu:GP20 radio:BUSY", "mcu:GP21 radio:RST", "mcu:GP22 radio:INT"]))[0]
+        plans = [port, radio, wiring.read(ROOT / "examples" / "desk-station" / "wiring.json")[0], wiring.complete(plan([BREAD, UNO, CHIP, odd], TIMER + ["mcu:D3 odd:4", "mcu:D4 odd:3", "mcu:D5 odd:2", "mcu:D6 odd:1", "mcu:GND odd:GND"]))[0],
                  wiring.complete(plan([BREAD, PICO, {**AMP, "on": "bb"}, SPEAKER], SOUND))[0],              # its screw terminals stay out of the breadboard
                  wiring.complete(plan([BREAD, XIAO, CELL], IN_SOCKET))[0],                                  # and so do pads. One of them is GND
                  wiring.complete(plan([BREAD, {"id": "mcu", "type": "waveshare-rp2040-zero", "on": "bb"}, BUTTON], ["mcu:GP9 b:1", "mcu:GND b:2"]))[0],        # and a row across the end of a board
@@ -473,12 +475,13 @@ class Checks(unittest.TestCase):
               const [{ pins }, there] = [new Model(r), new Map(places(r).filter((p) => p.x !== undefined).map((p) => [p.pin, p]))];
               return pins.flatMap((a, i) => pins.slice(i + 1).filter((b) => there.has(a.pin) && there.has(b.pin) && long(a, b) < Math.min(2.54, long(there.get(a.pin), there.get(b.pin))) - 0.05).map((b) => `${a.pin} and ${b.pin} of ${r.type}`));
             });
-            console.log(JSON.stringify({ close, dead: Object.fromEntries(dead.filter(([, pins]) => pins)), colors: describe(plans.at(-1)).map(({ color }) => color), port: describe(plans[0], plugs(plans[0])).map(({ color }) => color),
+            console.log(JSON.stringify({ close, dead: Object.fromEntries(dead.filter(([, pins]) => pins)), colors: plans.map((plan) => describe(plan, plugs(plan)).map(({ color }) => color)),
               cables: rows.flatMap((r) => places(r).filter((p) => p.color).map((p) => `${p.pin.split('.')[0]} ${p.color}`)), sizes: rows.map((r) => sizeOf(r)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(rolesOf(r))),
               nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % tuple(json.dumps((ROOT / "hardwire" / "static" / name).as_uri()) for name in ("netlist.js", "parts3d.js", "js/sim/bench.js"))
         page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "whole": whole, "plans": plans})], capture_output=True, text=True, check=True).stdout)
-        self.assertEqual((page["close"], page["colors"]), ([], ["red", "red", "red", "black"]))                # plus of a battery stays red behind a switch and a diode
-        self.assertEqual(page["port"], ["brown", "black", "yellow", "white", "orange", "black", "blue", "yellow"])   # in the cable SDA is yellow and SCL white. Elsewhere SDA is blue and SCL yellow
+        self.assertEqual((page["close"], page["colors"][-1]), ([], ["red", "red", "red", "black"]))            # plus of a battery stays red behind a switch and a diode
+        self.assertEqual(page["colors"][0], ["brown", "black", "yellow", "white", "orange", "black", "blue", "yellow"])   # in the cable SDA is yellow and SCL white. Elsewhere SDA is blue and SCL yellow
+        self.assertEqual(page["colors"][1], ["red", "black", "yellow", "green", "white", "blue", "gray", "brown", "purple"])   # no two wires to the same part look the same
         self.assertEqual(set(page["cables"]), {"GND black", "5V red", "GPIO2 yellow", "GPIO1 white", "GPIO9 yellow", "GPIO8 white", "GPIO17 yellow", "GPIO18 white", "GPIO10 white"})       # from the maker's pin tables
         flash = "GPIO9 GPIO10 GPIO11 GPIO8 GPIO7 GPIO6"                                            # a virtual board has its pins from the catalogue, too. Its chip knows all but these
         self.assertEqual(page["dead"], {"nano": "A6 A7", "esp32": flash, "esp32-devkitc": flash, "waveshare-s3-amoled-2-41": "EXIO7 EXIO6 EXIO5"})
@@ -488,8 +491,10 @@ class Checks(unittest.TestCase):
             self.assertEqual([pin for pin, _, _ in places], list(part.places), row)
             self.assertEqual([x is not None and (round(x, 4), round(y, 4)) for _, x, y in places], [bool(spot) and (round(spot[0], 4), round(spot[1], 4)) for spot in part.places.values()], row)
             self.assertEqual(roles, part.roles)
-        for one, nets in zip(plans, page["nets"]):
+        for one, nets, colors in zip(plans, page["nets"], page["colors"]):
             c = wiring.Circuit(one)
+            drawn = headless_render.colours(c)                                                     # an agent gets a picture that Python draws. Its wires look the same
+            self.assertEqual(colors, [drawn[c.nets.root(wiring.node(wire["from"]))] for wire in one["wires"]])
             for wire, (net, volts) in zip(one["wires"], nets):
                 n = wiring.node(wire["from"])
                 self.assertEqual(net, sorted("%s:%s" % m for m in c.net[c.nets.root(n)]))
