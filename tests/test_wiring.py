@@ -243,6 +243,8 @@ class Checks(unittest.TestCase):
         self.assertEqual(look([BREAD, {**PICO, "on": "bb:20t.h", "turn": 90}, OLED], I2C), [])           # plugged in, most pins unused
         self.assertEqual(look([PICO, OLED, {"id": "box", "type": "module", "name": "Printed case", "pins": ["- none"], "model": "case.glb"}], I2C), [])       # nothing to wire
         for parts, wires in (([PICO, *BUTTONS[:2], DIODE, {**DIODE, "id": "e"}], ["mcu:3V3 b0:1", "b0:2 d:A", "d:K mcu:GP4", "mcu:3V3 b1:1", "b1:2 e:A", "e:K mcu:GP4"]),          # two buttons for one pin
+                             ([BLINK[0], LED, R, {**R2, "value": "47k"}, {"id": "chg", "type": "module", "name": "Charger", "pins": ["VCC power", "GND ground", "STAT in"]}],
+                              ["psu:+ r:1", "r:2 led:A", "led:C chg:STAT", "psu:+ r2:1", "r2:2 chg:STAT", "psu:+ chg:VCC", "psu:- chg:GND"]),      # a status pin that pulls low, with a pull-up
                              ([PICO], ["mcu:VBUS mcu:VSYS"]),                                                                              # a board that gives itself power
                              ([UNO, STRIP, SWITCH], ["mcu:5V s:COM", "s:1 strip:VCC", "mcu:GND strip:GND", "mcu:D6 strip:DIN"]),            # a switch in the power line
                              ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line

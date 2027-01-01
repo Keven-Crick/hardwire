@@ -1019,7 +1019,7 @@ def lamps(c):
             got, role = n in c.field and c.arrives(n), c.role(n)
             if got and got[3] < 1:                  # a closed contact is no resistor
                 bare.setdefault(role, n)
-            if got and (not got[0] if role == "anode" else got[0] and c.role(got[1]) == "supply" and not c.grounded(c.nets.root(n))):
+            if got and (not got[0] if role == "anode" else got[0] and c.role(got[1]) == "supply" and not c.grounded(c.nets.root(n)) and c.rests(n)):        # a pull-up at a pin that pulls low is fine
                 wrong = wrong or n
         if len(bare) == 2:
             yield problem(part.field, "%s has no resistor from %s to %s, so it can draw excessive current. Put 220 to 470 ohms in series" % (part.id, bare["anode"][1], bare["cathode"][1]), "warning")
