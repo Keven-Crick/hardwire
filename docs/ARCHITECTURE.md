@@ -448,7 +448,12 @@ A transistor is calculated after Ebers and Moll and a MOSFET with the square law
 something. Of 13 usual circuits, 12 have currents within 3 % of what ngspice says with the makers' models, and an amplifier stage is 6 % off. A zener diode keeps to the ranges in the datasheet
 of the BZX84C, so below 5 V it is as soft as a real one: one of 3.3 V holds 2.6 V with 1 mA and 3.9 V with 20 mA. A motor or a buzzer that a transistor switches
 takes a current there like a resistor of 60 or 167 ohms. For a motor that is a guess, because no plan says what it takes. Its start and the spike when it is switched off are not part of that.
-What gets its power through a transistor, such as a strip of LEDs behind a MOSFET, isn't calculated yet. Then `pins` lists the transistor under `not_emulated`.
+With fewer volts it turns slower: behind an NPN transistor as a follower it gets 3.5 of 5 V, and runs at 70 %.
+
+A sensor, a strip of NeoPixels or a `module` can get its power through a transistor, a switch or a button. There it takes its `ma`, and it works while at least the volts are left for it that it
+`takes`. Without power a strip is dark, a sensor doesn't answer, and both forget what the program has told them. Gaps of up to 0.1 ms don't count, because the capacitor beside each chip bridges
+them. So a strip whose power comes in slow PWM stays dark, as a real one does. It counts with 1 mA for each pixel, what it takes when it is dark: what its light takes isn't part of that. A
+display, a servo, a relay or a driver behind a transistor isn't calculated yet. Then `pins` lists the transistor under `not_emulated`.
 
 The supplies in that circuit keep their voltage. How far a real one sags when a motor starts is only estimated, to the first order: beyond what it is rated for in `parts.json`, a supply gives
 no more current but less voltage. The page shows that beside the calculated values and calls it an estimate. If less than three quarters are left for the chip, the virtual board restarts

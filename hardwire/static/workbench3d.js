@@ -1587,7 +1587,8 @@ export class Desk {
   measure(id, { branches, nodes }) {
     if (this.placed.has(id)) {
       const { i_ma: ma, v } = branches[id] ?? {};
-      return ma === undefined ? '' : `${rounded(Math.abs(ma), Math.abs(ma) < 1 ? 2 : 1)} mA now${v === undefined ? '' : `, ${rounded(Math.abs(v), 2)} V across it`}`;
+      const isStrip = this.placed.get(id).type.ma_each; // nobody adds up what its light takes
+      return ma === undefined ? '' : [!isStrip && `${rounded(Math.abs(ma), Math.abs(ma) < 1 ? 2 : 1)} mA now`, v !== undefined && `${rounded(Math.abs(v), 2)} V across it`].filter(Boolean).join(', ');
     }
     const wire = this.wires.find((w) => w.id === id);
     const net = this.circuit.net(wire?.from ?? id).find((end) => end in nodes); // a net has the name of one of the pins on it

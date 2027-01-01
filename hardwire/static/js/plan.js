@@ -15,6 +15,7 @@ export const boardOf = (plan, id) => plan.parts.find((part) => part.type === id)
 
 // -> { parts, missing }. Each of the parts is as in the plan, plus `pins`: its own pins and where they go, which is a pin of
 // the chip, VCC, GND, or @ and the pin of another part that gives a voltage. feed: the pin of the chip that it gets its power from, if it does. dead: it has none.
+// behind: it gets its power through a transistor or a switch: { plus, minus }, each in volts or the name of a voltage in the circuit, and the least volts that it needs. full: what a motor gets at most.
 // missing are the names of those that nobody emulates yet.
 // A module or chip that only the user knows also gets `gives`, its outputs: { pin: volts of a high signal, or [0, volts] if it can be anything in between }. Somebody
 // sets them by hand.
@@ -24,7 +25,8 @@ export function partsOf(plan, id) {
   const circuit = new Circuit(plan);
   const wired = wiredTo(plan);
   const netlist = circuitOf(plan, id);
-  const solved = new Set(netlist.parts.map((part) => part.id));
+  const loads = new Map(netlist.parts.filter(({ type }) => type === 'load').map((one) => [one.id, one]));
+  const solved = new Set(netlist.parts.map((part) => part.id).filter((id) => !loads.has(id)));
   const leads = new Map(Object.entries(netlist.pins).filter(([name]) => name[0] === '@').flatMap(([name, net]) => netlist.nets[net].map((end) => [end, name])));
   const specs = new Map();
 
@@ -52,6 +54,10 @@ export function partsOf(plan, id) {
     const { kind, pins: roles } = typeOf(part);
     const at = (role) => Object.keys(roles).find((pin) => roles[pin] === role);
     const [plus, minus] = [at('power'), at('ground')];
+    if (loads.has(part.id)) {
+      const [high, low] = [plus, minus].map((pin) => `${part.id}:${pin}`).map((end) => leads.get(end) ?? circuit.reach(end).map((other) => circuit.level(other)).find(Boolean)?.volts);
+      return { dead: false, behind: { plus: high, minus: low, least: typeOf(part).takes?.[0] ?? loads.get(part.id).full / 2 } };
+    }
     const feed = (['sensor', 'input'].includes(kind) || !!part.sim) && chip.has(pins[plus]) ? pins[plus] : undefined;
     const hasPower = !plus || pins[plus] === 'VCC' || !!feed;
     const hasGround = !minus || pins[minus] === 'GND' || leads.has(`${part.id}:${minus}`);
@@ -81,7 +87,8 @@ export function partsOf(plan, id) {
   function specOf(part) {
     if (specs.has(part.id)) return specs.get(part.id);
     const pins = Object.fromEntries(Object.keys(wired.get(part.id)).map((pin) => [pin, goesTo(part, pin)]));
-    const spec = { ...part, pins, ...powerOf(part, pins), ...(part.sim ? { i2c: i2cOf(part, pins) } : TYPES[part.type].own && { gives: givenBy(part) }) };
+    const full = netlist.supplies.find(({ motors }) => motors.some(({ id }) => id === part.id))?.volts;
+    const spec = { ...part, pins, ...powerOf(part, pins), ...(full && { full }), ...(part.sim ? { i2c: i2cOf(part, pins) } : TYPES[part.type].own && { gives: givenBy(part) }) };
     specs.set(part.id, spec);
     // NeoPixel parts in a row: each takes its share of the data and passes on the rest.
     const before = 'DIN' in pins && (!pins.DIN || pins.DIN.startsWith('@')) && wired.get(part.id).DIN.find((end) => pinOf(end) === 'DOUT');
@@ -118,7 +125,7 @@ export const circuitOf = (plan, id) => netlistOf(new Circuit(plan), { board: boa
 
 // One line about a part, for people and for agents. One that is soldered to its board isn't in parts.json, so it brings its chip along.
 export function describe(spec) {
-  const { type, chip, size, count, address, common, active, feed, dead, i2c } = spec;
+  const { type, chip, size, count, address, common, active, feed, behind, dead, i2c } = spec;
   const bare = i2c?.unpulled?.length && `no pull-up on ${i2c.unpulled.join(' and ')}: add 4.7k resistors to Vcc, because those in the chip are weak`;
-  return [chip ?? TYPES[type].chip ?? (TYPES[type].own ? spec.name : TYPES[type].name), size, count && `${count} pixels`, address && `I2C ${address}`, common && `common ${common}`, active && `on when ${active}`, takesTouch(spec) && 'touch', dead ? 'has no power' : feed && `on while ${feed} is high`, bare].filter(Boolean).join(', ');
+  return [chip ?? TYPES[type].chip ?? (TYPES[type].own ? spec.name : TYPES[type].name), size, count && `${count} pixels`, address && `I2C ${address}`, common && `common ${common}`, active && `on when ${active}`, takesTouch(spec) && 'touch', dead ? 'has no power' : feed ? `on while ${feed} is high` : behind && `on while it gets ${+behind.least.toFixed(1)} V or more`, bare].filter(Boolean).join(', ');
 }

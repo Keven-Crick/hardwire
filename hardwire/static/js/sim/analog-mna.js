@@ -247,12 +247,15 @@ const PARTS = {
   // What a transistor or a timer mostly switches. Here these only take a current, and parts.js says what they do with it.
   'dc-motor': (part, join) => void Object.assign(join('+', '-'), { ohms: 60, isLoad: true }), // no plan says what a motor takes. This is a small one that turns freely: 80 mA at 5 V. For its start see sags()
   buzzer: (part, join) => void Object.assign(join('+', '-'), { ohms: 167, isLoad: true }), // 30 mA at 5 V, as in parts.json
+  load: ({ ohms }, join) => void Object.assign(join('+', '-'), { ohms, isLoad: true }), // any other part that is switched like that, see netlistOf()
   tmp36: (part, join) => sensor(join, 100, (celsius) => 0.5 + celsius / 100, 22.5),
   'soil-moisture': (part, join) => sensor(join, 10e3, (percent) => 2.5 - percent / 80, 60),
 };
 
 const isLamp = ({ type }) => type === 'led' || type === 'rgb-led';
-const isLoad = ({ type }) => type === 'dc-motor' || type === 'buzzer';
+const isDriven = ({ type }) => type === 'dc-motor' || type === 'buzzer';
+const isLoad = (part) => isDriven(part) || part.type === 'load';
+const isContact = ({ type }) => type === 'button' || type === 'switch';
 const isValve = ({ type }) => type === 'transistor' || type === 'mosfet';
 const isActive = (part) => isValve(part) || part.type === 'ne555'; // it switches what hangs on it
 const isLogic = ({ type }) => type === '74hc595'; // parts.js says what its outputs do. In the circuit they are like pins of the board
@@ -263,7 +266,7 @@ const LISTENS = new Set(['in', 'none', 'spi-sck', 'spi-mosi', 'spi-cs', 'uart-rx
 
 // A plan as data that can be sent to a worker. circuit: its Circuit from netlist.js. board: the id of the board in it. pins and volts: of that board, from bench.js.
 // -> { board, volts,
-//      parts: [{ id, type, value, color, common, size, volts, flow, pins: { pin: net } }],
+//      parts: [{ id, type, value, color, common, size, volts, flow, pins: { pin: net } }], and { id, type: 'load', ohms, full, pins } for one that gets its power through a transistor or a switch
 //      rails: { net: volts },          nets with a fixed voltage: supplies and ground
 //      pins: { D9: net },              of the chip, and what parts.js calls '@knob:OUT' or '@q:C', a voltage that another part gets from here
 //      outs: { '@sr:QA': volts },      those of the pins that are outputs of another chip, and how many volts high is there
@@ -281,23 +284,50 @@ export function netlistOf(circuit, { board, pins, volts }) {
   const isOther = (end) => {
     const { part, type, roles } = partOf(end);
     if (part.type in PARTS || part.id === board || type.kind === 'breadboard' || isOut(end)) return false;
+    if (fed.has(part.id) && ['power', 'ground'].includes(circuit.role(end))) return false;
     const hasPower = [...roles.values()].includes('power'); // without that it lives from its signal, like a buzzer
     return !hasPower || !LISTENS.has(circuit.role(end)) || !!type.pullups?.includes(end.slice(end.indexOf(':') + 1));
   };
 
   // A net is called after the pin on it that says most: one of a supply, then of the board, then of a part. A strip of a breadboard only if nothing else is there.
   const rank = (end) => (circuit.role(end) === 'supply' ? 0 : ({ board: 1, power: 2, breadboard: 4 }[circuit.kind(end)] ?? 3));
+  // Does a supply or ground decide what is there? The ground pin of a sensor is only ground if it is wired to that of a supply.
+  const isRail = (end) => circuit.net(end).some((one) => circuit.role(one) === 'supply' || (circuit.role(one) === 'ground' && ['board', 'power'].includes(circuit.kind(one))));
   const [nets, rails] = [{}, {}];
   const netOf = (end) => {
     const all = circuit.net(end);
     const net = all.reduce((best, other) => (rank(other) < rank(best) ? other : best));
     if (net in nets) return net;
     nets[net] = all;
-    // The ground pin of a sensor is only ground if it is wired to that of a supply.
-    if (all.some((one) => circuit.role(one) === 'supply')) rails[net] = circuit.level(net).volts;
-    else if (all.some((one) => circuit.role(one) === 'ground' && ['board', 'power'].includes(circuit.kind(one)))) rails[net] = 0;
+    if (isRail(net)) rails[net] = circuit.level(net).volts;
     return net;
   };
+
+  // Where a part gets its current from: the net of the supply at a pin of its own, or behind a contact or a transistor on one of these.
+  const feedOf = ({ part, roles }) => {
+    const mine = [...roles.keys()].map((pin) => `${part.id}:${pin}`);
+    const behind = mine.flatMap((end) => circuit.net(end)).flatMap((end) => {
+      const { part: { id, type: kind }, type } = partOf(end);
+      if (kind === 'drv8833' && circuit.role(end) === 'contact') return [`${id}:VM`];
+      return kind in PARTS ? (type.closes ?? []).map((pair) => pair.map((pin) => `${id}:${pin}`)).filter((pair) => pair.includes(end)).flat() : [];
+    });
+    return [...mine, ...behind].map(netOf).find((net) => rails[net] > 0);
+  };
+
+  // Any other part whose power comes through a transistor or a switch. There it counts as a resistor that takes what it takes, and it has power while enough volts are left for it. Only for
+  // those that parts.js can switch off. Of a strip of LEDs that is what it takes when it is dark, 1 mA each: what its light takes isn't known here.
+  const fed = new Map();
+  for (const one of circuit.parts.values()) {
+    const { part, type, roles } = one;
+    if (part.type in PARTS || part.id === board || !(type.own || type.kind === 'sensor' || type.ma_each)) continue;
+    const ends = ['power', 'ground'].map((role) => [...roles].find(([, is]) => is === role)?.[0]).map((pin) => pin && `${part.id}:${pin}`);
+    const isSwitched = (end) => !circuit.reach(end).some(isRail) && circuit.net(end).some((other) => partOf(other).part.type in PARTS && partOf(other).type.closes?.flat().includes(other.slice(other.indexOf(':') + 1)));
+    const full = ends.every(Boolean) && ends.some(isSwitched) && rails[feedOf(one)];
+    if (!full) continue;
+    const pixels = part.count ?? part.size?.split('x').reduce((w, h) => w * h);
+    const ma = type.ma_each ? pixels : (part.ma ?? type.ma ?? 20);
+    fed.set(part.id, { id: part.id, type: 'load', ohms: (1e3 * full) / ma, full, pins: { '+': netOf(ends[0]), '-': netOf(ends[1]) } });
+  }
 
   const unknown = [];
   const isReadable = (part) => {
@@ -314,14 +344,14 @@ export function netlistOf(circuit, { board, pins, volts }) {
     const flow = type.closes && type.higher?.[setting('size')]; // of a transistor
     return { id: part.id, type: part.type, ...Object.fromEntries(settings), ...(flow && { flow }), pins: Object.fromEntries([...roles.keys()].map((pin) => [pin, netOf(`${part.id}:${pin}`)])) };
   });
-  const islands = islandsOf({ parts: known, rails, pins: {} })
+  const islands = islandsOf({ parts: [...known, ...fed.values()], rails, pins: {} })
     .filter((island) => netsOf(island).every((net) => net in rails || !nets[net].some(isOther)))
-    .filter((island) => !island.parts.some(isLoad) || island.parts.some(isActive))
+    .filter((island) => !island.parts.some(isDriven) || island.parts.some((part) => isActive(part) || isContact(part)))
     .filter((island) => island.parts.map(isReadable).every(Boolean));
   const parts = islands.flatMap((island) => island.parts);
 
   const used = new Set(netsOf({ parts }));
-  const switched = new Set(islands.filter((island) => island.parts.some(isActive)).flatMap(netsOf));
+  const switched = new Set(islands.filter((island) => island.parts.some((part) => isActive(part) || isLoad(part))).flatMap(netsOf));
   const isHeard = (end) => (partOf(end).part.type in PARTS ? isLoad(partOf(end).part) : partOf(end).type.kind !== 'breadboard');
   const only = (all) => Object.fromEntries(Object.entries(all).filter(([net]) => used.has(net)));
   const chip = new Set(pins.map((pin) => `${board}:${pin}`));
@@ -333,7 +363,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
       outs[`@${end}`] = circuit.logic(end) ?? volts; // without a supply it gives nothing anyway
     }
     const [knob, by, other] = [(end) => circuit.role(end) === 'analog', (end) => isActive(partOf(end).part), isHeard].map((fits) => nets[net].find(fits));
-    const hasLoad = nets[net].some((end) => isLoad(partOf(end).part)); // it has to hear what a transistor does, also where a pin of the chip listens
+    const hasLoad = nets[net].some((end) => isLoad(partOf(end).part) || fed.has(partOf(end).part.id)); // it has to hear what a transistor does, also where a pin of the chip listens
     const isNeeded = switched.has(net) ? hasLoad || (!mine.length && (knob || other)) : !mine.length && knob;
     return [...mine, ...(isNeeded ? [`@${knob ?? by ?? other}`] : [])].map((name) => [name, net]);
   });
@@ -342,17 +372,6 @@ export function netlistOf(circuit, { board, pins, volts }) {
     return a && b && a.volts !== b.volts;
   };
 
-  // The supply that a motor gets its current from: at a pin of its own, at that of the driver whose outputs it is on, or behind a transistor.
-  const feedOf = ({ part, roles }) => {
-    const mine = [...roles.keys()].map((pin) => `${part.id}:${pin}`);
-    const behind = mine.flatMap((end) => circuit.net(end)).flatMap((end) => {
-      const { part: { id, type: kind }, type } = partOf(end);
-      if (kind === 'drv8833' && circuit.role(end) === 'contact') return [`${id}:VM`];
-      const ways = isValve({ type: kind }) ? type.closes[0].map((pin) => `${id}:${pin}`) : [];
-      return ways.includes(end) ? ways : [];
-    });
-    return [...mine, ...behind].map(netOf).find((net) => rails[net] > 0);
-  };
   const motors = Map.groupBy([...circuit.parts.values()].filter(({ type }) => type.kind === 'actuator'), feedOf);
   const supplies = Object.keys(rails).map((net) => ({
     net,

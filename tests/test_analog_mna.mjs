@@ -467,7 +467,7 @@ const [demo] = BENCHES.uno.demos;
   plan.wires.push(...wires('up:1 mcu:A4', 'up:2 mcu:5V', 'odd:1 mcu:D7', 'odd:2 mcu:GND'));
   const other = circuitOf(plan, 'uno');
   assert.deepEqual([other.parts.length, other.unknown], [6, ['odd: 0 is not a resistance, such as 220 or 4.7k. One of 0 ohms is a wire']]);
-  // A transistor switches a motor and a buzzer, and both get what is there from the circuit. What gets its power through one isn't calculated yet, and the plan says so.
+  // A transistor switches a motor and a buzzer, and both get what is there from the circuit. A strip gets its power through one. For a display that isn't calculated yet, and the plan says so.
   const drives = (type, ...ends) => {
     const some = planOf(demo);
     some.parts.push({ id: 'm', type: 'mosfet' }, { id: 'load', type });
@@ -479,7 +479,9 @@ const [demo] = BENCHES.uno.demos;
     const [{ pins, dead }, missing] = drives(type, 'load:+ mcu:5V', 'load:- m:D');
     assert.deepEqual([pins, dead, missing], [{ '+': 'VCC', '-': '@m:D' }, false, []], type);
   }
-  assert.deepEqual(drives('neopixel-strip', 'load:VCC mcu:5V', 'load:GND m:D', 'load:DIN mcu:D8')[1], ['N-channel MOSFET (m)']);
+  const [{ behind, dead }, missing] = drives('neopixel-strip', 'load:VCC mcu:5V', 'load:GND m:D', 'load:DIN mcu:D8');
+  assert.deepEqual([behind, dead, missing], [{ plus: 5, minus: '@m:D', least: 3.3 }, false, []]);
+  assert.deepEqual(drives('lcd1602-i2c', 'load:VCC mcu:5V', 'load:GND m:D', 'load:SDA mcu:A4', 'load:SCL mcu:A5')[1], ['N-channel MOSFET (m)']);
   // A wire from 5V to GND.
   plan.wires.push(...wires('mcu:5V mcu:GND'));
   assert.deepEqual(circuitOf(plan, 'uno').shorts, [['mcu:5V', 'mcu:GND']]);
@@ -644,6 +646,37 @@ const registers = file(BENCHES.uno.engine.registers);
   board.drive('D9', true);
   assert.deepEqual(shown(), [0, 0], 'OE switches them off');
   console.log(`ok   Arduino Uno: two shift registers in a row, over SPI and by hand, give 16 LEDs ${full.toFixed(2)} mA each`);
+}
+
+// The ring of the demo gets its power through a PNP transistor and a motor through an NPN one as a follower, both from D9, which the knob sets. At 0 % the ring is lit, although this PWM still has a
+// short spike in each period. At 50 % its power is away for too long each time. The motor gets what the NPN leaves of 5 V. And a slide switch in front of a strip is no longer as if nothing were there.
+{
+  const plan = planOf(demo);
+  plan.wires = plan.wires.filter(({ from, to }) => ![from, to].some((end) => /^ring:(VCC|GND)/.test(end)));
+  plan.parts.push({ id: 'p', type: 'transistor', size: 'BC327' }, { id: 'rp', type: 'resistor', value: '1k' }, { id: 'q', type: 'transistor', size: '2N2222' }, { id: 'rq', type: 'resistor', value: '1k' }, { id: 'fan', type: 'dc-motor' });
+  plan.wires.push(...wires('p:E mcu:5V', 'p:C ring:VCC', 'ring:GND mcu:GND', 'p:B rp:1', 'rp:2 mcu:D9', 'q:C mcu:5V', 'q:E fan:+', 'fan:- mcu:GND', 'q:B rq:1', 'rq:2 mcu:D9'));
+  const board = new Avr(BENCHES.uno, readImage(demo.name, file(demo.url), BENCHES.uno), { registers: JSON.parse(registers) });
+  board.circuit = new LiveCircuit(circuitOf(plan, 'uno'), board);
+  const { parts: specs, missing } = partsOf(plan, 'uno');
+  const parts = Object.fromEntries(specs.map((spec) => [spec.id, connect(board, spec)]));
+  let [colors, speed, seconds] = [[], 0, 0];
+  const at = (percent) => {
+    parts.knob.set(percent);
+    for (let i = 0; i < 40; i++) {
+      board.run((seconds += 0.01), Infinity);
+      board.circuit.look(board.nanos);
+      ({ colors } = parts.ring.look(board.nanos) ?? { colors });
+      ({ speed } = parts.fan.look(board.nanos) ?? { speed });
+    }
+    return [colors.some(Boolean), speed];
+  };
+  const [low, half, high, again] = [0, 50, 100, 0].map(at);
+  assert.deepEqual([missing, low, half[0], high[0], again], [[], [true, 0], false, false, [true, 0]]);
+  near(high[1], 0.7, 0.03, 'the motor on a follower');
+  near(half[1], high[1] / 4, 0.01, 'the same with PWM, a quarter of the time'); // the demo squares what the knob says
+  const other = { schema, parts: [{ id: 'mcu', type: 'uno' }, { id: 's', type: 'switch' }, { id: 'strip', type: 'neopixel-strip', count: 8 }], wires: wires('s:COM mcu:5V', 's:1 strip:VCC', 'strip:GND mcu:GND', 'strip:DIN mcu:D6') };
+  assert.deepEqual(partsOf(other, 'uno').parts.find(({ id }) => id === 'strip').behind, { plus: '@strip:VCC', minus: 0, least: 3.3 });
+  console.log(`ok   a ring of NeoPixels behind a transistor is lit while that lets its power through, and a motor on a follower runs at ${Math.round(high[1] * 100)} %`);
 }
 
 // The PWM unit of an ESP32 only tells of its edges when somebody looks, long after they have happened. An LED on it, a motor and a buzzer behind a MOSFET and a filter that makes a voltage

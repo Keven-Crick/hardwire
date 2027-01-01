@@ -266,6 +266,7 @@ class Tm1637 {
 // WS2812 (NeoPixel) chain. A bit is the width of a high pulse: about 0.4 us for 0, 0.8 us for 1.
 // The wire held low for 50 us shows the data. `skip` pixels are in front of these and take their share first.
 class Ws2812 {
+  isOn = true;
   dirty = true;
   rose = null;
   fell = 0;
@@ -281,12 +282,14 @@ class Ws2812 {
 
   // PWR: a pin that gives it power while it is high, on some boards.
   attach(board, { DIN, PWR }) {
-    const isOn = () => !PWR || board.strong(PWR) === true;
-    board.watch(DIN, (level, at) => isOn() && this.edge(level, at));
-    if (PWR) board.watchDrive(PWR, () => isOn() || this.dark());
+    board.watch(DIN, (level, at) => this.isOn && this.edge(level, at));
+    if (PWR) fedBy(board, this, PWR);
   }
 
-  dark() {
+  // Without power it is dark, and it forgets what it was to show.
+  power(isOn) {
+    this.isOn = isOn;
+    if (isOn) return;
     this.grb.fill(0);
     this.bits = 0;
     this.dirty = true;
@@ -485,6 +488,12 @@ class DcMotor {
   drives = [0, 0]; // how hard it was driven in the last two stretches of AWHILE or a little more, from -1 to 1
   driven = 0; // the same since then, times ns
   from = 0;
+  share = 1; // of its full speed, while it is driven
+
+  // full: the volts of its supply. Behind a transistor it gets less, and turns as much slower.
+  constructor({ full }) {
+    this.full = full;
+  }
 
   attach(board, pins) {
     const plus = pins['+'] ?? pins.A;
@@ -492,10 +501,12 @@ class DcMotor {
     const now = board.nanos;
     this.meter.take(now);
     this.from = now;
+    const voltsAt = (end, level) => (end?.startsWith('@') ? board.wire(end).volts : undefined) ?? (level ? this.full : 0);
     const update = (at = board.nanos) => {
-      const p = board.strong(plus);
-      const m = board.strong(minus);
-      const state = p === true && m === false ? 'fwd' : p === false && m === true ? 'rev' : p !== null && m !== null && p === m ? 'brake' : 'coast';
+      const [p, m] = [plus, minus].map((end) => board.strong(end));
+      const across = this.full ? (voltsAt(plus, p) - voltsAt(minus, m)) / this.full : p - m;
+      const state = p === null || m === null ? 'coast' : Math.abs(across) < 0.1 ? 'brake' : across > 0 ? 'fwd' : 'rev';
+      if (state === 'fwd' || state === 'rev') this.share = Math.min(Math.abs(across), 1);
       this.meter.set(state, at);
     };
     for (const pin of new Set([plus, minus])) if (pin) board.watchDrive(pin, (at) => update(at));
@@ -503,7 +514,8 @@ class DcMotor {
   }
 
   look(at) {
-    const { mode, speed, duty, span } = this.meter.take(at);
+    const { mode, speed: driven, duty, span } = this.meter.take(at);
+    const speed = +(driven * this.share).toFixed(4);
     this.driven += speed * span;
     this.pull = at - this.from < AWHILE ? 0 : this.start(at);
     if (span > 0 && Math.abs(speed) > 0.005) this.angle = (((this.angle + speed * (span / 1e9) * 540) % 360) + 360) % 360;
@@ -666,17 +678,21 @@ class Analog {
 
 // A part that only the user knows. Its outputs give what somebody sets, in volts, or 1 and 0 where it is only high or low.
 class ByHand {
+  isOn = true;
+
   constructor({ gives }) {
     this.gives = Object.entries(gives);
   }
 
   attach(board, pins) {
-    this.set = (values) => {
-      for (const [pin, most] of this.gives) {
-        if (Array.isArray(most)) board.setVolts(pins[pin], values[pin]);
-        else board.drive(pins[pin], !!values[pin]);
+    const tell = () => {
+      for (const [pin, most] of this.values ? this.gives : []) {
+        if (Array.isArray(most)) board.setVolts(pins[pin], this.isOn ? this.values[pin] : 0);
+        else board.drive(pins[pin], this.isOn ? !!this.values[pin] : null);
       }
     };
+    this.set = (values) => ((this.values = values), tell());
+    this.power = (isOn) => ((this.isOn = isOn), tell());
   }
 }
 
@@ -727,17 +743,43 @@ const TYPES = {
   chip: ByHand,
 };
 
-// Makes a part and connects it. One without power stays dark, whatever the firmware sends. One with a feed has power while the chip holds that pin high.
+// A part that runs from a pin of the chip has power while that is high. A pin that goes low empties the capacitor beside it, too, so the power is gone at once.
+function fedBy(board, part, pin) {
+  const tell = () => part.power(board.strong(pin) === true);
+  board.watchDrive(pin, tell);
+  tell();
+}
+
+const BRIDGED = 1e5; // ns without power that the capacitor beside a chip bridges: 100 nF, and about 1 mA
+
+// A part behind a transistor or a switch has power while at least so many volts are left for it. PWM at 0 % still has a short spike in each period, and no chip notices that.
+function fedThrough(board, part, { plus, minus, least }) {
+  const voltsAt = (end) => (typeof end === 'string' ? (board.wire(end).volts ?? 0) : end);
+  const isOn = () => voltsAt(plus) - voltsAt(minus) > least - 0.05;
+  let [was, gone] = [isOn(), null]; // gone: when its power went away
+  part.power(was);
+  const tell = (at = board.nanos) => {
+    if (isOn()) {
+      if (was && gone !== null && at - gone > BRIDGED) part.power((was = false)); // an ESP32 tells of its PWM long after
+      gone = null;
+      if (!was) part.power((was = true));
+    } else if (was && gone === null) {
+      gone = at;
+      board.later(at + BRIDGED - board.nanos, () => gone === at && part.power((was = false)));
+    }
+  };
+  for (const end of [plus, minus]) if (typeof end === 'string') board.watchDrive(end, tell);
+}
+
+// Makes a part and connects it. One without power stays dark, whatever the firmware sends. One with a feed has power while the chip holds that pin high, and one behind a transistor or a switch while
+// these leave it enough volts.
 export function connect(board, spec, customModule = null) {
   const part = spec.sim ? new CustomI2c(spec, customModule) : new TYPES[spec.type](spec);
   if (board.circuit?.has(spec.id)) return Object.assign(part, board.circuit.controls(spec.id)); // there, its power is a voltage like any other
   part.dead = !!spec.dead;
   if (part.dead) return part;
   part.attach(board, spec.pins);
-  if (spec.feed) {
-    const tell = () => part.power(board.strong(spec.feed) === true);
-    board.watchDrive(spec.feed, tell);
-    tell();
-  }
+  if (spec.feed) fedBy(board, part, spec.feed);
+  if (spec.behind) fedThrough(board, part, spec.behind);
   return part;
 }

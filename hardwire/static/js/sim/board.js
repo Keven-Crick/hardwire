@@ -119,10 +119,13 @@ export class Board extends Buses {
     if (!name?.startsWith('@')) return;
     const wire = this.wire(name);
     if (more) Object.assign(wire, more);
-    if (wire.line === level && wire.out === level) return;
+    const isSame = wire.line === level && wire.out === level;
+    const volts = wire.volts ?? 0;
+    if (isSame && Math.abs(volts - (wire.told ?? 0)) < 0.05) return; // what takes its power from there has to hear of that, too
     wire.line = wire.out = level;
+    wire.told = volts;
     for (const fn of wire.drives) fn(at);
-    for (const fn of wire.edges) fn(level, at);
+    if (!isSame) for (const fn of wire.edges) fn(level, at);
   }
 
   setVolts(end, volts) {
