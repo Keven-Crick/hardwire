@@ -80,6 +80,8 @@ BLINKS = ["psu:+ t:VCC", "psu:- t:GND", "t:RESET t:VCC", "r:1 t:VCC", "r:2 t:DIS
 TWINS = [BLINK[0], NPN, {**NPN, "id": "p"}, CAN, {**CAN, "id": "e"}, LED, {**LED, "id": "two"}, *({**R, "id": id} for id in ("r", "r2", "r3", "r4"))]                 # they blink in turn: each switches the other one off through a capacitor
 TWIN = ["psu:+ r:1", "r:2 led:A", "led:C q:C", "c:+ q:C", "c:- p:B", "psu:+ r2:1", "r2:2 p:B", "p:E psu:-", "psu:+ r3:1", "r3:2 two:A", "two:C p:C", "e:+ p:C", "e:- q:B", "psu:+ r4:1", "r4:2 q:B", "q:E psu:-"]
 swapped = lambda wires, a, b: [" ".join({a: b, b: a}.get(end, end) for end in wire.split()) for wire in wires]
+TURNED = swapped(swapped(TWIN, "c:+", "c:-"), "e:+", "e:-")
+PNP_TWINS = [{**part, "size": "2N3906"} if part["type"] == "transistor" else part for part in TWINS]                                  # with these everything is the other way round
 
 # what is wrong: (parts, wires, field, words of the message), and the same done right: (parts, wires)
 FAULTS = {
@@ -137,6 +139,8 @@ FAULTS = {
                                                         ([UNO, CAN, DISC, {**DISC, "id": "l"}], ["mcu:5V c:+", "mcu:GND c:-", "mcu:5V k:1", "mcu:GND k:2", "mcu:5V l:2", "mcu:GND l:1"])),        # a ceramic one works either way
     "an electrolytic capacitor the wrong way round behind a resistor": ((BLINK, swapped(BLINKS, "c:+", "c:-"), "parts.5", "its - gets 9 V (+ of psu)"), (BLINK, BLINKS)),
     "an electrolytic capacitor the wrong way round between two resistors": (([BLINK[0], CAN, R, R2], ["psu:+ r:1", "r:2 c:-", "psu:- r2:1", "r2:2 c:+"], "parts.1", "c is the wrong way round: its - gets 9 V (+ of psu), and its + 0 V (- of psu)"), (TWINS, TWIN)),       # what a transistor does there doesn't stay
+    "an electrolytic capacitor the wrong way round at a base": ((TWINS, TURNED, "parts.3", "c is the wrong way round: its + is at B of p and stays near 0 V, and its - gets 7.2 V at times"),
+                                                                (PNP_TWINS, swapped(swapped(swapped(TURNED, "psu:+", "psu:-"), "led:A", "led:C"), "two:A", "two:C"))),
     "an electrolytic capacitor between 5 V and a signal": (([UNO, CAN], ["mcu:5V c:-", "mcu:D2 c:+"], "parts.1", "and its + at times 0 V (D2 of mcu)"), ([UNO, CAN], ["mcu:5V c:+", "mcu:3V3 c:-"])),
     "a diode from plus to ground": (([UNO, DIODE], ["mcu:5V d:A", "d:K mcu:GND"], "parts.1", "a short circuit: the current from 5V of mcu goes through d from A to K and on to GND of mcu"), ([UNO, DIODE], ["mcu:5V d:K", "d:A mcu:GND"])),
     "a diode beside a motor the wrong way round": (([PICO, NPN, FAN, DIODE, R], swapped(DRIVEN, "d:A", "d:K"), "parts.3", "a short circuit"), ([PICO, NPN, FAN, DIODE, R], DRIVEN)),

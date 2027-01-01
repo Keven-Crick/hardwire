@@ -43,6 +43,7 @@ PLUG = 13, 30                                                              # mm 
 SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (1, 0, 180)}      # which way a side of a part is, and the turn that brings it to the left
 CLOSED = 0.01                                                              # ohms of a closed contact
 DROP = TYPES["diode"]["drops"]
+GLOWS = 1.8                                                                # volts that a red LED takes, and any other more
 CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch"}        # they bring no voltage of their own
 COLUMN = "jihgf  edcba"                                                    # one column of a breadboard from above, with its gap. Where column 1 is on the left, row a is at the bottom
 MODELS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "model/stl", ".bin": "application/octet-stream",
@@ -542,6 +543,7 @@ class Circuit:
                 a, b = (part.id, a), (part.id, b)
                 if "links" in part.type or not self.level(a) and not self.level(b):
                     self.signals.join(self.nets.root(a), self.nets.root(b))
+        self.lights = collections.defaultdict(list)             # the same as ways, through an LED
         self.closed, self.ways, self.power = Groups(), collections.defaultdict(list), {}    # nets that closed contacts join; net -> [(part, other net, ohms, volts that are lost)]
         for part in self.parts.values():
             for a, b, r in [(a, b, CLOSED) for a, b in part.type.get("closes", ())] + ([("1", "2", ohms(part.row["value"]))] if part.row["type"] == "resistor" else []):
@@ -552,6 +554,9 @@ class Circuit:
                     self.closed.join(a, b)
             if "drops" in part.type:                            # a diode: nothing comes back to A
                 self.ways[self.nets.root((part.id, "K"))].append((part.id, self.nets.root((part.id, "A")), CLOSED, part.type["drops"]))
+            anodes, cathodes = ([self.nets.root((part.id, pin)) for pin, role in part.roles.items() if role == side] for side in ("anode", "cathode"))
+            for minus in cathodes:
+                self.lights[minus] += [(part.id, plus, CLOSED, GLOWS) for plus in anodes]
         self.net, self.signal = collections.defaultdict(list), collections.defaultdict(list)
         for n in self.field:
             self.net[self.nets.root(n)].append(n)
@@ -680,9 +685,9 @@ class Circuit:
                 out.append((self.logic(m), m, "sends it" if sends else "is pulled up to it", 0 if sends else 1e4))
         return out
 
-    def arrives(self, n, net=None, been=None, path=()):
+    def arrives(self, n, net=None, been=None, path=(), idle=False):
         """The most that the rest of the circuit can put on the net of pin n: (volts, the pin they come from, how they get here, ohms on the way),
-        or None. Resistors divide a voltage. A contact counts as closed if that makes it higher, and so does a diode."""
+        or None. Resistors divide a voltage. A contact counts as closed if that makes it higher, and so does a diode. idle: while no transistor lets anything through, and also what comes through an LED."""
         net, been = net or self.nets.root(n), set() if been is None else been
         if net in self.levels and path:
             return (*self.levels[net], "is wired to it", 0)     # a supply or ground decides alone
@@ -691,8 +696,9 @@ class Circuit:
             return direct
         been.add(net)
         far = []
-        for id, other, r, lost in self.ways.get(net, ()):       # a relay or switch can't be passed from one side to the other
-            got = other not in been and id not in path and self.arrives(n, other, been, (*path, id))
+        ways = [way for way in self.ways.get(net, ()) if not (idle and self.parts[way[0]].row["type"] == "transistor")] + idle * self.lights.get(net, [])
+        for id, other, r, lost in ways:                         # a relay or switch can't be passed from one side to the other
+            got = other not in been and id not in path and self.arrives(n, other, been, (*path, id), idle)
             if got and (got[0] > lost or not lost):
                 how = "%s and %s" % (got[2], id) if "through" in got[2] else "comes through %s" % id
                 far.append((r == CLOSED, round(lost - got[0], 3), r + got[3], got[1], how))
@@ -717,6 +723,11 @@ class Circuit:
                     return False
                 nets += [other for _, other, _, _ in self.ways.get(net, ()) if other not in nets]
         return True
+
+    def base(self, n, type):
+        """The transistor of this type whose B is on the net of pin n, and the volts at its E, if that is on a supply or ground: (its id, volts), or None"""
+        bases = [id for id, pin in self.net.get(self.nets.root(n), ()) if pin == "B" and self.parts[id].row["type"] == "transistor" and self.parts[id].higher[0] == ("C" if type == "NPN" else "E")]
+        return next(((id, self.level((id, "E"))[0]) for id in bases if self.level((id, "E"))), None)
 
 
 # ---- Rules. Each takes a circuit and yields problems ---------------------------------------
@@ -999,6 +1010,11 @@ def one_way(c):
             if known and low and low[0] > least + 0.05:
                 there = "%s%.3g V (%s)" % ("" if steady else "at times ", least, name(high[1])) if high else "nothing"
                 yield problem(part.field, "%s is the wrong way round: its %s gets %.3g V (%s), and its %s %s. %s" % (part.id, b[1], low[0], name(low[1]), a[1], there, part.type["harm"]))
+            elif part.row["type"] == "capacitor" and (c.base(a, "NPN") or c.base(b, "PNP")):        # a base stays within 0.8 V of its E, whatever pulls at it
+                (id, volts), top = c.base(a, "NPN") or c.base(b, "PNP"), bool(c.base(a, "NPN"))
+                far = c.arrives(b if top else a, path=(part.id,), idle=True) or (0, None)
+                if top and far[0] > volts + 1.5 or not top and far[0] < volts - 1.5:
+                    yield problem(part.field, "%s is the wrong way round: its %s is at B of %s and stays near %.3g V, and its %s gets %.3g V at times. %s" % (part.id, a[1] if top else b[1], id, volts, b[1] if top else a[1], far[0], part.type["harm"]))
             elif fixed(a) and least == 0 and not fixed(b):
                 yield problem(part.field, "%s is the wrong way round, unless its %s gets less than 0 V: its %s is on %s. %s" % (part.id, b[1], a[1], name(c.level(a)[1]), part.type["harm"]), "error" if "closes" in part.type else "warning")
         if "drops" in part.type and (part.id, "A") in c.field:
