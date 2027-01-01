@@ -290,6 +290,7 @@ returns a picture of it, and `enclosure_export` also saves it in the project fol
 `outside` in the enclosure names. The USB socket of the board is at the near wall. A part with a socket of its own, such as the LiPo charger, lies at the far wall, as high as the board needs it, because base and lid meet at the
 middle of both sockets. Nobody but the plan knows how large a battery is: the case keeps a place free that is as large as its `mm`, or as the one in `bays` that is called a battery. If a board has a socket for a battery and the plan uses it, there is room for the plug as well.
 The 3D view shows the battery in that place, with its two wires. Some boards run from a battery only after a press on a button at their edge, `starts` in `parts.json`. Then the case has an opening for it, as wide as a pencil.
+If that wall would be too far away, the board lies at it. And if the button is across from the USB socket, the other parts lie beside the board instead of behind it, as long as all of them have room there.
 
 `mounting` in the enclosure of the plan says where the four screws are:
 

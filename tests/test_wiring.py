@@ -1177,20 +1177,25 @@ class Verb(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_a_board_on_battery_can_be_switched_on(self):
-        """Some boards run from a battery only after a press on a button at their edge. Then the case has an opening from there to the outside, and the agent hears if something lies in the way"""
+        """Some boards run from a battery only after a press on a button at their edge. Then the case has an opening from there to the outside, and the agent hears if something lies in the way. On the 1.75 that
+        button is across from the USB socket, where the other parts usually lie"""
         spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
         stl = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stl)
-        ask, board = agent(self, self.folder, filament="PETG"), {"id": "mcu", "type": "waveshare-s3-lcd-1-85"}
-        (x, y, _, z, _), (wide, deep) = wiring.TYPES[board["type"]]["buttons"]["PWR"], wiring.TYPES[board["type"]]["mm"]
+        ask, cell = agent(self, self.folder, filament="PETG"), {**CELL, "mm": [30, 40, 5]}
+        aside, across = ({"id": "mcu", "type": "waveshare-s3-" + kind} for kind in ("lcd-1-85", "amoled-1-75"))         # where the button is, seen from the USB socket
         beside = {"id": "radio", "w": 6, "d": 20, "h": 9, "part": "mcu", "at": [52, 14]}
-        for parts, wires, case, closed, hears in (([board, {**CELL, "mm": [30, 40, 5]}], IN_SOCKET, {}, False, False), ([board], [], {}, True, False), ([board, {**CELL, "mm": [30, 40, 5]}], IN_SOCKET, {"bays": [beside]}, False, True)):
-            with self.subTest(wires=wires, case=case):
+        sensor = ["mcu:3V3 air:VCC", "mcu:GND air:GND", "mcu:GPIO17 air:SDA", "mcu:GPIO18 air:SCL"]
+        for parts, wires, case, closed, hears in (([aside, cell], IN_SOCKET, {}, False, False), ([aside], [], {}, True, False), ([aside, cell], IN_SOCKET, {"bays": [beside]}, False, True), ([across, cell, AIR], IN_SOCKET + sensor, {}, False, False)):
+            with self.subTest(parts=parts, case=case):
                 about = ask(plan={**plan(parts, wires), "enclosure": case}, enclosure_export="case.3mf")[1]["enclosure"]
                 (right, near, up), base = about["places"]["mcu"], dict(stl.parts(about["file"]))["base"]
                 (left, low, _), (w, d, _) = stl.box(base)
-                face = left + w / 2 + right + x - wide / 2                # what one presses
-                wall = [at for at in crossings(base, 0, low + d / 2 - near - (y - deep / 2), up + z - 1.5) if at > face]
+                (x, y, _, z, _), (wide, deep) = wiring.TYPES[parts[0]["type"]]["buttons"]["PWR"], wiring.TYPES[parts[0]["type"]]["mm"]
+                # what one presses, and the way that it looks: to the right as one sees the case, which can lie turned in its file
+                (u, v), (i, j) = (((a, b), (-b, a), (-a, -b), (b, -a))[about.get("turned", 0) // 90] for a, b in ((right + x - wide / 2, near + y - deep / 2), (1, 0)))
+                face, axis = (left + w / 2 + u, low + d / 2 - v), 0 if i else 1
+                wall = [at for at in crossings(base, axis, face[1 - axis], up + z - 1.5) if (at - face[axis]) * (i or -j) > 0]
                 self.assertEqual(bool(wall), closed)
                 self.assertEqual(["PWR of mcu" in p["message"] and p["level"] for p in about["issues"] if p["check"] == "plugs"], ["warning"] * hears)
 

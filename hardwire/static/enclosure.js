@@ -289,9 +289,11 @@ export function wishes(plan) {
 
 // parts: the shape of each, from Model in parts3d.js. bench: the user's printer, see bench.js. The rest is what wishes() found. lane: mm to keep free along the far wall, because no wall had room for the
 // cables. collared: keep clear of the collars around the heads of the screws, because something was in their way. refused: { why the screws can't go through the board, wanted: does the plan insist on it },
-// if that was tried. stuck: why the display of the board can't be flush with the lid, if that was
+// if that was tried. stuck: why the display of the board can't be flush with the lid, if that was. aside: { out, most }, if the key that the board needs to run from its battery was too far behind its wall.
+// out: the way that it looks. With one that looks left or right the board lies at that wall. If it is across from the main socket, the other parts were between it and the wall. Then they lie beside the board
+// and not behind it, and most is how long the room can be. null: that didn't help
 export function fit(parts, wants = {}) {
-  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], plugged = [], switches = [], flush = false, stuck, lane = 0, collared = false } = wants;
+  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], plugged = [], switches = [], flush = false, stuck, lane = 0, collared = false, aside = false } = wants;
   const { lid: loose, room: usual, thin, nozzle } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
   const frail = (mm) => mm < 1.5 * nozzle - 0.001; // a slicer leaves out a wall that is thinner than one line, and into less than one and a half it presses two
@@ -405,6 +407,10 @@ export function fit(parts, wants = {}) {
   const above = board?.part.front.length ? apart + deep : 0; // a board with a screen of its own needs room in the lid, too
   const turn = above ? (360 - board.turn) % 360 : 0; // how the finished case lies in front of you, so that a screen of the board is upright
   const seen = (360 - turn) % 360; // turns what you see into what is here
+  const isBeside = !!(aside && aside.out[1]);
+  const edge = bolted ? air : corner; // from a wall at the side to the board
+  const strip = isBeside ? edge + board.room()[2] - board.room()[0] + apart - air : 0; // what the board takes of the width, if the others lie beside it
+  const isLeft = aside && (aside.out[0] || -turned([1, 0], turn)[1]) < 0; // at which wall the board lies: that of its key, or else so that the others are below its screen as you see it
 
   // Bays. One that has a place in the plan keeps it, and the others lie in rows with the rest of the base. But nobody sees what is under a board with a screen of its own. As many as have room there go
   // there, and the board lies higher, so the case gets thicker instead of longer.
@@ -446,35 +452,40 @@ export function fit(parts, wants = {}) {
 
   // The room inside: the size that takes the least plastic. A bay that counts from the middle of it can need more
   const off = ({ bay }, k) => (bay?.at && !bay.part ? Math.abs(turned(bay.at, seen)[k]) : 0);
-  const [widths, depths] = [[...shown, ...hidden, ...fixed], fixed].map((some, k) => some.map((p) => p.room()[k + 2] - p.room()[k] + 2 * (air + off(p, k))));
+  const [widths, depths] = [[...shown, ...hidden, ...fixed], fixed].map((some, k) => some.map((p) => (k || fixed.includes(p) ? 0 : strip) + p.room()[k + 2] - p.room()[k] + 2 * (air + off(p, k))));
   const bores = cables.map(({ wide }) => Math.max(2.1, wide / 2 + 0.2)); // radius of the opening for each
   const [cable, reach] = [Math.max(0, ...bores), bores.reduce((sum, r) => sum + r + 1.8, 0)]; // of the widest, and half of the wall that all of them take
   const docks = ported.reduce((sum, p) => sum + p.room()[2] - p.room()[0] + apart, 0); // of the far wall, for those that have to be there. The cables find a place beside them
-  const least = Math.ceil(2 * Math.max(...widths, 2 * stand + 6, docks && docks - apart + 2 * corner, lane && 2 * (stand + reach) + 1 + (docks && docks + 2 * reach), board ? board.room()[2] - board.room()[0] + 2 * (bolted ? air : corner) : 0)) / 2;
+  const least = Math.ceil(2 * Math.max(...widths, 2 * stand + 6, docks && strip + docks - apart + 2 * corner, lane && 2 * (stand + reach) + 1 + (docks && docks + 2 * reach), board ? board.room()[2] - board.room()[0] + 2 * edge : 0)) / 2;
+  const ahead = isBeside ? 0 : above; // what is between those in the lid and the near wall
   let best = null;
-  for (let wide = least; wide <= least + 40; wide += 2) {
-    const rows = [inRows(shown, wide, air, apart, corner, Math.max(far, recess && recess + air), above ? null : pocket + air), inRows(hidden, wide, air, apart, corner, far, board ? null : air)];
-    const long = Math.ceil(2 * Math.max(shown.length ? rows[0].end + above : 0, hidden.length ? rows[1].end + (board ? apart + deep : 0) : 0, board ? deep + far : 0, 2 * stand + 6, ...depths)) / 2;
-    const cost = (wide + 2 * wall) * (long + 2 * wall) * (1 + 0.12 * Math.max(0, long / wide - 2.2)) + (rows[0].loss + rows[1].loss) * wide;
+  for (let wide = least; wide <= least + (isBeside ? 80 : 40); wide += 2) {
+    const rows = [inRows(shown, wide - strip, air, apart, corner, Math.max(far, recess && recess + air), ahead ? null : pocket + air), inRows(hidden, wide - strip, air, apart, corner, far, board && !isBeside ? null : air)];
+    const long = Math.ceil(2 * Math.max(shown.length ? rows[0].end + ahead : 0, hidden.length ? rows[1].end + (board && !isBeside ? apart + deep : 0) : 0, board ? deep + far : 0, 2 * stand + 6, ...depths)) / 2;
+    const cost = (wide + 2 * wall) * (long + 2 * wall) * (1 + 0.12 * Math.max(0, long / wide - 2.2)) + (rows[0].loss + rows[1].loss) * wide + (isBeside && long > aside.most ? 1e6 : 0);
     if (!best || cost < best.cost) best = { cost, wide, long, rows };
   }
   const { wide: W, rows } = best;
   let { long: L } = best;
-  if (hidden.length) rows[1].place(0);
+  const put = (row, some, slack) => {
+    row.place(slack);
+    if (isLeft) for (const p of some) p.x += strip;
+  };
+  if (hidden.length) put(rows[1], hidden, 0);
   if (board) {
     const [x0, , x1] = board.room();
-    board.x = (W - x0 - x1) / 2;
+    board.x = !aside ? (W - x0 - x1) / 2 : isLeft ? edge - x0 : W - edge - x1;
     board.y = L - gap - board.area([0, 0, board.part.w, board.part.d])[3];
     // A battery behind the board stays away from its aerial. The case gets that much longer
     const spaces = hidden.filter(({ part }) => part.kind === 'space').map((p) => p.room());
-    const short = Math.ceil(2 * Math.max(0, ...spaces.flatMap((area) => near(area).map((aerial) => area[3] + AERIAL - aerial[1])))) / 2;
+    const short = isBeside ? 0 : Math.ceil(2 * Math.max(0, ...spaces.flatMap((area) => near(area).map((aerial) => area[3] + AERIAL - aerial[1])))) / 2;
     L += short;
     board.y += short;
     const [x, y] = board.area([0, 0, board.part.w, board.part.d]);
     for (const p of under) [p.x, p.y] = [p.x + x, p.y + y];
   }
   for (const s of sockets) s.at = s.p.at(s.x, s.y);
-  if (shown.length) rows[0].place(L - rows[0].end - above);
+  if (shown.length) put(rows[0], shown, L - rows[0].end - ahead);
   // Where the plan puts something. at: from the middle of the case as you see it or, with part, from the far left corner of that part. Without at it is the middle of that part.
   const anchor = (id) => [...all, ...cells].find((p) => p.part.id === id);
   const spot = ({ part, at }) => {
@@ -651,6 +662,7 @@ export function fit(parts, wants = {}) {
       for (let off = 0; off <= long / 2 - stand - reach; off += 0.5) for (const mid of [long / 2 - off, long / 2 + off]) if (clear(mid)) return [{ out, mid }];
       return [];
     })[0];
+    if (!found && lane && aside) return fit(parts, { ...wants, lane: 0, aside: null });
     if (!found && lane && bolted) return inCorners('There is no wall with room for the cables');
     if (!found && lane) throw new Error('There is no wall with room for the cables.');
     if (!found) return fit(parts, { ...wants, lane: 8 });
@@ -667,6 +679,9 @@ export function fit(parts, wants = {}) {
     const [mid, away] = out[0] ? [y, out[0] > 0 ? W - x : x] : [x, out[1] > 0 ? L - y : y];
     return { ...gate, mid, away };
   });
+  const missed = gates.find(({ press, part, away }) => press && part === board && away > REACH);
+  const isPlaced = [...bays, ...pockets, ...cutouts].some(({ at, part }) => at && !part); // the plan counts from the middle of the case, so what lies there stays there
+  if (missed && aside !== null && !isPlaced) return fit(parts, { ...wants, lane: 0, aside: aside ? null : { out: missed.out, most: L - missed.away + REACH } });
   const reached = gates.filter(({ away }) => away <= REACH);
   for (const gate of reached) {
     const { part, id, name, field, out, mid, away, height, own: [w, h], sleeve, deep } = gate;
