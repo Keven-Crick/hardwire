@@ -819,8 +819,9 @@ export class Desk {
     for (const model of this.placed.values()) if (model.joins) this.join(model, plan, on);
     const mine = this.case.wires(plan, this.placed, on);
     for (const model of this.placed.values()) {
+      if (model.joins) continue;
       const rows = mine.flat().filter(({ part }) => part === model.part.id && model.boxed).map(({ pin }) => model.at.get(pin)).filter((pin) => pin.cable).map(({ row }) => row);
-      if (rows.length) model.join({ rows: new Set(rows) });
+      model.join({ rows: new Set(rows) });
     }
     const told = describe({ ...plan, wires: [...plan.wires, ...mine.map(([a, b]) => ({ from: `${a.part}:${a.pin}`, to: `${b.part}:${b.pin}` }))] }).slice(plan.wires.length); // on the same nets as before
     this.layWires(told, mine);
@@ -1612,7 +1613,7 @@ export class Desk {
     this.moment = null;
     if (!id) return;
     const wire = this.wires.find((w) => w.id === id);
-    const lines = wire ? this.aboutWire(wire) : this.placed.has(id) ? this.aboutPart(id) : id.startsWith(PIECE) ? [h('strong', id.slice(PIECE.length))] : this.aboutPin(id);
+    const lines = wire ? this.aboutWire(wire) : this.placed.has(id) ? this.aboutPart(id) : id.startsWith(PIECE) ? [h('strong', id.slice(PIECE.length))] : this.placed.has(partOf(id)) ? this.aboutPin(id) : [h('strong', this.circuit.parts.has(id) ? nameOf(this.circuit.parts.get(id).part) : id)];
     if (!wire) lines.push((this.moment = { element: h('p.wiring3d-now', { hidden: true }) }).element);
     this.tip.replaceChildren(...lines, ...this.wrongWith(id));
     this.tellMoment(this.live());
