@@ -2515,13 +2515,15 @@ function heltec4(m) {
   besideDisplay(m);
 }
 
+const FOAM = () => paint('#131315', 1);
 const standoffs = (m, r, h) => m.holes.forEach(([x, y]) => m.rod(x, y, r, h, m.w < 40 ? gold() : steel(), { up: m.floor - h })); // threads on the back
 
-// Everything but the display is on the back, the USB socket too. Places and heights there are from the maker's 3D model
+// Everything but the display is on the back, the USB socket too. A sheet of clear plastic carries the display 2.75 mm above the board. Places and heights are from the maker's 3D model
 function waveshareSmall(m) {
   if (!m.plugged && !m.boxed) m.lift(3.4);
   m.pcb('#121417', { radius: 3, labels: false }).ports(true).aerial(10.16, 1.4, 7.2, 2.2);
-  m.plate(10.16, 18.18, 19.4, 36.3, 1.7, 3, GLASS()).screen(10.16, 17.2, 17.39, 32.35, m.top + 1.7, { sharp: false });
+  m.plate(10.16, 18.18, 19.3, 35.9, 2.75, 3, CLEAR()).plate(10.16, 18.18, 19.4, 36.3, 1.55, 3, GLASS(), { up: m.top + 2.75 });
+  m.screen(10.16, 17.2, 17.39, 32.35, m.top + 4.3, { sharp: false });
   standoffs(m, 1.75, 2.5);
   onBack(m, 9.8, 25.8, 11.4, 5.5, 2.6, steel()); // the SD card
   onBack(m, 9.7, 11.4, 5.4, 5.4, 0.9, CHIP());
@@ -2532,12 +2534,13 @@ function waveshareSmall(m) {
 }
 
 // The glass is larger than the board. The double row of sockets on the back is drawn in front of the glass, opening towards you. Places on the back are from the maker's photo with dimensions, and heights
-// from the 3D models of its boards with the same parts
+// from the 3D models of its boards with the same parts. How high the display lies, on two strips of foam, is from two photos of its sides
 function waveshareWide(m) {
   m.lift(9);
   m.pcb('#15467c', { radius: 1, labels: false }).ports(true);
-  m.box(48.96, 30, 106, 61, 3.8, paint('#17181b', 0.6), { round: 0.3 }).plate(48.96, 30, 114.4, 66.8, 1.5, 3.4, GLASS(), { up: m.top + 3.8 });
-  m.screen(48.96, 30, 94.4, 56.96, m.top + 5.3, { sharp: false });
+  for (const y of [6, 54]) m.box(51.25, y, 100.7, 9.3, 2, FOAM(), { round: 0 });
+  m.box(48.96, 30, 106, 61, 3.35, steel(), { up: m.top + 2, round: 0.3 }).plate(48.96, 30, 114.4, 66.8, 0.7, 3.4, GLASS(), { up: m.top + 5.35 });
+  m.screen(48.96, 30, 94.4, 56.96, m.top + 6.05, { sharp: false });
   standoffs(m, 2.6, 6);
   m.box(42.4, 30, 21.4, 17, 3, lid(), { up: m.floor - 3 }).box(51.6, 7.4, 15.3, 14, 1.9, steel(), { up: m.floor - 1.9 }).box(8.3, 15.5, 16.6, 13.2, 2.4, lid(), { up: m.floor - 2.4 }).aerial(2.6, 15.5, 5.4, 13.2);
   for (const [x, y, w, d, h] of [[80.4, 3.8, 6.1, 5, 3.3], [74.3, 55.9, 7, 6, 3.6], [11.8, 55.4, 5.4, 5.3, 3.3], [60, 29.9, 6.1, 19, 2], [25.5, 29.8, 6.2, 11.6, 2]]) onBack(m, x, y, w, d, h, SOCKET()); // SPK, BAT, RTC, the display and a camera
@@ -2562,12 +2565,12 @@ function waveshareWide(m) {
   }
 }
 
-// Places and heights on the back are from the maker's 3D model. The holder of the coin cell isn't in that, so its height is an estimate
+// Places and heights are from the maker's 3D model. In a photo the glass lies about as high as there. The holder of the coin cell isn't in that model, so its height is an estimate
 function waveshareLarge(m) {
   m.lift(7);
   m.pcb('#15467c', { radius: 1, labels: false }).ports(true);
-  m.box(82, 48, 160, 94, 4.2, paint('#17181b', 0.6), { round: 0.3 }).plate(82, 49, 164.3, 99.2, 1.4, 1.5, GLASS(), { up: m.top + 4.2 });
-  m.screen(80.2, 46.65, 154.58, 86.42, m.top + 5.6, { sharp: false });
+  m.box(82, 48.5, 162, 95, 1.5, FOAM(), { round: 0 }).box(82, 48.5, 164, 97, 3.8, steel(), { up: m.top + 1.5, round: 0.3 }).plate(82, 49, 164.3, 99.2, 1.9, 1.5, GLASS(), { up: m.top + 5.3 });
+  m.screen(80.2, 46.65, 154.58, 86.42, m.top + 7.2, { sharp: false });
   standoffs(m, 2.6, 6);
   m.box(106.2, 50.2, 22, 19, 3, lid(), { up: m.floor - 3 }).box(79.3, 87, 16.6, 15.5, 1.9, steel(), { up: m.floor - 1.9 }).box(31, 12, 13.2, 16.6, 2.4, lid(), { up: m.floor - 2.4 }).aerial(30.7, 2.6, 13.2, 5.2);
   for (const [x, y, w, d, h] of [[130.5, 4.6, 8, 7.9, 6.5], [56.4, 5.4, 7.7, 5.2, 3.3], [15.8, 3, 6.4, 4, 4.5], [81.8, 24.9, 19.9, 6, 2], [79.7, 45, 19.2, 6, 2], [126.2, 36.6, 6.8, 4.3, 2.1]]) onBack(m, x, y, w, d, h, SOCKET()); // SPK, BAT, C6-UART, a camera, the display
@@ -2612,13 +2615,13 @@ function es3c35p(m) {
   for (const at of [13.56, 40.99]) onBack(m, at, 98.24, 4.2, 3.2, 1.85, steel()); // BOOT and RESET
 }
 
-// Its glass is larger than its board. What is on the back is from the maker's drawing. That has neither the antenna nor the larger chips, so those are from its photo, and their heights from data sheets
+// Its glass is larger than its board, and clear plastic lies between them. All of that, and what is on the back, is from the maker's drawing. That has neither the antenna nor the larger chips, so those are from its photo, and their heights from data sheets
 function largeAmoled(m) {
   const [x, y] = [m.w / 2, m.d / 2];
   m.covered = true;
   m.lift(5.5);
   m.pcb('#18406a', { outline: roundRect(new Shape(), x - 21.5, -y - 28.5, 43, 57, 2), labels: false }).usb('c', m.w, y, 'right', true);
-  m.plate(x, y, m.w, m.d, 4.4, 1, GLASS());
+  m.box(x, y, 42, 56, 0.5, FOAM(), { round: 0 }).plate(x, y, 43, 57, 2, 1, CLEAR(), { up: m.top + 0.5 }).box(x, y, 42, 57, 1.6, CHIP(), { up: m.top + 2.5 }).plate(x, y, m.w, m.d, 0.7, 1, GLASS(), { up: m.top + 4.1 });
   m.top = 11.5;
   m.screen(x, 30.38, 37.22, 49.65, m.top, { sharp: false });
   for (const at of [18.75, 42.8]) onBack(m, 41.3, at, 5, 6.4, 3.05, SOCKET()); // I2C and UART
@@ -2640,13 +2643,13 @@ function largeAmoled(m) {
   }
 }
 
-// Places and heights on the back are from the maker's 3D model. Only its flash is flat there, and a photo shows that it is in the usual package, 2 mm high
+// Its glass lies on clear plastic. Places and heights are from the maker's 3D model. Only its flash is flat there, and a photo shows that it is in the usual package, 2 mm high
 function roundAmoled(m) {
   const r = m.round = m.w / 2;
   m.covered = true;
   m.lift(4.6);
   m.pcb('#18406a', { outline: new Shape().absarc(r, -r, 21.75, 0, 2 * Math.PI), labels: false }).usb('c', r, m.d, 'near', true).aerial(14.6, 4.7, 7.3, 5);
-  m.rod(r, r, r, 4.6, GLASS(), { sides: 96 });
+  m.rod(r, r, 22.2, 3.9, CLEAR(), { sides: 96 }).rod(r, r, 17, 3.9, CHIP()).rod(r, r, r, 1.1, GLASS(), { up: m.top + 3.9, sides: 96 });
   m.top = 10.8;
   m.screen(r, r, 36.75, 36.75, m.top, { sharp: false, round: true });
   for (const u of [7.25, 38.75]) for (const v of [11.4, 34.6]) m.rod(u, v, 1.75, 4, steel(), { up: m.floor - 4 }); // threads for M2
@@ -2670,15 +2673,15 @@ function roundAmoled(m) {
   }
 }
 
-// Places and heights on the back are from the maker's 3D model, and only its power chip is from a photo. Its sockets for a battery and a loudspeaker open downwards
+// Its display lies on clear plastic. Places and heights are from the maker's 3D model, and only its power chip is from a photo. Its sockets for a battery and a loudspeaker open downwards
 function roundAmoledLarge(m) {
   const r = m.round = m.w / 2;
   m.covered = true;
   m.lift(6);
   m.pcb('#18406a', { outline: new Shape().absarc(r, -r, 23, 0, 2 * Math.PI), labels: false }).ports(true).aerial(45.3, 24, 2.4, 6);
-  m.rod(r, r, r, 6.05, GLASS(), { sides: 96 });
-  m.top += 6.05;
-  m.screen(r, r, 43.76, 43.76, m.top, { sharp: false, round: true, glass: [6.05, 5.3], spare: 0.2 });
+  m.rod(r, r, 22.8, 3.65, CLEAR(), { sides: 96 }).rod(r, r, 17, 3.65, CHIP()).rod(r, r, r, 2.05, GLASS(), { up: m.top + 3.65, sides: 96 });
+  m.top += 5.7;
+  m.screen(r, r, 43.76, 43.76, m.top, { sharp: false, round: true });
   for (const [u, v] of [[24.48, 3.98], [10.73, 39.18], [38.23, 39.18]]) m.rod(u, v, 1.75, 3.5, gold(), { up: m.floor - 3.5 }); // threads for M2
   for (const u of [17.67, 30.97]) onBack(m, u, 6.46, 7.65, 4.2, 4.8, SOCKET()); // BAT and SPK
   m.plugs.push({ row: m.contacts[0].row, box: [15.4, 5, m.floor - 4.8 - PLUGGED, 19.95, 8, m.floor - 4.8] });

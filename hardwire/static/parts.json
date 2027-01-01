@@ -744,7 +744,7 @@
       "about": ["GPIO14 to 16 are pads on its front, and GPIO17, 18, 38 to 42 and 45 on its back. A plan doesn't have them."]
     },
     "waveshare-s3-amoled-1-43": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["c", 23, 46, "near"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-1.43", "chip": "ESP32-S3", "mm": [46, 46], "solder": "headers",
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 23, 46, "near"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-1.43", "chip": "ESP32-S3", "mm": [46, 46], "thick": 1.2, "solder": "headers",
       "rows": [
         [6.11, 19.19, "down", "GPIO45 GPIO46 GPIO41 GPIO40 GPIO39 GPIO38 GPIO18", 1.27], [7.38, 19.19, "down", "3V3 GPIO43 GPIO44 GND GPIO47 GPIO48 3V3", 1.27],
         [38.62, 19.19, "down", "GPIO0 GPIO7 GPIO17 GPIO16 GND 5V VBAT", 1.27], [39.89, 19.19, "down", "GPIO1 GPIO2 GPIO3 GPIO5 GPIO6 GPIO19 GPIO20", 1.27],
@@ -759,7 +759,7 @@
       "about": ["The two double rows on the back have pins 1.27 mm apart. Leave GPIO19 and GPIO20 for USB and GPIO38 to GPIO41 for the SD card.", "From pin 1, J8 (I2C) has SCL, SDA, 3V3, GND and J10 (UART) has RX, TX, 3V3, GND. J1 pin 4 only supplies 5V with USB connected.", "Version 1.2 charges a battery with 0.5 A. The one before charges it with 2 A, so that needs a cell of 2000 mAh or more."]
     },
     "waveshare-s3-amoled-1-75": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["c", 0.68, 24.48, "left"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-1.75", "chip": "ESP32-S3", "mm": [48.96, 48.96], "sockets": true,
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 0.68, 24.48, "left"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-1.75", "chip": "ESP32-S3", "mm": [48.96, 48.96], "thick": 1.2, "sockets": true,
       "buttons": {"PWR": [42.72, 12.18, "right", -0.9, 6], "BOOT": [42.72, 36.78, "right", -0.9, 6]}, "starts": "PWR",
       "rows": [
         [15.59, 43.16, "right", "5V GND 3V3 GPIO43 GPIO44 GPIO16 GPIO17 GPIO18"],
@@ -826,7 +826,7 @@
       "about": ["3.5 inch IPS touch display. Holes and outline are from the maker's drawing of 2025-07-24.", "The front of its glass is 3.7 or 4.2 mm above the circuit board: its maker gives both. Measure it before you print a case that is level with it.", "Its sockets are on the back and take plugs with 1.25 mm between the pins, not jumper wires. From contact 1, which has a small triangle, I2C has 3V3, GND, SCL, SDA, IO has 3V3, GND, GPIO46, GPIO45, and UART has 5V, GND, TX, RX."]
     },
     "waveshare-s3-amoled-2-41": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["c", 44.72, 30.78, "right"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41", "chip": "ESP32-S3", "mm": [44.72, 61.56], "sockets": true,
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 44.72, 30.78, "right"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41", "chip": "ESP32-S3", "mm": [44.72, 61.56], "thick": 1.2, "sockets": true,
       "buttons": {"RST": [13.86, 60.3, "near", -0.9, 6], "BOOT": [22.36, 60.3, "near", -0.9, 6], "PWR": [30.86, 60.3, "near", -0.9, 6]}, "starts": "PWR",
       "rows": [
         [5.34, 10.43, "down", "GND 3V3 3V3 GPIO46 GPIO45 GPIO42 GPIO48 GPIO47 GND 3V3 GPIO44 GPIO43 EXIO7 EXIO6 EXIO5 GND VBAT", 2.54],
@@ -857,7 +857,7 @@
       "about": ["Display, touch, sound, motion sensor, clock and SD slot are wired inside and need no wires here.", "Its free pins are 15 small pads for wires to solder on, 1.27 mm apart, on the back of the board. Open the back of its case to get to them.", "GPIO17 and GPIO18 can measure a voltage, but not well while Wi-Fi is on."]
     },
     "waveshare-c6-lcd-1-47": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["c", 10.16, 37.6, "near"]], "name": "Waveshare ESP32-C6-LCD-1.47", "chip": "ESP32-C6", "mm": [20.32, 36.37], "holes": [[3.52, 1.97, 2], [16.8, 1.97, 2], [2, 33.97, 2], [18.32, 33.97, 2]], "solder": "headers", "sideways": true,
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 10.16, 37.6, "near"]], "name": "Waveshare ESP32-C6-LCD-1.47", "chip": "ESP32-C6", "mm": [20.32, 36.37], "thick": 0.8, "holes": [[3.52, 1.97, 2], [16.8, 1.97, 2], [2, 33.97, 2], [18.32, 33.97, 2]], "solder": "headers", "sideways": true,
       "rows": [
         [1.27, 4.74, "down", "GPIO5 GPIO4 GPIO3 GPIO2 GPIO1 GPIO0 3V3 GND 5V"],
         [19.05, 4.74, "down", "GPIO9 GPIO18 GPIO19 GPIO20 GPIO23 GPIO12 GPIO13 GPIO17 GPIO16"]
