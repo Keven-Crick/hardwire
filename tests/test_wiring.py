@@ -924,6 +924,27 @@ class Checks(unittest.TestCase):
         self.assertTrue(said["title"].startswith("Hardwire case, base and lid and cap and foot"), said["title"])
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_what_has_no_board_doesnt_slide_in_the_lid(self):
+        """A strip of LEDs is thinner than what held it, and the body of a TMP36 lies beside the middle of its legs. Each of them moves by less than 0.7 mm to any side, and where a wire leaves its pad there is no plastic but the wall of the case."""
+        strip = {"id": "x", "type": "neopixel-strip"}
+        kinds = [{"id": "x", "type": "tmp36"}, {**strip, "count": 1}, {**strip, "count": 8}, {**strip, "count": 30}, {"id": "x", "type": "neopixel-matrix", "size": "32x8"}]
+        script = """await import(process.argv[1]); // it has as much of a page as the models need
+            const [{ Model }, { checked, fit, partsInside, wishes }] = await Promise.all(process.argv.slice(2, 4).map((file) => import(file)));
+            console.log(JSON.stringify(JSON.parse(process.argv[4]).map((plan) => {
+              const made = fit(partsInside(plan).map((part) => new Model(part, false, true).shape), { ...wishes(plan), bench: {} });
+              const [x, own] = [made.places.get('x'), made.rooms.filter(({ id, open, shell }) => id === 'x' && !open && !shell)];
+              const hits = (boxes) => checked({ ...made, screws: null, lost: [], gates: [], rooms: boxes.map((box) => ({ ...own[0], box })) }).issues.some(({ check }) => check === 'interference');
+              const moved = ([dx, dy]) => own.map(({ box: [a, b, c, d, low, high] }) => [a + dx, b + dy, c + dx, d + dy, low, high]);
+              const wires = x.part.joints.filter(([u]) => u < 4).map(([u, v]) => x.area([u - 4, v - 0.75, u, v + 0.75])).map(([a, b, c, d]) => [Math.max(0, a), b, c, d, x.z + 0.1, x.z + 1.5]);
+              return [[0, 0], [-0.7, 0], [0.7, 0], [0, -0.7], [0, 0.7]].map((by) => hits(moved(by))).concat(wires.length, hits(wires));
+            })));"""
+        files = [(ROOT / "hardwire" / "static" / name).as_uri() for name in ("enclosure_job.js", "parts3d.js", "enclosure.js")]
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, *files, json.dumps([wiring.complete(plan([PICO, kind], []))[0] for kind in kinds])], capture_output=True, text=True, check=True)
+        for kind, (rests, *stopped, wires, blocked) in zip(kinds, json.loads(ran.stdout), strict=True):
+            with self.subTest(kind):
+                self.assertEqual((rests, stopped, wires, blocked), (False, [True] * 4, 3 if "neopixel" in kind["type"] else 0, False))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_shopping_list(self):
         """What you need, to paste into a chat or a spreadsheet. A name can't break the table, and none is run as a formula."""
         lines = [{"name": "Raspberry Pi Pico", "detail": "", "count": 1, "mine": {"qty": 2, "status": "in_stock"}}, {"name": "Resistor", "detail": '10k, "5 %"', "count": 3, "mine": {"qty": 1, "status": "in_stock"}},

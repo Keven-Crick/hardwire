@@ -1138,13 +1138,39 @@ export function fit(parts, wants = {}) {
   });
   lid.cut(rim(loose), 0, seam + RIM + loose); // the rim of the base goes in here
 
-  // What holds a part: posts below it, or pegs through its own holes, and fences around its corners
-  const fences = (body, p, from, to, slice) => {
-    for (const { tries } of palings(p, slice)) {
+  // What holds a part: posts below it, or pegs through its own holes, and fences around its corners. ways: where a wire leaves it, so that no piece of the fence may stand there
+  const pieces = (p, from, to, slice, ways = []) =>
+    palings(p, slice).flatMap(({ tries }) => {
       // Where something of the part sticks out over its edge, such as a radio, a shorter piece holds it as well. One that leans against a wall can be as thin as it has to, because it is a part of that
-      const area = tries.map(([u0, v0, u1, v1]) => [...[u0, v0].map((n) => Math.max(0, n)), Math.min(W, u1), Math.min(L, v1)]).find(([u0, v0, u1, v1], i) => u1 - u0 > 0.05 && v1 - v0 > 0.05 && free(grown([u0, v0, u1, v1], i ? air / 2 : 0), from, to));
-      if (area) body.add([rect(...area)], from, to);
-    }
+      const area = tries.map(([u0, v0, u1, v1]) => [...[u0, v0].map((n) => Math.max(0, n)), Math.min(W, u1), Math.min(L, v1)]).find(([u0, v0, u1, v1], i) => u1 - u0 > 0.05 && v1 - v0 > 0.05 && free(grown([u0, v0, u1, v1], i ? air / 2 : 0), from, to) && !ways.some((way) => meets(way, [u0, v0, u1, v1])));
+      return area ? [area] : [];
+    });
+  const fences = (body, p, from, to, slice, ways) => {
+    for (const area of pieces(p, from, to, slice, ways)) body.add([rect(...area)], from, to);
+  };
+  // The usual fence can miss a part without a circuit board: a strip of LEDs is thinner than it hangs above that, and the body of a TMP36 lies in front of the middle of its legs
+  const misses = (p, from) => {
+    const all = pieces(p, from, joined);
+    const by = air + 0.2;
+    const isStopped = ([dx, dy]) =>
+      p.boxes().some(([a, b, c, e, , high]) => {
+        const moved = [a + dx * by, b + dy * by, c + dx * by, e + dy * by];
+        return high > from && (all.some((it) => meets(it, moved)) || moved[0] < 0 || moved[1] < 0 || moved[2] > W || moved[3] > L);
+      });
+    return !Object.values(SIDES).every(isStopped);
+  };
+  // Then the fence goes around the body itself, such as each row of a strip. What is small beside that are legs, or pads for wires
+  const clasp = (p) => {
+    const { boxes, joints } = p.part;
+    const sizes = boxes.map(([a, b, , c, e]) => (c - a) * (e - b));
+    const body = boxes.filter((_, i) => sizes[i] > Math.max(...sizes) / 20);
+    const isThin = Math.max(...body.map((box) => box[5])) < 1;
+    // From its pad a wire goes over the nearest edge
+    const ways = joints.flatMap(([x, y]) => body.filter(([a, b, , c, e]) => x > a && x < c && y > b && y < e).map(([a, b, , c, e]) => {
+      const [far, dx, dy] = [[x - a, -1, 0], [y - b, 0, -1], [c - x, 1, 0], [e - y, 0, 1]].sort((m, n) => m[0] - n[0])[0];
+      return p.area(grown(hull([[x, y, x, y], [x + dx * (far + 4), y + dy * (far + 4), x + dx * (far + 4), y + dy * (far + 4)]]), 0.9));
+    }));
+    for (const [a, b, low, c, e] of body) fences(lid, p, Math.max(p.z + (isThin ? low : 1), inside - 5), joined, p.area([a, b, c, e]), ways);
   };
   // Posts with a peg through each mounting hole, as wide as there is room for. The pegs reach a bit further than the board, so they can be pressed flat with a warm
   // iron. Says where they are, on the part.
@@ -1203,7 +1229,12 @@ export function fit(parts, wants = {}) {
       const from = Math.max(p.z + 0.3, inside - 5);
       lid.add([circle(...p.at(w / 2, round), round + air + fence), circle(...p.at(w / 2, round), round + air)], from, joined);
       if (d > 2 * round) lid.cut([rect(...p.area([w / 2 - round / 2, 1.5 * round, w / 2 + round / 2, d + air]))], from - 1, inside); // for the part of it that isn't round
-    } else fences(lid, p, p.part.face ? p.z : Math.max(p.z + (thick ? 0 : 1), inside - 5), joined);
+    } else {
+      const from = p.part.face ? p.z : Math.max(p.z + (thick ? 0 : 1), inside - 5);
+      const isLoose = !thick && !p.part.face && !p.part.modelHeight && !p.part.front.some(({ kind }) => kind === 'key'); // a button or the shaft of a knob is held by its hole
+      if (isLoose && misses(p, from)) clasp(p);
+      else fences(lid, p, from, joined);
+    }
     if (!p.part.face) continue;
     // A board with holes lies between posts of both halves, because somebody presses on what is soldered to it
     for (const [x, y] of perches(p, 1.4, p.z + thick + 0.05, inside)) lid.add([circle(x, y, 1.4)], p.z + thick, joined);

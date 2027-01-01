@@ -640,7 +640,7 @@ export class Model {
     if (type.own && part.mm?.[2]) boxes.push([0, 0, 0, w, d, part.mm[2]]); // nobody knows its shape, so all of that stays free
     return {
       id: part.id, kind: type.kind, below: this.pins.some(({ below }) => below), guessed: !!type.own && !part.model_mm && !part.mm?.[2], w, d, under, round, rim: this.rim, sheet: [x0, y0, x1, y1], outline: this.outline, boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? this.thick : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
-      edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, feet: this.feet, loud: this.loud && lying(this.loud), plugs: this.plugs.map(({ row, box }) => ({ row, box: lying(box) })), spots: this.spots.map(({ x, y }) => [x, y]),
+      edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, feet: this.feet, loud: this.loud && lying(this.loud), plugs: this.plugs.map(({ row, box }) => ({ row, box: lying(box) })), spots: this.spots.map(({ x, y }) => [x, y]), joints: this.pads ? this.pins.map(({ x, y }) => [x, y]) : [],
     };
   }
 
