@@ -598,7 +598,7 @@ export class Model {
     }
     if (type.own && part.mm?.[2]) boxes.push([0, 0, 0, w, d, part.mm[2]]); // nobody knows its shape, so all of that stays free
     return {
-      id: part.id, kind: type.kind, guessed: !!type.own && !part.model_mm && !part.mm?.[2], w, d, under, round, rim: this.rim, sheet: [x0, y0, x1, y1], outline: this.outline, boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? this.thick : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
+      id: part.id, kind: type.kind, below: this.pins.some(({ below }) => below), guessed: !!type.own && !part.model_mm && !part.mm?.[2], w, d, under, round, rim: this.rim, sheet: [x0, y0, x1, y1], outline: this.outline, boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? this.thick : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
       edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, feet: this.feet, loud: this.loud && lying(this.loud), plugs: this.plugs.map(({ row, box }) => ({ row, box: lying(box) })), spots: this.spots.map(({ x, y }) => [x, y]),
     };
   }
@@ -2723,7 +2723,7 @@ function largeAmoled(m) {
   onBack(m, 6.61, 30.75, 5.08, 43.8, 5.5, plastic());
   for (const s of m.spots) {
     m.box(s.x, s.y, 1.2, 1.2, 0.05, paint('#08090a', 0.9), { up: m.floor - 5.51, round: 0 });
-    m.pins.push({ ...s, up: m.floor - 5.5, way: [-1, 0] });
+    m.pins.push({ ...s, up: m.floor - 5.5, way: [-1, 0], below: true });
   }
 }
 
@@ -2782,7 +2782,7 @@ function roundAmoledLarge(m) {
   onBack(m, 24.48, 43.16, 20.85, 2.4, 5.8, plastic('#131416'));
   for (const s of m.spots) {
     m.box(s.x, s.y, 1.2, 1.2, 0.05, paint('#08090a', 0.9), { up: m.floor - 5.81, round: 0 });
-    m.pins.push({ ...s, up: m.floor - 5.8, way: [0, 1] });
+    m.pins.push({ ...s, up: m.floor - 5.8, way: [0, 1], below: true });
   }
   for (const [u, v, w, d, h] of [[32.92, 22.8, 7.2, 7.2, 0.9], [31.76, 32.35, 3.9, 5.1, 1.3], [17.08, 25.4, 5, 5, 0.9], [17.66, 17.07, 4.1, 4.1, 0.9], [25.5, 24.48, 2.7, 3.2, 0.9], [31, 37.7, 2.7, 2.7, 0.5], [24.28, 11.17, 2.8, 3.3, 0.9], [37.36, 9.59, 3, 3, 1.3]]) onBack(m, u, v, w, d, h, CHIP());
   for (const [u, v] of [[21.08, 22.6], [16.6, 31.26]]) onBack(m, u, v, 2.3, 2.4, 1, inductor());

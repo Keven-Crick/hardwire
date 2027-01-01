@@ -864,6 +864,9 @@ export class Desk {
     const above = screws ? [...this.case.places.values()].filter(({ over }) => over).map(({ part }) => nameOf(part)) : []; // in a case that an agent made they can be anywhere
     const covers = [...places].filter(([, { over }]) => over && this.placed.has(over.bay.cell ?? over.bay.id)).map(([id]) => this.circuit.parts.get(id).part); // what lies above a battery
     const shut = screws && !this.plan.enclosure?.sd ? [...places.keys()].map((id) => this.circuit.parts.get(id)).filter((it) => it?.type.sd).map(({ part }) => part) : []; // boards whose SD card the case covers
+    const inside = [...places.keys()].map((id) => this.circuit.parts.get(id)).filter((it) => it && this.placed.has(it.part.id));
+    const loose = inside.filter(({ type }) => type.solder === 'headers').map(({ part }) => part); // what comes with pin headers that one can leave off
+    const into = inside.filter(({ part }) => this.placed.get(part.id).shape.below).map(({ part }) => part); // with a socket that opens downwards
     const grams = Math.ceil(this.case.grams);
     const [w, d] = this.case.onBed('both', state.settings.bench.bed_mm).size.map(Math.ceil);
     const alone = (which, label, detail) => ['3mf', 'stl'].map((format) => ({ label: `${label} as .${format}`, detail, icon: icon('download', 14), pick: () => this.export(which, format) }));
@@ -873,6 +876,7 @@ export class Desk {
       ...(this.session ? state.slicers : []).filter(({ id }) => id !== this.slicer.id).map((slicer) => ({ label: `Open in ${slicer.name}`, detail: 'Then the button does that, too', icon: icon('open', 14), pick: () => this.toSlicer(slicer) })),
       !state.slicers.length && { heading: 'Install OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, and a button here opens the case in it' },
       screws && { heading: `You also need 4 ${screws.heads === 'cap' ? 'cap head' : 'countersunk'} screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}, ${screws.wide} mm wide outside` : ''}` },
+      screws && this.wires.length > 0 && { heading: `Inside is room for soldered wires, not for a breadboard or the plugs of jumper wires${loose.length ? `. Leave the pin headers of ${loose.length > 3 ? 'all its parts' : names(loose)} off` : ''}${into.length ? `. Into the socket on the back of ${names(into)} goes solid wire of 0.5 to 0.6 mm, bent right at the opening` : ''}` },
       above.length && { heading: `In the lid: ${above.length > 4 ? count(above.length, 'part') : above.join(', ')}. Fix each there with a drop of hot glue at its edge, or it falls out when you turn the lid over` },
       covers.length && { heading: `The battery lies below ${names(covers)}. Cut the wire ends there short and put tape over them, so that nothing sharp touches it` },
       shut.length && { heading: `The SD card of ${names(shut)} is inside. To change it you have to open the case, or ask your agent for a way to it from outside` },
@@ -968,13 +972,13 @@ export class Desk {
   // Where a wire is plugged in or soldered on, where it leaves that and which way, and how the plug stands there
   plugAt(spot) {
     const model = this.placed.get(spot.part);
-    const { x, y, up, way, pad, low } = model.at.get(spot.pin);
+    const { x, y, up, way, pad, low, below } = model.at.get(spot.pin);
     if (model.boxed) {
       const down = low || model.over || model.covered; // what hangs in the lid has its wires below, and so have a board behind its own display and what is on the back of one
-      const point = model.group.localToWorld(new Vector3(x, down && model.board ? model.floor - 0.4 : up, y));
+      const point = model.group.localToWorld(new Vector3(x, below ? up + 1 : down && model.board ? model.floor - 0.4 : up, y)); // below: into a socket that opens downwards
       const out = UP.clone().multiplyScalar(down ? -1 : 1);
-      const socket = down && model.board && model.bulk.find(([x0, y0, from, x1, y1, to]) => Math.min(x - x0, x1 - x, y - y0, y1 - y) > 1.5 && from < model.floor - 0.4 && to > model.floor - 0.4); // for a cable: the wire comes out of it
-      return { spot, point, way: out, leaves: point.clone().addScaledVector(out, socket ? model.floor - 0.4 - socket[2] : 1), tip: 'bare', stand: standing(point, out, FRONT) };
+      const socket = !below && down && model.board && model.bulk.find(([x0, y0, from, x1, y1, to]) => Math.min(x - x0, x1 - x, y - y0, y1 - y) > 1.5 && from < model.floor - 0.4 && to > model.floor - 0.4); // for a cable: the wire comes out of it
+      return { spot, point, way: out, leaves: point.clone().addScaledVector(out, socket ? model.floor - 0.4 - socket[2] : below ? 2 : 1), tip: 'bare', stand: standing(point, out, FRONT) };
     }
     const flat = way[0] || way[1];
     const world = (u, v) => new Vector3(u, 0, v).applyAxisAngle(UP, model.turn);

@@ -274,6 +274,7 @@ export function cellsIn(plan, { bays = [] }) {
 // bays, homeless: see baysOf()
 // pads: where a wire is soldered to the back of a board, as [part id, x, y]. What carries the board stays clear of it
 // plugged: the sockets for a cable or a battery that are in use, as "part id, row". Their plugs need room
+// dips: the boards whose sockets for plain wires are in use. If these open downwards, the wires go in there from below
 // switches: what somebody has to reach from outside: the button that a board needs to run from its battery, unless the plan has an opening there, and with sd its SD card
 export function wishes(plan) {
   const [circuit, outside] = [new Circuit(plan), partsOutside(plan)];
@@ -287,8 +288,10 @@ export function wishes(plan) {
     return { id: part.id, wide: said ?? (isOut && closes ? null : lead) ?? 1.5 * (0.3 + Math.sqrt(wires / 0.75)) }; // as many wires in a bundle, each of them 1.5 wide
   });
   const pads = plan.parts.flatMap(({ id, type }) => Object.entries(TYPES[type].pads ?? {}).filter(([pin]) => circuit.net(`${id}:${pin}`).length > 1).map(([, at]) => [id, ...at]));
-  const hasSockets = plan.parts.some(({ type }) => TYPES[type].cable || TYPES[type].plug);
-  const plugged = hasSockets ? [...new Set(endsOf(plan).flat().filter(({ cable }) => cable).map(({ part, row }) => `${part}, ${row}`))] : [];
+  const hasSockets = plan.parts.some(({ type }) => TYPES[type].cable || TYPES[type].plug || TYPES[type].sockets);
+  const ends = hasSockets ? endsOf(plan).flat() : [];
+  const plugged = [...new Set(ends.filter(({ cable }) => cable).map(({ part, row }) => `${part}, ${row}`))];
+  const dips = plan.parts.filter(({ id, type }) => TYPES[type].sockets && ends.some(({ cable, part }) => !cable && part === id)).map(({ id }) => id);
   const switches = plan.parts.flatMap((part) => {
     const [button, x, y, face, z, wide] = starter(circuit, part) ?? [];
     const isThere = (it) => it.part === part.id && it.face === face && it.at && Math.hypot(it.at[0] - x, it.at[1] - y) < 5;
@@ -299,7 +302,7 @@ export function wishes(plan) {
     const [x, y, face, z] = TYPES[type].sd ?? [];
     if (face) switches.push({ name: `the SD card of ${id}`, part: id, face, at: [x, y], z, card: true });
   }
-  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, ...baysOf(plan), cables, pads, plugged, switches };
+  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, ...baysOf(plan), cables, pads, plugged, dips, switches };
 }
 
 // parts: the shape of each, from Model in parts3d.js. bench: the user's printer, see bench.js. The rest is what wishes() found. lane: mm to keep free along the far wall, because no wall had room for the
@@ -308,7 +311,7 @@ export function wishes(plan) {
 // out: the way that it looks. With one that looks left or right the board lies at that wall. If it is across from the main socket, the other parts were between it and the wall. Then they lie beside the board
 // and not behind it, and most is how long the room can be. null: that didn't help. below: whether a battery may lie below a board without a screen, once that is settled. draft: only the facts, without surfaces
 export function fit(parts, wants = {}) {
-  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], plugged = [], switches: asked = [], sd = false, flush = false, stuck, lane = 0, collared = false, aside = false, below, draft } = wants;
+  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], plugged = [], dips = [], switches: asked = [], sd = false, flush = false, stuck, lane = 0, collared = false, aside = false, below, draft } = wants;
   const { lid: loose, room: usual, thin, nozzle } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
   const frail = (mm) => mm < 1.5 * nozzle - 0.001; // a slicer leaves out a wall that is thinner than one line, and into less than one and a half it presses two
@@ -657,7 +660,8 @@ export function fit(parts, wants = {}) {
 
   // Heights. What is in the base stands clear of the floor, and a wire still fits between it and what hangs above it.
   const inBase = [...(board ? [board] : []), ...hidden, ...under, ...fixed];
-  for (const p of inBase) p.z = FLOOR + (p.part.kind === 'space' ? 0 : Math.max(2.5, 0.6 - p.part.low));
+  const spare = ({ below, id }) => (below && dips.includes(id) ? WIRES : 0.6); // below the lowest thing on its back. Where that is a socket that opens downwards, its wires have to get in
+  for (const p of inBase) p.z = FLOOR + (p.part.kind === 'space' ? 0 : Math.max(2.5, spare(p.part) - p.part.low));
   for (const p of inBase.filter(({ part }) => part.kind !== 'space')) {
     p.over = cells.find((q) => p.boxes().some((b) => meets(b, q.room()))); // a bay that it lies above
     p.z = Math.max(p.z, ...cells.map((q) => heightOver(hanging(p, q), q.room())));

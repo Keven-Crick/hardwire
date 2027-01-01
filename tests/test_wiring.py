@@ -799,6 +799,7 @@ class Checks(unittest.TestCase):
         plans["a battery in its socket"] = plan([MKR, {**CELL, "mm": [34, 62, 5]}], IN_SOCKET)         # a pin GND of this board is nearer
         plans["a battery close below its board"] = plan([{**MKR, "type": "waveshare-p4-touch-lcd-4-3"}, {**CELL, "mm": [30, 35, 5]}], IN_SOCKET)        # the gap between them is narrower than the steps in which the wires look for a way
         plans["a battery higher than all the rest"] = plan([UNO, {**CELL, "size": "pack", "volts": 12, "mm": [40, 70, 20]}], ["cell:+ mcu:VIN", "cell:- mcu:GND"])
+        plans["a socket that opens downwards"] = plan([{**MKR, "type": "waveshare-s3-amoled-2-41"}, AIR, BUTTON], ["mcu:3V3 air:VIN", "mcu:GND air:GND", "mcu:GPIO47 air:SDA", "mcu:GPIO48 air:SCL", "mcu:GPIO46 b:1", "mcu:GND b:2"])
         plans["a charger"] = {**plan([PICO, CHARGER], ["chg:OUT+ mcu:VSYS", "chg:OUT- mcu:GND"]), "enclosure": {"bays": [{"id": "battery", "w": 34, "d": 56, "h": 10}]}}                 # as wide as the case, so its wires go over it
         plans = {name: wiring.complete(data)[0] for name, data in {**plans, "two rooms": plan([PICO, OLED], I2C)}.items()}
         script = """const [at, plans] = process.argv.slice(1);
@@ -867,7 +868,7 @@ class Checks(unittest.TestCase):
         for name, one in seen.items():
             with self.subTest(name):
                 guides = 4 if name in ("two rooms", "pins in the floor", "under the case", "a metre apart") else 0
-                many = {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15, "a strip outside": 3, "a battery behind a switch": 3, "a battery in its socket": 2, "a battery close below its board": 2, "a battery higher than all the rest": 2}
+                many = {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15, "a strip outside": 3, "a battery behind a switch": 3, "a battery in its socket": 2, "a battery close below its board": 2, "a battery higher than all the rest": 2, "a socket that opens downwards": 6}
                 cells = {"a battery behind a switch": [["cell", [30, 6, 20], ["cell:+ s:COM", "cell:- mcu:BAT-"]]], "a battery in its socket": [["cell", [62, 5, 34], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]]],
                          "a battery close below its board": [["cell", [35, 5, 30], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]]],
                          "a battery higher than all the rest": [["cell", [40, 20, 70], ["cell:+ mcu:VIN", "cell:- mcu:GND.2"]]],
