@@ -13,7 +13,7 @@
     "wires": {"type": "array", "maxItems": 500, "items": {"$ref": "#/$defs/wire"}, "description": "in the order in which they are plugged in"},
     "enclosure": {
       "type": "object", "additionalProperties": false,
-      "description": "What is special about the printed case. It fits itself around the parts, so it needs none of this. The page shows it and saves it for a slicer, and enclosure_preview and enclosure_export do that for an agent. With base and parts it is a case that you made yourself.",
+      "description": "The device gets a printed case, and this is what is special about it. It fits itself around the parts, so it needs none of this. The page shows it and saves it for a slicer, and enclosure_preview and enclosure_export do that for an agent. With base and parts it is a case that you made yourself.",
       "properties": {
         "wall": {"type": "number", "minimum": 1.6, "maximum": 6, "description": "thickness of its walls in mm. Default 2.4, at least 1.8: where base and lid meet, each of them needs two lines of plastic. If the user has entered a nozzle under My Bench in the settings, it is rounded up to whole lines of that, at least five"},
         "room": {"type": "number", "minimum": 0.1, "maximum": 2, "description": "mm of air around each part. Default 0.4, or up to 0.6 for the nozzle and the filament that the user has entered"},

@@ -17,6 +17,8 @@ When: enclosures, cases, housings, boxes, lids, 3D printing, 3D models, CAD, Scu
 
 **What is on a breadboard can stay together,** soldered to a board with holes: give the breadboard the size of that, such as "mm": [40, 60, 1.6], and each part on it its "on". The box then holds all of it as one piece, the parts where they are on the breadboard, with posts below it and openings above them, and only the wires that leave it are left. That suits a few small parts, and also a whole project with its board, whose USB socket then goes to the edge. issues says how large it has to be at least, and which button is too short to reach through the lid.
 
+**What else it needs** is in the shopping list of the build guide once the plan has an enclosure, also an empty one: its screws, inserts, wire and glue, and how many grams of plastic.
+
 **What has an opening in the lid hangs there,** such as a display, a button, an LED or a sensor, unless it is on the board. Pegs or a fence only keep it from sliding. So tell the user to fix it with a drop of hot glue at its edge, or it falls out when they turn the lid over.
 
 **2. A shape of its own:** a stand that leans back, a mount for a wall, a DIN rail or a bicycle, a housing that snaps shut, a clip, a bezel, a knob. Take this way if the user wants what the quick one can't make. You write the part as a short program, look at it from all sides and cut open, and show it around the real parts in the 3D view:

@@ -3,7 +3,7 @@
 import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom } from './js/dom.js';
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
-import { isBattery } from './enclosure.js';
+import { isBattery, partsInside } from './enclosure.js';
 import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, isPrint, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, starter, TYPES, typeOf, typeOn, usbOf, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
@@ -73,7 +73,10 @@ export function keepTicks(key, ids) {
 
 class Guide {
   plan = null;
-  lines = []; // what you need: { name, detail, type?, drawing?, glyph, count, queries, kits?, item?, packs?, printed? }. kits: an assortment that can have it. packs: sold by the pack, so nobody counts them. printed: nobody sells it
+  lines = []; // what you need: { name, detail, type?, drawing?, glyph, count, queries, kits?, item?, packs?, printed?, encases? }. kits: an assortment that can have it. packs: sold by the pack, so nobody counts them. printed: nobody sells it. encases: it is for the printed case
+  caseLines = []; // those for the printed case, see linesForCase()
+  fitted = ''; // the plan that they are for, or will be once a worker has fitted a case around it
+  fitting = null; // until then
   selected = null;
 
   constructor(element, host) {
@@ -84,6 +87,7 @@ class Guide {
     element.replaceChildren(this.body);
     host.on('inventory', () => this.look());
     watch('ticks', () => this.hear());
+    watch('settings casing', () => this.fitCase()); // such as another printer
   }
 
   // ---- What the shell calls ----------------------------------------------------------------
@@ -95,19 +99,21 @@ class Guide {
     const isOther = session?.id !== this.session;
     // while the file has a mistake, the guide stays as it was and says so
     if (wiring || !problems.length || isOther) this.plan = wiring;
-    if (isOther) [this.session, this.selected, this.toStart] = [session?.id, null, true];
+    if (isOther) [this.session, this.selected, this.toStart, this.caseLines] = [session?.id, null, true, []];
     this.key = ticksKey({ path, wiring });
     this.done = new Set(ticksOf(this.key));
     this.before = null; // the ticks that Start over took away
     this.draw(problems, !!wiring, example);
     this.reveal();
     this.look();
+    this.fitCase();
   }
 
   show(visible) {
     this.visible = visible;
     if (!visible) return;
     this.look();
+    this.fitCase();
     this.reveal();
   }
 
@@ -160,7 +166,7 @@ class Guide {
       h(
         'header.guide-head',
         h('div', h('h1', plan.title ?? 'Build guide', example && h('span.pill', 'Demo')), this.tally),
-        h('div.guide-tools', drawn && !problems.some(isError) && this.kicad(plan, problems), button('Print', () => print(), { name: 'print' }), this.again),
+        h('div.guide-tools', drawn && !problems.some(isError) && this.kicad(plan, problems), button('Print', () => this.settled().then(() => print()), { name: 'print' }), this.again),
         h('div.meter', this.bar),
       ),
       ...[problems.length > 0 && this.problemCard(problems, drawn), this.needs(), this.solder(), this.placing(), this.wiring(), this.switchOn()].filter(Boolean),
@@ -314,22 +320,74 @@ class Guide {
       const cables = new Map(this.spots.flat().filter((s) => s.cable && !(s.pad && fed.some((it) => it?.part === s.part && it.row === s.row))).map((s) => [`${s.part} ${s.row}`, s])); // for sockets that take no jumper wires
       const colors = '. The colours below are those of the cable that the maker of the board sells. Others can have them in another order, so count the wires from GND';
       for (const [name, all] of Map.groupBy(cables.values(), ({ cable }) => cable)) add(name, { glyph: 'cable', name, detail: `one for each socket that you use${all.some((s) => s.color) ? colors : ''}`, count: all.length, queries: [name.split(/,| with/)[0]] });
-      const jumpers = this.spots.filter((spots) => !spots.some((s) => s.cable || TYPES[this.parts.get(s.part).type].own_wires));
+      const jumpers = jumpersIn(plan, this.spots);
       const kinds = Map.groupBy(jumpers, (spots) => spots.map((s) => plugOf(this.parts.get(s.part), s)).sort().join());
       const detail = Object.entries(WIRES).filter(([ends]) => kinds.has(ends)).map(([ends, words]) => `${kinds.get(ends).length} ${words}`).join(', ');
       if (jumpers.length) add('wires', { glyph: 'cable', name: 'Jumper wires', detail, count: jumpers.length, queries: ['jumper wire'], packs: true });
     }
     this.lines = [...lines.values()];
-    for (const line of this.lines) line.cell = h('td.guide-have', line.printed && h('span.pill', 'To print'));
+    this.caseBody = h('tbody');
+    const all = h('tbody', this.lines.map((line) => this.lineRow(line)));
+    this.listCase();
     return this.section(
       'What you need',
       h(
         'table.guide-needs',
         h('thead', h('tr', h('th.guide-count', 'How many'), h('th', 'Part'), h('th.guide-have', 'Yours'))),
-        h('tbody', this.lines.map((line) => h('tr', h('td.guide-count', line.count), h('td', shown(line, h('span', line.name), line.detail && h('small', line.detail))), line.cell))),
+        all,
+        this.caseBody,
       ),
       h('div.guide-tools', button('Save as a parts list', () => attempt(() => this.save()), { name: 'parts' }), this.copier()),
     );
+  }
+
+  lineRow(line) {
+    line.cell = h('td.guide-have', line.printed && h('span.pill', 'To print'));
+    return h('tr', h('td.guide-count', line.count), h('td', shown(line, h('span', line.name), line.detail && h('small', line.detail))), line.cell);
+  }
+
+  // Does the device get a printed case? The plan says so, or somebody looks at it in the 3D view.
+  get isCased() {
+    return (!!this.plan.enclosure || state.casing !== 'off') && partsInside(this.plan).length > 0;
+  }
+
+  // What that needs, below all the rest
+  listCase() {
+    const lines = this.isCased ? this.caseLines : [];
+    this.lines = [...this.lines.filter((line) => !line.encases), ...lines];
+    this.caseBody.replaceChildren(...(lines.length ? [h('tr.guide-group', h('th', { colSpan: 3, scope: 'rowgroup' }, 'For the printed case')), ...lines.map((line) => this.lineRow(line))] : []));
+  }
+
+  // That is only known once the case is fitted around the parts. It takes a moment, so a worker does it, and what was there for the plan before stays until then.
+  fitCase() {
+    const { plan, session } = this;
+    const { bench } = state.settings;
+    if (!this.visible || !plan) return;
+    const key = this.isCased ? JSON.stringify([session, plan, bench]) : '';
+    if (key === this.fitted) return;
+    this.fitted = key;
+    this.stop?.();
+    this.fitting = null;
+    if (!key) return this.listCase();
+    this.fitting = new Promise((done) => {
+      const worker = new Worker(new URL('./enclosure_worker.js', import.meta.url), { type: 'module' });
+      const stop = (this.stop = (answer = {}) => (worker.terminate(), done(answer)));
+      worker.onmessage = ({ data }) => stop(data);
+      worker.onerror = ({ message }) => stop({ error: message });
+      const more = Object.fromEntries(Object.entries(plan.enclosure?.pieces ?? {}).map(([name, { file }]) => [name, file]));
+      worker.postMessage({ session, plan, bench, files: { base: plan.enclosure?.base, lid: plan.enclosure?.lid, more } });
+    }).then(({ extras, error }) => {
+      if (this.fitted !== key) return; // there is another plan by now
+      if (error) console.info('What the case needs can\u2019t be found out:', error);
+      this.caseLines = extras ? linesForCase(plan, extras, this.spots) : [];
+      this.listCase();
+      this.look();
+    });
+  }
+
+  // Resolves when nobody is at work on the case any more, so that no list goes out without it
+  async settled() {
+    for (let seen; seen !== this.fitting; ) await (seen = this.fitting);
   }
 
   // Copies what you need for a message, a shop or a spreadsheet. The arrow has the other formats.
@@ -342,6 +400,7 @@ class Guide {
       ], { align: 'end' }), { ariaHasPopup: 'menu' });
     const say = (glyph, words) => copy.replaceChildren(icon(glyph, 14), words);
     const take = async (format) => {
+      await this.settled();
       if (!(await copyText(shoppingList(this.plan.title, this.lines)[format], 'Shopping list'))) return;
       say('check', 'Copied');
       clearTimeout(copy.timer);
@@ -381,11 +440,12 @@ class Guide {
   }
 
   async save() {
+    await this.settled();
     const { list } = await this.host.run('list_save', {
       name: this.plan.title ?? 'Build',
       kind: 'project_bom',
       items: this.lines.filter((line) => !line.printed).map(({ name, detail, count, packs, item, mine }) => {
-        const notes = [packs && `${count} of them`, detail].filter(Boolean).join(': '); // one pack is enough
+        const notes = [packs && count > 1 && `${count} of them`, detail].filter(Boolean).join(': '); // one pack is enough
         return { name, qty_needed: packs ? 1 : count, ...(notes && { notes }), ...((item ?? mine?.id) && { part: item ?? mine.id }) };
       }),
     });
@@ -561,6 +621,39 @@ export function shoppingList(title, lines) {
 const lookOf = (part) => ({ type: part.type, drawing: drawingOf(part), glyph: part.type === 'module' ? 'cube' : 'cpu' });
 const tile = (look) => thumb(h('span.thumb'), look, look.glyph);
 const shown = (look, ...words) => h('div.guide-part', tile(look), h('div', words));
+
+// The jumper wires of a plan, each as its two ends, see plugs() in netlist.js: not what a part brings along, and no cable with plugs
+const jumpersIn = ({ parts }, spots) => {
+  const types = new Map(parts.map(({ id, type }) => [id, TYPES[type]]));
+  return spots.filter((ends) => !ends.some((s) => s.cable || types.get(s.part).own_wires));
+};
+
+// What a printed case needs, as lines for the list. extras: from extrasOf() in enclosure.js. spots: where each wire of the plan goes on the desk, see plugs() in netlist.js
+export function linesForCase(plan, { size, grams, filament, screws, hung, sockets, covers, outside }, spots) {
+  const named = (ids) => (ids.length > 4 ? `${ids.length} parts` : [...new Set(ids.map((id) => nameOf(plan.parts.find((part) => part.id === id))))].join(', '));
+  const ways = (what, ...words) => words.flatMap((word) => [`${what[0]}x${what[1]} ${word}`, `${what[0]} x ${what[1]} ${word}`]); // shops write M3x14 and M3 x 14
+  const kits = (what) => ['kit', 'assortment', 'assorted', 'set'].map((word) => `${what} ${word}`);
+  const lines = [{ glyph: 'cube', name: 'Printed case', detail: `${size.map(Math.round).join(' \u00d7 ')} mm, about ${grams} g of ${filament}`, printed: true }];
+  if (screws) {
+    const { at, thread, heads, long, insert, wide } = screws;
+    const isCap = heads === 'cap';
+    lines.push({ glyph: 'bolt', name: `${isCap ? 'Cap head' : 'Countersunk'} screw, ${thread} \u00d7 ${long}`, detail: `${long} mm ${isCap ? 'without' : 'with'} its head`, count: at.length, queries: ways([thread, long], ...(isCap ? ['cap', 'socket'] : ['countersunk', 'flat head'])), kits: kits(`${thread} screw`) });
+    if (insert) lines.push({ glyph: 'bolt', name: `Heat-set insert, ${thread} \u00d7 ${insert}`, detail: `${wide} mm wide outside`, count: at.length, queries: ways([thread, insert], 'insert'), kits: kits(`${thread} insert`) });
+    if (jumpersIn(plan, spots).length) {
+      const why = 'because the plugs of jumper wires have no room in the case';
+      lines.push(
+        sockets.length
+          ? { glyph: 'cable', name: 'Solid wire, 0.5 to 0.6 mm', detail: `one end goes into the socket on the back of ${named(sockets)}, the other is soldered, ${why}`, queries: ['solid core wire', 'solid wire'], packs: true }
+          : { glyph: 'cable', name: 'Thin stranded wire', detail: `at most 1.5 mm thick with its insulation. It is soldered, ${why}`, queries: ['stranded wire', 'hookup wire', 'hook-up wire', 'silicone wire'], packs: true },
+        { glyph: 'cable', name: 'Heat-shrink tubing', detail: 'around each joint that could touch another one', queries: ['heat shrink'], packs: true },
+      );
+    }
+    if (hung.length) lines.push({ glyph: 'drop', name: 'Hot glue', detail: `a drop for each part that hangs in the lid: ${named(hung)}`, queries: ['hot glue', 'glue gun'], packs: true });
+    if (covers.length) lines.push({ glyph: 'cable', name: 'Insulating tape', detail: 'over wire ends right above the battery', queries: ['insulating tape', 'electrical tape', 'kapton tape'], packs: true });
+    if (outside.length) lines.push({ glyph: 'cable', name: 'Cable tie', detail: `inside, around the cable of ${named(outside)}, so that nobody can pull it out`, count: outside.length, queries: ['cable tie', 'zip tie'], packs: true });
+  }
+  return lines.map((line) => ({ count: 1, ...line, encases: true }));
+}
 
 // Kinds of jumper wires by their two ends
 const WIRES = { 'pin,pin': 'with pins (male to male)', 'pin,socket': 'with a pin and a socket (male to female)', 'socket,socket': 'with sockets (female to female)', 'bare,pin': 'with a pin and a bare end', 'bare,socket': 'with a socket and a bare end', 'bare,bare': 'with bare ends' };

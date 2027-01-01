@@ -343,6 +343,9 @@ For an agent, `static/enclosure_job.js` runs that code where nobody looks at it:
 With neither of them the call is refused before anything changes. The rest is Python: `stl.py` looks whether the parts are closed, `render.py` draws them, and what came from a page is only kept
 if it is a plain case.
 
+The shopping list in the build guide asks the same worker, without the file: `extrasOf()` in `static/enclosure.js` says which screws, inserts, wire and glue a case needs, and how many grams of plastic. The menu
+beside the case has it from there, too. The list names them if the plan has an `enclosure`, also an empty one, or while the 3D view shows the device in its case.
+
 A worker can't import JSON in Firefox and Safari. So the page gets `parts.json` and `bench.json` as scripts, under the names `parts.json.js` and `bench.json.js`.
 
 ## Sculta

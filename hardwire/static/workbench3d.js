@@ -11,9 +11,9 @@ import { beforeWires, buildSteps, inWords, keepTicks, seatOf, ticksKey, ticksOf 
 import { api, download } from './js/api.js';
 import { attempt, button, fill, h, iconButton, notify, openMenu, segmented } from './js/dom.js';
 import { icon } from './js/icons.js';
-import { remember, remembered, state, watch } from './js/store.js';
+import { remember, remembered, set, state, watch } from './js/store.js';
 import { Case, PIECE } from './case3d.js';
-import { cellsIn, fit, given, isBattery, partsInside, partsOutside, wishes } from './enclosure.js';
+import { cellsIn, extrasOf, fit, given, isBattery, partsInside, partsOutside, wishes } from './enclosure.js';
 import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, holesAlong, holesOf, isError, nameOf, numberOf, partOf, pinOf, placeOf, plugs, sizeNamed, turned, typeOf, WIRE_COLORS } from './netlist.js';
 import { bareWire, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
 import { boxOf, surfaceIn } from './solid.js';
@@ -71,7 +71,6 @@ export class Desk {
   moves = false; // has the camera moved since the last picture
   exposed = -1; // how often the picture on the screen was exposed. The first time doesn't count: as long as something moves, nobody needs to keep it
   motions = []; // what is moving: { step, long, wait, from }
-  casing = 'off'; // off, or how the case looks: translucent, solid or exploded
   case = null;
   files = null; // of a case that an agent made: { plan, names, found }
   steps = []; // how to build it, from buildSteps() in build_guide.js. Empty in a case
@@ -770,10 +769,14 @@ export class Desk {
     return this.files.found;
   }
 
+  get casing() {
+    return state.casing;
+  }
+
   encase(casing) {
     if (casing === this.casing) return;
     const before = this.case;
-    this.casing = casing;
+    set({ casing });
     this.casings.select(casing);
     if (casing === 'off') this.files = null; // next time they can be others
     if (!before || casing === 'off') {
@@ -917,31 +920,28 @@ export class Desk {
   }
 
   offer() {
-    const { screws, lid, pieces = [], exits, places, missing = [] } = this.case.fit;
-    const [outside, homeless] = [[...exits.keys()], missing].map((ids) => ids.map((id) => this.circuit.parts.get(id).part));
+    const { lid, pieces = [], places, missing } = this.case.fit;
+    const { screws, grams, filament, ...those } = extrasOf(this.plan, this.case.fit, state.settings.bench);
+    const [hung, sockets, covers, outside, homeless] = [those.hung, those.sockets, those.covers, those.outside, missing].map((ids = []) => ids.map((id) => this.circuit.parts.get(id).part)); // a case that an agent made says none of it
     const names = (parts) => parts.map(nameOf).join(', ');
     const batteries = [...new Set(homeless.map((part) => (isBattery(part) && part.name) || 'your battery'))].join(' and '); // a charger stands for its own
-    const above = screws ? [...this.case.places.values()].filter(({ over, on }) => over && !on).map(({ part }) => nameOf(part)) : []; // in a case that an agent made they can be anywhere
-    const covers = [...places].filter(([, { over }]) => over && this.placed.has(over.bay.cell ?? over.bay.id)).map(([id]) => this.circuit.parts.get(id).part); // what lies above a battery
     const shut = screws && !this.plan.enclosure?.sd ? [...places.keys()].map((id) => this.circuit.parts.get(id)).filter((it) => it?.type.sd).map(({ part }) => part) : []; // boards whose SD card the case covers
     const inside = [...places.keys()].map((id) => this.circuit.parts.get(id)).filter((it) => it && this.placed.has(it.part.id));
     const held = ({ part }) => this.case.places.get(part.id).on; // is it soldered to a board with holes?
     const loose = inside.filter((it) => it.type.solder === 'headers' && !held(it)).map(({ part }) => part); // what comes with pin headers that one can leave off
-    const into = inside.filter(({ part }) => this.placed.get(part.id).shape.below).map(({ part }) => part); // with a socket that opens downwards
     const holed = inside.filter(({ part }) => this.placed.get(part.id).joins).map(({ part }) => part);
-    const grams = Math.ceil(this.case.grams);
     const [w, d] = this.case.onBed('both', state.settings.bench.bed_mm).size.map(Math.ceil);
     const alone = (which, label, detail) => ['3mf', 'stl'].map((format) => ({ label: `${label} as .${format}`, detail, icon: icon('download', 14), pick: () => this.export(which, format) }));
     openMenu(this.more, [
-      { heading: `${screws ? `Prints without supports, about ${grams} g` : `About ${grams} g of plastic`}, ${times([w, d])} mm on the bed` },
-      ...(lid ? [...alone('base', 'Only the base', 'Its floor lies on the bed'), ...alone('lid', 'Only the lid', 'Its face lies on the bed')] : pieces.length ? alone('base', 'Only the base', 'Its floor lies on the bed') : []),
+      { heading: `${screws ? 'Prints without supports, about' : 'About'} ${grams} g of ${filament}, ${times([w, d])} mm on the bed` },
+      ...(lid ? [...alone('base', 'Only the base', 'Its floor lies on the bed'), ...alone('lid', 'Only the lid', 'Its face lies on the bed')] : pieces.some(({ inside }) => !inside) ? alone('base', 'Only the base', 'Its floor lies on the bed') : []),
       ...pieces.filter(({ inside }) => !inside).flatMap(({ name, over }) => alone(name, `Only the ${name}`, over ? 'Its top lies on the bed' : 'It lies on the bed as it does in the case')),
       ...(this.session ? state.slicers : []).filter(({ id }) => id !== this.slicer.id).map((slicer) => ({ label: `Open in ${slicer.name}`, detail: 'Then the button does that, too', icon: icon('open', 14), pick: () => this.toSlicer(slicer) })),
       !state.slicers.length && { heading: 'Install OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, and a button here opens the case in it' },
       screws && { heading: `You also need 4 ${screws.heads === 'cap' ? 'cap head' : 'countersunk'} screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}, ${screws.wide} mm wide outside` : ''}` },
-      screws && this.wires.length > 0 && { heading: `Inside is room for soldered wires, not for a breadboard or the plugs of jumper wires${loose.length ? `. Leave the pin headers of ${loose.length > 3 ? 'all its parts' : names(loose)} off` : ''}${into.length ? `. Into the socket on the back of ${names(into)} goes solid wire of 0.5 to 0.6 mm, bent right at the opening` : ''}` },
+      screws && this.wires.length > 0 && { heading: `Inside is room for soldered wires, not for a breadboard or the plugs of jumper wires${loose.length ? `. Leave the pin headers of ${loose.length > 3 ? 'all its parts' : names(loose)} off` : ''}${sockets.length ? `. Into the socket on the back of ${names(sockets)} goes solid wire of 0.5 to 0.6 mm, bent right at the opening` : ''}` },
       screws && holed.length > 0 && { heading: `${holed.map((part) => `${nameOf(part)} becomes a board with holes of ${times(part.mm.slice(0, 2))} mm`).join(', ')}. Solder its parts to it where they are on the breadboard` },
-      above.length && { heading: `In the lid: ${above.length > 4 ? count(above.length, 'part') : above.join(', ')}. Fix each there with a drop of hot glue at its edge, or it falls out when you turn the lid over` },
+      hung.length && { heading: `In the lid: ${hung.length > 4 ? count(hung.length, 'part') : names(hung)}. Fix each there with a drop of hot glue at its edge, or it falls out when you turn the lid over` },
       covers.length && { heading: `The battery lies below ${names(covers)}. Cut the wire ends there short and put tape over them, so that nothing sharp touches it` },
       shut.length && { heading: `The SD card of ${names(shut)} is inside. To change it you have to open the case, or ask your agent for a way to it from outside` },
       homeless.length && { heading: `There is no place in this case for ${batteries}. Tell your agent how large it is, so that it can keep one free` },

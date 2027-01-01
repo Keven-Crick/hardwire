@@ -1495,3 +1495,23 @@ export function printFile(fit, title, which = 'both', format = 'stl', bed = null
 
 // Grams of plastic. Walls this thin are printed solid.
 export const gramsOf = (fit, filament = 'PLA') => (onBed(fit).bodies.reduce((sum, { mesh }) => sum + volumeOf(mesh), 0) * DENSITY[filament]) / 1000;
+
+// What a printed case needs besides the parts of its plan. The menu beside the case and the shopping list both have it from here. made: from fit() or given(). bench: see bench.js
+// -> { size, grams, filament } and, if it is from fit(), { screws, hung, sockets, covers, outside }. The last four are ids of parts: what hangs in the lid, what has a socket on its back that wires go into from
+// below, what lies above a battery, and whose cable comes out
+export function extrasOf(plan, made, bench) {
+  const { size: [w, d, h], turn, places, exits, screws } = made;
+  const filament = bench?.filament ?? 'PLA';
+  const about = { size: turn % 180 ? [d, w, h] : [w, d, h], grams: Math.ceil(gramsOf(made, filament)), filament };
+  if (!screws) return about;
+  const lying = cellsIn(plan, made).cells.map(([{ id }]) => id);
+  const those = (test) => [...places].filter(([, place]) => test(place)).map(([id]) => id);
+  return {
+    ...about,
+    screws,
+    hung: those(({ part, carrier }) => part.front.length > 0 && part.kind !== 'board' && (!carrier || carrier.part.id === part.id)),
+    sockets: those(({ part }) => part.below),
+    covers: those(({ over }) => over && lying.includes(over.bay.cell ?? over.bay.id)),
+    outside: [...exits.keys()],
+  };
+}

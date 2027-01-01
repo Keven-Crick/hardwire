@@ -2,7 +2,7 @@
 // The case can be opened: then its lid, the parts and the base hang above each other, in the order in which they are put together.
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, Vector3 } from './vendor/three.js';
 import { boxOf } from './solid.js';
-import { gramsOf, onBed, printFile, soldered } from './enclosure.js';
+import { onBed, printFile, soldered } from './enclosure.js';
 import { turned } from './netlist.js';
 import { spun, Surface } from './parts3d.js';
 
@@ -164,10 +164,6 @@ export class Case {
 
   onBed(...how) {
     return onBed(this.fit, ...how);
-  }
-
-  get grams() {
-    return gramsOf(this.fit);
   }
 
   dispose() {

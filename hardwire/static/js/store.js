@@ -20,6 +20,7 @@ export const state = {
   logins: {}, // agent id -> its sign-in in progress
   voice: null, // who can hear and speak, and how the next call of each agent goes. null until that is known. See lookWhoHears() in voice.js
   wirings: {}, // chat id -> { path, wiring, problems }: the wiring.json in its folder
+  casing: 'off', // does the 3D view show the device in its printed case: off, translucent, solid or exploded
   ticks: {}, // name of a plan in localStorage -> ids of the steps that are done, see build_guide.js
   sims: {}, // "chat board" -> { running, artifact, error } of a virtual board that runs on the server
 

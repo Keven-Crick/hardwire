@@ -1501,8 +1501,8 @@ def save(path, args):
     if "title" in args:
         data = {**data, "title": args["title"]}
     if "enclosure" in args:
-        case = {k: v for k, v in {**data.get("enclosure", {}), **args["enclosure"]}.items() if v is not None}
-        data = {**{k: v for k, v in data.items() if k != "enclosure"}, **({"enclosure": case} if case else {})}
+        case = args["enclosure"]
+        data = {**{k: v for k, v in data.items() if k != "enclosure"}, **({} if case is None else {"enclosure": {k: v for k, v in {**data.get("enclosure", {}), **case}.items() if v is not None}})}
     if "battery" in args:
         bat = args["battery"]
         if bat is None:
