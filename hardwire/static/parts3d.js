@@ -446,6 +446,10 @@ const form = (name, make) =>
 
 const PIN_SHAPE = (long) => form(`pin ${long}`, () => soften(hewn([[0.26, 0.26, 0], [PIN, PIN, 0.45], [PIN, PIN, long - 0.45], [0.26, 0.26, long]], 0.09)).translate(0, -long / 2, 0));
 const STRIP_SHAPE = () => form('strip', () => hewn([[2.4, 2.4, 0], [2.54, 2.54, 0.12], [2.54, 2.54, 2.38], [2.4, 2.4, 2.5]], 0.42).translate(0, -1.25, 0)); // of a pin header, each touching the next
+// How far down the ends of what is soldered through a board reach from its front: those of pins, and those of larger things, such as a power jack or a USB-A socket. In Arduino's model of the Uno R4 WiFi that is
+// 3.2 and 3.4, in KiCad's models up to 3.8
+const [PINS, TABS] = [3.2, 4];
+const around = (spots) => spots.map(({ x, y }) => [x - 0.3, y - 0.3, x + 0.3, y + 0.3]); // the pins alone, because the solder around them is flat
 const JOINT_SHAPE = () => form('joint', () => new LatheGeometry([[0.98, 0], [0.74, 0.1], [0.55, 0.3], [0.45, 0.58], [0.4, 0.9], [0.3, 1.02], [0, 1.04]].map((p) => new Vector2(...p)), 20)); // solder that has crept up a pin
 
 // The plug at the end of a jumper wire, standing on its mouth: [[shape, surface], ...]. Through the window in one of its sides shows the metal that holds the pin.
@@ -511,6 +515,7 @@ export class Model {
   // its glass can be above the board, the likeliest first, if its maker isn't sure. Then `up` is above all of them
   aerials = []; // [x0, y0, x1, y1, high]: where the board sends and receives. Its case keeps batteries and magnets away from there. high: the copper of the board is below it, so what lies below that does no harm
   feet = []; // [x, y, h, r]: what it can stand on in a case, such as the head of a screw or a socket on its back. h: how far that reaches down from its underside, r: radius of the post below it, if that isn't the usual one
+  #ends = []; // what sticks out below its circuit board, see through()
   loud = null; // [x0, y0, from, x1, y1, to]: the plug of a loudspeaker and its wires, if one is in the case
   plugs = []; // { row, box }: the same for the plug in a socket of this row, if the plan uses it
   round = 0; // radius, if it is round
@@ -586,7 +591,7 @@ export class Model {
     const under = this.board ? this.floor : type.cased ? 0 : this.top;
     const lying = (box) => box.map((n, i) => (i % 3 === 2 ? n - under : n));
     const [x0, y0, , x1, y1] = this.board ? this.#measured(this.board).map((n) => Math.round(100 * n) / 100) : [0, 0, 0, w, d];
-    const boxes = this.bulk.map(lying);
+    const boxes = [...this.bulk.map(lying), ...this.#ends];
     if (part.model_mm) {
       const [width, depth, height] = part.model_mm.size;
       boxes.push([(w - width) / 2, (d - depth) / 2, 0, (w + width) / 2, (d + depth) / 2, height]);
@@ -898,6 +903,7 @@ export class Model {
     }
     const down = this.plugged || (this.boxed && this.type.down);
     const long = this.boxed ? 11.6 : 7.5;
+    if (!down) this.through(PINS, ...around(spots));
     if (this.plugged) {
       for (const s of spots) if (s.short) this.pins.push({ ...s, pad: true, up: this.top + 0.1, way: [0, 0] }); // no pins at this end, so a wire is soldered to it
       spots = spots.filter((s) => !s.short);
@@ -909,6 +915,12 @@ export class Model {
     return this;
   }
 
+  // Where something is soldered through the circuit board: [x0, y0, x1, y1], ... long: how far the ends reach down from its front. Nobody sees them, but they are sharp, so in a case neither a battery nor a post touches them. true: no wire is soldered there
+  through(long, ...areas) {
+    this.#ends.push(...areas.map(([x0, y0, x1, y1]) => [Math.max(0, Math.min(x0, x1)), Math.max(0, Math.min(y0, y1)), this.thick - long, Math.min(this.w, Math.max(x0, x1)), Math.min(this.d, Math.max(y0, y1)), 0, true]));
+    return this;
+  }
+
   // Sockets as on an Uno
   sockets() {
     const [open, bare] = [false, true].map((yes) => this.spots.filter((s) => s.bare === yes));
@@ -917,6 +929,7 @@ export class Model {
       for (const run of runs(row)) {
         const [a, b] = [run[0], run.at(-1)];
         const [x, y, w, d] = [(a.x + b.x) / 2, (a.y + b.y) / 2, b.x - a.x + 2.5, b.y - a.y + 2.5];
+        this.through(PINS, ...around(run));
         const block = roundRect(new Shape(), x - w / 2, -y - d / 2, w, d, 0.15);
         for (const s of run) block.holes.push(new Path([[-0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0.5, -0.5]].map(([u, v]) => new Vector2(s.x + u, v - s.y))));
         this.claim(new BoxGeometry(w, 8.5, d), x, y, this.top + 4.25).trim(new ExtrudeGeometry(block, { depth: 8.5, bevelEnabled: false, curveSegments: 3 }).rotateX(-Math.PI / 2), plastic(), 0, 0, this.top, 0, 0.35);
@@ -1184,6 +1197,13 @@ export class Model {
     // what lies on the board takes up room in a case. What sticks out goes into the wall
     const [x0, y0, z0, x1, y1, z1] = this.#pieces.pop();
     this.#pieces.push([Math.max(0, x0), Math.max(0, y0), z0, Math.min(this.w, x1), Math.min(this.d, y1), z1]);
+    // where the tabs and pins of the larger ones are soldered: how far behind the mouth, and how far to each side
+    const legs = !back && { a: [8.7, 15, 8.3], 'a-up': [10, 20.3, 4.9], b: [8.2, 15.7, 7.8] }[kind];
+    if (legs) {
+      const [from, to, half] = legs;
+      const [dx, dy] = { near: [0, 1], right: [1, 0], far: [0, -1], left: [-1, 0] }[side];
+      this.through(TABS, [x - from * dx - half * dy, y - from * dy - half * dx, x - to * dx + half * dy, y - to * dy + half * dx]);
+    }
 
     // here z points out of the socket, and its mouth is at 0
     const add = (geometry, material, share = 0.25) => this.trim(geometry, material, x, y, middle, turn, share);
@@ -1556,6 +1576,7 @@ const corners = (m, x, y = x) => [[x, y], [m.w - x, y], [x, m.d - y], [m.w - x, 
 
 const grid = (xs, ys) => xs.flatMap((x) => ys.map((y) => ({ x, y })));
 const ICSP = grid([63.63, 66.17], [22.86, 25.4, 27.94]);
+const forUsb = (m) => m.through(PINS, ...around(grid([15.8, 18.3, 20.9], [5.8, 8.4]))).through(TABS, [14.9, 26, 22.6, 28.4]); // the same pins for the chip that does USB on an Uno and a Mega, and its crystal
 
 const CHALK = '#eef1f3'; // the print of a board
 const inductor = () => paint('#85888c', 0.6, 0.3);
@@ -1592,6 +1613,8 @@ function network(m, middle, side = 'near', deep = 21.3) {
   const size = (w, d) => (near ? [w, d] : [d, w]);
   const room = (along, out, w, d, h, up) => m.claim(new BoxGeometry(size(w, d)[0], h, size(w, d)[1]), ...at(along, out), up + h / 2);
   room(0, 2.25 - deep / 2, 16, deep, 13.4, m.top);
+  const [[u, v], [a, b]] = [at(0, 1.5 - deep / 2), size(9.6, deep / 2 + 0.75)]; // its tabs are at its sides, and the pins for its lights behind it
+  m.through(TABS, [u - a, v - b, u + a, v + b]);
   room(0, 2.22, 11.8, 0.2, 8, m.top + 3.4);
   const [x, y] = at(0, 2.25);
   m.socket({ kind: 'net', x, y, side, up: m.top + 6.7, w: 16, h: 13.4, r: 0.3 });
@@ -1613,6 +1636,7 @@ function network(m, middle, side = 'near', deep = 21.3) {
 function spare(m, spots) {
   m.many(STRIP_SHAPE(), plastic(), spots, m.top + 1.25, STRIP_ROOM());
   m.many(PIN_SHAPE(8.6), gold(), spots, m.top + 4.2);
+  m.through(PINS, ...around(spots));
 }
 
 // A row of pins that can't be seen from above, such as those behind a display, drawn bent outwards: a strip with their names, and the pins behind it. The spots are
@@ -1718,7 +1742,7 @@ function arduino(m, { color = '#0c6170', chip, reset = '#b3262e', titles = oldTi
   add(new CylinderGeometry(3.08, 3.08, 0.05, 40).rotateX(Math.PI / 2).translate(0, 6.4, -3.3), hollow(), 0);
   add(spun([[1, 0], [1, 2.2], [0.75, 2.6], [0, 2.7]], 24).rotateX(Math.PI / 2).translate(0, 6.4, -3.3), steel(), 0);
   m.socket({ kind: 'jack', x: -1.8, y: 45.7, side: 'left', up: m.top + 6.4, w: 7, h: 7, r: 3.5 });
-  m.push(5.9, 4.1, reset, 5.2);
+  m.through(TABS, [4.3, 42.6, 7.1, 47.5], [10.3, 42.6, 13.1, 47.5], [6.2, 48, 11.2, 51.6]).push(5.9, 4.1, reset, 5.2); // the tabs of the power jack
 }
 
 const oldTitles = (ink) => (ink.text('POWER', 37, 44.2, 1.25), ink.text('ICSP', 64.9, 30.8, 1.2));
@@ -1748,6 +1772,7 @@ function uno(m) {
   for (const x of rows) for (const y of [32.6, 40.2]) m.claim(new BoxGeometry(1.2, 3.2, 0.5), 31.1 + x, y, m.top + 1.6);
   m.claim(new BoxGeometry(35.4, 3.4, 6.8), 47.6, 36.4, m.top + 2.7).trim(slab(35.6, 9.8, 1.5, 0.2, 0.1), plastic(), 47.6, 36.4, m.top); // it sits in a socket
   twoRows(m, 47.6, 36.4, m.top + 1.4, 6.8, 35, 3, 3.8, rows.map((x) => x - 16.51), 270);
+  forUsb(m).through(TABS, ...[33.1, 40.8].map((y) => [28.9, y - 0.9, 63.8, y + 0.9]));
   m.decal(47.6, 36.4, 34, 6, m.top + 4.4, (ink) => {
     ink.dent(0, 3, 1);
     ink.dent(1.9, 4.8, 0.4);
@@ -1791,7 +1816,7 @@ function mega(m) {
       ink.text('DIGITAL', 87.2, 40, 1.25, { turn: -90 });
     },
   });
-  m.ports();
+  forUsb(m).ports();
   spare(m, [...ICSP, ...grid([15.76, 18.3, 20.84], [8.1, 10.64])]); // the second one is drawn nearer, because it covers two names
   m.chip(50.9, 25, 14, 14, { text: 'ATMEGA2560' }).chip(19.7, 18.5, 5, 5, { text: '16U2' }).box(18.5, 27.3, 11.6, 4.7, 3.4, steel(), { round: 1.65 });
   m.electrolytic(18.3, 44.3, 3.1, 5.2).electrolytic(25.3, 44.3, 3.1, 5.2).regulator(8, 35.7, 4.4, 7.6, 1.8).box(4.1, 26.7, 3, 6.4, 1.2, plastic('#2f4d3a')).box(35.4, 38.6, 3.4, 4.4, 1.2);
@@ -1824,6 +1849,7 @@ function unoMinima(m) {
   m.ports().chip(43.4, 22, 10, 10, { h: 1.4, text: 'RA4M1' }).chip(9, 33, 3, 3, { legs: 0 }).box(4.2, 35.8, 4, 4, 2.6, inductor(), { round: 0.4 });
   spare(m, ICSP);
   debug(m, 61.6, 12.6);
+  m.through(PINS, [59.9, 9.4, 63.4, 15.9]);
   m.lamp(27.7, 10.7, '#ffb454', pinIs('D13')).lamp(27.7, 16.4, '#ffb454', never).lamp(27.7, 18.9, '#ffb454', never).lamp(58.5, 16.4, '#5fe08a', always);
   m.grains([4.6, 22.4], [10, 24.4], [10, 26.8], [5, 28.6], [5, 31], [11.8, 36.6, 1], [13.6, 36.6, 1], [9.8, 36.6, 1], [9.6, 14.6], [38.6, 12.6], [41.4, 12.6], [35, 19.4, 1], [35, 23, 1], [51.4, 19.4, 1], [51.4, 23, 1]);
 }
@@ -1867,6 +1893,7 @@ function zero(m) {
   });
   m.ports().chip(49.1, 20.7, 7, 7, { text: 'SAMD21' }).chip(28.1, 21.9, 7, 7, { legs: 0, text: 'EDBG' });
   debug(m, 22.9, 10.5, true);
+  m.through(PINS, [19.1, 9, 25.5, 11.7]);
   m.electrolytic(37.5, 30.9, 3.2, 5.2).electrolytic(54.1, 38.4, 3.2, 5.2).electrolytic(18.8, 44.6, 3.2, 5.2).box(37.6, 39, 5.8, 5.8, 3).rod(37.6, 39, 1.9, 0.2, inductor(), { up: m.top + 2.95 }).regulator(45.5, 38.8, 6.4, 3.6, 1.7);
   m.quartz(28.1, 30.9, 5, 3.2, 1.1).box(53.8, 30, 6, 2, 1.6, gold(), { round: 0.6 }).ceramic(9.6, 10.4, 5.6, 3.2, 0.9, '#d9b13a').ceramic(3.6, 22.4, 5, 3.2, 0.9, '#d9b13a');
   ['#ffb454', '#ffb454', '#ffb454', '#5fe08a', '#5fe08a'].forEach((color, i) => m.lamp(11.6, 19 + i * 2.05, color, [never, never, pinIs('D13'), always, never][i]));
@@ -2101,6 +2128,7 @@ function espressif(ink, x, y, k, ground, color) {
 // Its radio module sticks out over the left edge, and there are sockets at the right one, too
 function coreBoard(m) {
   const ground = '#131518';
+  if (!m.plugged && !m.boxed) m.lift(2.4);
   m.pcb(ground, {
     radius: 3,
     silk(ink) {
@@ -2115,8 +2143,12 @@ function coreBoard(m) {
   m.push(20.3, 11.4, '#17181a', 3.8).push(20.3, 16.4, '#17181a', 3.8);
   m.box(2.2, 12.4, 4.2, 8.4, 4.2, plastic('#ecebe6')).box(0.05, 12.4, 0.2, 6, 2.6, paint('#1a1917', 0.9), { up: m.top + 0.8, round: 0 }); // for a loudspeaker
   m.rgb(2.4, 20.2, 3.5, 1.5).chip(9.6, 18.6, 4, 4, { legs: 0 }).rod(14.7, 18.4, 2.1, 1.1, steel()).rod(14.7, 18.4, 0.35, 0.05, paint('#050506', 0.9), { up: m.top + 1.1 });
+  // The room for the parts on its back, from Espressif's drawing of that side
+  small(m, [0.8, 10.9, 8.9, 15.1, 1.2], [0.3, 19.1, 5.2, 22.8, 1.1], [7.5, 15.8, 16.3, 21.1, 0.9], [25.3, 19.2, 35.8, 30.2, 1.2], [23, 28.8, 33.8, 33.2, 0.6], [36.8, 21.2, 41.2, 31.3, 0.9], [42.5, 23.7, 45.4, 30.7, 0.7],
+    [39.2, 12.5, 47.9, 20.7, 1.9], [33.7, 37.7, 43.9, 41.6, 1.5], [36.8, 48.7, 38.3, 51.7, 0.7], [11.6, 41.1, 25.1, 54.3, 1.7]);
   m.chip(41.6, 27, 6.6, 15, { legs: 2, h: 3.4, text: 'G24P02S' }).chip(30.6, 24, 3.4, 3.4, { legs: 0 }).ceramic(40, 40.6, 2.4, 5, 1.8).ceramic(43.4, 40.6, 2.4, 5, 1.8);
   spare(m, grid([7.4, 9.94], [51.9]));
+  m.through(PINS, ...around(grid([7.8, 10.2], [53]))); // there they are in Espressif's photo of the back
   m.box(8.67, 51.9, 4.9, 2.4, 6, plastic(), { up: m.top + 2.5 }).chip(16.6, 49.8, 3, 3, { legs: 0 }).box(13.2, 50, 2.6, 2.6, 1.4, inductor()).lamp(17.4, 53.2, '#ff5a5a', always);
   m.grains([6.4, 16.4, 1], [6.4, 19.6, 1], [9.6, 14.6], [12.4, 14.6], [27, 21, 1], [27, 24, 1], [30, 28, 1], [32, 28, 1], [34.6, 24, 1], [34.6, 27, 1], [21, 49, 1], [23, 49, 1], [21, 52, 1], [31.4, 45], [34, 45], [43.7, 45], [36, 40, 1]);
 }
@@ -2125,6 +2157,7 @@ function coreBoard(m) {
 function functionBoard(m) {
   const right = 82.5;
   const later = m.part.type === 'esp32-p4x-function-ev';
+  if (!m.plugged && !m.boxed) m.lift(2.4);
   m.pcb('#131518', {
     outline: new Shape([[1.5, 0], [right - 1.5, 0], [right, 1.5], [right, 19], [right + 1.5, 20.5], [m.w - 1.5, 20.5], [m.w, 22], [m.w, m.d - 1.5], [m.w - 1.5, m.d], [1.5, m.d], [0, m.d - 1.5], [0, 1.5]].map(([x, y]) => new Vector2(x, -y))),
     silk(ink) {
@@ -2138,12 +2171,17 @@ function functionBoard(m) {
   for (const [x, y] of [[4.1, 19.5], [9.5, 40.7]]) m.box(x, y, 3.4, 22, 2.4, plastic('#e8e0cb')).box(x, y, 1.2, 19.4, 0.1, paint('#1a1917', 0.9), { up: m.top + 2.4, round: 0 });
   m.push(46.2, 20.6, '#17181a', 4.6).push(46.2, 31.1, '#17181a', 4.6).rod(53.5, 18, 1.9, 1.2, steel()).rod(53.5, 18, 0.35, 0.05, paint('#050506', 0.9), { up: m.top + 1.2 });
   slider(m, 32.3, 56.6, 13, 6.6);
+  m.through(TABS, [25.9, 54.9, 38.7, 58.3]); // its three pins
   spare(m, grid([66.4, 68.94], [3, 5.54, 8.08]));
   m.box(84.5, 26.5, 6, 8, 4.4, plastic('#ecebe6')).box(87.55, 26.5, 0.2, 5.6, 2.8, paint('#1a1917', 0.9), { up: m.top + 0.8, round: 0 });
   m.ports();
   network(m, 73.4);
   m.quartz(34.7, 30.7, 3, 3.4, 0.9).quartz(78.6, 49.6, 3, 3.4, 0.9).diode(61.7, 33.3, 5.4, 2.6, 2).diode(15.2, 56.5, 5.4, 2.6, 2).diode(21.2, 56.5, 5.4, 2.6, 2).chip(32, 44, 1.6, 2.9, { legs: 2 }).chip(51.8, 29.4, 1.6, 2.9, { legs: 2 }).chip(45.7, 56.4, 1.6, 2.9, { legs: 2 });
   m.lamp(50.2, 57, '#ff5a5a', always);
+  // On its back, from Espressif's drawing of that side: the slot for the SD card, which reaches over the edge, four transistors, and the room for small parts. The four circles there are only printed
+  onBack(m, 81.3, 40.75, 15.8, 14.7, 1.9, steel());
+  small(m, [18.9, 19.7, 32.4, 46.3, 0.9], [59.7, 36.9, 63.7, 40.7, 1.1], [57.7, 37.7, 59.6, 39.8, 0.5], [65.1, 32.2, 72, 45.6, 1.7], [65.6, 50.7, 75.2, 59.7, 1.7], [78, 58.2, 79, 60.4, 0.9], [41.5, 37.2, 43.6, 38.3, 0.5],
+    [5.7, 31.5, 8.9, 39.8, 1.7], [30, 51.8, 33.1, 54.5, 1.7], [45.3, 61.6, 53.2, 66.2, 1.2], [33.8, 60.5, 42.2, 65.7, 1.2], [20.3, 59.6, 28.6, 65.7, 1.2], [8.2, 59.2, 11.9, 60.3, 1.1]);
   m.grains(...[21, 23, 25, 27, 29].flatMap((x) => [[x, 21, 1], [x, 23.6, 1]]), ...[34, 36, 38, 40].flatMap((y) => [[36.4, y], [38.8, y]]), [22, 41.6, 1], [24, 41.6, 1], [26, 41.6, 1], [61.6, 23, 1], [70, 22, 1], [72, 22, 1], [62, 29, 1], [64, 29, 1], [66, 46, 1], [66, 49, 1], [71, 44, 1], [73, 44, 1], [84, 60.6, 1]);
 }
 
@@ -2271,6 +2309,7 @@ function ch32v003(m) {
     },
   }).header();
   slider(m, 7.5, 5.1, 8.6, 3.8);
+  m.through(TABS, [1.4, 3.6, 13.6, 6.6]);
   m.ports().box(32.1, 5.1, 6.1, 3.65, 2.2, steel()).box(32.1, 5.1, 2.6, 1.5, 0.6, plastic('#e6dc9a'), { up: m.top + 2.1 }).chip(19.6, 29.5, 4.4, 6.5, { legs: 2, text: 'V003' });
   m.quartz(17.9, 36.2, 3.2, 2.5, 0.8).ceramic(9, 13.4, 3.4, 2.2, 1.7, '#c08a5a').chip(8.8, 16.9, 1.4, 2.8, { legs: 2 }).box(10.3, 10.6, 1.8, 1, 0.7, plastic('#3a6b4c'));
   m.lamp(33.3, 11.5, '#4b8dff', never).lamp(33.3, 13.6, '#4b8dff', never).lamp(18.3, 17, '#ff5a5a', always); // dark until a wire joins them to a pin
@@ -2291,6 +2330,7 @@ function ch32v203(m) {
     },
   }).header();
   slider(m, 33.8, 2.7, 8.6, 3.6);
+  m.through(TABS, [27.7, 1.2, 39.9, 4.2], [28.7, 22.7, 31.7, 30.6], [9.6, 8.5, 26.1, 13.9], [9.6, 42.1, 26.1, 47.4]); // that switch, the crystal, and both USB-A sockets where they really are
   m.ports().push(41.9, 51.8, '#17181a', 4).chip(18.1, 28.2, 7, 7, { text: 'V203' });
   m.crystal(29.6, 25.1, 90).quartz(29.6, 34, 1.5, 3.2, 0.8).chip(29.5, 13.4, 1.4, 2.8, { legs: 2 }).ceramic(26.6, 15.4, 2.2, 3.2, 1.6, '#c08a5a').box(30.9, 7.8, 1.8, 1, 0.7, plastic('#3a6b4c'));
   m.lamp(41.6, 7.8, '#ff5a5a', always).lamp(41.6, 10.2, '#4b8dff', never).lamp(41.6, 12.6, '#4b8dff', never);
@@ -2314,6 +2354,7 @@ function ch32v307(m) {
   spare(m, grid([5.22, 7.76], [3.33, 5.87, 8.41, 10.95, 13.49, 16.03]));
   for (let i = 0; i < 6; i++) m.box(6.49, 3.33 + i * 2.54, 4.9, 2.4, 6, plastic(), { up: m.top + 2.5 }); // jumpers
   slider(m, 64.9, 3.2, 8.6, 3.6);
+  m.through(TABS, [58.8, 1.7, 71, 4.7], [23.8, 22, 33.6, 29.5], [40.4, 22, 50.2, 29.5]); // that switch and the two buttons
   m.ports().push(51.1, 3.9, '#17181a', 3.6).chip(24.6, 9.6, 4.4, 6.5, { legs: 2, text: 'LINK' }).chip(37, 57.7, 14, 14, { text: 'CH32V307' });
   for (const x of [28.8, 45.3]) m.box(x, 25.8, 6.2, 6.2, 3.4, steel()).rod(x, 25.8, 1.8, 1.5, plastic('#5d6066'), { up: m.top + 3.35 });
   network(m, 37);

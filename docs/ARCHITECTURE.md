@@ -293,7 +293,7 @@ At a USB socket the wall is thicker and holds the sleeve of the plug. Whoever pl
 Nobody sees what is below a board with a screen. So a battery lies there, lengthwise or crosswise, if the case takes less plastic that way than with the battery behind the board. It may also be wider than the board. Of
 all places it gets the best one: something still keeps the board from sliding, it is off the antenna, and posts carry the board. If the case gets much smaller with too few posts, the check asks for foam between the two.
 Below a board without a screen a battery lies only if the whole case takes less room then, posts carry the board without foam, and nothing else suffers, such as a magnet that would have no place in the floor. `fit()` works out
-both cases for that and compares them.
+both cases for that and compares them. The ends of what is soldered through a board are sharp. They are in its model, so a battery stays clear of them, and no post stands on one.
 The 3D view shows the battery in that place, with its two wires. Some boards run from a battery only after a press on a button at their edge, `starts` in `parts.json`. Then the case has an opening for it, as wide as a pencil.
 If that wall would be too far away, the board lies at it. And if the button is across from the USB socket, the other parts lie beside the board instead of behind it, as long as all of them have room there.
 

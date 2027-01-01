@@ -1321,7 +1321,8 @@ class Verb(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_hangs_from_a_board_stays_clear_of_a_battery(self):
         """What is on the back of a board is as high as its maker says. That much higher the board lies above a battery below it, and above the floor of its case. The battery also gets a tenth of its own height, or
-        half a mm, because it gets thicker with age. A flat part above a loudspeaker costs nothing, because wires go around it. The long pins of ST's boards also point down."""
+        half a mm, because it gets thicker with age. A flat part above a loudspeaker costs nothing, because wires go around it. The long pins of ST's boards also point down, and the ends of a power jack are
+        sharp."""
         ask = agent(self, self.folder)
         battery = {"id": "battery", "part": "mcu", "w": 34, "d": 54, "h": 10}
         small, speaker = {**battery, "w": 20, "d": 30, "h": 5}, {"id": "speaker", "part": "mcu", "at": [27, 21], "w": 20, "d": 30, "h": 5, "vent": True}
@@ -1331,6 +1332,7 @@ class Verb(unittest.TestCase):
                                           ("hosyond-es3c35p", "wires beside the holder of the SD card", 2 + 12.5 + 2, {**speaker, "h": 12.5}),
                                           ("cyd", "the radio module", 2 + 5 + 0.5 + 3.1, {**small, "at": [19, 25]}), ("lilygo-t-display-s3", "the socket for a battery, above the floor", 2 + 0.6 + 3.5),
                                           ("nucleo-f411re", "pins that go through the board", 2 + 0.6 + 8), ("stm32f4-discovery", "pins that only point down", 2 + 0.6 + 9.55), ("nrf52840-dk", "the holder for a coin cell", 2 + 0.6 + 5.2),
+                                          ("uno", "where its power jack is soldered", 2 + 10 + 1 + 2.4, {**battery, "at": [28, 27]}),
                                           ("waveshare-s3-amoled-2-41", "wires below a board that is smaller than its display", 2 + 5 + 2, {**small, "at": [15, 36], "w": 10})):
             with self.subTest(what):
                 about = ask(plan={**plan([{"id": "mcu", "type": kind}], []), "enclosure": {"bays": bays}}, enclosure_export="case.3mf")[1]["enclosure"]

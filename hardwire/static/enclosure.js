@@ -462,12 +462,13 @@ export function fit(parts, wants = {}) {
   const rest = cells.filter((p) => !fixed.includes(p));
   const under = [];
   // How high a part has to lie so that a bay fits below each of its pieces: [[area, height], ...], the highest first. Between the bay and a circuit board or its pins there is room for wires. They go around
-  // whatever else hangs from the board, so that only has to stay clear of the bay: of a battery by a tenth of its height, because it gets that much thicker with age
+  // whatever else hangs from the board, so that only has to stay clear of the bay: of a battery by a tenth of its height, because it gets that much thicker with age. The soldered ends of pins and sockets are
+  // sharp, so they count as wider, by as much as bay and board can move
   const hanging = (p, { bay, part }) => {
     const high = part.boxes[0][5];
     const clear = bay.vent ? PLAY : Math.max(0.5, 0.1 * high);
-    const wired = ([x0, y0, low, x1, y1]) => low > -0.01 || p.part.spots.some(([x, y]) => x > x0 && x < x1 && y > y0 && y < y1);
-    return p.part.boxes.map((box) => [p.area([box[0], box[1], box[3], box[4]]), FLOOR + high + (wired(box) ? WIRES : clear) - box[2]]).sort(([, a], [, b]) => b - a);
+    const wired = ([x0, y0, low, x1, y1, , isEnd]) => !isEnd && (low > -0.01 || p.part.spots.some(([x, y]) => x > x0 && x < x1 && y > y0 && y < y1));
+    return p.part.boxes.map((box) => [grown(p.area([box[0], box[1], box[3], box[4]]), box[6] ? 2 * air : 0), FLOOR + high + (wired(box) ? WIRES : clear) - box[2]]).sort(([, a], [, b]) => b - a);
   };
   const heightOver = (pieces, area) => pieces.find(([piece]) => meets(piece, area))?.[1] ?? -Infinity;
   const isLone = board && rest.length === 1 && (rest[0].bay.cell || isForBattery(rest[0].bay));
