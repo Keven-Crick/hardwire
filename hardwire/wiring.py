@@ -41,6 +41,7 @@ PITCH = 2.54
 PLUG = 13, 30                                                              # mm that the plug of a USB cable needs in front of its socket: across, and along with the start of the cable
 SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (1, 0, 180)}      # which way a side of a part is, and the turn that brings it to the left
 CLOSED = 0.01                                                              # ohms of a closed contact
+DROP = TYPES["diode"]["drops"]
 COLUMN = "abcde  fghij"                                                    # one column of a breadboard, with its gap
 MODELS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "model/stl", ".bin": "application/octet-stream",
           ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
@@ -522,14 +523,16 @@ class Circuit:
                 a, b = (part.id, a), (part.id, b)
                 if "links" in part.type or not self.level(a) and not self.level(b):
                     self.signals.join(self.nets.root(a), self.nets.root(b))
-        self.closed, self.ways, self.power = Groups(), collections.defaultdict(list), {}    # nets that closed contacts join; net -> [(part, other net, ohms)]
+        self.closed, self.ways, self.power = Groups(), collections.defaultdict(list), {}    # nets that closed contacts join; net -> [(part, other net, ohms, volts that are lost)]
         for part in self.parts.values():
             for a, b, r in [(a, b, CLOSED) for a, b in part.type.get("closes", ())] + ([("1", "2", ohms(part.row["value"]))] if part.row["type"] == "resistor" else []):
                 a, b = self.nets.root((part.id, a)), self.nets.root((part.id, b))
-                self.ways[a].append((part.id, b, r))
-                self.ways[b].append((part.id, a, r))
+                self.ways[a].append((part.id, b, r, 0))
+                self.ways[b].append((part.id, a, r, 0))
                 if r == CLOSED:
                     self.closed.join(a, b)
+            if "drops" in part.type:                            # a diode: nothing comes back to A
+                self.ways[self.nets.root((part.id, "K"))].append((part.id, self.nets.root((part.id, "A")), CLOSED, part.type["drops"]))
         self.net, self.signal = collections.defaultdict(list), collections.defaultdict(list)
         for n in self.field:
             self.net[self.nets.root(n)].append(n)
@@ -553,10 +556,13 @@ class Circuit:
             self.levels[self.nets.root(a)] = la or lb
 
     def place_for(self, id, volts, source):
-        """The pin of this board that takes what a source gives: a sentence, or nothing"""
-        takes = self.parts[id].type.get("takes")
-        fits = [p for p, (low, high) in takes.items() if low <= volts <= high and high > 4] if isinstance(takes, dict) else []       # up to 3.6 V it is for the clock of the chip only
-        return ". Wire %s to %s instead" % (name(source), name((id, fits[0]))) if fits else ""
+        """The pin of this board that takes what a source gives, behind a diode if USB feeds it with more: a sentence, or nothing"""
+        t = self.parts[id].type
+        for pin, (low, high) in t["takes"].items() if isinstance(t.get("takes"), dict) else ():
+            behind = volts < t.get("from_usb", {}).get(pin, 0)
+            if low <= volts - DROP * behind and volts <= high and high > 4:                            # up to 3.6 V it is for the clock of the chip only
+                return (". Wire %s to A of a Schottky diode (type diode), and K of that to %s" if behind else ". Wire %s to %s instead") % (name(source), name((id, pin)))
+        return ""
 
     def way_out(self, *sources):
         """What to do instead of joining two sources, each as (volts, pin), if one of them is a board: a sentence, or nothing"""
@@ -565,7 +571,7 @@ class Circuit:
             return ""
         (own, pin), (volts, other) = boards[0], next(source for source in sources if source is not boards[0])
         id, board = pin[0], self.parts[pin[0]].type
-        place, left = self.place_for(id, volts, other), volts - 0.3      # behind a diode
+        place, left = self.place_for(id, volts, other), volts - DROP     # behind a diode
         if place:
             return place
         convert = "Put a converter to %g V in between" % own
@@ -573,7 +579,7 @@ class Circuit:
             return ". " + convert
         if volts == own or left < 3.3:                              # below that it is no battery that a board could run on
             return ""
-        diode = " or, if the regulator of %s still works with %.2g V, a Schottky diode: a module with the pins A and K, both contact" % (id, left)
+        diode = " or, if the regulator of %s still works with %.2g V, a Schottky diode (type diode), A at %s and K at %s" % (id, left, name(other), name(pin))
         return ". With USB plugged in, its %g V would flow back into %s. %s%s" % (own, other[0], convert, diode if board.get("logic", 5) < left else "")
 
     def islands(self, home):
@@ -621,7 +627,7 @@ class Circuit:
         return (feed and self.powered(feed) or [None])[0]
 
     def powered(self, n):
-        """(volts, the pin they come from) at a power pin, also behind a switch or a resistor, or None"""
+        """(volts, the pin they come from) at a power pin, also behind a switch, a resistor or a diode, or None"""
         if n not in self.power:
             self.power[n] = None                                # for as long as it takes, in case two parts feed each other
             got = self.level(n) or self.arrives(n)
@@ -649,7 +655,7 @@ class Circuit:
 
     def arrives(self, n, net=None, been=None, path=()):
         """The most that the rest of the circuit can put on the net of pin n: (volts, the pin they come from, how they get here, ohms on the way),
-        or None. Resistors divide a voltage. A contact counts as closed if that makes it higher."""
+        or None. Resistors divide a voltage. A contact counts as closed if that makes it higher, and so does a diode."""
         net, been = net or self.nets.root(n), set() if been is None else been
         if net in self.levels and path:
             return (*self.levels[net], "is wired to it", 0)     # a supply or ground decides alone
@@ -658,11 +664,11 @@ class Circuit:
             return direct
         been.add(net)
         far = []
-        for id, other, r in self.ways.get(net, ()):             # a relay or switch can't be passed from one side to the other
+        for id, other, r, lost in self.ways.get(net, ()):       # a relay or switch can't be passed from one side to the other
             got = other not in been and id not in path and self.arrives(n, other, been, (*path, id))
-            if got:
+            if got and (got[0] > lost or not lost):
                 how = "%s and %s" % (got[2], id) if "through" in got[2] else "comes through %s" % id
-                far.append((r == CLOSED, -got[0], r + got[3], got[1], how))
+                far.append((r == CLOSED, round(lost - got[0], 3), r + got[3], got[1], how))
         volts, siemens, best = 0, 0, None
         for contact, minus, r, source, how in sorted(far):      # resistors first, they are always there. Then contacts, the highest voltage first
             if contact and siemens and -minus <= volts:
@@ -757,7 +763,8 @@ def supplied(c):
             level, field = c.powered(n), c.field[n]
             low, high = (takes.get(pin, (0, 99)) if isinstance(takes, dict) else takes) or (0, 99)
             if level is None:
-                yield problem(field, "%s isn't connected to a supply" % name(n), "warning" if part.kind == "input" else "error")
+                turned = next((id for id, end in c.net[c.nets.root(n)] if end == "A" and "drops" in c.parts[id].type and c.powered((id, "K"))), None)
+                yield problem(field, "%s isn't connected to a supply%s" % (name(n), ". %s is the wrong way round: a current goes from A to K only" % turned if turned else ""), "warning" if part.kind == "input" else "error")
             elif level[0] == 0:
                 yield problem(field, "%s is wired to ground. Power is the wrong way round" % name(n))
             elif level[0] > high + 0.05:
@@ -774,6 +781,12 @@ def supplied(c):
                         unknown[level[1]].append(part)
                 elif (ma, part) not in draw[level[1]] if "own" in part.type else pin == next(p for p, role in part.roles.items() if role == "power"):
                     draw[level[1]].append((ma, part))
+            usb = part.type.get("from_usb", {}).get(pin, 0)
+            if level and low - 0.05 <= level[0] < usb and c.closed.root(c.nets.root(n)) == c.closed.root(c.nets.root(level[1])):        # not behind a diode
+                source = c.parts[level[1][0]]
+                harm = " It charges a battery without any control: a LiPo can catch fire, and other cells can leak." if source.kind == "power" and source.row["type"] != "supply" else ""
+                diode = "Put a Schottky diode (type diode) in between, K at %s. Or never" % name(n) if level[0] - DROP >= low - 0.05 else "Never"
+                yield problem(field, "While USB is plugged in, %s has %g V, and that flows back into %s.%s %s plug in USB while %s is connected" % (name(n), usb, name(level[1]), harm, diode, source.id), "warning")
         if "links" in part.type and (c.level((part.id, "LV")) or [0])[0] > (c.level((part.id, "HV")) or [99])[0]:
             yield problem(part.field, "LV of %s must get the lower voltage and HV the higher one" % part.id)
     for source in dict.fromkeys((*draw, *unknown)):
@@ -878,7 +891,7 @@ def buses(c):
             yield problem(c.field[(scl or sda)[-1]], "%s and %s are on the same wire. SDA goes to SDA and SCL to SCL" % (name(sda[0]), name(scl[0])))
         elif (sda or scl) and c.with_role(nodes, "io"):
             line, pulled = (sda or scl)[0], [n for n in nodes if n[1] in c.parts[n[0]].type.get("pullups", ())]
-            if not pulled and not any((c.level(other) or [0])[0] for n in nodes for _, other, r in c.ways.get(c.nets.root(n), ()) if r != CLOSED):
+            if not pulled and not any((c.level(other) or [0])[0] for n in nodes for _, other, r, _ in c.ways.get(c.nets.root(n), ()) if r != CLOSED):
                 yield problem(c.field[line], "%s has no pull-up. Put a 4.7k resistor from %s to %g V" % (name(line), line[1], c.logic(line) or 3.3), "warning")
         seen = {}
         for n in sda:
@@ -1176,7 +1189,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "buttons", "starts", "holes", "pads", "plug", "plus", "settings", "takes", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if t.get(k) not in (None, {})}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "buttons", "starts", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if t.get(k) not in (None, {})}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}

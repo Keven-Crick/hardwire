@@ -35,7 +35,9 @@
           "temp": "TMP36 on GP27, 0.5 V plus 10 mV per degree C; set takes -40 to 125"
         }
       },
-      "facts": ["GP23, 24, 25 and 29 are used on the board itself: power supply mode, USB voltage, LED, supply voltage."]
+      "facts": ["GP23, 24, 25 and 29 are used on the board itself: power supply mode, USB voltage, LED, supply voltage."],
+      "traps": ["A battery at VSYS needs a Schottky diode in front of it. Without one, USB charges it with 4.7 V and without any control. A LiPo can catch fire from that."],
+      "sources": ["https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"]
     },
     {
       "id": "pico-w", "name": "Raspberry Pi Pico W", "aliases": ["picow", "pico wifi", "pico wh", "raspberry pi pico wh"], "usb": [{"id": "2e8a:f00a", "is": "app"}, {"id": "2e8a:f10a", "is": "app"}],
@@ -54,7 +56,11 @@
         }
       },
       "facts": ["Wi-Fi 2.4 GHz and Bluetooth through a CYW43439 chip."],
-      "traps": ["The LED hangs on the Wi-Fi chip, not on a pin of the RP2040. LED_BUILTIN works in Arduino; with the Pico SDK use cyw43_arch_gpio_put."]
+      "traps": [
+        "The LED hangs on the Wi-Fi chip, not on a pin of the RP2040. LED_BUILTIN works in Arduino; with the Pico SDK use cyw43_arch_gpio_put.",
+        "A battery at VSYS needs a Schottky diode in front of it. Without one, USB charges it with 4.7 V and without any control. A LiPo can catch fire from that."
+      ],
+      "sources": ["https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf"]
     },
     {
       "id": "xiao-rp2040", "name": "Seeed XIAO RP2040", "aliases": ["seeeduino xiao rp2040"], "usb": [],
@@ -82,9 +88,9 @@
         "The names printed on the board (D0 to D10) are not GP numbers. In Arduino code write D4, not 4.",
         "The red, green and blue LED are on when their pin is low. The RGB LED (WS2812) has power only while GP11 is high.",
         "With the Pico SDK, SDA and SCL are i2c1, although Seeed's table says I2C0.",
-        "Never plug in USB while a battery is connected. The board doesn't separate the two."
+        "Never plug in USB while a battery is wired straight to VIN. The board doesn't separate the two, and has no charger. With a Schottky diode in front of VIN both can stay connected."
       ],
-      "sources": ["https://wiki.seeedstudio.com/XIAO-RP2040/"]
+      "sources": ["https://wiki.seeedstudio.com/XIAO-RP2040/", "https://files.seeedstudio.com/wiki/XIAO-RP2040/res/Seeed-Studio-XIAO-RP2040-v1.3.pdf"]
     },
     {
       "id": "waveshare-rp2040-zero", "name": "Waveshare RP2040-Zero", "aliases": ["rp2040-zero", "rp2040 zero", "pico zero"], "usb": [{"id": "2e8a:0003", "is": "app"}],

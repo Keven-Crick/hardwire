@@ -9,7 +9,7 @@ const electrical = {
   'i2s-sck': 'input', 'i2s-ws': 'input', in: 'input', out: 'output', analog: 'output',
   anode: 'passive', cathode: 'passive', contact: 'passive', none: 'no_connect',
 };
-const prefixes = { resistor: 'R', capacitor: 'C', button: 'SW', switch: 'SW', led: 'D', 'rgb-led': 'D', supply: 'J', battery: 'BT' };
+const prefixes = { resistor: 'R', capacitor: 'C', diode: 'D', button: 'SW', switch: 'SW', led: 'D', 'rgb-led': 'D', supply: 'J', battery: 'BT' };
 function requireThat(ok, why) {
   if (!ok) throw new Error(`KiCad: ${why}`);
 }

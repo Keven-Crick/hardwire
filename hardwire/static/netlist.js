@@ -206,26 +206,37 @@ export class Circuit {
     return this.#levels.get(this.#root(node(end)));
   }
 
-  // The same if a part gets its power on this net, but only through a contact: that of a switch, a button or a relay
-  switched(end) {
-    const net = this.net(end);
-    if (!net.some((n) => this.role(n) === 'power') || net.some((n) => this.role(n) === 'io')) return undefined;
-    for (const n of net) {
-      for (const pair of this.parts.get(partOf(n)).type.closes ?? []) {
-        const level = pair.includes(pinOf(n)) && this.level(`${partOf(n)}:${pair[+(pair[0] === pinOf(n))]}`);
-        if (level?.volts) return level;
-      }
-    }
+  // What is behind the contacts and the diodes on this net: [[a pin there, volts that are lost on the way], ...]. down: where a current goes from here, else where it comes from
+  #behind(end, down) {
+    return this.net(end).flatMap((n) => {
+      const { closes = [], drops } = this.parts.get(partOf(n)).type;
+      const ways = [...closes.flatMap(([a, b]) => [[a, b, 0], [b, a, 0]]), ...(drops ? [down ? ['A', 'K', drops] : ['K', 'A', drops]] : [])];
+      return ways.filter(([here]) => here === pinOf(n)).map(([, there, lost]) => [`${partOf(n)}:${there}`, lost]);
+    });
   }
 
-  // The same as net(), and on through resistors and level shifters up to the next supply or ground
+  // The same if a part gets its power over this net, but only through contacts, as those of a switch, a button or a relay, or through a diode
+  switched(end) {
+    if (this.net(end).some((n) => this.role(n) === 'io')) return undefined;
+    const feeds = (at, been) => this.net(at).some((n) => this.role(n) === 'power') || this.#behind(at, true).some(([next]) => !been.includes(this.#root(next)) && !this.level(next) && feeds(next, [...been, this.#root(next)]));
+    const comes = (at, been) => {
+      for (const [next, lost] of this.#behind(at, false)) {
+        const level = this.level(next) ?? (been.includes(this.#root(next)) ? undefined : comes(next, [...been, this.#root(next)]));
+        if (level?.volts > lost) return { ...level, volts: Math.round(1000 * (level.volts - lost)) / 1000 };
+      }
+    };
+    const here = [this.#root(node(end))];
+    return feeds(end, here) ? comes(end, here) : undefined;
+  }
+
+  // The same as net(), and on through resistors, diodes and level shifters up to the next supply or ground
   reach(end) {
     const seen = new Set(this.net(end));
     if (this.level(end)) return [...seen];
     for (const n of seen) {
       if (this.level(n)) continue;
       const { part, type } = this.parts.get(partOf(n));
-      for (const pair of part.type === 'resistor' ? [['1', '2']] : (type.links ?? [])) {
+      for (const pair of part.type === 'resistor' ? [['1', '2']] : type.drops ? [['A', 'K']] : (type.links ?? [])) {
         if (pair.includes(pinOf(n))) for (const m of this.net(`${part.id}:${pair[+(pair[0] === pinOf(n))]}`)) seen.add(m);
       }
     }
@@ -244,7 +255,7 @@ export class Circuit {
 const RANK = { io: 0, supply: 1, ground: 1, out: 2, analog: 2, 'uart-tx': 2 };
 
 // Map(part id -> { pin: [ends that carry the same signal] }). Pins of the board come first, then those that give a signal.
-// Breadboards, resistors and level shifters only pass a signal on, so they aren't in it.
+// Breadboards, resistors, diodes and level shifters only pass a signal on, so they aren't in it.
 export function wiredTo(plan) {
   const c = new Circuit(plan);
   const passes = (n) => ['breadboard', 'small'].includes(c.kind(n));

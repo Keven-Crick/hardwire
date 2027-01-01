@@ -403,6 +403,7 @@ class Guide {
         if (board) return [`check ${p.id}`, `Compare the plug of ${battery} with its socket on ${nameOf(board)} before you plug it in`, `Plus is ${typeOf(board).plus}, and the red wire has to meet it. Batteries are sold both ways round, and the wrong one can destroy the board.`];
         return [`check ${p.id}`, isBattery(p) ? `Find plus and minus of ${battery} before you connect it` : `Set ${nameOf(p).toLowerCase()} ${p.id} to ${p.volts} V before you connect it`, 'Measure it if you can. Plus and minus must not be swapped.'];
       }),
+      ...plan.parts.filter((p) => TYPES[p.type].drops).map((p) => [`check ${p.id}`, `Look at the ring on the diode ${p.id}`, 'It is at the end called K. The other way round no current comes through.']),
       ...plan.parts.filter((p) => p.type === 'relay' && c.net(`${p.id}:COM`).length > 1).map((p) => [`check ${p.id}`, `Keep mains voltage away from ${p.id}`, 'This guide is for low voltage only.']),
       ['check on', boards.length ? `Plug in the USB cable of ${nameOf(boards[0])}` : 'Switch it on', 'If anything gets hot or smells, pull the plug at once and look for a mistake.'],
       ...boards.filter((p) => starter(c, p)).map((p) => [`start ${p.id}`, `To run it from the battery, switch ${nameOf(p)} on with ${starter(c, p)[0]}`, 'It doesn’t start by itself then. A printed case has an opening there, for the tip of a pencil.']),

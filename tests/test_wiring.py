@@ -52,8 +52,9 @@ TWO = ["mcu:GND oled:GND", "mcu:A4 oled:SDA", "mcu:A5 oled:SCL", "mcu:3V3 air:VC
 STRIP = {"id": "strip", "type": "neopixel-strip", "count": 4}
 TANK, PUMP = [{"id": "rel", "type": "relay"}, {"id": "psu", "type": "supply"}], {"id": "pump", "type": "module", "name": "Pump", "takes": [3, 6], "ma": 300, "pins": ["+ power", "- ground"]}
 CHARGER, CELL = {"id": "chg", "type": "tp4056"}, {"id": "cell", "type": "battery"}
-MINI_C3, DIODE = {"id": "mcu", "type": "esp32-c3-supermini"}, {"id": "d", "type": "module", "name": "Schottky diode", "pins": ["A contact", "K contact"]}
-CHARGED = ["chg:OUT+ mcu:VSYS", "chg:OUT- mcu:GND", "cell:+ chg:BAT+", "cell:- chg:BAT-"]
+MINI_C3, DIODE = {"id": "mcu", "type": "esp32-c3-supermini"}, {"id": "d", "type": "diode"}
+CHARGED = ["chg:OUT+ d:A", "d:K mcu:VSYS", "chg:OUT- mcu:GND", "cell:+ chg:BAT+", "cell:- chg:BAT-"]
+GUARDED = ["cell:+ s:COM", "s:1 d:A", "d:K mcu:VSYS", "cell:- mcu:GND"]                                # nothing of what USB gives comes back to the battery
 MKR, IN_SOCKET = {"id": "mcu", "type": "mkr-wifi-1010"}, ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]             # a board with a socket for a battery
 FILL = ["mcu:VBUS rel:VCC", "mcu:GND rel:GND", "mcu:GP15 rel:IN", "psu:+ rel:COM"]
 CHIP = {"id": "timer", "type": "chip", "name": "NE555", "ma": 6, "on": "bb:9b.f", "turn": 270, "pins": ["1 ground", "2 in", "3 out", "4 in", "5 none", "6 in", "7 out", "8 power"]}
@@ -97,10 +98,11 @@ FAULTS = {
     "no common ground": (([PICO, OLED], I2C[:1] + I2C[2:], "parts.1", "no common ground"), ([PICO, OLED], I2C)),
     "no common ground behind a relay": (([PICO, *TANK, {**SENSOR, "logic": 3.3}], FILL + ["rel:NO far:VCC", "far:GND psu:-", "far:ECHO mcu:GP2"], "wires.5", "no common ground"),
                                         ([PICO, *TANK, PUMP], FILL + ["rel:NO pump:+", "pump:- psu:-"])),                                       # what it switches has a circuit of its own
-    "a battery that goes around the protection of its charger": (([PICO, CHARGER, CELL], CHARGED[:3] + ["cell:- mcu:GND"], "wires.3", "- of cell belongs to BAT- of chg, not to ground"), ([PICO, CHARGER, CELL], CHARGED)),
-    "a charger whose protection is bridged": (([PICO, CHARGER, CELL], CHARGED + ["cell:- mcu:GND"], "wires.3", "BAT- and OUT- of chg are joined"), ([PICO, CHARGER, CELL], CHARGED)),
-    "a battery at the 5 V that come from USB": (([MINI_C3, CHARGER], ["chg:OUT+ mcu:5V", "chg:OUT- mcu:GND"], "wires.0", "still works with 3.4 V, a Schottky diode"), ([MINI_C3, CHARGER, DIODE], ["chg:OUT+ d:A", "d:K mcu:5V", "chg:OUT- mcu:GND"])),
-    "a battery beside the pin for it": (([PICO, CHARGER], ["chg:OUT+ mcu:VBUS", "chg:OUT- mcu:GND"], "wires.0", "Wire OUT+ of chg to VSYS of mcu instead"), ([PICO, CHARGER], CHARGED[:2])),
+    "a battery that goes around the protection of its charger": (([PICO, CHARGER, CELL, DIODE], CHARGED[:4] + ["cell:- mcu:GND"], "wires.4", "- of cell belongs to BAT- of chg, not to ground"), ([PICO, CHARGER, CELL, DIODE], CHARGED)),
+    "a charger whose protection is bridged": (([PICO, CHARGER, CELL, DIODE], CHARGED + ["cell:- mcu:GND"], "wires.4", "BAT- and OUT- of chg are joined"), ([PICO, CHARGER, CELL, DIODE], CHARGED)),
+    "a battery at the 5 V that come from USB": (([MINI_C3, CHARGER], ["chg:OUT+ mcu:5V", "chg:OUT- mcu:GND"], "wires.0", "still works with 3.4 V, a Schottky diode (type diode), A at OUT+ of chg and K at 5V of mcu"), ([MINI_C3, CHARGER, DIODE], ["chg:OUT+ d:A", "d:K mcu:5V", "chg:OUT- mcu:GND"])),
+    "a battery beside the pin for it": (([PICO, CHARGER], ["chg:OUT+ mcu:VBUS", "chg:OUT- mcu:GND"], "wires.0", "Wire OUT+ of chg to A of a Schottky diode (type diode), and K of that to VSYS of mcu"), ([PICO, CHARGER, DIODE], CHARGED[:3])),
+    "a diode the wrong way round": (([PICO, CELL, DIODE], ["cell:+ d:K", "d:A mcu:VSYS", "cell:- mcu:GND"], "wires.1", "d is the wrong way round"), ([PICO, CELL, SWITCH, DIODE], GUARDED)),
     "a battery at the 5 V of a board with a charger": (([BREAD, XIAO, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "Wire + of cell to BAT+ of mcu instead"), ([BREAD, XIAO, CELL], IN_SOCKET)),       # pads on its back
     "a battery the wrong way round in its socket": (([MKR, CELL], ["cell:+ mcu:BAT-", "cell:- mcu:BAT+"], "wires.0", "short circuit"), ([MKR, CELL], IN_SOCKET)),
     "one of the two wires in the plug of a battery": (([MKR, CELL], IN_SOCKET[:1], "parts.1", "Wire - of cell to BAT- of mcu"), ([MKR, CELL], IN_SOCKET)),
@@ -123,6 +125,8 @@ FAULTS = {
 WARNINGS = {
     "a battery at a pin for 5 V, beside a socket for it": ([{**MKR, "type": "waveshare-s3-amoled-1-43"}, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "needs at least 4.5 V. Wire + of cell to BAT+ of mcu instead"),
     "a battery where the board gives its voltage": ([{**MKR, "type": "waveshare-p4-touch-lcd-7b"}, CELL], ["cell:+ mcu:BAT", "cell:- mcu:GND"], "wires.0", "Wire + of cell to BAT+ of mcu instead"),
+    "a battery that USB would charge": ([PICO, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:VSYS", "cell:- mcu:GND"], "wires.1", "has 4.7 V, and that flows back into + of cell. It charges a battery without any control"),
+    "a battery that USB would charge, with too little left behind a diode": ([{**MKR, "type": "esp32-h2-devkitm-1"}, {**CELL, "size": "2xAA"}], ["cell:+ mcu:VBAT", "cell:- mcu:GND"], "wires.0", "can leak. Never plug in USB while cell is connected"),
     "I2C without pull-ups": ([PICO, {"id": "x", "type": "module", "name": "Bare sensor", "takes": [1.8, 3.6], "pins": ["VCC power", "GND ground", "SDA i2c-sda", "SCL i2c-scl"]}],
                              [w.replace("oled", "x") for w in I2C], "wires.2", "no pull-up"),
     "LED without a resistor": ([PICO, LED, {**LED, "id": "good"}, R], ["mcu:GP6 led:A", "led:C mcu:GND", "mcu:GP7 good:A", "good:C r:1", "r:2 mcu:GND"], "parts.1", "no resistor"),
@@ -207,7 +211,8 @@ class Checks(unittest.TestCase):
         self.assertEqual(look([BREAD, PICO, {**OLED, "on": "bb:3b.j"}, {**AIR, "on": "bb:12t.a"}], BUS), [])     # two parts share a bus
         self.assertEqual(look([BREAD, {**PICO, "on": "bb:20t.c", "turn": 90}, OLED], I2C), [])           # plugged in, most pins unused
         self.assertEqual(look([PICO, OLED, {"id": "box", "type": "module", "name": "Printed case", "pins": ["- none"], "model": "case.glb"}], I2C), [])       # nothing to wire
-        for parts, wires in (([PICO], ["mcu:VBUS mcu:VSYS"]),                                                                              # a board that gives itself power
+        for parts, wires in (([PICO, *BUTTONS[:2], DIODE, {**DIODE, "id": "e"}], ["mcu:3V3 b0:1", "b0:2 d:A", "d:K mcu:GP4", "mcu:3V3 b1:1", "b1:2 e:A", "e:K mcu:GP4"]),          # two buttons for one pin
+                             ([PICO], ["mcu:VBUS mcu:VSYS"]),                                                                              # a board that gives itself power
                              ([UNO, STRIP, SWITCH], ["mcu:5V s:COM", "s:1 strip:VCC", "mcu:GND strip:GND", "mcu:D6 strip:DIN"]),            # a switch in the power line
                              ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line
                              ([PICO, LED, BUTTON, R], ["mcu:3V3 r:1", "r:2 b:1", "b:2 led:A", "led:C mcu:GND"]),                            # an LED that a button switches
@@ -215,7 +220,7 @@ class Checks(unittest.TestCase):
                              ([PICO, R, {**R, "id": "r1"}, {**R2, "value": "3.3k"}], ["mcu:VBUS r:1", "r:2 r1:1", "r1:2 mcu:GP4", "mcu:GP4 r2:1", "r2:2 mcu:GND"])):     # 3.1 V from a divider of three
             self.assertEqual([p for p in look(parts, wires) if "room for" not in p["message"]], [])
         self.assertEqual(look([PORTS, OLED, BUTTON], ["mcu:VDD oled:VCC", "mcu:GND oled:GND", "mcu:P0.26 oled:SDA", "mcu:P0.27 oled:SCL", "mcu:P0.13 b:1", "mcu:GND b:2"]), [])     # P0.13 isn't the 13th pin called P0
-        self.assertNotIn("belongs to", str(look([PICO, CHARGER, CELL, {**CELL, "id": "sun"}], CHARGED + ["sun:+ chg:OUT+", "sun:- mcu:GND"])))      # another source beside a charger is no battery of its own
+        self.assertNotIn("belongs to", str(look([PICO, CHARGER, CELL, DIODE, {**CELL, "id": "sun"}], CHARGED + ["sun:+ chg:OUT+", "sun:- mcu:GND"])))      # another source beside a charger is no battery of its own
         for board_type in ("waveshare-s3-amoled-1-43", "waveshare-s3-amoled-2-41"):
             bat = {"id": "bat", "type": "supply", "volts": 3.7}
             load5 = {"id": "load", "type": "module", "name": "5V load", "takes": [4.75, 5.25], "ma": 50, "pins": ["VCC power", "GND ground"]}
@@ -446,7 +451,8 @@ class Checks(unittest.TestCase):
                  wiring.complete(plan([BREAD, PICO, {**AMP, "on": "bb"}, SPEAKER], SOUND))[0],              # its screw terminals stay out of the breadboard
                  wiring.complete(plan([BREAD, XIAO, CELL], IN_SOCKET))[0],                                  # and so do pads. One of them is GND
                  wiring.complete(plan([BREAD, {"id": "mcu", "type": "waveshare-rp2040-zero", "on": "bb"}, BUTTON], ["mcu:GP9 b:1", "mcu:GND b:2"]))[0],        # and a row across the end of a board
-                 wiring.complete(plan([BREAD, {**MKR, "type": "lilygo-t-display-s3", "on": "bb"}, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]))[0]]        # and the socket for a battery
+                 wiring.complete(plan([BREAD, {**MKR, "type": "lilygo-t-display-s3", "on": "bb"}, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]))[0],         # and the socket for a battery
+                 wiring.complete(plan([PICO, CELL, SWITCH, DIODE], GUARDED))[0]]
         script = """import { Circuit, describe, places, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
             globalThis.document = { createElement: () => ({ getContext: () => ink }) };
@@ -459,7 +465,7 @@ class Checks(unittest.TestCase):
             console.log(JSON.stringify({ close, colors: describe(plans.at(-1)).map(({ color }) => color), sizes: rows.map((r) => sizeOf(r)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(new Circuit({ parts: [r], wires: [] }).parts.get(r.id).roles)),
               nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % tuple(json.dumps((ROOT / "hardwire" / "static" / name).as_uri()) for name in ("netlist.js", "parts3d.js"))
         page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "whole": whole, "plans": plans})], capture_output=True, text=True, check=True).stdout)
-        self.assertEqual((page["close"], page["colors"]), ([], ["red", "red", "black"]))                       # plus of a battery stays red behind a switch
+        self.assertEqual((page["close"], page["colors"]), ([], ["red", "red", "red", "black"]))                # plus of a battery stays red behind a switch and a diode
         for row, size, places, roles in zip(rows, page["sizes"], page["places"], page["roles"]):
             part = wiring.Part(row, 0)
             self.assertEqual(part.size or size, size, row)
@@ -670,7 +676,7 @@ class Checks(unittest.TestCase):
         plans["a battery behind a switch"] = {**plan([XIAO, BREAD, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]), "enclosure": {"bays": [{"id": "battery", "w": 30, "d": 20, "h": 6}]}}     # to a pad on the back of the board
         plans["a battery in its socket"] = plan([MKR, {**CELL, "mm": [34, 62, 5]}], IN_SOCKET)         # a pin GND of this board is nearer
         plans["a battery higher than all the rest"] = plan([UNO, {**CELL, "size": "pack", "volts": 12, "mm": [40, 70, 20]}], ["cell:+ mcu:VIN", "cell:- mcu:GND"])
-        plans["a charger"] = {**plan([PICO, CHARGER], CHARGED[:2]), "enclosure": {"bays": [{"id": "battery", "w": 34, "d": 56, "h": 10}]}}                 # as wide as the case, so its wires go over it
+        plans["a charger"] = {**plan([PICO, CHARGER], ["chg:OUT+ mcu:VSYS", "chg:OUT- mcu:GND"]), "enclosure": {"bays": [{"id": "battery", "w": 34, "d": 56, "h": 10}]}}                 # as wide as the case, so its wires go over it
         plans = {name: wiring.complete(data)[0] for name, data in {**plans, "two rooms": plan([PICO, OLED], I2C)}.items()}
         script = """const [at, plans] = process.argv.slice(1);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });

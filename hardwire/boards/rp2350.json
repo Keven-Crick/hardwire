@@ -33,7 +33,9 @@
           "knob": "GP26, 0 V to 3.3 V; set takes 0 to 100 percent",
           "temp": "TMP36 on GP27, 0.5 V plus 10 mV per degree C; set takes -40 to 125"
         }
-      }
+      },
+      "traps": ["A battery at VSYS needs a Schottky diode in front of it. Without one, USB charges it with 4.7 V and without any control. A LiPo can catch fire from that."],
+      "sources": ["https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf"]
     },
     {
       "id": "pico2-w", "name": "Raspberry Pi Pico 2 W", "aliases": ["pico 2 w", "pico2w", "pico 2 wh", "pico2 wh", "raspberry pi pico 2 wh"], "usb": [{"id": "2e8a:f00f", "is": "app"}, {"id": "2e8a:f10f", "is": "app"}],
@@ -52,7 +54,11 @@
         }
       },
       "facts": ["Wi-Fi 2.4 GHz and Bluetooth through a CYW43439 chip."],
-      "traps": ["The LED hangs on the Wi-Fi chip, not on a pin of the RP2350. LED_BUILTIN works in Arduino; with the Pico SDK use cyw43_arch_gpio_put."]
+      "traps": [
+        "The LED hangs on the Wi-Fi chip, not on a pin of the RP2350. LED_BUILTIN works in Arduino; with the Pico SDK use cyw43_arch_gpio_put.",
+        "A battery at VSYS needs a Schottky diode in front of it. Without one, USB charges it with 4.7 V and without any control. A LiPo can catch fire from that."
+      ],
+      "sources": ["https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf"]
     },
     {
       "id": "xiao-rp2350", "name": "Seeed XIAO RP2350", "aliases": [], "flash_kb": 2048, "usb": [{"id": "2886:0058", "is": "app"}],

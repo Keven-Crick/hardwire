@@ -3297,6 +3297,26 @@ function relay(m) {
 
 const BANDS = ['#111214', '#6d3f1e', '#c3272f', '#dd7a22', '#e0c02a', '#2f8f4a', '#2b62b8', '#7a4aa3', '#7e8288', '#eceded'];
 
+// The wires at both ends of a small round part. up: how high its middle lies
+function legsOf(m, up) {
+  const [a, b] = m.spots;
+  m.solid(new CylinderGeometry(0.28, 0.28, b.x - a.x, 10).rotateZ(-Math.PI / 2), tin(), (a.x + b.x) / 2, a.y, up);
+  for (const s of [a, b]) {
+    m.rod(s.x, s.y, 0.28, m.plugged ? up + 4 : up + 1.6, tin(), { up: m.plugged ? -4 : 0.2, sides: 10 });
+    m.pins.push({ ...s, up: m.plugged ? 0.4 : 0.8, way: [0, 0] });
+  }
+}
+
+// A round black body with a ring at the end where the current comes out
+function rectifier(m) {
+  const up = m.plugged ? 2.7 : 1.7;
+  const [x, y] = [(m.spots[0].x + m.spots[1].x) / 2, m.spots[0].y];
+  const lying = (g) => g.rotateZ(-Math.PI / 2);
+  m.solid(lying(new LatheGeometry([[0, -2.6], [1.15, -2.6], [1.35, -2.4], [1.35, 2.4], [1.15, 2.6], [0, 2.6]].map(([r, v]) => new Vector2(r, v)), 32)), paint(EPOXY, 0.45), x, y, up);
+  m.solid(lying(new CylinderGeometry(1.37, 1.37, 0.7, 32, 1, true)), paint('#cfd2d6', 0.5), x + 1.7, y, up);
+  legsOf(m, up);
+}
+
 function resistor(m) {
   const [, number, unit] = m.part.value.match(/^([\d.]+)([a-zA-Z]*)$/);
   const ohms = +number * ({ k: 1e3, m: 1e6 }[unit[0]?.toLowerCase()] ?? 1);
@@ -3309,11 +3329,7 @@ function resistor(m) {
   const lying = (g) => g.rotateZ(-Math.PI / 2);
   m.solid(lying(new LatheGeometry(profile, 24)), paint('#c9b48c', 0.55), (a.x + b.x) / 2, a.y, up);
   [-2.4, -0.9, 0.3, 2.3].forEach((x, i) => m.solid(lying(new CylinderGeometry(i % 3 ? 1.03 : 1.25, i % 3 ? 1.03 : 1.25, 0.6, 24, 1, true)), paint(bands[i], 0.5), (a.x + b.x) / 2 + x, a.y, up));
-  m.solid(lying(new CylinderGeometry(0.28, 0.28, b.x - a.x, 10)), tin(), (a.x + b.x) / 2, a.y, up);
-  for (const s of [a, b]) {
-    m.rod(s.x, s.y, 0.28, m.plugged ? up + 4 : up + 1.6, tin(), { up: m.plugged ? -4 : 0.2, sides: 10 });
-    m.pins.push({ ...s, up: m.plugged ? 0.4 : 0.8, way: [0, 0] });
-  }
+  legsOf(m, up);
 }
 
 // An electrolytic one: a can in a printed sleeve. Its top is scored, so that it opens there before it bursts.
@@ -3577,6 +3593,6 @@ const ART = {
   vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1]).window({ kind: 'eye', x: m.w / 2, y: m.d * 0.58, r: 3, up: m.top + 1 })),
   hcsr04: hcsr04,
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
-  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard,
+  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, diode: rectifier, 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard,
   module: plain, chip: dip, board: plain,
 };
