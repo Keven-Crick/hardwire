@@ -114,15 +114,15 @@ export class Board extends Buses {
     this.settle(pin);
   }
 
-  // Sets a wire that no pin of the chip is on. more: { share } says how much of its full brightness a lamp on it gets, { volts } what is on it exactly.
-  feed(name, level, more) {
+  // Sets a wire that no pin of the chip is on. more: { share } says how much of its full brightness a lamp on it gets, { volts } what is on it exactly. at: when, if that is over already.
+  feed(name, level, more, at = this.nanos) {
     if (!name?.startsWith('@')) return;
     const wire = this.wire(name);
     if (more) Object.assign(wire, more);
     if (wire.line === level && wire.out === level) return;
     wire.line = wire.out = level;
-    for (const fn of wire.drives) fn(this.nanos);
-    for (const fn of wire.edges) fn(level, this.nanos);
+    for (const fn of wire.drives) fn(at);
+    for (const fn of wire.edges) fn(level, at);
   }
 
   setVolts(end, volts) {

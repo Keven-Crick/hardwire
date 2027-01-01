@@ -2,7 +2,8 @@
 //
 // This is modified nodal analysis, as in SPICE. The unknowns are the voltage of each net and the current that each supply gives. At one moment every part is a
 // conductance with a source of current beside it, and adds both to a matrix: a resistor only the first, a capacitor what follows from the voltage that it had a step
-// ago (backward Euler), an LED the tangent to its curve (Newton-Raphson), a pin of the chip its resistance to the supply or to ground. Gaussian elimination does the rest.
+// ago (backward Euler), an LED the tangent to its curve (Newton-Raphson), a transistor those of its two junctions, a pin of the chip its resistance to the supply or to ground. Gaussian
+// elimination does the rest.
 //
 //   const { pins, volts } = BENCHES.uno;
 //   const circuit = new AnalogCircuit(netlistOf(new Circuit(plan), { board: 'mcu', pins, volts }));
@@ -31,30 +32,74 @@ const PIN = 35; // ohms of a pin that is high or low. An ATmega328P loses 0.8 V 
 const PULL = 45e3; // ohms of a pull-up or a pull-down in the chip. ESP32: 45k, ATmega: 20k to 50k, RP2040: 50k to 80k
 const SHORT = 3; // amps. The strongest supply in parts.json gives 2.5
 const AWAKE = 2; // volts that a sensor with a chip in it needs
+const FAINT = 1e-3; // amps. With less a motor doesn't turn, and a transistor counts as off
 
-// ---- LEDs ------------------------------------------------------------------------------------
+// ---- LEDs, diodes and transistors ------------------------------------------------------------
 
-// An LED is a diode with a resistance in series: volts = THERMAL * ln(amps / leak + 1) + SERIES * amps. `leak` follows from the colour.
-const THERMAL = 2 * 0.02585; // volts at 27 degrees, with an emission coefficient of 2
+// All of them are diodes with a resistance in series: volts = thermal * ln(amps / leak + 1) + series * amps. Of an LED, `leak` follows from the colour.
+const KELVIN = 0.02585; // volts at 27 degrees: the thermal voltage
+const THERMAL = 2 * KELVIN; // of an LED, with an emission coefficient of 2
 const SERIES = 15; // ohms
 const LEDS = { red: 1.8, orange: 2, yellow: 2, green: 2.2, blue: 3.1, white: 3.1 }; // volts at 10 mA
 const RGB = { R: LEDS.red, G: LEDS.blue, B: LEDS.blue }; // the green one in an RGB LED is made like the blue one
 const RATED = 0.01; // amps at which an LED counts as fully on: that is 1. The light grows with the current. Data sheets give it at 20 mA, but the LEDs of today are bright long before that
 const TOO_MUCH = 0.025; // amps
 
+const SCHOTTKY = [0.39, 1, 1.05 * KELVIN, 0.1]; // of a 1N5817, for a Curve: its volts at 1 A and so on
+// How many times the current into its base a transistor lets through, at a few mA, and the most mA that it carries. Typical values from the datasheets. Any other small one has those at the end.
+const GAINS = { '2N3904': [200, 200], '2N2222': [200, 600], BC547: [300, 100], BC337: [250, 800], S8050: [200, 500], '2N3906': [200, 200], BC557: [300, 100], BC327: [250, 800], S8550: [200, 500], other: [200, 100] };
+const BACK = 2; // the same with C and E swapped
+// At how many volts a MOSFET begins to open, and how steep it is then. That gives the ohms in its datasheet: 0.035 at 4 V and 0.025 at 5 V for an IRLZ44N. Any other is like an IRFZ44N.
+const CHANNELS = { IRLZ44N: [1.5, 11.4], IRLB8721: [1.8, 23], IRL540N: [1.5, 5.4], other: [3, 8] };
+
 class Curve {
-  constructor(volts) {
-    this.leak = 0.01 * Math.exp((0.01 * SERIES - volts) / THERMAL);
-    this.start = Math.log((SERIES * this.leak) / THERMAL);
+  slope = 0; // siemens at the voltage that somebody has asked for last
+
+  // volts: with this many amps through it
+  constructor(volts, amps = 0.01, thermal = THERMAL, series = SERIES) {
+    Object.assign(this, { thermal, series });
+    this.leak = amps * Math.exp((amps * series - volts) / thermal);
+    this.start = Math.log((series * this.leak) / thermal);
   }
 
-  // The equation above can't be solved for the amps, but with u = SERIES * (amps + leak) / THERMAL it becomes u + ln(u) = y. In that form nothing overflows, however many volts
+  // The amps. The equation above can't be solved for them, but with u = series * (amps + leak) / thermal it becomes u + ln(u) = y. In that form nothing overflows, however many volts
   // there are, and a few steps of Newton's method find u to the last digit.
   at(volts) {
-    const y = volts / THERMAL + this.start;
+    const y = volts / this.thermal + this.start;
     let u = y > 1 ? y - Math.log(y) : Math.exp(y);
     for (let i = 0; u > 0 && i < 6; i++) u *= (1 + y - Math.log(u)) / (1 + u);
-    return u;
+    this.slope = u / (1 + u) / this.series;
+    return (u * this.thermal) / this.series - this.leak;
+  }
+
+  // Where to take the next tangent if the last one was at `was` and says that the voltage is this
+  near(volts, was) {
+    const { thermal } = this;
+    const knee = thermal * Math.log(thermal / (Math.SQRT2 * this.leak));
+    if (volts <= knee || Math.abs(volts - was) <= 2 * thermal) return volts;
+    if (was <= 0) return thermal * Math.log(volts / thermal);
+    return volts > was ? was + thermal * Math.log1p((volts - was) / thermal) : volts;
+  }
+}
+
+// What a MOSFET lets through grows with the square of the volts above its threshold. Just below that it isn't shut yet.
+class Square {
+  slope = 0;
+
+  // steep: siemens for each volt above the threshold
+  constructor(threshold, steep) {
+    Object.assign(this, { threshold, steep });
+  }
+
+  at(volts) {
+    const y = (volts - this.threshold) / THERMAL;
+    const over = THERMAL * (y > 30 ? y : Math.log1p(Math.exp(y)));
+    this.slope = (this.steep * over) / (1 + Math.exp(-y));
+    return (this.steep * over * over) / 2;
+  }
+
+  near(volts) {
+    return volts;
   }
 }
 
@@ -66,7 +111,10 @@ class Branch {
   shift = 0;
   farads = 0; // of a capacitor, and the volts that it holds
   held = 0;
-  curve = null; // of an LED
+  curve = null; // of an LED, a diode or a junction of a transistor
+  limit = Infinity; // amps that it can take
+  isLoad = false; // is it a motor or a buzzer?
+  taps = null; // of a transistor, from C to E or from D to S: [[a branch, gain], ...]. What goes through is the sum of those currents, each times its gain
   supply = null; // of a sensor with a chip in it: the nets that it gets its power from, and what it gives
   gives = 0;
 
@@ -76,6 +124,19 @@ class Branch {
 
   set ohms(value) {
     this.siemens = 1 / Math.max(value, CLOSED);
+  }
+
+  // The amps at these voltages, as the tangents say it
+  flow(x) {
+    return this.taps ? this.taps.reduce((sum, [tap, gain]) => sum + gain * tap.flow(x), 0) : this.siemens * (x[this.a] - x[this.b]) + this.shift;
+  }
+
+  // Takes the tangent to its curve. Returns the amps of the curve
+  bend(volts) {
+    const amps = this.curve.at(volts);
+    this.siemens = this.curve.slope;
+    this.shift = amps - this.siemens * volts;
+    return amps;
   }
 }
 
@@ -101,15 +162,34 @@ function sensor(join, ohms, toVolts, start) {
   return (value = start) => (out.gives = toVolts(value));
 }
 
-// What each type of part consists of. join(from, to) puts a branch between two of its pins. Whoever has a control returns what moves it, and that without a value puts it where it is at
-// the start. Types, pins and settings are those of parts.json.
+const INSIDE = '(B)'; // the base itself, behind the resistance of the way there
+
+// What each type of part consists of. join(from, to) puts a branch between two of its pins, and sense(from, to) only looks at the volts there. Whoever has a control returns what moves it,
+// and that without a value puts it where it is at the start. Types, pins and settings are those of parts.json. flow: of a transistor, from which pin to which the current goes.
 const PARTS = {
   resistor: (part, join) => void (join('1', '2').ohms = ohmsOf(part)),
   capacitor: (part, join) => void (join('+', '-').farads = faradsOf(part)),
   'capacitor-ceramic': (part, join) => void (join('1', '2').farads = faradsOf(part)),
-  led: ({ color }, join) => void (join('A', 'C').curve = new Curve(LEDS[color] ?? LEDS.red)),
+  led: ({ color }, join) => void Object.assign(join('A', 'C'), { curve: new Curve(LEDS[color] ?? LEDS.red), limit: TOO_MUCH }),
   'rgb-led': ({ common }, join) => {
-    for (const [pin, volts] of Object.entries(RGB)) (common === 'anode' ? join('COM', pin) : join(pin, 'COM')).curve = new Curve(volts);
+    for (const [pin, volts] of Object.entries(RGB)) Object.assign(common === 'anode' ? join('COM', pin) : join(pin, 'COM'), { curve: new Curve(volts), limit: TOO_MUCH });
+  },
+  diode: (part, join) => void Object.assign(join('A', 'K'), { curve: new Curve(...SCHOTTKY), limit: 1 }),
+  // Its base is a diode to E and another one to C (Ebers and Moll). What these take, times a gain, goes from C to E. In a PNP transistor all of that is the other way round.
+  transistor: ({ id, size, flow: [from, to] = ['C', 'E'] }, join) => {
+    const [usual, most] = GAINS[size] ?? GAINS.other;
+    const gain = usual * (1 - ([...id].reduce((sum, letter) => sum + letter.charCodeAt(), 0) % 7) / 100); // no two are quite the same, and without that a circuit with two halves would never begin to swing
+    const main = join(from, to);
+    join('B', INSIDE).ohms = 20;
+    const junction = (end, times) => Object.assign(from === 'E' ? join(end, INSIDE) : join(INSIDE, end), { curve: new Curve(0.72, 0.01 / times, KELVIN, 0.5) });
+    Object.assign(main, { taps: [[junction('E', gain), gain], [junction('C', BACK), -BACK]], limit: most / 1e3 });
+  },
+  // What goes from D to S depends on the volts from G to S, less what those from G to D would let back. Nothing goes into G. And there is always a diode from S to D in it.
+  mosfet: ({ size }, join, sense) => {
+    const [threshold, steep] = CHANNELS[size] ?? CHANNELS.other;
+    const tap = (end) => Object.assign(sense('G', end), { curve: new Square(threshold, steep) });
+    Object.assign(join('D', 'S'), { taps: [[tap('S'), 1], [tap('D'), -1]], limit: SHORT });
+    join('S', 'D').curve = new Curve(0.9, 10, 1.3 * KELVIN, 0.01);
   },
   button: (part, join) => {
     const contact = join('1', '2');
@@ -130,9 +210,16 @@ const PARTS = {
     join('OUT', 'GND').ohms = 10e3;
     return (percent = 60) => (above.ohms = 10e3 * (1 / share(percent) - 1));
   },
+  // What a transistor mostly switches. Here these only take a current, and parts.js says what they do with it.
+  'dc-motor': (part, join) => void Object.assign(join('+', '-'), { ohms: 60, isLoad: true }), // no plan says what a motor takes. This is a small one that turns freely: 80 mA at 5 V. For its start see sags()
+  buzzer: (part, join) => void Object.assign(join('+', '-'), { ohms: 167, isLoad: true }), // 30 mA at 5 V, as in parts.json
   tmp36: (part, join) => sensor(join, 100, (celsius) => 0.5 + celsius / 100, 22.5),
   'soil-moisture': (part, join) => sensor(join, 10e3, (percent) => 2.5 - percent / 80, 60),
 };
+
+const isLamp = ({ type }) => type === 'led' || type === 'rgb-led';
+const isLoad = ({ type }) => type === 'dc-motor' || type === 'buzzer';
+const isValve = ({ type }) => type === 'transistor' || type === 'mosfet';
 
 // ---- The netlist -----------------------------------------------------------------------------
 
@@ -140,16 +227,17 @@ const LISTENS = new Set(['in', 'none', 'spi-sck', 'spi-mosi', 'spi-cs', 'uart-rx
 
 // A plan as data that can be sent to a worker. circuit: its Circuit from netlist.js. board: the id of the board in it. pins and volts: of that board, from bench.js.
 // -> { board, volts,
-//      parts: [{ id, type, value, color, common, pins: { pin: net } }],
+//      parts: [{ id, type, value, color, common, size, flow, pins: { pin: net } }],
 //      rails: { net: volts },          nets with a fixed voltage: supplies and ground
-//      pins: { D9: net },              of the chip, and what parts.js calls '@knob:OUT', a voltage that goes to another part
+//      pins: { D9: net },              of the chip, and what parts.js calls '@knob:OUT' or '@q:C', a voltage that another part gets from here
 //      nets: { net: [part:pin, ...] }, all pins on each net
 //      shorts: [[from, to]],           wires between two different voltages
 //      supplies: [{ net, volts, most, runsChip, motors: [{ id, ma, isGuess }] }], those that are rated: for how many mA, and what the motors on them may take when they start
 //      unknown: [message] }            values that nobody can read
 //
 // Some parts that are missing here put a voltage of their own on a net, or take a current from it, such as a display that answers on a bus. Whatever hangs together with them is
-// left out and keeps the plain levels of board.js, because nothing calculated here would be right.
+// left out and keeps the plain levels of board.js, because nothing calculated here would be right. So does a motor or a buzzer without a transistor: for it those levels are enough, and they
+// know what a driver does.
 export function netlistOf(circuit, { board, pins, volts }) {
   const partOf = (end) => circuit.parts.get(end.slice(0, end.indexOf(':')));
   const isOther = (end) => {
@@ -184,32 +272,43 @@ export function netlistOf(circuit, { board, pins, volts }) {
   };
   const known = [...circuit.parts.values()].filter(({ part }) => part.type in PARTS).map(({ part, type, roles }) => {
     const setting = (name) => part[name] ?? type.settings?.[name]?.default ?? type.settings?.[name]?.[0];
-    const settings = ['value', 'color', 'common'].map((name) => [name, setting(name)]).filter(([, value]) => value !== undefined);
-    return { id: part.id, type: part.type, ...Object.fromEntries(settings), pins: Object.fromEntries([...roles.keys()].map((pin) => [pin, netOf(`${part.id}:${pin}`)])) };
+    const settings = ['value', 'color', 'common', 'size'].map((name) => [name, setting(name)]).filter(([, value]) => value !== undefined);
+    const flow = type.closes && type.higher?.[setting('size')]; // of a transistor
+    return { id: part.id, type: part.type, ...Object.fromEntries(settings), ...(flow && { flow }), pins: Object.fromEntries([...roles.keys()].map((pin) => [pin, netOf(`${part.id}:${pin}`)])) };
   });
-  const parts = islandsOf({ parts: known, rails, pins: {} })
+  const islands = islandsOf({ parts: known, rails, pins: {} })
     .filter((island) => netsOf(island).every((net) => net in rails || !nets[net].some(isOther)))
-    .filter((island) => island.parts.map(isReadable).every(Boolean))
-    .flatMap((island) => island.parts);
+    .filter((island) => !island.parts.some(isLoad) || island.parts.some(isValve))
+    .filter((island) => island.parts.map(isReadable).every(Boolean));
+  const parts = islands.flatMap((island) => island.parts);
 
   const used = new Set(netsOf({ parts }));
+  const switched = new Set(islands.filter((island) => island.parts.some(isValve)).flatMap(netsOf));
+  const isHeard = (end) => (partOf(end).part.type in PARTS ? isLoad(partOf(end).part) : partOf(end).type.kind !== 'breadboard');
   const only = (all) => Object.fromEntries(Object.entries(all).filter(([net]) => used.has(net)));
   const chip = new Set(pins.map((pin) => `${board}:${pin}`));
   const ends = [...used].filter((net) => !(net in rails)).flatMap((net) => {
     const mine = nets[net].filter((end) => chip.has(end)).map((end) => [end.slice(board.length + 1), net]);
-    const knob = nets[net].find((end) => circuit.role(end) === 'analog');
-    return mine.length || !knob ? mine : [[`@${knob}`, net]];
+    const [knob, by, other] = [(end) => circuit.role(end) === 'analog', (end) => isValve(partOf(end).part), isHeard].map((fits) => nets[net].find(fits));
+    const hasLoad = nets[net].some((end) => isLoad(partOf(end).part)); // it has to hear what a transistor does, also where a pin of the chip listens
+    const isNeeded = switched.has(net) ? hasLoad || (!mine.length && (knob || other)) : !mine.length && knob;
+    return isNeeded ? [...mine, [`@${knob ?? by ?? other}`, net]] : mine;
   });
   const isShort = ({ from, to }) => {
     const [a, b] = [circuit.level(from), circuit.level(to)];
     return a && b && a.volts !== b.volts;
   };
 
-  // The supply that a motor gets its current from: at a pin of its own, or at that of the driver whose outputs it is on.
+  // The supply that a motor gets its current from: at a pin of its own, at that of the driver whose outputs it is on, or behind a transistor.
   const feedOf = ({ part, roles }) => {
     const mine = [...roles.keys()].map((pin) => `${part.id}:${pin}`);
-    const outputs = mine.flatMap((end) => circuit.net(end)).filter((end) => partOf(end).part.type === 'drv8833' && circuit.role(end) === 'contact');
-    return [...mine, ...outputs.map((end) => `${partOf(end).part.id}:VM`)].map(netOf).find((net) => rails[net] > 0);
+    const behind = mine.flatMap((end) => circuit.net(end)).flatMap((end) => {
+      const { part: { id, type: kind }, type } = partOf(end);
+      if (kind === 'drv8833' && circuit.role(end) === 'contact') return [`${id}:VM`];
+      const ways = isValve({ type: kind }) ? type.closes[0].map((pin) => `${id}:${pin}`) : [];
+      return ways.includes(end) ? ways : [];
+    });
+    return [...mine, ...behind].map(netOf).find((net) => rails[net] > 0);
   };
   const motors = Map.groupBy([...circuit.parts.values()].filter(({ type }) => type.kind === 'actuator'), feedOf);
   const supplies = Object.keys(rails).map((net) => ({
@@ -272,13 +371,12 @@ export class AnalogCircuit {
         if (!PARTS[part.type]) throw new TypeError(`${part.id}: a ${part.type} is not in here`);
         const net = (pin) => place(part.pins?.[pin] ?? `${part.id}:${pin}`);
         const branches = [];
-        const set = PARTS[part.type](part, (from, to) => {
-          branches.push(new Branch(from, to, net(from), net(to)));
-          return branches.at(-1);
-        });
+        const sense = (from, to) => new Branch(from, to, net(from), net(to));
+        const join = (...ends) => branches[branches.push(sense(...ends)) - 1];
+        const set = PARTS[part.type](part, join, sense);
         set?.();
         this.branches.push(...branches);
-        return [part.id, { id: part.id, type: part.type, branches, set }];
+        return [part.id, { id: part.id, type: part.type, size: part.size, branches, set }];
       }),
     );
     this.pins = new Map(
@@ -294,7 +392,8 @@ export class AnalogCircuit {
     this.size = count;
 
     const some = (key) => this.branches.filter((branch) => branch[key]);
-    [this.capacitors, this.leds, this.sensors] = ['farads', 'curve', 'supply'].map(some);
+    [this.capacitors, this.valves, this.sensors] = ['farads', 'taps', 'supply'].map(some);
+    this.bent = [...new Set([...some('curve'), ...this.valves.flatMap(({ taps }) => taps.map(([tap]) => tap))])]; // all with a curve
     [this.x, this.next] = [0, 1].map(() => new Float64Array(count)); // the unknowns, now and after the next round: volts, then amps of the supplies
     this.matrix = new Float64Array(count * (count + 1));
     this.out = new Float64Array(count + this.branches.length); // the unknowns, then the amps of each branch
@@ -308,6 +407,13 @@ export class AnalogCircuit {
     if (!set) throw new RangeError(`There is nothing to set on ${id}`);
     if (typeof value === 'number' && !Number.isFinite(value)) throw new RangeError(`${id} can't be set to ${value}`);
     set(value);
+  }
+
+  // Is this net held by a transistor that is on, or does a motor or a buzzer hang on it by one end only? row: its place among the unknowns
+  isHeld(row) {
+    const { out, size, branches, valves } = this;
+    const volts = ({ a, b }) => out[a] - out[b];
+    return branches.some((one, i) => one.isLoad && (one.a === row || one.b === row) && Math.abs(out[size + i]) > FAINT) || valves.some((one) => (one.a === row || one.b === row) && one.taps.some(([tap, gain]) => Math.abs(gain * tap.curve.at(volts(tap))) > FAINT));
   }
 
   // What the chip does with a pin: true, false, 'up', 'down' or null.
@@ -365,7 +471,7 @@ export class AnalogCircuit {
         one.shift = shift;
       }
     }
-    for (const one of branches) one.amps = one.siemens * (x[one.a] - x[one.b]) + one.shift;
+    for (const one of branches) one.amps = one.flow(x);
     const hot = branches.find((one) => !one.farads && Math.abs(one.amps) > SHORT);
     if (!hot) return null;
     const [part] = [...this.parts.values()].filter((one) => one.branches.includes(hot));
@@ -373,26 +479,25 @@ export class AnalogCircuit {
     return short(`${part.id} joins ${from} and ${to}`, part.id);
   }
 
-  // Newton-Raphson. Each round takes the tangents to the curves of the LEDs and solves what is then a linear circuit, until the tangents give the currents of the curves. With the right
-  // voltages the energy of slope() is lowest, and it has no other valley. So a round that goes too far, up again on the other side, ends at the lowest point of its way. That always
-  // arrives. Without it some circuits go round in circles.
+  // Newton-Raphson. Each round takes the tangents to all curves and solves what is then a linear circuit, until the tangents give the currents of the curves. With the right voltages the
+  // energy of slope() is lowest, and it has no other valley. So a round that goes too far, up again on the other side, ends at the lowest point of its way. That always arrives. Without it
+  // some circuits go round in circles.
   newton() {
-    const { x, next, leds } = this;
+    const { x, next, bent } = this;
+    if (this.valves.length) return this.follow();
     let isWhole = false; // is x all that the last round said, not only a part of the way?
     for (let round = 0; round < 200; round++) {
       let fits = isWhole;
-      for (const one of leds) {
+      for (const one of bent) {
         const volts = x[one.a] - x[one.b];
-        const u = one.curve.at(volts);
-        const amps = (u * THERMAL) / SERIES - one.curve.leak;
-        fits &&= Math.abs(one.siemens * volts + one.shift - amps) < 1e-15 + 1e-9 * Math.abs(amps); // at a loose net, 1e-15 A are a millivolt
-        one.siemens = u / (1 + u) / SERIES;
-        one.shift = amps - one.siemens * volts;
+        const before = one.siemens * volts + one.shift;
+        const amps = one.bend(volts);
+        fits &&= Math.abs(before - amps) < 1e-15 + 1e-9 * Math.abs(amps); // at a loose net, 1e-15 A are a millivolt
       }
       if (fits) return true;
       if (!this.eliminate()) return false;
       let far = 0;
-      for (const { a, b } of leds) far = Math.max(far, Math.abs(next[a] - next[b] - x[a] + x[b]));
+      for (const { a, b } of bent) far = Math.max(far, Math.abs(next[a] - next[b] - x[a] + x[b]));
       isWhole = far < 1e-3 || this.slope(1) <= 0; // so close, a curve is as good as straight
       if (!isWhole) {
         let [low, high] = [0, 1];
@@ -419,18 +524,61 @@ export class AnalogCircuit {
       const before = x[a] - x[b];
       const change = next[a] - next[b] - before;
       const volts = before + share * change;
-      sum += (curve ? (curve.at(volts) * THERMAL) / SERIES - curve.leak : siemens * volts + shift) * change;
+      sum += (curve ? curve.at(volts) : siemens * volts + shift) * change;
     }
     return sum;
   }
 
+  // With a transistor there is no such energy, because what goes through it depends on a third net. And there can be more than one answer: a flip-flop has two, and a third one in the middle
+  // that no real circuit keeps, like a pencil on its tip. There the determinant is negative. A real circuit goes on from where it is, as fast as its wires get another voltage. So if the
+  // short way ends nowhere or on the tip, this goes the same way in steps: a conductance from each net to where it was holds it back. That gets smaller as long as it leads somewhere.
+  follow() {
+    const { x } = this;
+    const before = x.slice();
+    for (let brake = 0, tries = 0; tries < 400; tries++) {
+      if (this.descend(brake, before) && this.sign > 0) {
+        if (!brake) return true;
+        before.set(x);
+        brake = brake < 1e-11 ? 0 : brake / 3;
+      } else {
+        x.set(before);
+        brake = Math.min(10 * brake, 10) || (tries ? 1e-10 : 1e-2);
+      }
+    }
+    return false;
+  }
+
+  // Newton's method again. The tangent to a curve says little about what is far above it, so there the next one is taken only a little further up, as SPICE does it (pnjlim).
+  descend(brake, anchor) {
+    const { x, next, bent } = this;
+    for (const one of bent) one.was = x[one.a] - x[one.b];
+    for (let round = 0; round < 80; round++) {
+      let fits = round > 0;
+      for (const one of bent) {
+        const volts = x[one.a] - x[one.b];
+        const before = one.siemens * volts + one.shift;
+        one.was = one.curve.near(volts, one.was);
+        const amps = one.bend(one.was);
+        fits &&= one.was === volts && Math.abs(before - amps) < 1e-17 + 1e-9 * Math.abs(amps); // times a gain of 200, that still is a millivolt at a loose net
+      }
+      if (fits) return true;
+      if (!this.eliminate(brake, anchor)) return false;
+      x.set(next);
+    }
+    return false;
+  }
+
   // Fills the matrix and solves it: Gaussian elimination, each time with the largest number left in the column as pivot. The last column is the right side. False if there is no
   // answer, and that can only be because two supplies are joined.
-  eliminate() {
-    const { matrix: m, size, next, sources, branches } = this;
+  // brake, anchor: see follow(). sign: of the determinant
+  eliminate(brake = 0, anchor = null) {
+    const { matrix: m, size, next, sources, branches, valves } = this;
     const wide = size + 1;
     m.fill(0);
-    for (let row = 1; row < size - sources.length; row++) m[row * wide + row] = GMIN;
+    for (let row = 1; row < size - sources.length; row++) {
+      m[row * wide + row] = GMIN + brake;
+      if (brake) m[row * wide + size] = brake * anchor[row];
+    }
     for (const { a, b, siemens, shift } of branches) {
       m[a * wide + a] += siemens;
       m[b * wide + b] += siemens;
@@ -439,16 +587,29 @@ export class AnalogCircuit {
       m[a * wide + size] -= shift;
       m[b * wide + size] += shift;
     }
+    for (const { a, b, taps } of valves) {
+      for (const [tap, gain] of taps) {
+        const siemens = gain * tap.siemens;
+        m[a * wide + tap.a] += siemens;
+        m[a * wide + tap.b] -= siemens;
+        m[b * wide + tap.a] -= siemens;
+        m[b * wide + tap.b] += siemens;
+        m[a * wide + size] -= gain * tap.shift;
+        m[b * wide + size] += gain * tap.shift;
+      }
+    }
     for (const { row, at, level } of sources) {
       m[row * wide + at] = -1;
       m[at * wide + row] = 1;
       m[at * wide + size] = level;
     }
+    this.sign = 1;
     for (let k = 1; k < size; k++) {
       let best = k;
       for (let row = k + 1; row < size; row++) if (Math.abs(m[row * wide + k]) > Math.abs(m[best * wide + k])) best = row;
       const pivot = m[best * wide + k];
       if (Math.abs(pivot) < 1e-15) return false;
+      if (best !== k !== pivot < 0) this.sign = -this.sign;
       for (let i = k; best !== k && i < wide; i++) {
         const above = m[k * wide + i];
         m[k * wide + i] = m[best * wide + i];
@@ -470,11 +631,13 @@ export class AnalogCircuit {
   // ---- What solve() returns ------------------------------------------------------------------
 
   makeReport() {
-    const nodes = Object.fromEntries([...this.rows.keys()].map((net) => [net, { v: 0 }]));
+    this.shown = [...this.rows].filter(([net]) => !net.endsWith(INSIDE));
+    const nodes = Object.fromEntries(this.shown.map(([net]) => [net, { v: 0 }]));
     const branches = {};
     for (const { id, type, branches: mine } of this.parts.values()) {
-      const pins = Object.fromEntries(mine.flatMap(({ from, to }) => [[from, 0], [to, 0]]));
-      branches[id] = { ...(mine.length === 1 && { v: 0 }), i_ma: 0, pins, ...(mine[0].curve && { brightness: 0 }), ...(type === 'rgb-led' && { rgb: [0, 0, 0] }), warnings: [] };
+      const felt = mine.flatMap(({ taps }) => taps?.map(([tap]) => tap) ?? []); // with the gate of a MOSFET, where nothing goes in
+      const pins = Object.fromEntries([...mine, ...felt].flatMap(({ from, to }) => [from, to]).filter((pin) => pin !== INSIDE).map((pin) => [pin, 0]));
+      branches[id] = { ...((mine.length === 1 || mine[0].taps) && { v: 0 }), i_ma: 0, pins, ...(isLamp({ type }) && { brightness: 0 }), ...(type === 'rgb-led' && { rgb: [0, 0, 0] }), warnings: [] };
     }
     for (const id of [...this.sources.map(({ net }) => net), ...[...this.pins.values()].map((pin) => pin.id)]) branches[id] = { i_ma: 0, warnings: [] };
     this.report = { nodes, branches, warnings: [] };
@@ -482,11 +645,11 @@ export class AnalogCircuit {
 
   // Puts numbers in the order of `out` under their names. most: the highest that each has been, for the warnings.
   present(out = this.out, most = out) {
-    const { report, size, rows, sources } = this;
+    const { report, size, shown, sources } = this;
     const { nodes, branches, warnings } = report;
     warnings.length = 0;
     if (this.trouble) warnings.push(this.trouble);
-    for (const [net, row] of rows) nodes[net].v = out[row];
+    for (const [net, row] of shown) nodes[net].v = out[row];
     for (const { net, at } of sources) branches[net].i_ma = out[at] * 1e3;
     let i = 0;
     for (const part of this.parts.values()) {
@@ -496,16 +659,16 @@ export class AnalogCircuit {
       if (this.trouble?.part === part.id) row.warnings.push(this.trouble);
       part.branches.forEach((one, n) => {
         const ma = out[size + i] * 1e3;
-        row.pins[one.from] += ma;
-        row.pins[one.to] -= ma;
+        if (one.from !== INSIDE) row.pins[one.from] += ma;
+        if (one.to !== INSIDE) row.pins[one.to] -= ma;
         if (row.rgb) row.rgb[n] = light(ma);
-        if (one.curve && most[size + i] > TOO_MUCH) row.warnings.push(tooMuch(part, one, most[size + i] * 1e3));
+        if (most[size + i] > one.limit) row.warnings.push(tooMuch(part, one, most[size + i] * 1e3));
         i++;
       });
       const [first, second] = part.branches;
-      if (!second) row.v = out[first.a] - out[first.b];
-      row.i_ma = second ? Object.values(row.pins).reduce((sum, ma) => sum + Math.max(ma, 0), 0) : row.pins[first.from]; // with more than two pins: what goes in
-      if (first.curve) row.brightness = row.rgb ? Math.max(...row.rgb) : light(row.i_ma);
+      if ('v' in row) row.v = out[first.a] - out[first.b];
+      row.i_ma = second && !first.taps ? Object.values(row.pins).reduce((sum, ma) => sum + Math.max(ma, 0), 0) : row.pins[first.from]; // with more than two pins: what goes in
+      if (isLamp(part)) row.brightness = row.rgb ? Math.max(...row.rgb) : light(row.i_ma);
       if (row.warnings.length && row.warnings[0] !== this.trouble) warnings.push(...row.warnings);
     }
     for (const { id } of this.pins.values()) {
@@ -539,7 +702,7 @@ export class LiveCircuit {
     // A resistor in a data line to another part carries no current worth mentioning, and such a line may change some million times a second. So it stays out.
     const isDataLine = ({ parts, rails, pins }) => Object.keys({ ...rails, ...pins }).length < 2 && parts.every(({ type }) => type === 'resistor');
     this.islands = islandsOf(netlist).filter((some) => !isDataLine(some)).map((some) => new Island(some, this));
-    this.homes = new Map(this.islands.flatMap((island) => [...island.circuit.parts.keys()].map((id) => [id, island]))); // id of a part -> its island
+    this.homes = new Map(this.islands.flatMap((island) => [...island.circuit.parts.values()].filter((part) => !isLoad(part)).map(({ id }) => [id, island]))); // id of a part -> its island
     for (const island of this.islands) island.react();
     this.check(board.nanos);
     const connected = this.islands.flatMap(({ leads }) => leads).filter(({ pin }) => pin);
@@ -564,12 +727,12 @@ export class LiveCircuit {
   // For connect() in parts.js: what a part that is in here does instead of what it would do on its own. set() moves its control, look() shows an LED.
   controls(id) {
     const island = this.homes.get(id);
-    const { set, branches } = island.circuit.parts.get(id);
+    const { set, type } = island.circuit.parts.get(id);
     const look = (at) => {
       const { v, i_ma, brightness, rgb, warnings } = this.look(at).branches[id];
       return { ...(rgb ? { rgb: [...rgb] } : { level: brightness, volts: v }), ma: i_ma, warnings: [...warnings] };
     };
-    return { ...(set && { set: (value) => island.turn(id, value) }), ...(branches[0].curve && { look }) };
+    return { ...(set && { set: (value) => island.turn(id, value) }), ...(isLamp({ type }) && { look }) };
   }
 
   // As solve() of AnalogCircuit, but averages. at: the time of the chip now, in ns.
@@ -619,11 +782,15 @@ class Island {
   pace = Infinity; // ns that the next step may take, or Infinity while nothing moves
   due = Infinity; // when it looks again by itself
   late = []; // what the pins did, perhaps not in order
-  known = new Map(); // what the pins do -> what follows. Without a capacitor that is all that counts, so each case is calculated only once
+  known = new Map(); // what the pins do -> what follows. Without a capacitor that is all that counts, so each case is calculated only once. With transistors it also counts what was before:
+  // that is how a flip-flop remembers
 
   // An average is of whole periods of PWM, see take() of Meter in board.js. If several pins have PWM, that of the slowest one.
   slowest = null; // its lead
   begun = 0; // when its last period began
+
+  number = 0; // of the case that it is in, and of how many that have been calculated
+  count = 0;
 
   // sum: of `out` over the time from `since` on. whole: the same, but only until the last period began. most: the highest of each since somebody last moved a control. Whoever looks
   // while a lamp that blinks is dark has to hear of too much current, too.
@@ -672,7 +839,7 @@ class Island {
     how(this.circuit);
     this.react();
     this.live.check(at);
-    this.tell();
+    this.tell(at);
     this.goOn();
   }
 
@@ -693,14 +860,20 @@ class Island {
       this.measure();
       return;
     }
-    const key = [...circuit.pins.values()].map(({ state }) => state).join();
+    const pins = [...circuit.pins.values()].map(({ state }) => state).join();
+    const key = circuit.valves.length ? `${pins} after ${this.number}` : pins;
     if (!known.has(key)) {
-      if (known.size === CASES) known.clear();
-      circuit.out = new Float64Array(circuit.out.length);
+      if (known.size >= CASES) known.clear();
+      const { out } = circuit;
+      circuit.x.set(out.subarray(0, circuit.size)); // it goes on from there
+      circuit.out = new Float64Array(out.length);
       circuit.step(Infinity);
-      known.set(key, { out: circuit.out, trouble: circuit.trouble });
+      const same = [...known.values()].find((one) => one.pins === pins && one.out.every((value, i) => Math.abs(value - circuit.out[i]) < 1e-6));
+      known.set(key, same ?? { pins, out: circuit.out, trouble: circuit.trouble, number: ++this.count });
     }
-    Object.assign(circuit, known.get(key));
+    const { out, trouble, number } = known.get(key);
+    Object.assign(circuit, { out, trouble });
+    this.number = number;
   }
 
   // Lets the time pass.
@@ -741,8 +914,8 @@ class Island {
     });
   }
 
-  tell() {
-    for (const lead of this.leads) lead.tell(this.live.isDead ? 0 : this.circuit.out[lead.row]);
+  tell(at = this.board.nanos) {
+    for (const lead of this.leads) lead.tell(this.live.isDead ? 0 : this.circuit.out[lead.row], at);
   }
 
   show(at) {
@@ -763,13 +936,14 @@ class Island {
   }
 }
 
-// A pin of the chip in its circuit, or '@knob:OUT', a voltage that goes to another part.
+// A pin of the chip in its circuit, or '@knob:OUT' or '@q:C', a voltage that another part gets.
 class Lead {
   state = null; // what the chip does with it
   level = null; // high or low, for a pin that listens
 
   constructor(island, name, row) {
-    Object.assign(this, { island, name, row, pin: name[0] === '@' ? null : island.board.pin[name] });
+    const hasLoad = island.circuit.branches.some((one) => one.isLoad && (one.a === row || one.b === row)); // a motor or a buzzer
+    Object.assign(this, { island, name, row, hasLoad, pin: name[0] === '@' ? null : island.board.pin[name] });
   }
 
   // state: as for drive() of AnalogCircuit
@@ -781,10 +955,10 @@ class Lead {
     if (island.board.moment == null) island.follow(); // else more is coming
   }
 
-  tell(exact) {
-    const { board } = this.island;
+  tell(exact, at) {
+    const { board, circuit } = this.island;
     const volts = Math.round(exact * 1e6) / 1e6; // GMIN takes a few nanovolts away, and a knob in the middle would read 511 instead of 512
-    if (!this.pin) return board.setVolts(this.name, volts);
+    if (!this.pin) return board.feed(this.name, this.hasLoad && !circuit.isHeld(this.row) ? null : volts > board.bench.volts / 2, { volts }, at); // null: nobody holds it, so a motor turns on freely
     if (this.pin.wire === null) board.analog(this.name, volts); // else somebody holds the pin from outside, and that counts
     const part = volts / board.bench.volts;
     const level = part > RISES || (part > FALLS && (this.level ?? part > 0.5));
@@ -799,11 +973,11 @@ class Lead {
 const light = (ma) => Math.min(Math.max(ma / 1e3 / RATED, 0), 1);
 const about = (ma) => `~${+ma.toPrecision(2)} mA`; // no plan says enough about a real part for more digits
 const short = (why, part) => ({ code: 'SHORT_CIRCUIT', ...(part && { part }), message: `A short circuit: ${why}. Nothing has power until that is gone` });
-const tooMuch = ({ id, type }, { from, to }, ma) => ({
-  code: 'OVERCURRENT',
-  part: id,
-  message: `${id}${type === 'rgb-led' ? ` (${from === 'COM' ? to : from})` : ''} gets ${about(ma)} (estimated). More than ${TOO_MUCH * 1e3} mA ruins an LED. Put 220 to 470 ohms in series`,
-});
+const tooMuch = ({ id, type, size }, { from, to, limit }, ma) => {
+  const name = type === 'diode' ? 'A 1N5817' : size in GAINS ? `A ${size}` : 'Many a small transistor';
+  const why = isLamp({ type }) ? `More than ${TOO_MUCH * 1e3} mA ruins an LED. Put 220 to 470 ohms in series` : `${name} carries no more than ${limit * 1e3} mA`;
+  return { code: 'OVERCURRENT', part: id, message: `${id}${type === 'rgb-led' ? ` (${from === 'COM' ? to : from})` : ''} gets ${about(ma)} (estimated). ${why}` };
+};
 const overload = ({ net, most, sag }, ma, starting, isTooLow) => {
   const [names, isMotor] = [starting.map(({ id }) => id).join(' and '), starting.length > 0];
   const [when, needs, advice] = isMotor

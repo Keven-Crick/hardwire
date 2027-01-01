@@ -423,7 +423,7 @@ What can be wired to a board in the page, by its driver chip:
 Boards with a screen of their own bring what is soldered to them: an ILI9342C, a GC9107, a CO5300 or RM690B0 on four data lines, an ST7789 on SPI or eight data lines, the touch chips
 FT6336, FT3168, CST816S, CST820 and CST9217 (16-bit I2C at 0x5A), the M5Stack Cardputer's 56-key 74HC138 keyboard matrix, and the M5Stack Cardputer-Adv's 56-key TCA8418 I2C keyboard (0x34 on GPIO8/9, INT on GPIO11). Compact boards like the ESP32-C3 SuperMini (`sim:esp32-c3-supermini`, 16 header pins, active-low blue LED on GPIO8, BOOT on GPIO9, 4 MB flash) and ESP32-S3 SuperMini carry their onboard LEDs and buttons too. The virtual DRV8833 and N20 DC motor implement the TI DRV8833 truth table, active-low `nSLEEP`, idle-high open-drain `nFAULT`, and both fast-decay (`PWM + LOW`) and slow-decay (`PWM + HIGH`) PWM speed/direction/brake/coast over shared part-to-part nets (`@`-wires); they do not model back-EMF, stall current, current chopping, mechanical inertia or thermal shutdown (thanks to [@r_davidjones](https://x.com/r_davidjones) for the rover testing and 20 kHz PWM bug report).
 
-Transistors, N-channel MOSFETs, the timer NE555 and the shift register 74HC595 are in the wiring plan, in the 3D view and in the checks, but no virtual board emulates them yet. `pins` lists them under `not_emulated`.
+The timer NE555 and the shift register 74HC595 are in the wiring plan, in the 3D view and in the checks, but no virtual board emulates them yet. `pins` lists them under `not_emulated`.
 
 Any other part can be in the wiring plan and in the 3D view, as a `module` with pins of its own. What its outputs give can be set by hand, in the page or by an
 agent. Without a simulator script, a module on a bus stays silent and `pins` lists it under `not_emulated`. For an I2C sensor that is not built in (such as a
@@ -436,10 +436,15 @@ For battery-powered builds, any part in `wiring.json` can also carry optional `a
 `"battery": {"mah": 2000, "efficiency": 0.85}`. `wiring.py` keeps the peak `ma` supply-pin safety check unchanged and reports average current (`duty * avg_ma + (1 - duty) * sleep_ma`),
 `total_avg_ma`, `estimated_hours` and `estimated_days` in `power` (noting that real runtime also depends on temperature, regulator quiescent draw and discharge curve).
 
-Resistors, capacitors, LEDs, buttons, switches, knobs and analog sensors of a wiring plan are calculated as the circuit that they are, in `js/sim/analog-mna.js`: a
-knob gives less when something takes a current from it, a capacitor needs its time, and an LED is as bright as its current makes it. If an LED gets too much current,
-or if there is a short circuit, the page says so, and agents find it under `warnings` in `pins`. What hangs together with any other part, such as a buzzer or a display
-on a bus, has plain high and low levels instead.
+Resistors, capacitors, LEDs, diodes, transistors, MOSFETs, buttons, switches, knobs and analog sensors of a wiring plan are calculated as the circuit that they are, in
+`js/sim/analog-mna.js`: a knob gives less when something takes a current from it, a capacitor needs its time, and an LED is as bright as its current makes it. If an LED or a transistor
+gets too much current, or if there is a short circuit, the page says so, and agents find it under `warnings` in `pins`. What hangs together with any other part, such as a display on a bus,
+has plain high and low levels instead.
+
+A transistor is calculated after Ebers and Moll and a MOSFET with the square law, both with typical values from datasheets. So two transistors can also blink by themselves, or remember
+something. Of 13 usual circuits, 12 have currents within 3 % of what ngspice says with the makers' models, and an amplifier stage is 6 % off. A motor or a buzzer that a transistor switches
+takes a current there like a resistor of 60 or 167 ohms. For a motor that is a guess, because no plan says what it takes. Its start and the spike when it is switched off are not part of that.
+What gets its power through a transistor, such as a strip of LEDs behind a MOSFET, isn't calculated yet. Then `pins` lists the transistor under `not_emulated`.
 
 The supplies in that circuit keep their voltage. How far a real one sags when a motor starts is only estimated, to the first order: beyond what it is rated for in `parts.json`, a supply gives
 no more current but less voltage. The page shows that beside the calculated values and calls it an estimate. If less than three quarters are left for the chip, the virtual board restarts

@@ -537,10 +537,10 @@ class Buzzer {
   hz = 0;
   level = 0;
 
-  attach(board, { '+': plus }) {
-    this.held = board.current(plus, 'GND');
-    board.watchDrive(plus, (at) => {
-      if (!board.strong(plus)) return;
+  attach(board, { '+': plus, '-': minus = 'GND' }) {
+    this.held = board.current(plus, minus);
+    const start = (at) => {
+      if (board.strong(plus) !== true || board.strong(minus) !== false) return;
       const beat = at - this.last;
       if (this.first === null || beat > 2 * this.period) [this.first, this.count] = [at, 0]; // after a rest
       else if (Math.abs(beat - this.period) > 0.03 * this.period) [this.first, this.count] = [this.last, 1]; // another note
@@ -549,7 +549,8 @@ class Buzzer {
       const long = at - this.first;
       this.period = long / this.count;
       if (long > this.longest) [this.longest, this.best] = [long, this.period];
-    });
+    };
+    for (const end of [plus, minus]) board.watchDrive(end, start);
   }
 
   look(at) {

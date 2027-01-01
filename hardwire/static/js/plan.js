@@ -5,8 +5,9 @@ import { BENCHES, PART_TYPES } from './sim/bench.js';
 import { OWN } from './sim/own-parts.js';
 import { takesTouch } from './sim/panels.js';
 
+const isTransistor = ({ type }) => TYPES[type].kind === 'small' && !!TYPES[type].closes;
 // They only pass on what others do. A transistor is small, too, but it switches
-const isPassive = ({ type }) => ['breadboard', 'small', 'power'].includes(TYPES[type].kind) && !(TYPES[type].kind === 'small' && TYPES[type].closes);
+const isPassive = (part) => ['breadboard', 'small', 'power'].includes(TYPES[part.type].kind) && !isTransistor(part);
 const SILENT = ['power', 'ground', 'supply', 'contact', 'none']; // pins without a signal
 
 // The board that a plan is made for: this one if it is in there, else the first.
@@ -22,12 +23,17 @@ export function partsOf(plan, id) {
   const chip = new Set(BENCHES[id].pins);
   const circuit = new Circuit(plan);
   const wired = wiredTo(plan);
+  const netlist = circuitOf(plan, id);
+  const solved = new Set(netlist.parts.map((part) => part.id));
+  const leads = new Map(Object.entries(netlist.pins).filter(([name]) => name[0] === '@').flatMap(([name, net]) => netlist.nets[net].map((end) => [end, name])));
   const specs = new Map();
 
   // Is a supply on this wire, or the ground of the board? Then that decides, whatever else is on it.
   const isRail = (wire) => circuit.net(wire).some((end) => circuit.role(end) === 'supply' || (circuit.role(end) === 'ground' && partOf(end) === board.id));
 
   function goesTo(part, pin) {
+    const lead = leads.get(`${part.id}:${pin}`); // what is there is calculated, for example because a transistor switches it
+    if (lead) return lead;
     const ends = wired.get(part.id)[pin];
     const io = !isRail(`${part.id}:${pin}`) && ends.find((end) => partOf(end) === board.id && chip.has(pinOf(end)));
     if (io) return pinOf(io);
@@ -36,7 +42,8 @@ export function partsOf(plan, id) {
     if (source) return source.volts > 0 ? 'VCC' : 'GND';
     const knob = all.find((end) => circuit.role(end) === 'analog'); // a voltage that goes to another part, such as the ADS1115
     if (knob) return `@${knob}`;
-    return ends.length ? `@${all.toSorted()[0]}` : undefined;
+    const by = circuit.net(`${part.id}:${pin}`).find((end) => isTransistor(circuit.parts.get(partOf(end)).part));
+    return by || ends.length ? `@${by ?? all.toSorted()[0]}` : undefined;
   }
 
   // A part needs its first power pin and its first ground pin. The others feed a backlight. A sensor or a knob takes so little that a pin of the chip can feed it.
@@ -46,7 +53,7 @@ export function partsOf(plan, id) {
     const [plus, minus] = [at('power'), at('ground')];
     const feed = (['sensor', 'input'].includes(kind) || !!part.sim) && chip.has(pins[plus]) ? pins[plus] : undefined;
     const hasPower = !plus || pins[plus] === 'VCC' || !!feed;
-    const hasGround = !minus || pins[minus] === 'GND';
+    const hasGround = !minus || pins[minus] === 'GND' || leads.has(`${part.id}:${minus}`);
     return { feed, dead: !hasPower || !hasGround };
   }
 
@@ -101,7 +108,7 @@ export function partsOf(plan, id) {
   const isWhole = (part) => part.type in PART_TYPES && (!TYPES[part.type].own || rolesOf(part).every((pin) => isOutput(pin) || (part.sim && isI2c(pin)) || SILENT.includes(pin[1])));
   return {
     parts: [...others.filter((part) => part.type in PART_TYPES && (!TYPES[part.type].own || part.sim || rolesOf(part).some(isOutput))).map(specOf), ...pulls, ...tied],
-    missing: others.filter((part) => !isWhole(part)).map((part) => `${nameOf(part)} (${part.id})`),
+    missing: others.filter((part) => !isWhole(part) && !solved.has(part.id)).map((part) => `${nameOf(part)} (${part.id})`),
   };
 }
 

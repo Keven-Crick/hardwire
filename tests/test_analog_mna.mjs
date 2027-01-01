@@ -19,6 +19,8 @@ const r = (id, a, b, value) => ({ id, type: 'resistor', value, pins: { 1: a, 2: 
 const c = (id, a, b, value) => ({ id, type: 'capacitor', value, pins: { '+': a, '-': b } });
 const led = (id, a, b, color) => ({ id, type: 'led', color, pins: { A: a, C: b } });
 const button = (id, a, b) => ({ id, type: 'button', pins: { 1: a, 2: b } });
+const transistor = (id, c, b, e, size = '2N3904') => ({ id, type: 'transistor', size, flow: size === '2N3906' ? ['E', 'C'] : ['C', 'E'], pins: { C: c, B: b, E: e } });
+const mosfet = (id, d, g, s) => ({ id, type: 'mosfet', size: 'IRLZ44N', pins: { D: d, G: g, S: s } });
 const knob = (id, vcc, out, gnd, value) => ({ id, type: 'potentiometer', value, pins: { VCC: vcc, OUT: out, GND: gnd } });
 const rails = { V: 5, GND: 0 };
 const codes = ({ warnings }) => warnings.map(({ code }) => code);
@@ -105,10 +107,10 @@ function gap({ parts, rails = {}, pins = {} }, { nodes, branches }) {
 
 // ---- LEDs ------------------------------------------------------------------------------------
 
-// The same LED without this file: the current with which the voltages along the way add up to the supply, by bisection.
-function current(supply, ohms, volts) {
-  const [thermal, series] = [2 * 0.02585, 15];
-  const leak = 0.01 / (Math.exp((volts - 0.01 * series) / thermal) - 1);
+// The same LED without this file: the current with which the voltages along the way add up to the supply, by bisection. Also any other diode that has these volts at so many amps.
+function current(supply, ohms, volts, amps = 0.01, thermal = 2 * 0.02585, series = 15) {
+  const leak = amps / (Math.exp((volts - amps * series) / thermal) - 1);
+  if (supply < 0) return -leak * 1e3;
   let [low, high] = [0, supply / ohms];
   for (let i = 0; i < 200; i++) {
     const amps = (low + high) / 2;
@@ -148,6 +150,47 @@ function current(supply, ohms, volts) {
     assert.deepEqual(warnings.map(({ code, message }) => [code, message.slice(0, 7)]), [['OVERCURRENT', 'rgb (B)']]);
   }
   console.log(`ok   LEDs with 220 ohms, none the wrong way round, and RGB LEDs. ${says.join('; ')}`);
+}
+
+// ---- Transistors -----------------------------------------------------------------------------
+
+{
+  // As switches they lose next to nothing of the light of an LED. PNP: low at the base switches it on.
+  const full = current(5, 220, 1.8);
+  const lamp = [r('r', 'V', 'a', '220'), led('led', 'a', 'c', 'red')];
+  for (const [name, isOn, ...parts] of [
+    ['NPN', true, r('rb', 'in', 'b', '1k'), transistor('q', 'c', 'b', 'GND'), ...lamp],
+    ['PNP', false, r('rb', 'in', 'b', '1k'), transistor('q', 'c', 'b', 'V', '2N3906'), r('r', 'c', 'a', '220'), led('led', 'a', 'GND', 'red')],
+    ['MOSFET', true, mosfet('q', 'c', 'in', 'GND'), ...lamp],
+  ]) {
+    const circuit = new AnalogCircuit({ rails, pins: { D2: 'in' }, parts });
+    for (const level of [isOn, !isOn, isOn]) {
+      circuit.drive('D2', level);
+      near(isFinite(circuit.solve()).branches.led.i_ma, level === isOn ? full : 0, full * 0.015, `an LED behind a transistor, ${name}, with ${level}`);
+    }
+  }
+  // Its gain, where it is neither open nor shut. The ohms of the MOSFET are those in its datasheet, at 5 and at 4 V.
+  const half = new AnalogCircuit({ rails, parts: [r('rb', 'V', 'b', '470k'), transistor('q', 'c', 'b', 'GND'), r('rc', 'V', 'c', '1k')] }).solve().branches.q;
+  near(half.pins.C / half.pins.B, 200, 12, 'the gain of a 2N3904');
+  for (const [gate, ohms] of [[5, 0.025], [4, 0.035]]) {
+    const { v, i_ma } = new AnalogCircuit({ rails: { ...rails, gate }, parts: [mosfet('q', 'c', 'gate', 'GND'), r('r', 'V', 'c', '5')] }).solve().branches.q;
+    near(v / (i_ma / 1e3), ohms, 0.001, `an IRLZ44N with ${gate} V at G`);
+  }
+  const hot = new AnalogCircuit({ rails: { V: 12, GND: 0 }, parts: [r('rb', 'V', 'b', '1k'), transistor('q', 'c', 'b', 'GND', 'BC547'), r('r', 'V', 'c', '47')] }).solve();
+  assert.match(hot.warnings[0].message, /^q gets ~2[56]0 mA \(estimated\)\. A BC547 carries no more than 100 mA$/);
+
+  // Two of them remember which pin was high last. Nothing in the circuit has changed since then, so only the way there makes the difference.
+  const two = [transistor('q', 'c', 'b', 'GND'), transistor('p', 'd', 'a', 'GND'), r('r1', 'V', 'c', '1k'), r('r2', 'V', 'd', '1k'), r('r3', 'c', 'a', '10k'), r('r4', 'd', 'b', '10k'), r('r5', 'set', 'b', '10k'), r('r6', 'reset', 'a', '10k')];
+  const meter = { beat: () => 0 };
+  const board = { nanos: 0, bench: { volts: 5 }, pin: { D2: { meter }, D3: { meter } }, catchUp() {}, settle() {}, analog() {} };
+  const live = new LiveCircuit({ rails, pins: { D2: 'set', D3: 'reset' }, parts: two, supplies: [] }, board);
+  const seen = ['D2', 'D3', 'D2', 'D2', 'D3'].map((name) => {
+    for (const level of [true, null]) board.pin[name].lead.drive(level);
+    board.nanos += 1e6;
+    return live.look(board.nanos).nodes.c.v < 0.3;
+  });
+  assert.deepEqual(seen, [true, false, true, true, false], 'a flip-flop');
+  console.log(`ok   transistors: NPN, PNP and MOSFET switch an LED of ${full.toFixed(1)} mA, a gain of ${(half.pins.C / half.pins.B).toFixed(0)}, 0.025 and 0.035 ohms, too much current, and two that remember`);
 }
 
 // ---- Sensors, and the resistors in the chip --------------------------------------------------
@@ -298,6 +341,53 @@ function current(supply, ohms, volts) {
   console.log(`ok   400 random circuits in ${steps} steps, with ${lit} LEDs on: every part obeys its law, and the currents add up to 0, to ${worst.toExponential(1)} A. ${shorted} times a button made a short circuit`);
 }
 
+// The same with transistors. There can be more than one answer, but each has to obey the laws of Ebers and Moll, and a MOSFET that of the square.
+{
+  let seed = 7;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const pick = (list) => list[Math.floor(random() * list.length)];
+  const square = (volts) => (11.4 * (0.0517 * Math.log1p(Math.exp((volts - 1.5) / 0.0517))) ** 2) / 2;
+  let [worst, steps, busy] = [0, 0, 0];
+  for (let n = 0; n < 400; n++) {
+    const nets = ['V', 'W', 'GND', ...Array.from({ length: 2 + Math.floor(random() * 8) }, (_, i) => `n${i}`)];
+    const parts = Array.from({ length: 5 + Math.floor(random() * 12) }, (_, i) => {
+      const ends = [pick(nets), pick(nets), pick(nets)];
+      const make = pick([...Array(3).fill((id, a, b) => r(id, a, b, pick(['220', '1k', '10k', '47k']))), (id, a, b) => led(id, a, b, 'red'), (id, a, b) => c(id, a, b, '10uF'), transistor, (...all) => transistor(...all, '2N3906'), mosfet]);
+      return make(`p${i}`, ...ends);
+    });
+    const netlist = { rails: { V: 5, W: 3.3, GND: 0 }, pins: { D1: 'n0', D2: 'n1' }, parts };
+    const circuit = new AnalogCircuit(netlist);
+    for (let step = 0; step < 6; step++) {
+      for (const pin of ['D1', 'D2']) circuit.drive(pin, pick([true, false, 'up', null]));
+      const report = isFinite(circuit.solve(pick([0, 1e-6, 1e-3, 0.1, Infinity])));
+      if (circuit.trouble) {
+        assert.equal(circuit.trouble.code, 'SHORT_CIRCUIT', `circuit ${n}, step ${step}`);
+        continue;
+      }
+      steps++;
+      worst = Math.max(worst, gap(netlist, report));
+      for (const { id, type, size, pins } of parts) {
+        const { pins: ma } = report.branches[id];
+        const v = (pin, other) => report.nodes[pins[pin]].v - report.nodes[pins[other]].v;
+        const fits = (value, want, all, what) => near(value, want, 1e-6 + 1e-5 * Math.abs(all), `${what} of ${id}, circuit ${n}, step ${step}`);
+        if (type === 'mosfet') {
+          const [open, back, body] = [square(v('G', 'S')) * 1e3, square(v('G', 'D')) * 1e3, current(v('S', 'D'), 1e-9, 0.9, 10, 1.3 * 0.02585, 0.01)];
+          fits(ma.D, open - back - body, open + back + body, 'the current');
+        }
+        if (type !== 'transistor') continue;
+        const way = size === '2N3906' ? -1 : 1;
+        const [[, gain]] = circuit.parts.get(id).branches[0].taps; // no two are quite the same
+        const [toE, toC] = [['E', gain], ['C', 2]].map(([end, times]) => current(way * (v('B', end) - 0.02 * ma.B), 1e-9, 0.72, 0.01 / times, 0.02585, 0.5));
+        fits(way * ma.B, toE + toC, toE + toC, 'the current into the base');
+        fits(way * ma.C, gain * toE - 3 * toC, gain * toE + 3 * toC, 'the current into the collector');
+        busy += Math.abs(ma.C) > 1;
+      }
+    }
+  }
+  assert.ok(steps > 1000 && busy > 200 && worst < 1e-8, `${steps} steps, ${busy} transistors, ${worst} A are missing`);
+  console.log(`ok   400 random circuits with transistors in ${steps} steps, ${busy} times with more than 1 mA through one: all obey their laws, and the currents add up to 0, to ${worst.toExponential(1)} A`);
+}
+
 // ---- How long it takes -----------------------------------------------------------------------
 
 // 20 nets that all hang together, with everything that needs more than one round.
@@ -344,6 +434,19 @@ const [demo] = BENCHES.uno.demos;
   plan.wires.push(...wires('up:1 mcu:A4', 'up:2 mcu:5V', 'odd:1 mcu:D7', 'odd:2 mcu:GND'));
   const other = circuitOf(plan, 'uno');
   assert.deepEqual([other.parts.length, other.unknown], [6, ['odd: 0 is not a resistance, such as 220 or 4.7k. One of 0 ohms is a wire']]);
+  // A transistor switches a motor and a buzzer, and both get what is there from the circuit. What gets its power through one isn't calculated yet, and the plan says so.
+  const drives = (type, ...ends) => {
+    const some = planOf(demo);
+    some.parts.push({ id: 'm', type: 'mosfet' }, { id: 'load', type });
+    some.wires.push(...wires('mcu:D7 m:G', 'm:S mcu:GND', ...ends));
+    const { parts, missing } = partsOf(some, 'uno');
+    return [parts.find(({ id }) => id === 'load'), missing];
+  };
+  for (const type of ['dc-motor', 'buzzer']) {
+    const [{ pins, dead }, missing] = drives(type, 'load:+ mcu:5V', 'load:- m:D');
+    assert.deepEqual([pins, dead, missing], [{ '+': 'VCC', '-': '@m:D' }, false, []], type);
+  }
+  assert.deepEqual(drives('neopixel-strip', 'load:VCC mcu:5V', 'load:GND m:D', 'load:DIN mcu:D8')[1], ['N-channel MOSFET (m)']);
   // A wire from 5V to GND.
   plan.wires.push(...wires('mcu:5V mcu:GND'));
   assert.deepEqual(circuitOf(plan, 'uno').shorts, [['mcu:5V', 'mcu:GND']]);
@@ -426,14 +529,32 @@ const registers = file(BENCHES.uno.engine.registers);
   console.log(`ok   Arduino Uno: a program that measures a capacitor while it fills reads ${readings.join(', ')} after 0.25, 0.5, 1, 2, 3, 5 and 25 times RC`);
 }
 
-// The PWM unit of an ESP32 only tells of its edges when somebody looks, long after they have happened. An LED on it and a filter that makes a voltage of it get them in the right order.
+// Two transistors that switch each other off through capacitors blink without a program. With 47k and 10 uF each half takes 0.69 x R x C, and a little more because the base needs 0.7 V. The
+// chip only listens. ngspice says 0.661 s.
+{
+  const plan = { schema, parts: [{ id: 'mcu', type: 'uno' }, ...['q', 'p'].map((id) => ({ id, type: 'transistor' })), ...['c', 'd'].map((id) => ({ id, type: 'capacitor', value: '10uF' })), ...['r1', 'r2', 'r3', 'r4', 'r5'].map((id, i) => ({ id, type: 'resistor', value: ['470', '47k', '470', '47k', '100k'][i] })), { id: 'cell', type: 'supply', volts: 9 }],
+    wires: wires('cell:- mcu:GND', 'cell:+ r1:1', 'cell:+ r2:1', 'cell:+ r3:1', 'cell:+ r4:1', 'r1:2 q:C', 'r2:2 p:B', 'r3:2 p:C', 'r4:2 q:B', 'c:+ q:C', 'c:- p:B', 'd:+ p:C', 'd:- q:B', 'q:E mcu:GND', 'p:E mcu:GND', 'q:C r5:1', 'r5:2 mcu:D7') };
+  const board = new Avr(BENCHES.uno, Uint8Array.of(0xff, 0xcf), { registers: JSON.parse(registers) }); // rjmp to itself
+  board.circuit = new LiveCircuit(circuitOf(plan, 'uno'), board);
+  const rises = [];
+  board.watch('D7', (level, at) => level && rises.push(at / 1e9));
+  board.run(2.6, Infinity);
+  const periods = rises.slice(1).map((at, i) => at - rises[i]);
+  assert.ok(periods.length >= 2, `D7 went high at ${rises}`);
+  for (const period of periods) near(period, 0.661, 0.661 * 0.02, 'how long one turn takes');
+  console.log(`ok   Arduino Uno: two transistors beside it blink every ${periods.at(-1).toFixed(3)} s`);
+}
+
+// The PWM unit of an ESP32 only tells of its edges when somebody looks, long after they have happened. An LED on it, a motor and a buzzer behind a MOSFET and a filter that makes a voltage
+// of it get them in the right order, and with the right time.
 {
   const id = 'esp32-s3-devkitc-1';
   const { engine, demos: [face] } = BENCHES[id];
-  const parts = [{ id: 'mcu', type: id }, { id: 'r', type: 'resistor', value: '220' }, { id: 'led', type: 'led', color: 'red' }, { id: 'f', type: 'resistor', value: '10k' }, { id: 'c', type: 'capacitor', value: '10uF' }];
-  const plan = { schema, parts, wires: wires('mcu:GPIO13 r:1', 'r:2 led:A', 'led:C mcu:GND', 'mcu:GPIO13 f:1', 'f:2 c:+', 'c:- mcu:GND', 'c:+ mcu:GPIO2') };
+  const parts = [{ id: 'mcu', type: id }, { id: 'r', type: 'resistor', value: '220' }, { id: 'led', type: 'led', color: 'red' }, { id: 'f', type: 'resistor', value: '10k' }, { id: 'c', type: 'capacitor', value: '10uF' }, { id: 'm', type: 'mosfet' }, { id: 'fan', type: 'dc-motor' }, { id: 'beep', type: 'buzzer' }];
+  const plan = { schema, parts, wires: wires('mcu:GPIO13 r:1', 'r:2 led:A', 'led:C mcu:GND', 'mcu:GPIO13 f:1', 'f:2 c:+', 'c:- mcu:GND', 'c:+ mcu:GPIO2', 'mcu:GPIO13 m:G', 'm:S mcu:GND', 'm:D fan:-', 'm:D beep:-', 'fan:+ mcu:5V', 'beep:+ mcu:5V') };
   const board = new Esp32(BENCHES[id], readImage(face.name, file(face.url), BENCHES[id]), { wasm: file(engine.wasm), rom: file(engine.rom), registers: JSON.parse(file(engine.registers)) });
   board.circuit = new LiveCircuit(circuitOf(plan, id), board);
+  const [fan, beep] = ['fan', 'beep'].map((id_) => connect(board, partsOf(plan, id).parts.find((spec) => spec.id === id_)));
   const run = (ms) => (board.run((board.nanos + ms * 1e6) / 1e9, Infinity), board.circuit.look(board.nanos));
   const runs = (count) => Array.from({ length: count }, () => run(16)); // as worker.js does it. LEDC makes one long pulse of more than 400 that nobody has looked at
   runs(20);
@@ -441,7 +562,11 @@ const registers = file(BENCHES.uno.engine.registers);
   const setup = [[0x60009038, 0x1a00], [0x60004588, 73], [0x600190d0, 1], [0x600190a0, (1 << 23) | (20000 << 4) | 10], [0x600190a0, (20000 << 4) | 10], [0x60019008, 256 << 4], [0x6001900c, 0x80000000], [0x60019000, 0x14]];
   for (const [address, value] of setup) board.debug({ action: 'write', address, value });
   runs(50);
+  for (const part of [fan, beep]) part.look(board.nanos);
   const { nodes, branches } = isFinite(run(100));
+  near(fan.look(board.nanos).speed, 0.25, 0.001, 'the speed of the motor');
+  beep.look(board.nanos);
+  near(beep.hz, 1000, 1, 'the tone of the buzzer');
   const full = current(3.3, 220 + 35, 1.8);
   near(branches.led.i_ma, full / 4, full * 0.005, 'the LED gets a quarter of the time');
   const want = (3.3 - (full / 1e3) * 35) / 4;
@@ -509,27 +634,28 @@ for (const [id, out, [adc, channel]] of [['esp32-c3-devkitm-1', 8, [2, 2]], ['es
   console.log(`ok   Raspberry Pi Pico: a capacitor at a pin with a pull-down makes it high after ${(rose / 1e6).toFixed(1)} ms, also if the chip starts over meanwhile`);
 }
 
-// An LED and a motor on the same PWM of 977 Hz. The page looks every few milliseconds, which is hardly ever a whole number of periods. The light, the current and the speed don't show that.
+// An LED and two motors on the same PWM of 977 Hz, one behind a driver and one behind a transistor. The page looks every few milliseconds, which is hardly ever a whole number of periods. The light, the current and the speed don't show that.
 {
   const plan = planOf(demo);
-  plan.parts.push({ id: 'drv', type: 'drv8833' }, { id: 'm', type: 'dc-motor' }, { id: 'psu', type: 'supply' });
-  plan.wires.push(...wires('drv:VM psu:+', 'drv:GND mcu:GND', 'psu:- mcu:GND', 'drv:AIN1 mcu:D9', 'drv:AOUT1 m:+', 'drv:AOUT2 m:-'));
+  plan.parts.push({ id: 'drv', type: 'drv8833' }, { id: 'm', type: 'dc-motor' }, { id: 'psu', type: 'supply' }, { id: 'q', type: 'mosfet' }, { id: 'fan', type: 'dc-motor' });
+  plan.wires.push(...wires('drv:VM psu:+', 'drv:GND mcu:GND', 'psu:- mcu:GND', 'drv:AIN1 mcu:D9', 'drv:AOUT1 m:+', 'drv:AOUT2 m:-', 'mcu:D9 q:G', 'q:S mcu:GND', 'q:D fan:-', 'fan:+ psu:+'));
   const board = new Avr(BENCHES.uno, readImage(demo.name, file(demo.url), BENCHES.uno), { registers: JSON.parse(registers) });
   board.circuit = new LiveCircuit(circuitOf(plan, 'uno'), board);
   const parts = Object.fromEntries(partsOf(plan, 'uno').parts.map((spec) => [spec.id, connect(board, spec)]));
   parts.knob.set(50);
   board.run(1, Infinity);
   const full = current(5, 220 + 35, 2);
-  const seen = { light: [], ma: [], speed: [] };
+  const seen = { light: [], ma: [], speed: [], turns: [] };
   for (let i = 1; i <= 60; i++) {
     board.run(1 + i * 0.0046, Infinity);
     const { level, ma } = parts.led.look(board.nanos);
     seen.light.push(level);
     seen.ma.push(ma);
     seen.speed.push(parts.m.look(board.nanos)?.speed ?? seen.speed.at(-1));
+    seen.turns.push(parts.fan.look(board.nanos)?.speed ?? seen.turns.at(-1));
   }
-  for (const [what, want] of [['light', full / 4 / 10], ['ma', full / 4], ['speed', 0.25]]) for (const value of seen[what].slice(5)) near(value, want, want * 0.002, what);
-  console.log('ok   the light and the current of an LED and the speed of a motor on PWM stand still, whenever somebody looks');
+  for (const [what, want] of [['light', full / 4 / 10], ['ma', full / 4], ['speed', 0.25], ['turns', 0.25]]) for (const value of seen[what].slice(5)) near(value, want, want * 0.002, what);
+  console.log('ok   the light and the current of an LED and the speed of two motors on PWM stand still, whenever somebody looks');
 }
 
 // worker.js as the page starts it, with the program of the demo: the knob sets the light of the LED with PWM, and the program prints where the knob is.
