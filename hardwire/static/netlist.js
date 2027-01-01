@@ -64,13 +64,20 @@ export function pixelsOf(part) {
   return { mm: [row * 7 + 8, (Math.ceil(part.count / row) - 1) * 14 + 10], at: Array.from({ length: part.count }, (_, i) => [(i % row) * 7 + 7.5, Math.floor(i / row) * 14 + 5]) };
 }
 
-const sized = (value, part) => (value && !Array.isArray(value) ? value[part.size] : value);
+// What a type says for the size of this part, if that makes a difference. If the plan names none, for the first one
+const sized = (value, { type, size }) => (typeof value === 'object' && !Array.isArray(value) ? value[size ?? TYPES[type].settings.size[0]] : value);
 
 // Its screw holes: [[x, y, diameter], ...] in mm
 export const screwHoles = (part) => sized(typeOf(part).holes, part) ?? [];
 
 // The glass of its display, if that is larger than its circuit board: [x0, y0, x1, y1] in mm
 export const glassOf = (part) => sized(typeOf(part).glass, part);
+
+// Its USB sockets: [[kind, x, y, side], ...], with the middle of each mouth in mm
+export const socketsOf = (part) => sized(typeOf(part).usb_at, part) ?? [];
+
+// The plug of the cable that it needs, or undefined. Some boards take one or the other
+export const usbOf = (part) => sized(typeOf(part).usb, part);
 
 // Width, depth and, if somebody knows it, height in mm: what the part says itself, or else its type
 export const bodyOf = (part) => part.mm ?? sized(typeOf(part).mm, part);
@@ -456,7 +463,7 @@ const covers = (o) => {
 };
 // The room in front of its USB sockets
 const cables = (o) =>
-  (TYPES[o.part.type].usb_at ?? []).map(([, x, y, side]) => {
+  socketsOf(o.part).map(([, x, y, side]) => {
     const [[across, along], [dx, dy]] = [PLUG, SIDES[side]];
     return boxOf(o, (x ?? sizeOf(o.part)[0] / 2) + (dx * along) / 2, y + (dy * along) / 2, dx ? along : across, dy ? along : across);
   });

@@ -101,11 +101,16 @@ def real_row(hole):
     return re.sub(r"(?<=\dt\.)[a-e]$|(?<=\db\.)[f-j]$", lambda m: "jihgfedcba"["abcdefghij".index(m[0])], hole)
 
 
+def sized(t, value, size):
+    """What the type says for this size, if that makes a difference. Without a size, for the first one"""
+    return value.get(size or t["settings"]["size"][0]) if isinstance(value, dict) else value
+
+
 def size_of(t, size):
     """[width, depth] in mm, or None if that depends on the number of pixels"""
     mm = t.get("mm")
     if mm or not t.get("own"):
-        return (mm[size] if isinstance(mm, dict) else mm or ())[:2] or None      # some also say how high they are
+        return (sized(t, mm, size) or ())[:2] or None      # some also say how high they are
     n = len(t["pins"])
     half = (n + 1) // 2 * PITCH
     return [17.78 if n >= 24 else 10.16, half] if "dip" in t else [25.4, half + 8] if t["kind"] == "board" else [max(n * PITCH + 3, 14), 16]
@@ -121,9 +126,7 @@ def places(t, size):
         for rail, ry in zip(("tp", "tn", "bp", "bn"), t.get("rails", ())):
             spots.update({"%s.%d" % (rail, i + 1): (x + ((t["columns"] + 1) / 2 - 3 * groups + i + i // 5) * PITCH, ry) for i in range(5 * groups)})
         return spots
-    rows = t.get("rows")
-    if isinstance(rows, dict):
-        rows = rows[size]
+    rows = sized(t, t.get("rows"), size)
     if rows is None and t.get("own"):               # a module has one row of pins, a board and a chip have two
         names = [split(pin.split()[0])[0] for pin in t["pins"]]
         half = (len(names) + 1) // 2 if t["kind"] == "board" or "dip" in t else len(names)
@@ -158,17 +161,15 @@ def apart(a, b, gap):
 def boxes(t, w, d, size=None):
     """What a part covers: its own size, a radio module that sticks out, and a glass that is larger. And the room in front of its USB sockets. A box is (x and y of its middle, half its width and depth) in mm"""
     (across, along), (a, b) = PLUG, t.get("over", (0, 0))
-    rooms = [((w / 2 if x is None else x), y, *SIDES[side][:2]) for _, x, y, side in t.get("usb_at", ())]
-    glass = t.get("glass")
-    glass = [glass.get(size) if isinstance(glass, dict) else glass]
+    rooms = [((w / 2 if x is None else x), y, *SIDES[side][:2]) for _, x, y, side in sized(t, t.get("usb_at"), size) or ()]
+    glass = [sized(t, t.get("glass"), size)]
     return ([(w / 2, d / 2, w / 2, d / 2)] + [(w / 2, -b / 2, a / 2, b / 2)] * (b > 0) + [((x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2) for x0, y0, x1, y1 in filter(None, glass)],
             [(x + dx * along / 2, y + dy * along / 2, (along if dx else across) / 2, (along if dy else across) / 2) for x, y, dx, dy in rooms])
 
 
 def screws(t, size):
     """Pins that stay out of a breadboard: terminals on top of the part, the contacts of its socket for a battery, and a row across its end"""
-    rows = t.get("rows") or ()
-    return {pin for row in (rows[size] if isinstance(rows, dict) else rows) if row[5:] in (["screws"], ["battery"], ["short"]) for pin in row[3].split()}
+    return {pin for row in sized(t, t.get("rows"), size) or () if row[5:] in (["screws"], ["battery"], ["short"]) for pin in row[3].split()}
 
 
 class Part:
@@ -179,11 +180,10 @@ class Part:
         self.type = t = {**TYPES[row["type"]], **{k: v for k, v in row.items() if k in OWN}}
         self.kind = t["kind"]
         self.gives = {pin: row.get("volts", v[0] if isinstance(v, list) else v) for pin, v in t.get("gives", {}).items()}
-        self.size, self.places, self.clash = size_of(t, row.get("size")), places(t, row.get("size")), []
-        self.screws, self.higher = screws(t, row.get("size")), t.get("higher", ())
-        if isinstance(self.higher, dict):
-            self.higher = self.higher[row["size"]]
-        self.covers, self.cables = boxes(t, *self.size, row.get("size")) if self.size else ([], [])
+        size = row.get("size")
+        self.size, self.places, self.clash, self.screws = size_of(t, size), places(t, size), [], screws(t, size)
+        self.higher, self.sockets = (sized(t, t.get(what), size) or () for what in ("higher", "usb_at"))
+        self.covers, self.cables = boxes(t, *self.size, size) if self.size else ([], [])
         if self.size and "model_mm" in row:
             w, d, _ = row["model_mm"]["size"]
             self.covers.append((self.size[0] / 2, self.size[1] / 2, w / 2, d / 2))
@@ -276,7 +276,7 @@ class Part:
         under = lambda box: (hole for at, hole in row[bisect.bisect_left(xs, box[0] - box[2] - 0.6):bisect.bisect_right(xs, box[0] + box[2] + 0.6)] if not clear(at, *box))
         used = busy & room.keys()                               # they have to keep an open hole too
         lines, middle, out = {y for _, y in bread.places.values()}, bread.size[0] / 2, []
-        left = next((SIDES[side][2] for *_, side in self.type.get("usb_at", ())), None)
+        left = next((SIDES[side][2] for *_, side in self.sockets), None)
         for turn in sorted((0, 270, 90, 180), key=lambda turn: turn != left):       # a board has its USB socket on the left, a chip its notch (270)
             found = []
             for first in bread.places:
@@ -302,7 +302,7 @@ def usual(t, setting, size):
     """What a setting of this type is if the plan doesn't say it, or None"""
     rule = t["settings"][setting]
     value = rule[0] if isinstance(rule, list) else rule.get("default")
-    return value.get(size or t["settings"]["size"][0]) if isinstance(value, dict) else value
+    return sized(t, value, size)
 
 
 CALLED_BATTERY = re.compile(r"^(?!.*solar).*(batt?er|akku|18650|21700|(^|[^a-z])(li-?(po|ion|fepo)|(batt?|cells?|aaa?)(?![a-z])))", re.I)

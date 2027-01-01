@@ -9,7 +9,7 @@
     "cable": "for pins that are not 2.54 mm apart, so that jumper wires don't fit: the cable that does, one for each row",
     "cable_colors": "the colours of its wires, counted from GND, if the maker of the board sells such a cable. One from somebody else can have them in another order",
     "plug": "the plug that a battery needs for the socket of this board, as the maker calls it. plus: which of the two contacts there is plus. Batteries are sold both ways round",
-    "by size": "mm, holes, rows, glass, higher and the default of a setting can be an object with one value for each size",
+    "by size": "mm, holes, rows, glass, higher, usb, usb_at and the default of a setting can be an object with one value for each size",
     "pins": "role of each pin; the roles are in contracts/wiring.schema.json. Boards don't list them: GND is ground, gives are supplies, takes are power, other are inputs of the board itself, NC is nothing, the rest is io",
     "prefix": "what stands before the number in a pin name, so 8 and IO8 are understood as GPIO8. short: the board prints the name without it, or with this instead, such as G8",
     "also": "other names of a pin",
@@ -970,7 +970,10 @@
       "about": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here.", "Its sockets are on the back and take plugs with 2 mm between the pins, not jumper wires.", "The sockets I2C and UART give 3.3 V. A bridge on the board changes that to 5 V.", "The battery socket takes a single LiPo cell of 2000 mAh or more, because the board charges it with about 2 A."]
     },
     "cyd": {
-      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 86.8, 33.8, "right"]], "name": "ESP32-2432S028R (Cheap Yellow Display)", "chip": "ESP32", "mm": [86, 50], "sd": [48.6, 49.8, "near", -1], "holes": [[4, 4, 3.2], [82, 4, 3.2], [4, 46, 3.2], [82, 46, 3.2]], "sideways": true,
+      "kind": "board", "name": "ESP32-2432S028R (Cheap Yellow Display)", "chip": "ESP32", "settings": {"size": ["1 USB socket", "2 USB sockets"]},
+      "usb": {"1 USB socket": "Micro-USB", "2 USB sockets": "Micro-USB or USB-A to USB-C"},
+      "usb_at": {"1 USB socket": [["micro", 86.8, 33.8, "right"]], "2 USB sockets": [["c", 86.9, 26.9, "right"], ["micro", 86.8, 36.7, "right"]]},
+      "mm": [86, 50], "sd": [48.6, 49.8, "near", -1], "holes": [[4, 4, 3.2], [82, 4, 3.2], [4, 46, 3.2], [82, 46, 3.2]], "sideways": true,
       "rows": [
         [86, 13.4, "down", "5V GPIO1 GPIO3 GND", 1.25],
         [29.1, 50, "right", "GND GPIO22 GPIO27 3V3", 1.25],
@@ -985,7 +988,7 @@
       "careful": {"GPIO1": "sends the serial monitor", "GPIO3": "receives from the serial monitor", "GPIO21": "switches the backlight of the display"},
       "notes": {"5V": "Comes from the USB socket through a diode, so it is a little below 5 V", "GPIO22": "On CN1 and on P3. The oldest boards have it on P3 only", "GPIO27": "The board pulls it up with 10k", "GPIO35": "Input only, without a pull-up"},
       "cable": "JST 1.25 mm cable, 4 wires with loose ends",
-      "about": ["Display, touch, SD card, light sensor and RGB LED are wired on the board and need no wires here.", "Its sockets P1, P3 and CN1 are on the back and take plugs with 1.25 mm between the pins, not jumper wires.", "I2C goes to CN1: GPIO27 for SDA and GPIO22 for SCL."]
+      "about": ["Display, touch, SD card, light sensor and RGB LED are wired on the board and need no wires here.", "Its sockets P1, P3 and CN1 are on the back and take plugs with 1.25 mm between the pins, not jumper wires.", "I2C goes to CN1: GPIO27 for SDA and GPIO22 for SCL.", "It comes in two versions with the same pins. The newer one has two USB sockets on its back instead of one: that is size 2 USB sockets. The oval one of them only works with a cable from a USB-A port."]
     },
     "lilygo-t-display-s3": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 12.75, 62, "near"]], "name": "LilyGO T-Display-S3", "chip": "ESP32-S3", "mm": [25.5, 60.8], "thick": 1.2, "holes": [[2.83, 3.12, 1.9], [22.67, 3.12, 1.9]], "solder": "headers", "sideways": true,

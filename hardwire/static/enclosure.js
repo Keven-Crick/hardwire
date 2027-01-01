@@ -1178,6 +1178,7 @@ export function checked(made, bed = null) {
     for (let k = i + 1; k < rooms.length; k++) {
       const b = rooms[k];
       if (a.of === b.of || a.own === b.of || b.own === a.of || ((a.shell || b.shell) && !a.field && !b.field)) continue;
+      if (a.plug && b.plug && a.own === b.own) continue; // how far apart the sockets of a board are, its maker has decided. If two cables don't fit side by side, people use one at a time
       const share = [[0, 2], [1, 3], [4, 5]].map(([low, high]) => Math.min(a.box[high], b.box[high]) - Math.max(a.box[low], b.box[low]));
       if (Math.min(...share) <= (a.plug || b.plug ? GIVE : 0.05) || ((a.round || b.round) && distance(a, b) > -0.05)) continue;
       note(`${a.name}, ${b.name}`, share[0] * share[1] * share[2], { a, b, share });

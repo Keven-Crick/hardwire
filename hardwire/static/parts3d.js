@@ -6,7 +6,7 @@ import {
   Mesh, MeshBasicMaterial, MeshStandardMaterial, NearestFilter, Path, PlaneGeometry, RepeatWrapping, RoundedBoxGeometry, Shape, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector2,
   mergeGeometries,
 } from './vendor/three.js';
-import { base, bodyOf, glassOf, nameOf, pixelsOf, places, printed, screwHoles, sizeOf, turned, typeOf } from './netlist.js';
+import { base, bodyOf, glassOf, nameOf, pixelsOf, places, printed, screwHoles, sizeOf, socketsOf, turned, typeOf } from './netlist.js';
 
 const THICK = 1.6; // of a circuit board, if the catalogue says nothing else
 const CHAMFER = 0.14; // of its edges
@@ -1265,7 +1265,7 @@ export class Model {
 
   // All USB sockets of a board, where parts.json has them
   ports(back) {
-    for (const [kind, x, y, side] of this.type.usb_at) this.usb(kind, x ?? this.w / 2, y, side, back);
+    for (const [kind, x, y, side] of socketsOf(this.part)) this.usb(kind, x ?? this.w / 2, y, side, back);
     return this;
   }
 

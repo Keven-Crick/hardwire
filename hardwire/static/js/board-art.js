@@ -1,6 +1,6 @@
 // Draws a board from above: outline, chip, headers, and one trace from the chip to every pin, which the bench
 // lights up when that pin does something.
-import { base, places, printed, sizeOf, TYPES } from '../netlist.js';
+import { base, places, printed, sizeOf, socketsOf, TYPES } from '../netlist.js';
 import { s } from './dom.js';
 
 const PITCH = 16;
@@ -23,7 +23,7 @@ function rowsOf(type, shape) {
   const lines = [...Map.groupBy(pins, ({ row }) => row).values()];
   const isColumn = ([a, b]) => b && a.x === b.x;
   const stands = lines.filter(isColumn).flat().length > pins.length / 2;
-  const side = TYPES[type].usb_at?.[0][3];
+  const side = socketsOf(part)[0]?.[3];
   const usb = (stands ? { far: 'left', near: 'right' } : { left: 'left', right: 'right' })[side]; // a socket at a long side isn't drawn: there are the pins
   const [w, d] = sizeOf(part);
   const [long, deep] = stands ? [d, w] : [w, d];

@@ -46,7 +46,7 @@
       "facts": ["The original has no LED of its own. Many copies have one on GPIO2."]
     },
     {
-      "id": "cyd", "name": "ESP32-2432S028R (Cheap Yellow Display)", "aliases": ["cheap yellow display", "esp32-2432s028r", "esp32-2432s028"],
+      "id": "cyd", "name": "ESP32-2432S028R (Cheap Yellow Display)", "aliases": ["cheap yellow display", "esp32-2432s028r", "esp32-2432s028", "cyd2usb"],
       "usb": [{"id": "1a86:7523", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:jczn_2432s028r", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": null,
@@ -58,10 +58,12 @@
       },
       "traps": [
         "Screen, touch chip and SD card each have SPI pins of their own, but the chip has only two SPI controllers to give (HSPI, VSPI). To use all three, read the touch chip in software, for example with XPT2046_Bitbang.",
-        "There is a version with two USB sockets. Its colours are inverted: call tft.invertDisplay(true). Its USB-C socket only works with a cable from a USB-A port.",
+        "There is a version with two USB sockets. Its USB-C socket only works with a cable from a USB-A port.",
+        "Many boards with two USB sockets have an ST7789 display. In TFT_eSPI define ST7789_DRIVER, TFT_RGB_ORDER TFT_BGR and TFT_INVERSION_OFF. Others have the ILI9341 of the first version. With the wrong driver the screen stays white, or its colours are inverted.",
         "The three LEDs are on when their pin is low.",
         "I2C on the connector CN1 is GPIO27 and 22: Wire.begin(27, 22). The Arduino default for SDA, GPIO21, is the backlight."
-      ]
+      ],
+      "sources": ["https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display"]
     },
     {
       "id": "m5stack-stickc-plus2", "name": "M5Stack StickC Plus2", "aliases": ["m5stickc plus2", "m5stick c plus 2", "stickc plus2"], "flash_kb": 8192, "psram_kb": 2048, "usb": [{"id": "1a86:55d4", "is": "bridge"}],

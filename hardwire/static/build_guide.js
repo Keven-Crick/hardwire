@@ -4,7 +4,7 @@ import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom }
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { isBattery } from './enclosure.js';
-import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, starter, TYPES, typeOf, typeOn, WIRE_COLORS } from './netlist.js';
+import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, starter, TYPES, typeOf, typeOn, usbOf, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
 
@@ -303,7 +303,7 @@ class Guide {
       if (!t.own && part.name && !isBattery(part)) lines.get(key).called.push(part.name);
     }
     for (const line of lines.values()) line.detail = [line.detail, line.called.join(', ')].filter(Boolean).join(': '); // 10k: Horizontal, Vertical
-    for (const usb of plan.parts.map((p) => TYPES[p.type].usb).filter(Boolean)) add(usb, { glyph: 'usb', name: `USB cable, ${usb}`, detail: 'one that carries data; many only charge', count: 1, queries: [`${usb} cable`] });
+    for (const usb of plan.parts.map(usbOf).filter(Boolean)) add(usb, { glyph: 'usb', name: `USB cable, ${usb}`, detail: 'one that carries data; many only charge', count: 1, queries: usb.split(' or ').map((one) => `${one} cable`) });
     if (this.wires.length) {
       const cables = new Map(this.spots.flat().filter((s) => s.cable && !(s.pad && fed.some((it) => it?.part === s.part && it.row === s.row))).map((s) => [`${s.part} ${s.row}`, s])); // for sockets that take no jumper wires
       const colors = '. The colours below are those of the cable that the maker of the board sells. Others can have them in another order, so count the wires from GND';

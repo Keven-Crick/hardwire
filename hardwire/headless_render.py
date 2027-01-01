@@ -135,7 +135,7 @@ def sketch(c, part, x, y, w, h):
     scale = min(w / wide, h / deep)
     left, top = x + (w - scale * wide) / 2, y + (h - scale * deep) / 2
     at = lambda u, v: (left + scale * u, top + scale * v)
-    for _, u, v, side in part.type.get("usb_at", ()):
+    for _, u, v, side in part.sockets:
         (px, py), across, along = at(wide / 2 if u is None else u, v), 4.5 * scale, 3.6 * scale
         dx, dy = (along, across) if side in ("left", "right") else (across, along)
         c.panel(px - dx, py - dy, px + dx, py + dy, "metal", "rim", 3, 1)

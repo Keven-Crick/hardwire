@@ -598,6 +598,7 @@ class Checks(unittest.TestCase):
         builds["with a battery on the back of its board"] = [{"id": "mcu", "type": "xiao-esp32-s3"}, CELL, SWITCH]
         builds["with a battery in the socket of its board"] = [MKR, CELL]
         builds["with a cable in the socket of its board"] = [{"id": "mcu", "type": "cyd"}, AIR]
+        builds["with two USB sockets side by side"] = [{"id": "mcu", "type": "cyd", "size": "2 USB sockets"}]
         wires = {"with a relay for a motor and a battery": ["bat:+ vent:COM", "vent:NO fan:+", "fan:- bat:-"], "with a battery in the socket of its board": IN_SOCKET, "with a cable in the socket of its board": ["mcu:3V3 air:VIN", "mcu:GND air:GND", "mcu:GPIO27 air:SDA", "mcu:GPIO22 air:SCL"],
                  "with a battery on the back of its board": ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]}
         cables = {"with two cables": ["basil", "mint"], "with a relay and a power supply": ["vent", "psu"], "with a relay for a motor and a battery": ["fan"], "with a pump and a strip outside": ["pump", "strip"],
@@ -1430,6 +1431,15 @@ class Verb(unittest.TestCase):
                 mouth = low + d / 2 - near + y - deep / 2
                 beside = [crossings(base, 1, left + w / 2 + right - (x - wide / 2) + way * half, up + 3) for way in (-1, 1)]
                 self.assertEqual((side, [[at for at in line if at > mouth] for line in beside]), ("near", [[], []]))
+        # One version of this board has two sockets on its back, so close together that their openings become one. The other has a single socket between them, and there the wall stays closed where the first of the two is
+        for size, mouths, shut in (("1 USB socket", (33.8,), 26), ("2 USB sockets", (26.9, 36.7), 18)):
+            with self.subTest("cyd", size=size):
+                about = ask(plan=plan([{"id": "mcu", "type": "cyd", "size": size}], []), enclosure_export="case.3mf")[1]["enclosure"]
+                (right, near, up), base = about["places"]["mcu"], dict(stl.parts(about["file"]))["base"]
+                (left, low, _), (w, d, _) = stl.box(base)
+                wall = lambda y: [at for at in crossings(base, 1, left + w / 2 + right + 25 - y, up - 2.2) if at < low + d / 2 - near - 43.9]        # in front of a place at its right edge, which looks to the near wall
+                self.assertEqual(([wall(y + aside) for y in mouths for aside in (-3.4, 0, 3.4)], about["issues"]), ([[]] * 3 * len(mouths), []))         # two cables at once would not fit, but nobody needs both
+                self.assertTrue(wall(shut))
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_hangs_from_a_board_stays_clear_of_a_battery(self):
