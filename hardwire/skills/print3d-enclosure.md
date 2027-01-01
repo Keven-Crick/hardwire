@@ -1,7 +1,7 @@
 # 3D-printed enclosure: a case, stand, mount or clip for a board and its parts
 When: enclosures, cases, housings, boxes, lids, 3D printing, 3D models, CAD, Sculta, build123d, OpenSCAD, STL, 3MF, GLB, screws, heat-set inserts, snap-fits, strain relief, mounts, DIN rail, brackets, stands, clips, bezels, knobs
 
-**Sizes:** run("wiring", {"about": ["pico", "ssd1306"]}) gives them in mm, from the far left corner as seen from above: mm is width and depth, usb_at the middle of each USB socket and the side it points to, holes the screw holes with their diameter, pads where wires are soldered to the back of a board, buttons what one presses at the edge of some. What isn't there, such as a battery or a speaker, find out yourself:
+**Sizes:** run("wiring", {"about": ["pico", "ssd1306"]}) gives them in mm, from the far left corner as seen from above: mm is width and depth, thick the circuit board if that isn't 1.6 (two numbers: measure it), usb_at the middle of each USB socket, which lies on the board, and the side it points to, holes the screw holes with their diameter, pads where wires are soldered to the back of a board, buttons what one presses at the edge of some. What isn't there, such as a battery or a speaker, find out yourself:
 - **Look first.** run("inventory_search", {"query": "speaker"}), then with its ids: what was found before is in specs and notes. Then run("lookup", {"query": "..."}); find("verb:lookup") has the rest. Best is the maker's drawing, then a STEP or KiCad model, then the drawing among the pictures of a listing, then its text. A PDF is only the maker's if you see that in it: a seller may have written it, so lookup calls it unverified_pdf. With part_id it is kept.
 - **Exactly this variant:** the same part number, size and connector. If two sources differ, keep both, make room for the larger one and say so.
 - **Design around what stays unsure** and isn't critical: a clip or a strip of foam that gives, slotted holes, 0.5 to 1 more room, and screw holes that end in plastic, so that no screw reaches a board or a battery. A healthy LiPo gets thicker with age: leave about a tenth of its thickness free, at least 0.5, and nothing sharp beside it. One that is swollen or damaged gets no case: the user should stop using it.
@@ -38,7 +38,7 @@ When: enclosures, cases, housings, boxes, lids, 3D printing, 3D models, CAD, Scu
 ```json
 {"units": "mm",
  "sizes": {
-  "board": {"value": [17.8, 21.0, 1.6], "source": "listing", "from": "Hardwire's part list, xiao-esp32-s3"},
+  "board": {"value": [17.8, 21.0, 1.2], "source": "listing", "from": "Hardwire's part list, xiao-esp32-s3"},
   "cable": {"value": 3.8, "source": "measured", "from": "the user, with a caliper"},
   "screw": {"value": 4, "source": "given", "from": "the user: M4 into the wall"},
   "plug": {"value": [12.4, 6.5], "source": "assumed", "from": "the thickest that USB-C allows"}},

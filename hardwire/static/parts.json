@@ -36,6 +36,7 @@
     "usb_at": "[kind, x, y, side]: its USB sockets. x and y are the middle of the mouth in mm, side is the edge that it points away from. x is null for the middle of a board of any size. a-up is USB-A standing on its edge. The drawing puts the sockets there, and on a breadboard the room for the plug is kept clear",
     "buttons": "{name: [x, y, side, height, width]}: what one presses or pushes at the edge of a board. x and y are the middle of its face, side is where that looks to, height counts from the underside of the board, all in mm, and width is that of the opening which a case needs for it. cutouts can make one",
     "starts": "the one of those that a board needs to run from a battery. If something is wired to its battery socket, the case has an opening for it",
+    "thick": "how thick its circuit board is, in mm. [least, most] if it is sold under many names and nobody knows. Without it: 1.6. A case holds the board from below, so this also says how high its USB socket lies",
     "over": "[width, how far] in mm: a radio module that sticks out over the middle of the far edge",
     "sideways": "its pins point to the side, so the wires need room beside it",
     "solder": "headers: usually comes with loose pin headers. wires: has pads for wires",
@@ -304,7 +305,7 @@
       "about": ["A chip on the board measures the battery. It is on the same I2C lines, at 0x36 or, on boards from before February 2023, at 0x0B."]
     },
     "pico": {
-      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 10.5, -1.3, "far"]], "name": "Raspberry Pi Pico", "chip": "RP2040", "mm": [21, 51],
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 10.5, -1.3, "far"]], "name": "Raspberry Pi Pico", "chip": "RP2040", "mm": [21, 51], "thick": 1,
       "holes": [[4.8, 2, 2.1], [16.2, 2, 2.1], [4.8, 49, 2.1], [16.2, 49, 2.1]], "solder": "headers",
       "rows": [
         [1.61, 1.37, "down", "GP0 GP1 GND GP2 GP3 GP4 GP5 GND GP6 GP7 GP8 GP9 GND GP10 GP11 GP12 GP13 GND GP14 GP15"],
@@ -488,7 +489,7 @@
     },
     "esp32-c3-supermini": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 8.8, -1.9, "far"]], "solder": "headers", "name": "ESP32-C3 SuperMini", "chip": "ESP32-C3",
-      "called": "esp32[ -]?c3[ -]?super ?mini|\\bc3[ -]?super ?mini\\b", "mm": [18.0, 22.52],
+      "called": "esp32[ -]?c3[ -]?super ?mini|\\bc3[ -]?super ?mini\\b", "mm": [18.0, 22.52], "thick": [1, 1.6],
       "rows": [
         [1.38, 1.55, "down", "GPIO5 GPIO6 GPIO7 GPIO8 GPIO9 GPIO10 GPIO20 GPIO21"],
         [16.62, 1.55, "down", "5V GND 3V3 GPIO4 GPIO3 GPIO2 GPIO1 GPIO0"]
@@ -507,7 +508,7 @@
       "notes": {"GPIO8": "Onboard blue LED, active low", "GPIO9": "BOOT button", "GPIO21": "UART0 TX", "GPIO20": "UART0 RX"}
     },
     "esp32-s3-supermini": {
-      "like": "waveshare-s3-zero", "name": "ESP32-S3 SuperMini", "usb_at": [["c", 8.92, -2.1, "far"]],
+      "like": "waveshare-s3-zero", "name": "ESP32-S3 SuperMini", "thick": [1, 1.6], "usb_at": [["c", 8.92, -2.1, "far"]],
       "rows": [
         [1.38, 1.65, "down", "GPIO43 GPIO44 GPIO1 GPIO2 GPIO3 GPIO4 GPIO5 GPIO6 GPIO7"],
         [16.62, 1.65, "down", "5V GND 3V3 GPIO13 GPIO12 GPIO11 GPIO10 GPIO9 GPIO8"]
@@ -606,7 +607,7 @@
       "about": ["Its 40 pins are not arranged like those of a Raspberry Pi. The supplies are at the right end."]
     },
     "xiao-esp32-c6": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["c", 8.9, -1.4, "far"]], "name": "XIAO ESP32-C6", "chip": "ESP32-C6", "mm": [17.8, 21], "solder": "headers",
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 8.9, -1.4, "far"]], "name": "XIAO ESP32-C6", "chip": "ESP32-C6", "mm": [17.8, 21], "thick": 1.2, "solder": "headers",
       "rows": [
         [1.28, 2.88, "down", "D0 D1 D2 D3 D4 D5 D6"],
         [16.52, 2.88, "down", "5V GND 3V3 D10 D9 D8 D7"]
@@ -628,7 +629,7 @@
       "notes": {"BAT+": "On the back, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "On the back. It is the same as GND", "5V": "Comes from USB, so on battery there is no voltage", "D0": "GPIO1", "D1": "GPIO2", "D2": "GPIO3", "D3": "GPIO4", "D4": "GPIO5", "D5": "GPIO6", "D6": "GPIO43", "D7": "GPIO44", "D8": "GPIO7", "D9": "GPIO8", "D10": "GPIO9"}
     },
     "xiao-esp32-c3": {
-      "like": "xiao-esp32-c6", "name": "XIAO ESP32-C3", "chip": "ESP32-C3", "labels": {"5V": "VUSB"},
+      "like": "xiao-esp32-c6", "name": "XIAO ESP32-C3", "chip": "ESP32-C3", "thick": 1, "labels": {"5V": "VUSB"},
       "pads": {"BAT+": [4.45, 10.12], "BAT-": [4.45, 8.21]},
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "GPIO2": "D0", "GPIO3": "D1", "GPIO4": "D2", "GPIO5": "D3", "GPIO6": "D4", "GPIO7": "D5", "GPIO21": "D6", "GPIO20": "D7", "GPIO8": "D8", "GPIO9": "D9", "GPIO10": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VUSB": "5V"},
       "careful": {"D0": "should be high or open at power-up, or the board may not start", "D9": "is the boot button. Low at power-up starts the loader instead of your program"},
@@ -712,7 +713,7 @@
       "about": ["Display, keys, sound, motion sensor and infrared are wired inside and need no wires here.", "The double row of sockets at its far end takes jumper wires. Go by the names on the sticker on its back: which of the two rows is the upper one in the drawing isn't checked.", "Port A at the near end takes a Grove cable."]
     },
     "waveshare-rp2040-zero": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["c", 9, -1.2, "far"]], "name": "Waveshare RP2040-Zero", "chip": "RP2040", "mm": [18, 23.5], "solder": "headers",
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 9, -1.2, "far"]], "name": "Waveshare RP2040-Zero", "chip": "RP2040", "mm": [18, 23.5], "thick": 1.1, "solder": "headers",
       "rows": [
         [1.38, 1.59, "down", "5V GND 3V3 GP29 GP28 GP27 GP26 GP15 GP14"],
         [16.62, 1.59, "down", "GP0 GP1 GP2 GP3 GP4 GP5 GP6 GP7 GP8"],
@@ -936,7 +937,7 @@
       "about": ["Display, touch, SD card, light sensor and RGB LED are wired on the board and need no wires here.", "Its sockets P1, P3 and CN1 are on the back and take plugs with 1.25 mm between the pins, not jumper wires.", "I2C goes to CN1: GPIO27 for SDA and GPIO22 for SCL."]
     },
     "lilygo-t-display-s3": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["c", 12.75, 62, "near"]], "name": "LilyGO T-Display-S3", "chip": "ESP32-S3", "mm": [25.5, 60.8], "holes": [[2.83, 3.12, 1.9], [22.67, 3.12, 1.9]], "solder": "headers", "sideways": true,
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 12.75, 62, "near"]], "name": "LilyGO T-Display-S3", "chip": "ESP32-S3", "mm": [25.5, 60.8], "thick": 1.2, "holes": [[2.83, 3.12, 1.9], [22.67, 3.12, 1.9]], "solder": "headers", "sideways": true,
       "rows": [
         [1.32, 8.84, "down", "GND GND GPIO43 GPIO44 GPIO18 GPIO17 GPIO21 GPIO16 NC GND GND 3V3"],
         [24.18, 8.84, "down", "3V3 GPIO1 GPIO2 GPIO3 GPIO10 GPIO11 GPIO12 GPIO13 NC NC GND 5V"],
@@ -954,7 +955,7 @@
       "about": ["The display and the two buttons (GPIO0 and GPIO14) are wired on the board and need no wires here. GPIO15 has to be high, or the display stays dark on battery or 5V pin power.", "The pins are printed on the back, because the display covers the front."]
     },
     "heltec-lora32-v3": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["c", 12.7, 52.06, "near"]], "name": "Heltec WiFi LoRa 32 V3", "chip": "ESP32-S3", "mm": [25.4, 51.69], "solder": "headers", "sideways": true,
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 12.7, 52.06, "near"]], "name": "Heltec WiFi LoRa 32 V3", "chip": "ESP32-S3", "mm": [25.4, 51.69], "thick": 1.1, "solder": "headers", "sideways": true,
       "rows": [
         [1.27, 5.08, "down", "GPIO7 GPIO6 GPIO5 GPIO4 GPIO3 GPIO2 GPIO1 GPIO38 GPIO39 GPIO40 GPIO41 GPIO42 GPIO45 GPIO46 GPIO37 3V3 3V3 GND"],
         [24.13, 5.08, "down", "GPIO19 GPIO20 GPIO21 GPIO26 GPIO48 GPIO47 GPIO33 GPIO34 GPIO35 GPIO36 GPIO0 RST GPIO43 GPIO44 Ve Ve 5V GND"],
@@ -977,7 +978,7 @@
       "about": ["Connect the LoRa antenna before the radio sends. Without it the radio can break. In a printed case it needs an opening of its own.", "The display (I2C on GPIO17 and 18) and the radio (SPI on GPIO8 to 14) are wired on the board and need no wires here. A part of your own on SPI needs other pins, so name them in SPI.begin().", "The pins are printed on the back, because the display covers the front."]
     },
     "heltec-lora32-v4": {
-      "like": "heltec-lora32-v3", "usb_at": [["c", 12.7, 52.66, "near"]], "name": "Heltec WiFi LoRa 32 V4",
+      "like": "heltec-lora32-v3", "usb_at": [["c", 12.7, 52.66, "near"]], "name": "Heltec WiFi LoRa 32 V4", "thick": 1.6,
       "rows": [
         [1.27, 5.08, "down", "GPIO7 GPIO6 GPIO5 GPIO4 GPIO3 GPIO2 GPIO1 GPIO38 GPIO39 GPIO40 GPIO41 GPIO42 GPIO45 GPIO46 GPIO37 3V3 3V3 GND"],
         [24.13, 5.08, "down", "GPIO19 GPIO20 GPIO21 GPIO26 GPIO48 GPIO47 GPIO33 GPIO34 GPIO35 GPIO36 GPIO0 RST GPIO43 GPIO44 Ve Ve 5V GND"],
@@ -1651,7 +1652,7 @@
     },
     "tp4056": {
       "kind": "power", "name": "TP4056 LiPo charger", "chip": "TP4056", "called": "\\btp-?4056\\b|\\blipo[ -]?charger\\b",
-      "mm": [17.3, 26.5], "usb": "USB-C", "usb_at": [["c", 8.65, -1.2, "far"]], "solder": "wires",
+      "mm": [17.3, 26.5], "thick": [1, 1.6], "usb": "USB-C", "usb_at": [["c", 8.65, -1.2, "far"]], "solder": "wires",
       "rows": [
         [2.2, 2.5, "right", "IN+ IN-", 12.9],
         [2.2, 24.5, "right", "OUT+ BAT+ BAT- OUT-", 4.3]
@@ -1668,6 +1669,6 @@
 
     "module": {"kind": "module", "name": "Module", "own": true, "settings": {"address": {}, "sim": {}}},
     "chip": {"kind": "module", "name": "Chip", "own": true, "dip": true, "settings": {"address": {}, "sim": {}}},
-    "board": {"kind": "board", "usb_at": [["c", null, -1.2, "far"]], "name": "Board", "own": true}
+    "board": {"kind": "board", "thick": [1, 1.6], "usb_at": [["c", null, -1.2, "far"]], "name": "Board", "own": true}
   }
 }

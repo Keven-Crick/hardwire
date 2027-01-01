@@ -1238,6 +1238,22 @@ class Verb(unittest.TestCase):
         self.assertAlmostEqual(beyond({**CELL, "mm": [20, 30, 4]}) - beyond(), 0.5, 1)                     # the plug of this one points at the wall with the USB socket, and its wires turn there
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_opening_for_a_plug_is_as_high_as_its_socket(self):
+        """A case holds the board from below, and its USB socket lies on top of it. So the opening also depends on how thick the board is. Both are from the makers' 3D models, with the middle of the socket above
+        the underside of the board."""
+        spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
+        stl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stl)
+        ask = agent(self, self.folder)
+        for kind, middle, half in (("pico", 1 + 1.26, 4.5), ("xiao-esp32-s3", 1.25 + 1.61, 3.6), ("lilygo-t-display-s3", 1.2 + 1.58, 3.6), ("heltec-lora32-v3", 1.12 + 1.65, 3.6), ("feather-esp32-s3", 1.57 + 1.62, 3.6)):
+            with self.subTest(kind):
+                about = ask(plan=plan([{"id": "mcu", "type": kind}], []), enclosure_export="case.3mf")[1]["enclosure"]
+                (right, _, up), base = about["places"]["mcu"], dict(stl.parts(about["file"]))["base"]
+                (left, low, _), (w, _, _) = stl.box(base)
+                edge = crossings(base, 2, left + w / 2 + right, low + 1)[-1]                          # of the opening, in the middle of the near wall. The plug with its sleeve gets in there
+                self.assertAlmostEqual(edge + half - up, middle, delta=0.2)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_hangs_from_a_board_stays_clear_of_a_battery(self):
         """What is on the back of a board is as high as its maker says. That much higher the board lies above a battery below it, and above the floor of its case. The battery also gets a tenth of its own height, or
         half a mm, because it gets thicker with age. A flat part above a loudspeaker costs nothing, because wires go around it."""
