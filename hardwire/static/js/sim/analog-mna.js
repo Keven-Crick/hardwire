@@ -117,6 +117,7 @@ class Branch {
   taps = null; // of a transistor, from C to E or from D to S: [[a branch, gain], ...]. What goes through is the sum of those currents, each times its gain
   supply = null; // of a sensor with a chip in it: the nets that it gets its power from, and what it gives
   gives = 0;
+  decide = null; // of the output of a timer: looks at the voltages and switches
 
   constructor(from, to, a, b) {
     Object.assign(this, { from, to, a, b });
@@ -210,7 +211,30 @@ const PARTS = {
     join('OUT', 'GND').ohms = 10e3;
     return (percent = 60) => (above.ohms = 10e3 * (1 / share(percent) - 1));
   },
-  // What a transistor mostly switches. Here these only take a current, and parts.js says what they do with it.
+  // A timer: a flip-flop with two comparators. Less than half of CONT at TRIG sets it, more than CONT at THRES resets it, and CONT is two thirds of the supply if nothing else holds it. While it
+  // is set OUT is high, up to 1.4 V below the supply, and else DISCH is joined with ground. An NE555 takes about 3 mA, and its RESET is high if it is left open.
+  ne555: (part, join, sense) => {
+    for (const [from, to, ohms] of [['VCC', 'CONT', 5e3], ['CONT', 'GND', 10e3], ['VCC', 'RESET', 47e3], ['VCC', 'GND', 1.8e3]]) join(from, to).ohms = ohms;
+    const [out, drain] = [join('OUT', 'GND'), join('DISCH', 'GND')];
+    const [supply, level, trigger, threshold, reset] = ['VCC', 'CONT', 'TRIG', 'THRES', 'RESET'].map((pin) => sense(pin, 'GND'));
+    let isHigh = false;
+    drain.ohms = Infinity;
+    out.ohms = Infinity;
+    // Returns whether anything is different after that.
+    out.decide = (x) => {
+      const volts = ({ a, b }) => x[a] - x[b];
+      const [siemens, shift, drained] = [out.siemens, out.shift, drain.siemens];
+      const isOn = volts(supply) > AWAKE;
+      if (volts(trigger) < volts(level) / 2) isHigh = true;
+      else if (volts(threshold) > volts(level)) isHigh = false;
+      if (!isOn || volts(reset) < 0.7) isHigh = false;
+      out.ohms = !isOn ? Infinity : isHigh ? 5 : 20;
+      out.shift = isHigh ? -out.siemens * (volts(supply) - 1.4) : 0;
+      drain.ohms = isOn && !isHigh ? 15 : Infinity;
+      return siemens !== out.siemens || shift !== out.shift || drained !== drain.siemens;
+    };
+  },
+  // What a transistor or a timer mostly switches. Here these only take a current, and parts.js says what they do with it.
   'dc-motor': (part, join) => void Object.assign(join('+', '-'), { ohms: 60, isLoad: true }), // no plan says what a motor takes. This is a small one that turns freely: 80 mA at 5 V. For its start see sags()
   buzzer: (part, join) => void Object.assign(join('+', '-'), { ohms: 167, isLoad: true }), // 30 mA at 5 V, as in parts.json
   tmp36: (part, join) => sensor(join, 100, (celsius) => 0.5 + celsius / 100, 22.5),
@@ -220,6 +244,7 @@ const PARTS = {
 const isLamp = ({ type }) => type === 'led' || type === 'rgb-led';
 const isLoad = ({ type }) => type === 'dc-motor' || type === 'buzzer';
 const isValve = ({ type }) => type === 'transistor' || type === 'mosfet';
+const isActive = (part) => isValve(part) || part.type === 'ne555'; // it switches what hangs on it
 const isLogic = ({ type }) => type === '74hc595'; // parts.js says what its outputs do. In the circuit they are like pins of the board
 
 // ---- The netlist -----------------------------------------------------------------------------
@@ -281,12 +306,12 @@ export function netlistOf(circuit, { board, pins, volts }) {
   });
   const islands = islandsOf({ parts: known, rails, pins: {} })
     .filter((island) => netsOf(island).every((net) => net in rails || !nets[net].some(isOther)))
-    .filter((island) => !island.parts.some(isLoad) || island.parts.some(isValve))
+    .filter((island) => !island.parts.some(isLoad) || island.parts.some(isActive))
     .filter((island) => island.parts.map(isReadable).every(Boolean));
   const parts = islands.flatMap((island) => island.parts);
 
   const used = new Set(netsOf({ parts }));
-  const switched = new Set(islands.filter((island) => island.parts.some(isValve)).flatMap(netsOf));
+  const switched = new Set(islands.filter((island) => island.parts.some(isActive)).flatMap(netsOf));
   const isHeard = (end) => (partOf(end).part.type in PARTS ? isLoad(partOf(end).part) : partOf(end).type.kind !== 'breadboard');
   const only = (all) => Object.fromEntries(Object.entries(all).filter(([net]) => used.has(net)));
   const chip = new Set(pins.map((pin) => `${board}:${pin}`));
@@ -297,7 +322,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
       mine.push(`@${end}`);
       outs[`@${end}`] = circuit.logic(end) ?? volts; // without a supply it gives nothing anyway
     }
-    const [knob, by, other] = [(end) => circuit.role(end) === 'analog', (end) => isValve(partOf(end).part), isHeard].map((fits) => nets[net].find(fits));
+    const [knob, by, other] = [(end) => circuit.role(end) === 'analog', (end) => isActive(partOf(end).part), isHeard].map((fits) => nets[net].find(fits));
     const hasLoad = nets[net].some((end) => isLoad(partOf(end).part)); // it has to hear what a transistor does, also where a pin of the chip listens
     const isNeeded = switched.has(net) ? hasLoad || (!mine.length && (knob || other)) : !mine.length && knob;
     return [...mine, ...(isNeeded ? [`@${knob ?? by ?? other}`] : [])].map((name) => [name, net]);
@@ -399,7 +424,7 @@ export class AnalogCircuit {
     this.size = count;
 
     const some = (key) => this.branches.filter((branch) => branch[key]);
-    [this.capacitors, this.valves, this.sensors] = ['farads', 'taps', 'supply'].map(some);
+    [this.capacitors, this.valves, this.sensors, this.timers] = ['farads', 'taps', 'supply', 'decide'].map(some);
     this.bent = [...new Set([...some('curve'), ...this.valves.flatMap(({ taps }) => taps.map(([tap]) => tap))])]; // all with a curve
     [this.x, this.next] = [0, 1].map(() => new Float64Array(count)); // the unknowns, now and after the next round: volts, then amps of the supplies
     this.matrix = new Float64Array(count * (count + 1));
@@ -416,11 +441,11 @@ export class AnalogCircuit {
     set(value);
   }
 
-  // Is this net held by a transistor that is on, or does a motor or a buzzer hang on it by one end only? row: its place among the unknowns
+  // Is this net held by a timer or by a transistor that is on, or does a motor or a buzzer hang on it by one end only? row: its place among the unknowns
   isHeld(row) {
-    const { out, size, branches, valves } = this;
+    const { out, size, branches, valves, timers } = this;
     const volts = ({ a, b }) => out[a] - out[b];
-    return branches.some((one, i) => one.isLoad && (one.a === row || one.b === row) && Math.abs(out[size + i]) > FAINT) || valves.some((one) => (one.a === row || one.b === row) && one.taps.some(([tap, gain]) => Math.abs(gain * tap.curve.at(volts(tap))) > FAINT));
+    return timers.some((one) => one.a === row) || branches.some((one, i) => one.isLoad && (one.a === row || one.b === row) && Math.abs(out[size + i]) > FAINT) || valves.some((one) => (one.a === row || one.b === row) && one.taps.some(([tap, gain]) => Math.abs(gain * tap.curve.at(volts(tap))) > FAINT));
   }
 
   // What the chip does with a pin: true, false, 'up', 'down' or null.
@@ -477,6 +502,7 @@ export class AnalogCircuit {
         isNew ||= shift !== one.shift;
         one.shift = shift;
       }
+      for (const one of this.timers) isNew = one.decide(x) || isNew;
     }
     for (const one of branches) one.amps = one.flow(x);
     const hot = branches.find((one) => !one.farads && Math.abs(one.amps) > SHORT);
@@ -689,7 +715,8 @@ export class AnalogCircuit {
 // ---- On a board that runs --------------------------------------------------------------------
 
 const [RISES, FALLS] = [0.55, 0.45]; // shares of the supply at which an input goes high, and low again. In between it stays as it is
-const STEP = 0.01; // volts that a capacitor changes in one step
+const [STEP, COARSE] = [0.01, 0.05]; // volts that a capacitor changes in one step, and one that changes by more than FAST
+const FAST = 1e-6; // volts per ns: nobody sees that any more
 const [SHORTEST, LONGEST] = [1e3, 10e6]; // ns of one step
 const STILL = 1e-9; // volts. When no capacitor changes by that much in the longest step, nothing moves any more
 const CASES = 500; // of an island that are remembered
@@ -862,7 +889,7 @@ class Island {
   // What follows at once.
   react() {
     const { circuit, known } = this;
-    if (circuit.capacitors.length) {
+    if (circuit.capacitors.length || circuit.timers.length) { // a timer remembers, too
       circuit.step(0);
       this.measure();
       return;
@@ -906,7 +933,7 @@ class Island {
   measure() {
     let speed = 0; // volts per ns
     if (!this.live.isDead) for (const { amps, farads } of this.circuit.capacitors) speed = Math.max(speed, Math.abs(amps) / farads / 1e9);
-    this.pace = speed * LONGEST < STILL ? Infinity : Math.min(Math.max(STEP / speed, SHORTEST), LONGEST);
+    this.pace = speed * LONGEST < STILL ? Infinity : Math.min(Math.max((speed > FAST ? COARSE : STEP) / speed, SHORTEST), LONGEST);
   }
 
   // A capacitor goes on by itself, and the chip has to notice when an input gets high enough. So the island looks again after each step, for as long as something moves.

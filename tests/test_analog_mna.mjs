@@ -545,6 +545,34 @@ const registers = file(BENCHES.uno.engine.registers);
   console.log(`ok   Arduino Uno: two transistors beside it blink every ${periods.at(-1).toFixed(3)} s`);
 }
 
+// A timer blinks beside a chip that only listens, as long as the formula in its datasheet says, until a button holds its RESET low. A buzzer at its output hears of that.
+{
+  const parts = [{ id: 'mcu', type: 'uno' }, { id: 't', type: 'ne555' }, { id: 'r1', type: 'resistor', value: '10k' }, { id: 'r2', type: 'resistor', value: '68k' }, { id: 'up', type: 'resistor', value: '10k' }, { id: 'c', type: 'capacitor', value: '1uF' }, { id: 'stop', type: 'button' }, { id: 'beep', type: 'buzzer' }];
+  const plan = { schema, parts, wires: wires('mcu:5V t:VCC', 'mcu:GND t:GND', 'r1:1 mcu:5V', 'r1:2 t:DISCH', 'r2:1 t:DISCH', 'r2:2 t:THRES', 't:THRES t:TRIG', 'c:+ t:TRIG', 'c:- mcu:GND', 'up:1 mcu:5V', 'up:2 t:RESET', 'stop:1 t:RESET', 'stop:2 mcu:GND', 't:OUT mcu:D7', 'beep:+ t:OUT', 'beep:- mcu:GND') };
+  const board = new Avr(BENCHES.uno, Uint8Array.of(0xff, 0xcf), { registers: JSON.parse(registers) }); // rjmp to itself
+  board.circuit = new LiveCircuit(circuitOf(plan, 'uno'), board);
+  const { parts: specs, missing } = partsOf(plan, 'uno');
+  assert.deepEqual(missing, []);
+  const { stop, beep } = Object.fromEntries(specs.map((spec) => [spec.id, connect(board, spec)]));
+  const edges = [];
+  board.watch('D7', (level, at) => edges.push([level, at / 1e9]));
+  board.run(0.65, Infinity);
+  const [rises, falls] = [true, false].map((level) => edges.filter(([is]) => is === level).map(([, at]) => at));
+  const [high, low] = [Math.log(2) * 78e3 * 1e-6, Math.log(2) * 68e3 * 1e-6];
+  near(rises[3] - rises[1], 2 * (high + low), 0.01 * (high + low), 'two turns');
+  near(falls.find((at) => at > rises[1]) - rises[1], high, 0.02 * high, 'how long it is high');
+  assert.equal(beep.look(board.nanos).hz, 10, 'a buzzer at its output'); // it ticks
+  stop.set(true);
+  board.run(0.7, Infinity);
+  edges.length = 0;
+  board.run(1, Infinity);
+  assert.deepEqual([edges, board.pin.D7.line], [[], false], 'RESET is low');
+  stop.set(false);
+  board.run(1.2, Infinity);
+  assert.ok(edges.length > 2, 'and let go');
+  console.log(`ok   Arduino Uno: an NE555 with 10k, 68k and 1 uF beside it blinks every ${((rises[3] - rises[1]) * 500).toFixed(1)} ms, and the formula says ${((high + low) * 1e3).toFixed(1)}`);
+}
+
 // Two shift registers in a row with an LED at each output. A program sends two bytes over SPI and shows them, and after that the wires are moved by hand, as shiftOut() does it.
 {
   const [rows, letters] = [['a', 'b'], [...'ABCDEFGH']];
