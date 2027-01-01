@@ -451,7 +451,11 @@ POWER = re.compile(r"\+.+|(?:\w+_)?V?\d+(?:\.\d+)?V\d*(?:_\w+)?|V(?:CC|DD|BUS|BA
 NEGATIVE = re.compile(r"-.+|VEE\w*|V-|VNEG\w*|\w+_NEG", re.I)
 SMD = re.compile(r"SO(?:IC|T|P|N)?-|QF[NP]|BGA|SMD|_\d{4}_\d{4}Metric|TSSOP|LGA|DFN|WLCSP")             # cases that go into no breadboard
 ROLES = {"input": "in", "output": "out", "tri_state": "out", "no_connect": "none", "io": "io"}         # the others are contact: nobody can say what such a pin does
-ALSO = {"VDD": "VCC", "VDDIO": "VCC", "VIN": "VCC", "V+": "VCC", "+": "VCC", "VSS": "GND", "V-": "GND", "-": "GND", "SDI": "SDA", "SCK": "SCL", "SCLK": "SCL", "DATA": "SDA", "CLK": "SCL"}
+ALSO = {"VDD": "VCC", "VDDIO": "VCC", "VIN": "VCC", "V+": "VCC", "+": "VCC", "VSS": "GND", "V-": "GND", "-": "GND", "SDI": "SDA", "SCK": "SCL", "SCLK": "SCL", "DATA": "SDA", "CLK": "SCL", "RESET": "RST", "CHIP_PU": "EN"}
+# What makers of boards add to the name of a pin in their symbols: GPIO26_ADC0, 3V3_OUT, GND_3. And for a Raspberry Pi many people write BCM17 for GPIO17
+LONGER = [(re.compile(long, re.I), short) for long, short in ((r"((?:GPIO|GP|IO|[AD]|P[A-K])\d+)_.+", r"\1"), (r"BCM(\d+)(?:_.+)?", r"GPIO\1"), (r"(?:[ADPS]|USB_)?GND[-_@.]?\d*", "GND"), (r"\+?(\d+V\d*|V(?:CC|IN|BUS|SYS))(?:_OUT|[_@.]\d+)", r"\1"))]
+# And to the name of a board: how its symbol is soldered or how many pins it shows, and a version with the same pins
+SAME_BOARD = re.compile(r"\bv\d+(?:\.[\dx]+)*\b|[- ](?:SM[DT]|DIP|THT|debug|extensive|R2)\b", re.I)
 NOT_FITTED = re.compile(r"\b(?:DNP|DNF|DNI|DNM|no[- ]?pop|not fitted|do not (?:populate|fit|place))\b", re.I)
 MOST_VOLTS = 60                                     # more is dangerous to touch, and no breadboard is made for it
 # What is printed on other common transistors, and their legs as in the sizes of parts.json: from left to right, seen from the flat side, which is the one with the print
@@ -523,9 +527,16 @@ def plain(pin):
 
 
 def called(pin):
-    """What the pin of a board or module may be called there: D0/RX -> D0/RX, D0, RX"""
+    """What the pin of a board or module may be called there: D0/RX -> D0/RX, D0, RX, and GPIO26_ADC0 -> GPIO26_ADC0, GPIO26"""
     pieces = [p for p in re.split(r"[/\s(),]+", re.sub(r"~|\{|\}", "", pin)) if p]
-    return list(dict.fromkeys([*pieces, *(p.lstrip("+") for p in pieces if p != "+"), *(ALSO[p.upper()] for p in pieces if p.upper() in ALSO)]))
+    return list(dict.fromkeys([*pieces, *(p.lstrip("+") for p in pieces if p != "+"), *(long.sub(short, p) for p in pieces for long, short in LONGER if long.fullmatch(p)), *(ALSO[p.upper()] for p in pieces if p.upper() in ALSO)]))
+
+
+def boards_named(text):
+    """Which boards a part can be that is called so: a longer name without anything else in it, or just the short one, such as Pico. That alone says too little, but here its pins have to fit, too"""
+    known, short = enricher.known_boards(text), re.sub(r"\W+", "-", text.lower())
+    boards = {kind: t for kind, t in TYPES.items() if t["kind"] == "board" and not t.get("own")}
+    return [*([short] if short in boards else [b["id"] for b, more, _ in known if len(known) == 1 and not more and b["id"] in boards]), *(kind for kind, t in boards.items() if "called" in t and re.search(t["called"], text.lower()))]
 
 
 def listed(things, most=6):
@@ -722,20 +733,19 @@ class Bill:
         few = len(part["pins"]) < 3                             # such as an LED. But if it has the name of a board, and its pins have names of pins there, it is that board
         if part["kind"] and part["kind"] != "connector" or few and not all(pin["name"] for pin in part["pins"]):
             return False
-        name = part["lib"].rpartition(":")[2].rpartition("\\")[2].replace("_", " ")
-        said = re.sub(r"\bv\d+(?:\.[\dx]+)*\b", "", "%s %s" % (part["value"].replace("_", " "), "" if name == part["value"].replace("_", " ") else name), flags=re.I)
+        value, name = (SAME_BOARD.sub("", text.replace("_", " ")).strip() for text in (part["value"], part["lib"].rpartition(":")[2].rpartition("\\")[2]))
+        said = value if name == value else "%s %s" % (value, name)
         if part["kind"] == "connector" and self.is_header(part) and not re.search(r"raspberry|\br?pi(?![a-z])", said, re.I):
             said = "Raspberry Pi"
-        boards = [b["id"] for text in (said, re.sub(r"(?<=[a-z])(?=[A-Z]|\d{4})", " ", said)) for known in [enricher.known_boards(text)] if len(known) == 1 and not known[0][1] for b in [known[0][0]] if b["id"] in TYPES]
+        boards = [id for text in dict.fromkeys((value, said, name)) for way in (text, re.sub(r"(?<=[a-z])(?=[A-Z]|\d{4})", " ", text)) for id in boards_named(way)]          # the value says more than the name of its symbol: Pico 2 W
         fed = self.ground.keys() | self.power.keys()            # a power supply may still come to these
         used, missing = [pin for pin in part["pins"] if (self.users[self.net(pin)] > 1 or self.net(pin) in fed) and pin["type"] != "no_connect"], []
         smd = SMD.search(part["fields"].get("Footprint", ""))
-        if len(part["pins"]) not in (26, 40) and all(re.fullmatch(r"Pin_\d+", pin["name"]) for pin in part["pins"]) and PLUG.fullmatch(name.replace(" ", "_")):
-            return False                                        # a plain connector, and its name only says where it leads
-        for kind in [*dict.fromkeys(boards), *(kind for kind, t in TYPES.items() if t["kind"] in ("board", *("display", "sensor", "output", "power", "light", "small", "module") * (not few)) and "called" in t and re.search(t["called"], said.lower()))]:
+        isPlain = PLUG.fullmatch(name.replace(" ", "_")) and all(re.fullmatch(r"Pin_\d+", pin["name"]) for pin in part["pins"])           # then its name only says where it leads
+        for kind in [*dict.fromkeys(boards), *(kind for kind, t in TYPES.items() if not few and t["kind"] in ("display", "sensor", "output", "power", "light", "small", "module") and "called" in t and re.search(t["called"], said.lower()))]:
             there, legs, nets = Part(usual({"id": part["ref"], "type": kind}), 0), [], {}
             chip = "dip" in there.type
-            if chip and len(part["pins"]) != len(there.roles):
+            if chip and len(part["pins"]) != len(there.roles) or isPlain and not (there.numbers and len(part["pins"]) in (26, 40)):
                 continue
             for pin in used:
                 names = [found for word in called(pin["name"]) if (found := there.pin(word))]

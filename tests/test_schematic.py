@@ -333,6 +333,23 @@ class Schematic(unittest.TestCase):
                     self.assertIn(words, str([item["message"] for item in r["review_items"]]))
                 self.assertEqual((r["equivalence"]["ok"], r["equivalence"]["pin_mismatches"]), (not lost, lost))
 
+    def test_symbols_of_the_makers(self):
+        """KiCad, Espressif and Seeed call a board or a pin a little longer than what is printed on it. It is that board all the same, so its pins are checked. The value says more than the symbol"""
+        for symbol, value, type, gnd, pin, own in (
+            ("RaspberryPi_Pico", "RaspberryPi_Pico", "pico", "GND", "GPIO26_ADC0", "GP26"), ("RaspberryPi_Pico", "Pico 2 W", "pico2-w", "AGND", "GPIO0", "GP0"), ("Pico-W", "Pico-W", "pico-w", "GND_3", "GPIO28_ADC2", "GP28"),
+            ("RPi_GPIO", "GPIO", "raspberry-pi-4", "GND", "BCM18_PCM_C", "GPIO18"), ("Pi40", "Raspberry Pi", "raspberry-pi-4", "GND", "GPIO17", "GPIO17"), ("XIAO-ESP32-S3-SMD", "XIAO-ESP32-S3-SMD", "xiao-esp32-s3", "GND", "D0/GPIO1_A0", "D0"),
+            ("ESP32-S3-DevKitC", "ESP32-S3-DevKitC", "esp32-s3-devkitc-1", "GND", "GPIO4/ADC1_CH3", "GPIO4"), ("Arduino_UNO_R2", "Arduino_UNO_R2", "uno", "GND", "D7", "D7"), ("Arduino_Nano_Every", "Arduino_Nano_Every", None, "GND", "D7", "D7"),
+        ):
+            with self.subTest(symbol, value=value):
+                SYMBOLS["My:" + symbol] = [(1, gnd, "power_in", 0, 0), (2, pin, "bidirectional", 5.08, 0), (3, "5V", "power_out", 7.62, 0)]
+                s = Drawing()
+                s.part("My:" + symbol, "A1", value, 101.6, 101.6)
+                s.power("GND", (101.6, 101.6))
+                s.power("+12V", (106.68, 101.6))
+                r = made(s.text())
+                self.assertEqual(next(p["type"] for p in r["wiring"]["parts"] if p["id"] == "A1"), type or "module")
+                self.assertEqual("12 V reaches %s of A1" % own in str(r["problems"]), bool(type))               # an Every is another board than a Nano
+
     def test_broken_circuits(self):
         """A mistake in the drawing is still there on the breadboard, and Hardwire says so"""
         said = lambda s: [(p["level"], p["message"]) for p in made(s.text())["problems"]]
