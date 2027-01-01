@@ -389,11 +389,12 @@ export function fit(parts, wants = {}) {
     if (plug) return behind(`A plug in the ${NAMES[plug.kind]} socket of ${id} is thicker than a lid that is level with its display`);
     if (flush === true && heights.length > 1) lost.push({ check: 'height', field: 'enclosure.flush', message: `The maker of ${id} gives two heights for its glass above the circuit board: ${heights.map(mm).join(' and ')} mm. This case is for ${mm(heights[0])}. Measure it before you print, and give what you find as flush`, level: 'warning' });
   }
-  const aerials = () => board?.part.aerials.map((it) => board.area(it)) ?? [];
+  // below: without those that have the copper of the board between them and what lies below it
+  const aerials = (below) => board?.part.aerials.filter((it) => !(below && it[4])).map((it) => board.area(it)) ?? [];
   // Those that metal in this area is too close to. Above and below the board it only has to keep out of their own area, because around that the copper of the board is closer to them anyway
   const near = (area) => {
     const beside = board && !meets(area, board.area([0, 0, board.part.w, board.part.d]));
-    return aerials().filter((aerial) => meets(area, beside ? grown(aerial, AERIAL - 0.01) : aerial)); // exactly that far away is enough, whatever the last digit says
+    return aerials(!beside && !(area[5] > board?.z)).filter((aerial) => meets(area, beside ? grown(aerial, AERIAL - 0.01) : aerial)); // exactly that far away is enough, whatever the last digit says
   };
 
   // The screws can go through the holes of the board. Then they hold it, too, and the case is hardly larger than the board. Else each has a post in a corner of the case, and the board lies between them
@@ -754,6 +755,7 @@ export function fit(parts, wants = {}) {
     if (!collared && !areas.every((area) => free(grown(area, air), FLOOR, rise))) return fit(parts, { ...wants, collared: true });
     rooms.push(...areas.map((area, i) => ({ of: corners[i], name: names[i], bolt: !!bolted, round: collar, box: [...area, 0, rise] })));
   }
+  taken.push(...rooms.filter(({ plug, of }) => plug && !of.deep).map(({ box }) => box)); // where no pocket in the wall makes room for a plug, nothing may stand in its way
   // The tip of a pencil has to get from the opening for a button to the button
   for (const { name, part, out, mid, away, height } of reached.filter(({ press }) => press)) {
     const way = [...piece(out, mid, 1, -away, 0), height - 1, height + 1];

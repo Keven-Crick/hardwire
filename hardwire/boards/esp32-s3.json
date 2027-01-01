@@ -552,7 +552,12 @@
       "facts": [
         "LoRa radio (SX1262) with an amplifier, for 863 to 928 MHz. Screen, battery charger, sockets for a solar panel and a GNSS module. The chip is an ESP32-S3R2. The low-power version for 433 to 510 MHz is another model.",
         "Its USB connector goes straight to the chip, not through a CP2102 as on the V3. In an Arduino sketch for this board, Serial is the USB port.",
-        "The screen's chip is an SSD1315. Libraries for the SSD1306 work with it."
+        "The screen's chip is an SSD1315. Libraries for the SSD1306 work with it.",
+        "Its battery socket is on the back and takes one LiPo cell of 3.7 V with a 1.25 mm plug, which Heltec calls SH1.25-2. USB or a solar panel charges it with about 0.5 A.",
+        "The solar socket beside it has the same plug, takes 4.7 to 6 V and only charges the battery. Use a panel of 5 V, because one sold as 6 V gives more than that in the sun.",
+        "Plus is printed as a small + beside both sockets, at the contact nearer to the button RST. Cells are sold both ways round: compare before you plug one in.",
+        "The pins Ve give 3.3 V for parts of your own, but only while GPIO36 is low, as with the screen.",
+        "GPIO26 is printed on the board, but the memory in the chip uses it. Leave it open."
       ],
       "traps": [
         "Connect the LoRa antenna before the radio sends. Without it the amplifier can break. It is made for 863 to 928 MHz and adds to the power you set, up to 28 dBm. That is more than many countries allow.",

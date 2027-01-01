@@ -509,7 +509,7 @@ export class Model {
   edge = []; // { kind, x, y, side, up, w, h, r }: sockets that a plug goes into from the side. (x, y) is the middle of the mouth
   front = []; // { kind, x, y, w, d or r, up, sink?, body?, glass? }: what has to be seen, heard or pressed from above, or has to see. sink: how far it goes into the lid. body: what of it does, if it is more than the opening. glass: how high
   // its glass can be above the board, the likeliest first, if its maker isn't sure. Then `up` is above all of them
-  aerials = []; // [x0, y0, x1, y1]: where the board sends and receives. Its case keeps batteries and magnets away from there
+  aerials = []; // [x0, y0, x1, y1, high]: where the board sends and receives. Its case keeps batteries and magnets away from there. high: the copper of the board is below it, so what lies below that does no harm
   feet = []; // [x, y, h]: what it can stand on in a case, such as the head of a screw. h: how far that reaches down from its underside
   loud = null; // [x0, y0, from, x1, y1, to]: the plug of a loudspeaker and its wires, if one is in the case
   plugs = []; // { row, box }: the same for the plug in a socket of this row, if the plan uses it
@@ -1152,8 +1152,8 @@ export class Model {
   }
 
   // Where an aerial is, whether printed, a chip or a piece of metal. (x, y) is its middle
-  aerial(x, y, w, d) {
-    this.aerials.push([x - w / 2, y - d / 2, x + w / 2, y + d / 2]);
+  aerial(x, y, w, d, high = false) {
+    this.aerials.push([x - w / 2, y - d / 2, x + w / 2, y + d / 2, high]);
     return this;
   }
 
@@ -1631,8 +1631,9 @@ function bent(m, spots, way) {
 // The two rows of a board that is hidden behind its own display
 function besideDisplay(m) {
   m.covered = true; // in a case its wires come out below it
-  if (m.plugged || m.boxed) m.header();
-  else for (const [edge, out] of [[0, -1], [m.w, 1]]) bent(m, m.spots.filter((s) => s.x < m.w / 2 === out < 0).map((s) => ({ ...s, x: edge + out * 1.35 })), [out, 0]);
+  if (m.plugged || m.boxed) return void m.header();
+  for (const [edge, out] of [[0, -1], [m.w, 1]]) bent(m, m.spots.filter((s) => !s.short && s.x < m.w / 2 === out < 0).map((s) => ({ ...s, x: edge + out * 1.35 })), [out, 0]);
+  for (const row of Map.groupBy(m.spots.filter((s) => s.short), (s) => s.row).values()) bent(m, row.map((s) => ({ ...s, y: -1.35 })), [0, -1]);
 }
 
 const PLUGGED = 5.5; // how far a plug and the bend of its wires stick out of a socket for a cable. JST: 2 mm of a PH plug and 3 of a GH plug, and then the wires
@@ -2367,9 +2368,9 @@ function nucleo(m) {
 }
 
 // A battery at the socket on the back of a board: its wires leave the plug at (x, y). On a desk nobody sees that, so there they come out from under an edge, from (u, v) on, that way
-function battery(m, x, y, [u, v, way]) {
-  const [a, b] = m.contacts;
-  m.contacts.forEach((s, i) => {
+function battery(m, x, y, [u, v, way], contacts = m.contacts) {
+  const [a, b] = contacts;
+  contacts.forEach((s, i) => {
     const side = i - 0.5;
     const at = m.boxed ? { x: x + side * (b.x - a.x), y: y + side * (b.y - a.y), way: [0, 0] } : { x: u + (way[0] ? 0 : 2 * side), y: v + (way[0] ? 2 * side : 0), way };
     m.pins.push({ ...s, ...at, up: m.floor - 0.9, low: true });
@@ -2380,6 +2381,8 @@ function battery(m, x, y, [u, v, way]) {
 const onBack = (m, x, y, w, d, h, material) => m.box(x, y, w, d, h, material, { up: m.floor - h });
 const SOCKET = () => plastic('#e3dcc8');
 const CHIP = () => paint(EPOXY, 0.58);
+// The room for small parts there, which are too small to draw: [x0, y0, x1, y1, how high]
+const small = (m, ...areas) => areas.forEach(([x0, y0, x1, y1, h]) => m.claim(new BoxGeometry(x1 - x0, h, y1 - y0), (x0 + x1) / 2, (y0 + y1) / 2, m.floor - h / 2));
 
 // The Cheap Yellow Display. Its radio and its sockets are on the back, so it lies on them. Places are from the maker's picture of that side. The heights of the buttons and of the socket for a loudspeaker are
 // from a CAD model of its users, and the others from data sheets
@@ -2418,10 +2421,13 @@ function tdisplay(m) {
   besideDisplay(m);
 }
 
+// The edge of both boards by Heltec. Their far corners are cut off
+const HELTEC = [[7.62, 0], [17.78, 0], [21.59, 3.81], [25.4, 3.81], [25.4, 49.53], [23.24, 51.69], [17.97, 51.69], [16.7, 50.42], [8.7, 50.42], [7.43, 51.69], [2.16, 51.69], [0, 49.53], [0, 3.81], [3.81, 3.81]];
+
 // Its display lies on a clear frame above the front. Places and heights are from the maker's 3D models and its drawing, and what those lack, such as the coil, is from its photo
 function heltec(m) {
   if (!m.plugged && !m.boxed) [m.floor, m.top] = [3.7, 5.3];
-  m.outline = [[7.62, 0], [17.78, 0], [21.59, 3.81], [25.4, 3.81], [25.4, 49.53], [23.24, 51.69], [17.97, 51.69], [16.7, 50.42], [8.7, 50.42], [7.43, 51.69], [2.16, 51.69], [0, 49.53], [0, 3.81], [3.81, 3.81]];
+  m.outline = HELTEC;
   m.pcb('#e4e7ea', {
     outline: new Shape(m.outline.map(([x, y]) => new Vector2(x, -y))), labels: false,
     silk: (ink) => [['RST', 17.95, 45.4, 1.3], ['PRG', 7.5, 45.4, 1.3], ['V3', 8.7, 2.7, 1.6]].forEach(([word, x, y, size]) => ink.text(word, x, y, size, { color: '#17191c', weight: 700, turn: -90 })),
@@ -2445,9 +2451,51 @@ function heltec(m) {
   onBack(m, 12.7, 27.77, 7, 7, 0.92, CHIP());
   for (const { x, y } of screws) m.rod(x, y, 1.75, 1.3, steel(), { up: m.floor - 1.3 }).feet.push([x, y, 1.3]); // they hold the frame of the display
   // small parts. Some of them are at other places on V3 than on V3.7, so this is the room for both
-  for (const [x0, y0, x1, y1, h] of [[3.4, 36.7, 22, 50.5, 1.25], [3.4, 24.5, 22, 34.5, 1.1], [13.6, 17.4, 17.4, 21.6, 0.9], [18.6, 14.6, 20.2, 21, 0.5], [4.6, 19.2, 6.4, 20.4, 0.8], [4, 8.1, 6.2, 9.1, 0.5], [16.8, 0.9, 19, 3.4, 0.4]]) {
-    m.claim(new BoxGeometry(x1 - x0, h, y1 - y0), (x0 + x1) / 2, (y0 + y1) / 2, m.floor - h / 2);
+  small(m, [3.4, 36.7, 22, 50.5, 1.25], [3.4, 24.5, 22, 34.5, 1.1], [13.6, 17.4, 17.4, 21.6, 0.9], [18.6, 14.6, 20.2, 21, 0.5], [4.6, 19.2, 6.4, 20.4, 0.8], [4, 8.1, 6.2, 9.1, 0.5], [16.8, 0.9, 19, 3.4, 0.4]);
+  besideDisplay(m);
+}
+
+// Its display hangs below a cover of smoky plastic. The antenna for Wi-Fi is a film on two sides of that
+function heltec4(m) {
+  if (!m.plugged && !m.boxed) [m.floor, m.top] = [3.9, 5.5];
+  m.outline = HELTEC;
+  m.pcb('#17191c', {
+    outline: new Shape(m.outline.map(([x, y]) => new Vector2(x, -y))), labels: false,
+    silk(ink) {
+      ink.box(11.2, 38.15, 2.9, 3.1, CHALK);
+      ink.text('V4', 12.65, 39.7, 2, { color: '#17191c', weight: 700, turn: -90 });
+      ink.text('PRG', 2.3, 49.9, 1.2, { turn: -135 });
+      ink.text('RST', 23.1, 49.9, 1.2, { turn: -45 });
+      ink.text('Designed & Produced by HelTec AutoMation', 22.55, 14.9, 0.95, { turn: -90, room: 21.4 });
+    },
+  });
+  m.ports(false, 0).push(4.75, 48.25, '#eceeea', 3.4).push(20.65, 48.25, '#eceeea', 3.4);
+  const smoke = paint('#3b3e43', 0.12, 0, { transparent: true, opacity: 0.6 });
+  m.claim(new BoxGeometry(18.6, 5.5, 33), 12.7, 20.31, m.top + 2.75);
+  m.trim(slab(17.8, 26.4, 1, 0.4), plastic('#08090a'), 12.7, 20.31, m.top + 2.9).trim(new BoxGeometry(13.6, 0.18, 26), GLASS(), 11.8, 20.31, m.top + 3.99);
+  m.screen(11.34, 20.27, 10.87, 21.74, m.top + 5.5, { deep: 1.4 });
+  m.trim(slab(18.6, 33, 2.3, 1.5, 0.2), smoke, 12.7, 20.31, m.top + 3.2);
+  const film = plastic('#0b0c0d');
+  m.trim(new BoxGeometry(0.1, 2, 19.3), film, 3.37, 27.15, m.top + 4.35).trim(new BoxGeometry(11.1, 2, 0.1), film, 8.95, 36.84, m.top + 4.35).aerial(8.95, 27.15, 11.1, 19.3, true);
+  for (const { x, y } of grid([5.7, 19.7], [5.81, 34.81])) {
+    m.trim(spun([[2.1, 0], [2.1, 3.2], [0, 3.2]]), smoke, x, y, m.top).trim(spun([[1.7, 0], [1.7, 0.2], [0, 0.2]]), plastic('#0d0e10'), x, y, m.top + 5.35);
+    for (const [w, d] of [[2, 0.5], [0.5, 2]]) m.trim(new BoxGeometry(w, 0.04, d), hollow(), x, y, m.top + 5.56);
+    m.feet.push([x, y, 0]); // the nut of each screw ends level with the back
   }
+  m.box(12.7, 1.5, 3, 3, 0.5, steel()).rod(12.7, 1.5, 1, 1.25, gold()); // for the antenna of the radio
+  m.lamp(21.3, 43.1, '#eef3ff', pinIs('GPIO35')).lamp(19.9, 43.1, '#ff9a3c', never).chip(6.6, 38.35, 1.4, 2.8, { legs: 2 }).chip(18.6, 39.35, 1.4, 2.8, { legs: 2 }).chip(5.4, 42.35, 1.4, 2.8, { legs: 2 });
+  m.grains([10.3, 43, 1], [12, 43.1, 1], [13.5, 43.1, 1], [15.4, 42.3, 1], [7.95, 43.7, 1], [4.9, 44.5]);
+  const [high, dark] = [m.plugged ? 2.4 : 3.4, paint('#1a1917', 0.9)]; // a breadboard has no room for these sockets
+  for (const [x, u, contacts] of [[8.1, 4.4, m.contacts.slice(0, 2)], [17.3, 21, m.contacts.slice(2)]]) {
+    onBack(m, x, 48, 7.6, 5.2, high, SOCKET()).box(x, 50.6, 5.4, 0.2, high - 1.2, dark, { up: m.floor - high + 0.6, round: 0 });
+    m.plugs.push({ row: contacts[0].row, box: [x - 2.25, 50.6, m.floor - 3.4, x + 2.25, 54.6, m.floor] }); // the plug ends level with the board, and there its wires turn
+    battery(m, x, 52.4, [u, m.d, [0, 1]], contacts);
+  }
+  onBack(m, 12.7, 11.15, 15, 5.3, m.plugged ? 2.4 : 3.6, SOCKET()).box(12.7, 8.5, 11, 0.2, 1.4, dark, { up: m.floor - 2.1, round: 0 }); // for a GNSS module
+  onBack(m, 17.7, 25.2, 7, 7, 0.8, CHIP());
+  onBack(m, 12.7, 43.9, 3, 3, 1, CHIP());
+  onBack(m, 9.65, 34.8, 3, 3, 1.26, gold());
+  small(m, [3.8, 37.1, 20.4, 46, 1.15], [11.1, 29.4, 19.6, 32.8, 0.6], [6.3, 25.1, 14.2, 30.5, 0.85], [12.1, 14.2, 17.4, 19.5, 1.15], [21.2, 22.9, 22.2, 24.5, 0.3], [3.5, 11.1, 4, 12.1, 0.3]);
   besideDisplay(m);
 }
 
@@ -3727,7 +3775,7 @@ const ART = {
     devkitm(m, { module: 'ESP32-S2-WROVER', wide: 18, long: 30, size: 1.05, keys: [['BOOT', 7.4, 50.6], ['RST', 20.4, 50.6]], rgb: [8, 40.4], print: ['RGB@IO18', 8.9, 43.7], ldo: [13.6, 31], bridge: [14.6, 39] })
       .chip(20.6, 36, 1.4, 2.8, { legs: 2 }).chip(20.6, 42.4, 1.4, 2.8, { legs: 2 }).lamp(7.6, 30.4, '#ff5a5a', always).grains([7.4, 33.4], [7.4, 35.4], [19.4, 29, 1], [19.4, 32, 1], [11.6, 36.4, 1], [18.2, 39, 1], [13, 43.6], [16, 43.6]),
   'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'feather-rp2040': featherC, 'feather-esp32-s3': featherC, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic,
-  'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec,
+  'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec, 'heltec-lora32-v4': heltec4,
   'waveshare-rp2040-zero': zeroRp2040, 'waveshare-s3-zero': zeroS3, 'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
   'hosyond-es3c35p': es3c35p, 'waveshare-s3-lcd-1-85': roundLcd, 'waveshare-s3-amoled-1-75': roundAmoledLarge, 'waveshare-s3-amoled-1-75c': roundInMetal,
   'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,

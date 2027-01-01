@@ -135,6 +135,7 @@ WARNINGS = {
     "3.3 V data for 5 V pixels": ([PICO, STRIP, R], ["mcu:VBUS strip:VCC", "mcu:GND strip:GND", "mcu:GP2 r:1", "r:2 strip:DIN"], "wires.3", "wants 3.5 V or more"),
     "1.8 V signals for a display on 3.3 V": ([H4, {"id": "tft", "type": "st7735"}], ["mcu:3V3 tft:VCC", "mcu:GND tft:GND", "mcu:GPIO26 tft:SCK", "mcu:GPIO27 tft:MOSI"], "wires.2", "has only 1.8 V. That is too low for SCK and MOSI of tft"),
     "a supply that the program has to switch on": ([{**PICO, "type": "heltec-lora32-v3"}, AIR], ["mcu:Ve air:VIN", "mcu:GND air:GND", "mcu:41 air:SDA", "mcu:42 air:SCL"], "wires.0", "Ve of mcu has no voltage until the program holds GPIO36 low"),
+    "a solar panel without a battery": ([{**PICO, "type": "heltec-lora32-v4"}, {"id": "sun", "type": "supply"}], ["sun:+ mcu:SOL+", "sun:- mcu:SOL-"], "wires.0", "only charges the battery of mcu, and the plan has none there. Wire one to BAT+ of mcu"),
     "power from a signal pin": ([PICO, AIR], ["mcu:GP2 air:VIN", "mcu:GND air:GND", "mcu:GP4 air:SDA", "mcu:GP5 air:SCL"], "wires.0", "from GP2 of mcu, a signal pin"),
     "no open hole beside a pin": ([BREAD, {**PICO, "on": "bb:20t.a", "turn": 90}, OLED], I2C, "parts.1.on", "no open hole for a wire at GP4 and GP5 of mcu. It fits for example at bb:1b.h with turn 270"),
     "more wires than open holes, one of them named by its strip": ([BREAD, {**WIDE, "on": "bb:1b.i", "turn": 270}, *BUTTONS[:5]], ["mcu:GND b0:1", "mcu:GND b1:1", "mcu:GND b2:1", "mcu:GND b3:1", "bb:1t b4:1"], "wires.0", "GND of mcu has 5 wires but room for 4 beside it"),
@@ -1233,6 +1234,8 @@ class Verb(unittest.TestCase):
         self.assertEqual([top(x, -1.1) > up for x in (1.6, 10, 15.4, 23.8)], [False, True, True, False])       # a fence right behind the edge
         about = ask(plan=plan([board, {**CELL, "mm": [20, 30, 4]}], IN_SOCKET), enclosure_preview=True)[1]["enclosure"]
         self.assertEqual((about["size"][1] < 62, [p for p in about["issues"] if "antenna" in p["message"]]), (True, []))
+        beyond = lambda *more: (lambda about: about["size"][1] / 2 - about["places"]["mcu"][1])(ask(plan=plan([{**board, "type": "heltec-lora32-v4"}, *more], IN_SOCKET if more else []), enclosure_preview=True)[1]["enclosure"])
+        self.assertAlmostEqual(beyond({**CELL, "mm": [20, 30, 4]}) - beyond(), 0.5, 1)                     # the plug of this one points at the wall with the USB socket, and its wires turn there
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_hangs_from_a_board_stays_clear_of_a_battery(self):
@@ -1268,6 +1271,9 @@ class Verb(unittest.TestCase):
         self.assertEqual(about["issues"], [])
         issues = look("hosyond-es3c35p", bays=[{**battery, "part": "mcu", "at": [27, 28]}])["issues"]
         self.assertEqual([(p["check"], p["field"], p["level"], "antenna of mcu" in p["message"]) for p in issues], [("interference", "enclosure.bays.0", "warning", True)])
+        for at, warned in (([12.7, 28], False), ([-14, 28], True)):                                    # its antenna is on top of the display, so the board itself keeps a battery below it away
+            issues = look("heltec-lora32-v4", bays=[{"id": "battery", "w": 20, "d": 30, "h": 4, "part": "mcu", "at": at}])["issues"]
+            self.assertEqual(any("mm away from the antenna of mcu" in p["message"] for p in issues), warned, at)
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_the_page_makes_a_case_where_there_is_no_node(self):

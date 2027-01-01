@@ -18,6 +18,7 @@
     "takes": "lowest and highest voltage at the power pin. For a board: per pin",
     "gives": "[volts, most mA] of each supply pin",
     "from_usb": "the volts that USB puts on a pin of takes, mostly through a diode on the board. They would flow back into a source that has less, so that one needs a diode of its own",
+    "charges": "pins of takes that only charge the battery of the board, such as in its socket for a solar panel. Without a battery it can't run from them",
     "ma": "most current it draws. ma_each: per pixel",
     "pullups": "pins that the part pulls up to its supply",
     "needs": "pins that must be wired. Default: power, ground and I2C",
@@ -974,6 +975,32 @@
       },
       "notes": {"GPIO35": "The white light of the board is on this pin", "GPIO19": "D- of the chip's own USB, which the socket doesn't use", "GPIO20": "D+ of the chip's own USB, which the socket doesn't use", "5V": "Comes from USB, so on battery there is no voltage", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it with about 500 mA. Heltec doesn't say which of the two contacts this is", "BAT-": "In the battery socket. On the board it goes to ground"},
       "about": ["Connect the LoRa antenna before the radio sends. Without it the radio can break. In a printed case it needs an opening of its own.", "The display (I2C on GPIO17 and 18) and the radio (SPI on GPIO8 to 14) are wired on the board and need no wires here. A part of your own on SPI needs other pins, so name them in SPI.begin().", "The pins are printed on the back, because the display covers the front."]
+    },
+    "heltec-lora32-v4": {
+      "like": "heltec-lora32-v3", "usb_at": [["c", 12.7, 52.66, "near"]], "name": "Heltec WiFi LoRa 32 V4",
+      "rows": [
+        [1.27, 5.08, "down", "GPIO7 GPIO6 GPIO5 GPIO4 GPIO3 GPIO2 GPIO1 GPIO38 GPIO39 GPIO40 GPIO41 GPIO42 GPIO45 GPIO46 GPIO37 3V3 3V3 GND"],
+        [24.13, 5.08, "down", "GPIO19 GPIO20 GPIO21 GPIO26 GPIO48 GPIO47 GPIO33 GPIO34 GPIO35 GPIO36 GPIO0 RST GPIO43 GPIO44 Ve Ve 5V GND"],
+        [6.86, 2.54, "right", "GPIO15 GPIO16", 2.54, "short"],
+        [16.05, 2.54, "right", "GPIO17 GPIO18", 2.54, "short"],
+        [7.475, 47.2, "right", "BAT- BAT+", 1.25, "battery"],
+        [16.675, 47.2, "right", "SOL- SOL+", 1.25, "battery"]
+      ],
+      "labels": {},
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500], "Ve": [3.3, 500]}, "takes": {"BAT+": [3.3, 4.2], "SOL+": [4.7, 6]}, "charges": ["SOL+"], "same": {"BAT-": "GND", "SOL-": "GND"},
+      "plus": "printed as a small + beside the socket, at the contact nearer to the button RST",
+      "also": {"SDA": "GPIO3", "SCL": "GPIO4", "TX": "GPIO43", "RX": "GPIO44", "PRG": "GPIO0", "LED_BUILTIN": "GPIO35", "VE": "Ve", "VEXT": "Ve", "EN": "RST", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V", "BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SOL": "SOL+", "SOLAR": "SOL+", "SOLAR+": "SOL+", "SOLAR-": "SOL-"},
+      "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO20"],
+      "careful": {
+        "GPIO0": "is the button PRG. Low at power-up starts the loader instead of your program", "GPIO1": "measures the battery of the board, and a resistor of 100 kΩ joins it to ground",
+        "GPIO2": "switches the amplifier of the LoRa radio on", "GPIO5": "sets the mode of the LoRa amplifier on V4.3", "GPIO7": "switches the supply of the LoRa amplifier on",
+        "GPIO17": "is SDA of the display on the board", "GPIO18": "is SCL of the display on the board", "GPIO19": "is a data line of the USB socket", "GPIO20": "is a data line of the USB socket", "GPIO21": "resets the display of the board",
+        "GPIO26": "is used by the memory in the chip. Leave it open", "GPIO34": "switches the supply of the GNSS socket. That is on while it is low", "GPIO36": "switches the supply of the display and of Ve. That is on while it is low",
+        "GPIO37": "switches the measuring of the battery on", "GPIO45": "sets the voltage of the memory at power-up. High there stops the board from starting",
+        "GPIO46": "sets the mode of the LoRa amplifier on V4.2, and must be low or open at power-up while you upload", "Ve": "has no voltage until the program holds GPIO36 low"
+      },
+      "notes": {"GPIO35": "The white light of the board is on this pin", "GPIO43": "Sends to a serial port. The USB socket has its own", "GPIO44": "Receives from a serial port. The USB socket has its own", "5V": "Comes from USB, so on battery there is no voltage", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB or a solar panel charges it with up to 500 mA", "BAT-": "In the battery socket. On the board it goes to ground", "SOL+": "In the solar socket, for a panel of 5 V. It only charges the battery. It takes 6 V at most, and a panel sold as 6 V gives more than that in the sun", "SOL-": "In the solar socket. On the board it goes to ground"},
+      "about": ["Connect the LoRa antenna before the radio sends. Without it the amplifier can break. In a printed case it needs an opening of its own.", "The display (I2C on GPIO17 and 18) and the radio (SPI on GPIO8 to 14, its amplifier on GPIO2, 5, 7 and 46) are wired on the board and need no wires here. A part of your own on SPI needs other pins, so name them in SPI.begin().", "The GNSS socket on the back uses GPIO34 and GPIO38 to 42. They are free as long as nothing is plugged in there.", "The pins are printed on the back, because the display covers the front."]
     },
     "bluepill": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 11.45, -1.2, "far"]], "name": "STM32 Blue Pill", "chip": "STM32F103C8", "mm": [22.9, 53.3], "solder": "headers",

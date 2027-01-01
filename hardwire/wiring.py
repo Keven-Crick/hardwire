@@ -560,7 +560,7 @@ class Circuit:
         t = self.parts[id].type
         for pin, (low, high) in t["takes"].items() if isinstance(t.get("takes"), dict) else ():
             behind = volts < t.get("from_usb", {}).get(pin, 0)
-            if low <= volts - DROP * behind and volts <= high and high > 4:                            # up to 3.6 V it is for the clock of the chip only
+            if low <= volts - DROP * behind and volts <= high and high > 4 and pin not in t.get("charges", ()):      # up to 3.6 V it is for the clock of the chip only
                 return (". Wire %s to A of a Schottky diode (type diode), and K of that to %s" if behind else ". Wire %s to %s instead") % (name(source), name((id, pin)))
         return ""
 
@@ -706,7 +706,7 @@ def protection(c, part):
 def beside(c, part):
     """The contact or pad of a board that the - of this battery belongs to, because its + is at the one beside it, or None. Both of its wires are in one plug."""
     ends = {c.nets.root((part.id, pin)) for pin, role in part.roles.items() if role == "supply"}
-    return next(((p.id, "BAT-") for p in c.parts.values() if "BAT-" in p.type.get("same", ()) and c.nets.root((p.id, "BAT+")) in ends), None)
+    return next(((p.id, pin) for p in c.parts.values() for pin in p.type.get("same", ()) if pin[-1] == "-" and c.nets.root((p.id, pin[:-1] + "+")) in ends), None)
 
 
 def connected(c):
@@ -773,6 +773,8 @@ def supplied(c):
                 yield problem(field, "%s gets %g V and needs at least %g V%s" % (name(n), level[0], low, c.place_for(part.id, *level) if part.kind == "board" else ""), "warning")
             elif c.role(level[1]) != "supply":
                 yield problem(field, "%s gets its power from %s, a signal pin. That is enough for a few mA only" % (name(n), name(level[1])), "warning")
+            elif pin in part.type.get("charges", ()) and not any((part.id, other) in c.field for other in takes if other != pin):
+                yield problem(field, "%s only charges the battery of %s, and the plan has none there. Wire one to %s" % (name(n), part.id, name(*((part.id, other) for other in takes if other != pin))), "warning")
             else:
                 fed[part.id].add(level[1])
                 ma = part.type["ma_each"] * pixels(part.row) if "ma_each" in part.type else part.type.get("ma")
@@ -1193,7 +1195,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "buttons", "starts", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if t.get(k) not in (None, {})}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "buttons", "starts", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if t.get(k) not in (None, {})}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}

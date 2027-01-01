@@ -194,15 +194,18 @@ class Guide {
 
   // ---- What you need -----------------------------------------------------------------------
 
-  // The board with the socket that the plug of this battery goes into, if there is one
-  boardFor(battery) {
-    const [into] = this.spots.filter((pair) => pair.some(({ part }) => part === battery.id)).flat().filter(({ pad, cable }) => pad && cable);
-    return into && this.parts.get(into.part);
+  // A contact of the socket that the plug of this battery or solar panel goes into, if there is one, and the board with that
+  socketFor(source) {
+    return this.spots.filter((pair) => pair.some(({ part }) => part === source.id)).flat().find(({ pad, cable }) => pad && cable);
+  }
+
+  boardFor(source) {
+    return this.parts.get(this.socketFor(source)?.part);
   }
 
   needs() {
     const { plan } = this;
-    const fed = new Set(plan.parts.filter(isBattery).map((part) => this.boardFor(part)?.id));
+    const fed = plan.parts.filter(isBattery).map((part) => this.socketFor(part)); // a battery brings its plug along
     const lines = new Map();
     const add = (key, line) => {
       const known = lines.get(key);
@@ -223,7 +226,7 @@ class Guide {
     for (const line of lines.values()) line.detail = [line.detail, line.called.join(', ')].filter(Boolean).join(': '); // 10k: Horizontal, Vertical
     for (const usb of plan.parts.map((p) => TYPES[p.type].usb).filter(Boolean)) add(usb, { glyph: 'usb', name: `USB cable, ${usb}`, detail: 'one that carries data; many only charge', count: 1, queries: [`${usb} cable`] });
     if (this.wires.length) {
-      const cables = new Map(this.spots.flat().filter((s) => s.cable && !(s.pad && fed.has(s.part))).map((s) => [`${s.part} ${s.row}`, s.cable])); // for sockets that take no jumper wires
+      const cables = new Map(this.spots.flat().filter((s) => s.cable && !(s.pad && fed.some((it) => it?.part === s.part && it.row === s.row))).map((s) => [`${s.part} ${s.row}`, s.cable])); // for sockets that take no jumper wires
       for (const [name, all] of Map.groupBy(cables.values(), (cable) => cable)) add(name, { glyph: 'cable', name, detail: 'one for each socket that you use', count: all.length, queries: [name.split(/,| with/)[0]] });
       const jumpers = this.spots.filter((spots) => !spots.some((s) => s.cable || TYPES[this.parts.get(s.part).type].own_wires));
       const kinds = Map.groupBy(jumpers, (spots) => spots.map((s) => plugOf(this.parts.get(s.part), s)).sort().join());
@@ -399,9 +402,9 @@ class Guide {
       ['check wires', 'Compare every wire with this list once more', 'A tug on each one shows whether it sits.'],
       ['check short', 'Look for metal that touches', 'Pins, legs and bare wires must not touch each other, and nothing metal may lie under a board.'],
       ...supplies.map((p) => {
-        const [board, battery] = [isBattery(p) && this.boardFor(p), p.name ?? 'the battery'];
-        if (board) return [`check ${p.id}`, `Compare the plug of ${battery} with its socket on ${nameOf(board)} before you plug it in`, `Plus is ${typeOf(board).plus}, and the red wire has to meet it. Batteries are sold both ways round, and the wrong one can destroy the board.`];
-        return [`check ${p.id}`, isBattery(p) ? `Find plus and minus of ${battery} before you connect it` : `Set ${nameOf(p).toLowerCase()} ${p.id} to ${p.volts} V before you connect it`, 'Measure it if you can. Plus and minus must not be swapped.'];
+        const [board, source] = [this.boardFor(p), p.name ?? (isBattery(p) ? 'the battery' : 'the power supply')];
+        if (board) return [`check ${p.id}`, `Compare the plug of ${source} with its socket on ${nameOf(board)} before you plug it in`, `Plus is ${typeOf(board).plus}, and the red wire has to meet it. ${isBattery(p) ? 'Batteries' : `It has to give ${p.volts} V. Cables`} are sold both ways round, and the wrong one can destroy the board.`];
+        return [`check ${p.id}`, isBattery(p) ? `Find plus and minus of ${source} before you connect it` : `Set ${nameOf(p).toLowerCase()} ${p.id} to ${p.volts} V before you connect it`, 'Measure it if you can. Plus and minus must not be swapped.'];
       }),
       ...plan.parts.filter((p) => TYPES[p.type].drops).map((p) => [`check ${p.id}`, `Look at the ring on the diode ${p.id}`, 'It is at the end called K. The other way round no current comes through.']),
       ...plan.parts.filter((p) => p.type === 'relay' && c.net(`${p.id}:COM`).length > 1).map((p) => [`check ${p.id}`, `Keep mains voltage away from ${p.id}`, 'This guide is for low voltage only.']),
