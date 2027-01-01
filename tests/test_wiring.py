@@ -85,6 +85,8 @@ PNP_TWINS = [{**part, "size": "2N3906"} if part["type"] == "transistor" else par
 HELD = [PICO, {"id": "psu", "type": "supply", "volts": 12}, {**R, "value": "2.4k"}, {"id": "z", "type": "zener", "volts": 3.3}]             # a zener diode keeps what is left of 12 V away from a pin
 ON_PI = ["mcu:PIN2 far:VCC", "mcu:PIN6 far:GND", "mcu:PIN16 far:TRIG"]                                    # by the numbers of its header
 PI_EAR = ["mcu:3V3 mic:VDD", "mcu:GND mic:GND", "mcu:GPIO18 mic:SCK", "mcu:GPIO19 mic:WS", "mcu:GPIO20 mic:SD", "mcu:GND mic:LR"]
+CHIPS = [{"id": id, "type": "module", "name": id, "ma": 20, "pins": ["VCC power", "GND ground", *pins]} for id, *pins in (("lan", "SCLK in", "MOSI in", "MISO out", "CS in"), ("radio", "SCK in", "SDI in", "SDO out", "CSN in"), ("wet", "DO out"), ("hot", "DO out"))]
+FED = lambda *ids: ["mcu:%s %s:%s" % (own, id, pin) for id in ids for own, pin in (("3V3", "VCC"), ("GND", "GND"))]
 HOLDS = ["psu:- mcu:GND", "psu:+ r:1", "r:2 mcu:GP26", "z:K mcu:GP26", "z:A mcu:GND"]
 
 # what is wrong: (parts, wires, field, words of the message), and the same done right: (parts, wires)
@@ -115,6 +117,8 @@ FAULTS = {
     "power to ground": (([UNO, BREAD], ["mcu:5V bb:3t.j", "mcu:GND bb:3t.i"], "wires.1", "short circuit"), ([UNO, BREAD], ["mcu:5V bb:3t.j", "mcu:GND bb:4t.i"])),
     "one pin for two": (([PICO, BUTTON, LED, R], ["mcu:GP6 b:1", "mcu:GND b:2", "mcu:GP6 r:1", "r:2 led:A", "led:C mcu:GND"], "wires.3", "GP6 of mcu is already used by 1 of b"),
                         ([PICO, BUTTON, LED, R], ["mcu:GP6 b:1", "mcu:GND b:2", "mcu:GP7 r:1", "r:2 led:A", "led:C mcu:GND"])),
+    "one pin for two outputs, but not on an SPI bus": (([PICO, *CHIPS[2:]], FED("wet", "hot") + ["mcu:GP5 wet:DO", "mcu:GP5 hot:DO"], "wires.5", "GP5 of mcu is already used by DO of wet"),
+                                                       ([PICO, *CHIPS[:2]], FED("lan", "radio") + ["mcu:GP18 lan:SCLK", "mcu:GP18 radio:SCK", "mcu:GP19 lan:MOSI", "mcu:GP19 radio:SDI", "mcu:GP16 lan:MISO", "mcu:GP16 radio:SDO", "mcu:GP17 lan:CS", "mcu:GP15 radio:CSN"])),
     "no common ground": (([PICO, OLED], I2C[:1] + I2C[2:], "parts.1", "no common ground"), ([PICO, OLED], I2C)),
     "no common ground behind a relay": (([PICO, *TANK, {**SENSOR, "logic": 3.3}], FILL + ["rel:NO far:VCC", "far:GND psu:-", "far:ECHO mcu:GP2"], "wires.5", "no common ground"),
                                         ([PICO, *TANK, PUMP], FILL + ["rel:NO pump:+", "pump:- psu:-"])),                                       # what it switches has a circuit of its own
@@ -181,7 +185,7 @@ WARNINGS = {
     "LED behind a button without a resistor": ([PICO, BUTTON, LED], ["mcu:3V3 b:1", "b:2 led:A", "led:C mcu:GND"], "parts.2", "no resistor"),
     "LED at a transistor without a resistor": ([PICO, NPN, R, LED], [*DRIVEN[:3], "mcu:3V3 led:A", "led:C q:C"], "parts.3", "led has no resistor"),
     "a transistor that is too small for a pump": ([PICO, {**NPN, "size": "2N3904"}, TANK[1], PUMP, R], ["psu:- mcu:GND", *DRIVEN[:2], "q:E psu:-", "pump:- q:C", "pump:+ psu:+"], "parts.1", "q carries 200 mA at most, but pump takes up to 300. Take 2N2222, BC337, S8050 or a MOSFET such as an IRLZ44N instead"),
-    "a transistor that is too small for a motor": ([PICO, {**NPN, "size": "2N3906"}, FAN, R], [*DRIVEN[:2], "q:E mcu:3V3", "q:C fan:+", "fan:- mcu:GND"], "parts.1", "but fan takes 400 or more when it starts, like most small motors. Take BC327 or S8550 instead"),
+    "a transistor that is too small for a motor": ([PICO, {**NPN, "size": "2N3906"}, FAN, R], [*DRIVEN[:2], "q:E mcu:3V3", "q:C fan:+", "fan:- mcu:GND"], "parts.1", "but fan may take about 400 or more when it starts. That is an estimate for a small motor, and its stall current says it exactly. Take BC327 or S8550 instead"),
     "a transistor that is too small for a ring of LEDs": ([PICO, NPN, {**STRIP, "count": 16}, R], [*DRIVEN[:2], "q:E mcu:GND", "strip:GND q:C", "strip:VCC mcu:VBUS", "strip:DIN mcu:GP3"], "parts.1", "or keep its brightness below 62 % in code"),
     "a transistor without a resistor": ([PICO, NPN, FAN], ["mcu:GP2 q:B", *DRIVEN[2:5]], "parts.1", "q has no resistor between its B and GP2 of mcu"),
     "a zener diode with too small a resistor": ([HELD[1], {**R, "value": "47"}, {**HELD[3], "volts": 9.1}], ["psu:+ r:1", "r:2 z:K", "z:A psu:-"], "parts.2", "z would get 0.56 W, and many zener diodes take only 0.5 W: + of psu comes through r. Use a larger resistor there, such as 680 ohms"),

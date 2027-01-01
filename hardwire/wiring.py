@@ -1002,6 +1002,19 @@ def voltages(c):
                 yield problem(part.field, "%s joins %s and %s when it closes: a short circuit" % (part.id, name(la[1]), name(lb[1])))
 
 
+# What the lines of an SPI bus are called at a part that nobody here knows, and the one that selects it
+SPI = {"sck": "S?CL?K", "mosi": "MOSI|COPI|SDI|DIN?|SI", "miso": "MISO|CIPO|SDO|DO(?:UT)?|SO", "cs": "N?S?CSN?|N?SSN?|CSB|CE|LE|LOAD"}
+
+
+def spi_line(c, n):
+    """Which line of an SPI bus this pin is: sck, mosi or miso, which several chips share. Its role says it, or its name if the part has all that such a bus needs. Two sensors with DO have not"""
+    part, role = c.parts[n[0]], c.role(n)
+    if not part.type.get("own") or role.startswith("spi-"):
+        return role[4:] if role in ("spi-sck", "spi-mosi", "spi-miso") else None
+    lines = {pin: next((line for line, words in SPI.items() if re.fullmatch(r"(?:SPI_?)?(?:%s)(?:_\d+)?" % words, pin, re.I)), None) for pin in part.roles}
+    return lines[n[1]] if lines[n[1]] != "cs" and {"sck", "cs"} <= {*lines.values()} and {"mosi", "miso"} & {*lines.values()} else None
+
+
 def sharing(c):
     """One user for each pin of the board, except on a bus"""
     for nodes in c.net.values():
@@ -1017,7 +1030,7 @@ def sharing(c):
         for n in users[1:] if pins else ():
             first = users[0]
             sides = {bool((c.level((m[0], pin)) or [0])[0]) for m in (first, n) for pin in [c.parts[m[0]].type.get("pair")] if pin}       # of two microphones: left, right or both
-            on_purpose = c.role(n) in SHARED and c.role(n) == c.role(first) or n[1] == first[1] and (c.role(n) in ("in", "anode", "cathode") or len(sides) == 2)
+            on_purpose = c.role(n) in SHARED and c.role(n) == c.role(first) or spi_line(c, n) and spi_line(c, n) == spi_line(c, first) or n[1] == first[1] and (c.role(n) in ("in", "anode", "cathode") or len(sides) == 2)
             if n[0] != first[0] and not on_purpose:
                 isOpen = c.role(n) == c.role(first) == "contact" or any(c.role(m) == "contact" and c.parts[m[0]].type.get("own") for m in (n, first))             # a socket of a shield: nobody knows what is in it
                 yield problem(c.field[n], "%s is already used by %s. Give %s a pin of its own" % (name(pins[0]), name(first), name(n)), "warning" if isOpen else "error", free(c, pins[0][0]))
@@ -1127,7 +1140,7 @@ def carried(c):
         if need <= part.carries:
             continue
         most = max(loads, key=loads.get)
-        takes = "%s takes %d or more when it starts, like most small motors" % (most, STARTS) if len(loads) == 1 and behind[most].row["type"] == "dc-motor" else "%s %s up to %d" % (listed(sorted(loads)), "take" if loads.keys() - {most} else "takes", need)
+        takes = "%s may take about %d or more when it starts. That is an estimate for a small motor, and its stall current says it exactly" % (most, STARTS) if len(loads) == 1 and behind[most].row["type"] == "dc-motor" else "%s %s up to %d" % (listed(sorted(loads)), "take" if loads.keys() - {most} else "takes", need)
         better = [size for size, ma in part.type["carries"].items() if ma >= 1.25 * need and sized(part.type, part.type["higher"], size) == part.higher]
         better += ["a MOSFET such as an IRLZ44N"] if part.higher[0] == "C" and (part.id, "C") in ends else [] if better else ["a MOSFET such as an IRLZ44N between its minus and ground"]
         dim = ", or keep its brightness below %d %% in code" % (100 * part.carries / need) if "ma_each" in behind[most].type and len(loads) == 1 and part.carries > 0.05 * need else ""
