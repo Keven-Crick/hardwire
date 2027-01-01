@@ -1346,7 +1346,7 @@ export class Desk {
     const others = this.circuit.net(end).filter((n) => n !== `${id}:${base(pin)}` && this.circuit.kind(n) !== 'breadboard');
     const level = this.circuit.level(end);
     const names = Object.entries(type.also ?? {}).filter(([, own]) => own === base(pin)).map(([other]) => other);
-    const strip = type.columns && (/^\d/.test(pin) ? `Its strip: column ${parseInt(pin, 10)}, ${pin.includes('t') ? 'a to e' : 'f to j'}` : 'The whole rail is one strip');
+    const strip = type.columns && (/^\d/.test(pin) ? `Its strip: column ${parseInt(pin, 10)}, ${pin.includes('t') ? 'f to j' : 'a to e'}` : 'The whole rail is one strip');
     return [
       h('strong.mono', type.columns ? holeName(pin) : base(pin)),
       h('p', nameOf(part), names.length > 0 && `, also called ${names.join(', ')}`),

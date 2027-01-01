@@ -3868,15 +3868,17 @@ function breadboard(m) {
   m.many(form('clip', () => mergeGeometries([-0.3, 0.3].map((x) => new BoxGeometry(0.14, 3, 0.8).translate(x, -3.1, 0)))), tin(), m.spots, 8.5, null).raycast = () => {};
   m.decal(m.w / 2, m.d / 2, m.w - 0.6, m.d - 0.6, 8.5, (ink) => {
     const color = '#6d7077';
-    (rails ?? []).forEach((y, i) => ink.box(3, y + (i % 2 ? 1.05 : -1.75), m.w - 6.6, 0.32, i % 2 ? '#2a55b4' : '#c4242e', 0.16));
-    for (const [y, sign] of (rails ?? []).map((y, i) => [y - 0.3, i % 2 ? '\u2212' : '+'])) for (const x of [1.6, m.w - 2.2]) ink.text(sign, x, y, 1.9, { color: sign === '+' ? '#c4242e' : '#2a55b4' });
+    const ends = [Math.min, Math.max].map((end, i) => end(...m.spots.filter(({ pin }) => pin.startsWith('tp')).map(({ x }) => x)) + (i ? 0.7 : -1.3)); // of the line along a rail. That of minus is above its holes, that of plus below
+    (rails ?? []).forEach((y, i) => {
+      const [sign, color] = i % 2 ? ['\u2212', '#2a55b4'] : ['+', '#c4242e'];
+      ink.box(ends[0], y + (i % 2 ? -1.75 : 1.05), ends[1] - ends[0], 0.32, color, 0.16);
+      for (const x of [ends[0] - 1.6, ends[1] + 1.6]) ink.text(sign, x, y - 0.3, 1.9, { color });
+    });
     for (let c = 1; c <= columns; c++) {
       if (c !== 1 && c % 5) continue;
       for (const y of [hole[1] - 2.1, hole[1] + 11 * 2.54 + 2.1]) ink.text(String(c), hole[0] + (c - 1) * 2.54 - 0.3, y - 0.3, 1.25, { color, font: SANS });
     }
-    [...'abcde  fghij'].forEach((letter, i) => {
-      for (const x of [hole[0] - 2.1, hole[0] + (columns - 1) * 2.54 + 2.1]) ink.text(letter.trim(), x - 0.3, hole[1] + i * 2.54 - 0.3, 1.25, { color, font: SANS });
-    });
+    for (const { pin, y } of m.spots.filter(({ pin }) => /^1[tb]/.test(pin))) for (const x of [hole[0] - 2.1, hole[0] + (columns - 1) * 2.54 + 2.1]) ink.text(pin.at(-1), x - 0.3, y - 0.3, 1.25, { color, font: SANS });
   });
   for (const s of m.spots) m.pins.push({ ...s, up: 8.5, way: [0, 0] });
 }

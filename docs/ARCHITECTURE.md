@@ -125,6 +125,9 @@ The wiring plan is `wiring.json` in the project folder, next to the code, so it 
 view, the build guide and the agent all read it, and the page is told when it changes, whoever changed it. The build guide can also save it
 for KiCad: see [KICAD.md](KICAD.md).
 
+The holes of a breadboard are called in the plan as on a real one that lies with column 1 on the left: the upper half of column 12 has `12t.j` to `12t.f`, the lower one `12b.e` to `12b.a`.
+Up to version 1.2 the rows were the other way round. Such a plan is still read, and gets the new names when it is saved.
+
 A chat works with the board that somebody has picked for it. Until then it is the virtual one that its plan is made for, also if that plan
 only comes later, and without a plan the one it began with. The server decides this (`board_of` in `server.py`), so the page, the tools and
 what the agent is told always mean the same board.

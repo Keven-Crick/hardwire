@@ -4,10 +4,10 @@
   "parts": [
     {"id": "mcu", "type": "esp32-s3-devkitc-1"},
     {"id": "bb", "type": "breadboard"},
-    {"id": "oled", "type": "ssd1306", "on": "bb:3b.j"},
-    {"id": "air", "type": "bme280", "on": "bb:12t.a"},
-    {"id": "button", "type": "button", "color": "red", "on": "bb:20t.e", "turn": 90},
-    {"id": "contrast", "type": "potentiometer", "on": "bb:24t.b"},
+    {"id": "oled", "type": "ssd1306", "on": "bb:3b.a"},
+    {"id": "air", "type": "bme280", "on": "bb:12t.j"},
+    {"id": "button", "type": "button", "color": "red", "on": "bb:20t.f", "turn": 90},
+    {"id": "contrast", "type": "potentiometer", "on": "bb:24t.i"},
     {"id": "lcd", "type": "lcd1602"},
     {"id": "ring", "type": "neopixel-ring", "count": 16}
   ],

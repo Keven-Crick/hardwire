@@ -2,11 +2,11 @@
   "schema": "hardwire-wiring/1",
   "title": "A parrot that repeats what it hears",
   "parts": [
-    {"id": "mcu", "type": "pico", "on": "bb:1b.h", "turn": 270},
+    {"id": "mcu", "type": "pico", "on": "bb:1b.c", "turn": 270},
     {"id": "bb", "type": "breadboard", "at": [0, -62]},
     {"id": "bb2", "type": "breadboard", "at": [0, 0]},
-    {"id": "mic", "type": "inmp441", "on": "bb2:8t.e", "name": "Microphone"},
-    {"id": "amp", "type": "max98357a", "on": "bb2:1t.a", "name": "Amplifier"},
+    {"id": "mic", "type": "inmp441", "on": "bb2:8t.f", "name": "Microphone"},
+    {"id": "amp", "type": "max98357a", "on": "bb2:1t.j", "name": "Amplifier"},
     {"id": "speaker", "type": "speaker", "name": "Loudspeaker"}
   ],
   "wires": [

@@ -2,10 +2,10 @@
   "schema": "hardwire-wiring/1",
   "title": "A face that looks at your finger",
   "parts": [
-    {"id": "mcu", "type": "pico", "on": "bb:1b.h", "turn": 270},
+    {"id": "mcu", "type": "pico", "on": "bb:1b.c", "turn": 270},
     {"id": "bb", "type": "breadboard", "at": [0, 0]},
     {"id": "face", "type": "gc9a01-touch", "at": [-18, 72], "size": "240x240", "address": "0x15", "name": "Face"},
-    {"id": "mood", "type": "button", "on": "bb:26t.d", "turn": 90, "color": "yellow", "size": "12mm"}
+    {"id": "mood", "type": "button", "on": "bb:26t.g", "turn": 90, "color": "yellow", "size": "12mm"}
   ],
   "wires": [
     {"from": "mcu:3V3", "to": "bb:tp"},

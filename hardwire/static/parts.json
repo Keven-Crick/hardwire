@@ -28,7 +28,7 @@
     "careful": "a pin that works, but with a catch. The check warns about it",
     "closes": "contacts that a press or a flip joins, or the protection of a battery",
     "drops": "the volts that are lost in a diode. A current goes through it from A to K only",
-    "columns, hole": "a breadboard: number of columns, and where hole 1t.a is. Column 3 is 3t.a to 3t.e and 3b.f to 3b.j. rails: y of tp, tn, bp and bn, with 25 holes each: tp.1 to tp.25",
+    "columns, hole": "a breadboard: number of columns, and where hole 1t.j is. Column 3 is 3t.j to 3t.f and 3b.e to 3b.a, named as on a real one that lies with column 1 on the left. rails: y of tp, tn, bp and bn. Their holes are in groups of five, as many as there is room for: tp.1, tp.2 and so on",
     "links": "pins that carry the same signal at different voltages",
     "settings": "what a plan can set. A list: only these values, the first is the default. An object: anything that fits the schema. volts sets the voltage that a supply gives",
     "looks": "the settings that change how it looks. Each has a picture of its own in static/parts/, made by scripts/pictures.mjs",
@@ -1715,7 +1715,7 @@
       "about": ["1S LiPo charger breakout with DW01A + FS8205A protection (1 A default charge current, up to about 2.5 A protected discharge, red CHRG LED while charging, blue STDBY LED when full).", "Keep BAT- separate from OUT- so the protection MOSFETs stay in circuit. Do not draw heavy motor current while charging without a load-sharing path.", "In a printed case it lies at the wall across from the USB socket of the board, with an opening for its own. Its battery needs a place too: keep one free with bays."]
     },
     "breadboard-mini": {"kind": "breadboard", "name": "Mini breadboard", "called": "^(?=.*(?:mini|170|tiny))(?!.*(?:power|jumper|wire)).*\\bbread ?boards?\\b", "mm": [46.5, 35], "columns": 17, "hole": [2.93, 3.53]},
-    "breadboard": {"kind": "breadboard", "name": "Breadboard", "called": "^(?!.*(?:mini|170|tiny|power|supply|jumper|wire|830|full)).*(?:\\bbread ?boards?\\b)", "mm": [82.6, 54.6], "columns": 30, "hole": [4.47, 13.33], "rails": [3.2, 5.74, 48.86, 51.4]},
+    "breadboard": {"kind": "breadboard", "name": "Breadboard", "called": "^(?!.*(?:mini|170|tiny|power|supply|jumper|wire|830|full)).*(?:\\bbread ?boards?\\b)", "mm": [82.6, 54.6], "columns": 30, "hole": [4.47, 13.33], "rails": [5.74, 3.2, 51.4, 48.86]},
 
     "module": {"kind": "module", "name": "Module", "own": true, "settings": {"address": {}, "sim": {}}},
     "chip": {"kind": "module", "name": "Chip", "own": true, "dip": true, "settings": {"address": {}, "sim": {}}},

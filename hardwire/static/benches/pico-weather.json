@@ -2,13 +2,13 @@
   "schema": "hardwire-wiring/1",
   "title": "A weather station on e-paper",
   "parts": [
-    {"id": "mcu", "type": "pico", "on": "bb:1b.h", "turn": 270},
+    {"id": "mcu", "type": "pico", "on": "bb:1b.c", "turn": 270},
     {"id": "bb", "type": "breadboard", "at": [0, -62]},
     {"id": "bb2", "type": "breadboard", "at": [0, 0]},
     {"id": "paper", "type": "ssd1680", "size": "250x122", "color": "black", "name": "E-paper"},
-    {"id": "air", "type": "bme280", "address": "0x76", "on": "bb2:1t.a", "name": "Climate"},
-    {"id": "motion", "type": "mpu6050", "address": "0x68", "on": "bb2:1b.j", "name": "Tilt"},
-    {"id": "unit", "type": "button", "on": "bb2:9b.g", "size": "12mm", "color": "yellow", "turn": 270}
+    {"id": "air", "type": "bme280", "address": "0x76", "on": "bb2:1t.j", "name": "Climate"},
+    {"id": "motion", "type": "mpu6050", "address": "0x68", "on": "bb2:1b.a", "name": "Tilt"},
+    {"id": "unit", "type": "button", "on": "bb2:9b.d", "size": "12mm", "color": "yellow", "turn": 270}
   ],
   "wires": [
     {"from": "mcu:3V3", "to": "bb:tp"},

@@ -185,7 +185,7 @@ try {
     assert.deepEqual(out,exportKiCad(structuredClone(plan),issues));
     const sizes = verify(plan,out.schematic,out.netlist);
     assert.deepEqual(out.warnings,issues.map(p=>p.message));
-    if (!raw.parts.some(p=>p.on && !p.on.includes(':'))) {
+    if (raw.parts.every((p,i)=>p.on === plan.parts[i].on)) { // else only complete() knows the place
       const direct = exportKiCad(raw);
       verify(plan,direct.schematic,direct.netlist);
     }
@@ -245,7 +245,7 @@ for (const [why,change,reason] of [
   ['duplicate ID',p=>p.parts[0].id='BB',/duplicate/],
   ['duplicate wire',p=>p.wires.push(p.wires[0]),/repeated/],
   ['bad custom',p=>p.parts.push({id:'foo',type:'chip',name:'x',pins:['A in','A out']}),/conflicting/],
-  ['occupied hole',p=>p.parts.push({id:'r',type:'resistor',on:'bb:3b.j'}),/occupied/],
+  ['occupied hole',p=>p.parts.push({id:'r',type:'resistor',on:'bb:3b.a'}),/occupied/],
   ['lone surrogate',p=>p.title='x\ud800',/invalid text/],
   ['NUL title',p=>p.title='\0',/invalid text/],
 ]) {

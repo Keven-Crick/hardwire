@@ -60,11 +60,11 @@ def fixtures():
         add('catalog-'+str(i), types[i:i+52])
     add('bridges', [dict(id='bb',type='breadboard'), dict(id='mini',type='breadboard-mini'),
                     dict(id='a',type='pico'),dict(id='b',type='pico2'),
-                    dict(id='r',type='resistor',value='4.7k',on='bb:3t.a'),
-                    dict(id='c',type='capacitor',value='22uF',on='mini:2b.j'),
+                    dict(id='r',type='resistor',value='4.7k',on='bb:3t.j'),
+                    dict(id='c',type='capacitor',value='22uF',on='mini:2b.a'),
                     dict(id='custom',type='chip',name='Ω',pins=['P0.13 io','P0.14 io','GND ground','VCC power'])],
-        [('a:3V3','bb:tp.2'),('bb:tp','bb:3t.b'),('bb:7t','custom:P0.13'),('a:GND.2','bb:tn'),
-         ('bb:tn.1','custom:GND'),('b:3V3','mini:2b.g'),('b:GND','mini:3b'),('a:GP4','b:GP4')])
+        [('a:3V3','bb:tp.2'),('bb:tp','bb:3t.i'),('bb:7t','custom:P0.13'),('a:GND.2','bb:tn'),
+         ('bb:tn.1','custom:GND'),('b:3V3','mini:2b.d'),('b:GND','mini:3b'),('a:GP4','b:GP4')])
     add('large', [dict(id=f'm{i}',type='board',name=f'Rack {i}',pins=[f'S{j} io' for j in range(120)]) for i in range(12)],
         [(f'm{i}:S{j}', f'm{i+1}:S{j}') for j in range(45) for i in range(11)])
     return cases

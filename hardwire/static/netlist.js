@@ -4,9 +4,8 @@
 import PARTS from './parts.json.js';
 
 const PITCH = 2.54;
-const COLUMN = 'abcde  fghij'; // one column of a breadboard, with its gap
+const COLUMN = 'jihgf  edcba'; // one column of a breadboard from above, with its gap. Where column 1 is on the left, row a is at the bottom
 const RAILS = { tp: 'top + rail', tn: 'top − rail', bp: 'bottom + rail', bn: 'bottom − rail' };
-const RAIL_HOLES = 25;
 
 export const TYPES = Object.fromEntries(Object.entries(PARTS.types).map(([name, t]) => [name, { ...PARTS.types[t.like], ...t }]));
 
@@ -100,8 +99,9 @@ export function places(part) {
     for (let c = 0; c < t.columns; c++) {
       [...COLUMN].forEach((letter, i) => letter !== ' ' && spots.push({ pin: `${c + 1}${i < 5 ? 't' : 'b'}.${letter}`, x: x + c * PITCH, y: y + i * PITCH }));
     }
+    const groups = Math.floor((t.columns + 1) / 6); // of five holes each, with a gap between them, in the middle of the board
     (t.rails ?? []).forEach((ry, r) => {
-      for (let i = 0; i < RAIL_HOLES; i++) spots.push({ pin: `${Object.keys(RAILS)[r]}.${i + 1}`, x: x + (i + Math.floor(i / 5)) * PITCH, y: ry });
+      for (let i = 0; i < 5 * groups; i++) spots.push({ pin: `${Object.keys(RAILS)[r]}.${i + 1}`, x: x + ((t.columns + 1) / 2 - 3 * groups + i + Math.floor(i / 5)) * PITCH, y: ry });
     });
     return spots;
   }

@@ -42,7 +42,7 @@ PLUG = 13, 30                                                              # mm 
 SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (1, 0, 180)}      # which way a side of a part is, and the turn that brings it to the left
 CLOSED = 0.01                                                              # ohms of a closed contact
 DROP = TYPES["diode"]["drops"]
-COLUMN = "abcde  fghij"                                                    # one column of a breadboard, with its gap
+COLUMN = "jihgf  edcba"                                                    # one column of a breadboard from above, with its gap. Where column 1 is on the left, row a is at the bottom
 MODELS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "model/stl", ".bin": "application/octet-stream",
           ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 LARGEST_MODEL = 50_000_000                          # bytes
@@ -93,6 +93,11 @@ def split(pin):
     return found.groups() if found else (pin, "")
 
 
+def real_row(hole):
+    """bb:12t.a -> bb:12t.j. Up to version 1.2 Hardwire had the rows of a breadboard the wrong way round, as in a mirror. Their letters are in the other half today, so older plans can still be read."""
+    return re.sub(r"(?<=\dt\.)[a-e]$|(?<=\db\.)[f-j]$", lambda m: "jihgfedcba"["abcdefghij".index(m[0])], hole)
+
+
 def size_of(t, size):
     """[width, depth] in mm, or None if that depends on the number of pixels"""
     mm = t.get("mm")
@@ -109,8 +114,9 @@ def places(t, size):
         x, y = t["hole"]
         spots = {"%d%s.%s" % (c + 1, "t" if i < 5 else "b", letter): (x + c * PITCH, y + i * PITCH)
                  for c in range(t["columns"]) for i, letter in enumerate(COLUMN) if letter != " "}
+        groups = (t["columns"] + 1) // 6                # of five holes each, with a gap between them, in the middle of the board
         for rail, ry in zip(("tp", "tn", "bp", "bn"), t.get("rails", ())):
-            spots.update({"%s.%d" % (rail, i + 1): (x + (i + i // 5) * PITCH, ry) for i in range(25)})
+            spots.update({"%s.%d" % (rail, i + 1): (x + ((t["columns"] + 1) / 2 - 3 * groups + i + i // 5) * PITCH, ry) for i in range(5 * groups)})
         return spots
     rows = t.get("rows")
     if isinstance(rows, dict):
@@ -195,7 +201,7 @@ class Part:
 
     def pin(self, text):
         """The pin's own name for what people call it: 8, IO8 and SDA are GPIO8. None if there is no such pin."""
-        base, place = split(text)
+        base, place = split(real_row(text) if self.kind == "breadboard" else text)
         also, number = self.type.get("also", {}), re.sub(r"^(GPIO|GP|IO|G|D)(?=\d)", "", base.upper())
         for name in (base, base.upper(), base.lower(), self.type.get("prefix", "") + number):
             name = also.get(name, name)
@@ -317,6 +323,7 @@ def complete(data, folder=None):
     measured = {}
 
     for i, row in enumerate(map(as_battery, data["parts"])):
+        row = {**row, "on": real_row(row["on"])} if "on" in row else row
         field, t = "parts.%d." % i, TYPES.get(row["type"])
         before = len(found)
         if row["id"].lower() in map(str.lower, [*parts, *broken]):         # who presses button A doesn't want to look at the letter
@@ -1203,7 +1210,7 @@ def card(kind):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}
     if "columns" in t:
-        out["pins"] = "%d columns: 1t is the upper half of column 1, 1b the lower one. bb:1t is any free hole there, bb:1t.a the first" % t["columns"]
+        out["pins"] = "%d columns. 1t is the upper half of column 1 with the holes 1t.j to 1t.f, and 1b the lower one with 1b.e to 1b.a. 1b.c is the hole that is called c1 on the board. bb:1t is any free hole there" % t["columns"]
         out["pins"] += ". tp and tn are the upper rails, bp and bn the lower ones" * ("rails" in t)
         return out
     roles = Part({"id": "x", "type": kind, **{k: v[0] for k, v in t.get("settings", {}).items() if isinstance(v, list)}}, 0).roles

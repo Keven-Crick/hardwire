@@ -57,13 +57,13 @@ CHARGED = ["chg:OUT+ d:A", "d:K mcu:VSYS", "chg:OUT- mcu:GND", "cell:+ chg:BAT+"
 GUARDED = ["cell:+ s:COM", "s:1 d:A", "d:K mcu:VSYS", "cell:- mcu:GND"]                                # nothing of what USB gives comes back to the battery
 MKR, IN_SOCKET = {"id": "mcu", "type": "mkr-wifi-1010"}, ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]             # a board with a socket for a battery
 FILL = ["mcu:VBUS rel:VCC", "mcu:GND rel:GND", "mcu:GP15 rel:IN", "psu:+ rel:COM"]
-CHIP = {"id": "timer", "type": "chip", "name": "NE555", "ma": 6, "on": "bb:9b.f", "turn": 270, "pins": ["1 ground", "2 in", "3 out", "4 in", "5 none", "6 in", "7 out", "8 power"]}
+CHIP = {"id": "timer", "type": "chip", "name": "NE555", "ma": 6, "on": "bb:9b.e", "turn": 270, "pins": ["1 ground", "2 in", "3 out", "4 in", "5 none", "6 in", "7 out", "8 power"]}
 PORTS = {"id": "mcu", "type": "board", "name": "Board with ports", "logic": 3.3, "gives": {"VDD": 3.3}, "pins": ["P0.13 io", "P0.26 io", "P0.27 io", "P0.26 io", "P1.2 io", "OUT.A io", "P0.a io", "VDD supply", "GND.1 ground", "GND.2 ground"]}
 CARD, LDO = {"id": "mcu", "type": "m5stack-cardputer-adv"}, {"id": "ldo", "type": "module", "name": "3.3 V regulator", "ma": 1, "gives": {"OUT": 3.3}, "pins": ["IN power", "GND ground", "OUT supply"]}
 RADIO = {"id": "radio", "type": "module", "name": "LoRa module", "takes": [3, 3.6], "ma": 120, "pins": ["GND ground", "VCC power", "SCK spi-sck", "MOSI spi-mosi", "MISO spi-miso", "NSS in", "BUSY out", "RST in", "INT out"]}
 ATOM, UNIT = {"id": "mcu", "type": "m5stack-atoms3"}, {"id": "unit", "type": "module", "name": "ToF unit", "takes": [4.5, 5.5], "logic": 3.3, "ma": 40, "pins": ["GND ground", "5V power", "SDA i2c-sda", "SCL i2c-scl"]}
 WIDE, MINI = {"id": "mcu", "type": "esp32-c6-devkitc-1", "on": "bb"}, {**BREAD, "type": "breadboard-mini"}    # this board leaves one open hole beside each pin
-XIAO = {"id": "mcu", "type": "xiao-esp32-c6", "on": "bb:12b.g", "turn": 270}                              # its USB socket points at the free strips on the left
+XIAO = {"id": "mcu", "type": "xiao-esp32-c6", "on": "bb:12b.d", "turn": 270}                              # its USB socket points at the free strips on the left
 BUTTONS = [{**BUTTON, "id": "b%d" % i} for i in range(7)]
 MIC, AMP, SPEAKER = {"id": "mic", "type": "inmp441"}, {"id": "amp", "type": "max98357a"}, {"id": "voice", "type": "speaker"}
 SOUND = ["mcu:VBUS amp:VIN", "mcu:GND amp:GND", "mcu:GP10 amp:BCLK", "mcu:GP11 amp:LRC", "mcu:GP12 amp:DIN", "amp:+ voice:+", "amp:- voice:-"]
@@ -97,7 +97,7 @@ FAULTS = {
     "3.3 V from pull-ups on a board that works at 1.8 V": (([H4, OLED], ["mcu:3V3 oled:VCC", "mcu:GND oled:GND", "mcu:GPIO26 oled:SDA", "mcu:GPIO27 oled:SCL"], "wires.2", "3.3 V reaches GPIO26 of mcu, which can take 2.1 V"),
                                                            ([H4, {**AIR, "type": "bme280-6pin"}], ["mcu:VIO air:VCC", "mcu:GND air:GND", "mcu:GPIO26 air:SDA", "mcu:GPIO27 air:SCL"])),
     "two microphones on the same channel": (([PICO, *EARS], STEREO + ["mcu:GND two:LR"], "wires.9", "GP12 of mcu is already used by SD of mic"), ([PICO, *EARS], STEREO + ["mcu:3V3 two:LR"])),
-    "power to ground": (([UNO, BREAD], ["mcu:5V bb:3t.a", "mcu:GND bb:3t.b"], "wires.1", "short circuit"), ([UNO, BREAD], ["mcu:5V bb:3t.a", "mcu:GND bb:4t.b"])),
+    "power to ground": (([UNO, BREAD], ["mcu:5V bb:3t.j", "mcu:GND bb:3t.i"], "wires.1", "short circuit"), ([UNO, BREAD], ["mcu:5V bb:3t.j", "mcu:GND bb:4t.i"])),
     "one pin for two": (([PICO, BUTTON, LED, R], ["mcu:GP6 b:1", "mcu:GND b:2", "mcu:GP6 r:1", "r:2 led:A", "led:C mcu:GND"], "wires.3", "GP6 of mcu is already used by 1 of b"),
                         ([PICO, BUTTON, LED, R], ["mcu:GP6 b:1", "mcu:GND b:2", "mcu:GP7 r:1", "r:2 led:A", "led:C mcu:GND"])),
     "no common ground": (([PICO, OLED], I2C[:1] + I2C[2:], "parts.1", "no common ground"), ([PICO, OLED], I2C)),
@@ -120,9 +120,9 @@ FAULTS = {
     "loudspeaker on ground": (([PICO, AMP, SPEAKER], SOUND + ["voice:- mcu:GND"], "wires.6", "- of amp is wired to GND of mcu"),
                               ([PICO, AMP, SPEAKER, MIC], SOUND + ["amp:LRC mic:WS", "amp:BCLK mic:SCK", "mcu:GP13 mic:SD", "mcu:3V3 mic:VDD", "mcu:GND mic:GND", "mcu:GND mic:LR"])),     # they share the clocks
     "supply on a data line": (([PICO, OLED], I2C[:2] + ["mcu:3V3 oled:SDA", "mcu:GP5 oled:SCL"], "wires.2", "nothing can be sent"), ([PICO, OLED], I2C)),
-    "button along the strips": (([BREAD, PICO, {**BUTTON, "on": "bb:10t.a"}], ["mcu:GP4 b:1", "mcu:GND b:2"], "parts.2.on", "1 and 2 of b share a strip"),
-                                ([BREAD, PICO, {**BUTTON, "on": "bb:10t.e", "turn": 90}], ["mcu:GP4 b:1", "mcu:GND b:2"])),
-    "chip in one half of the breadboard": (([BREAD, UNO, {**CHIP, "on": "bb:9b.j"}], TIMER, "parts.2.on", "1 and 8; 2 and 7; 3 and 6; 4 and 5 of timer share a strip"), ([BREAD, UNO, CHIP], TIMER)),
+    "button along the strips": (([BREAD, PICO, {**BUTTON, "on": "bb:10t.j"}], ["mcu:GP4 b:1", "mcu:GND b:2"], "parts.2.on", "1 and 2 of b share a strip"),
+                                ([BREAD, PICO, {**BUTTON, "on": "bb:10t.f", "turn": 90}], ["mcu:GP4 b:1", "mcu:GND b:2"])),
+    "chip in one half of the breadboard": (([BREAD, UNO, {**CHIP, "on": "bb:9b.a"}], TIMER, "parts.2.on", "1 and 8; 2 and 7; 3 and 6; 4 and 5 of timer share a strip"), ([BREAD, UNO, CHIP], TIMER)),
     "button that is bridged": (([PICO, BUTTON], ["mcu:GND b:1", "mcu:GND b:2"], "parts.1", "b does nothing"), ([PICO, BUTTON], ["mcu:GP4 b:1", "mcu:GND b:2"])),
     "knob on a digital pin": (([PICO, {"id": "k", "type": "potentiometer"}], ["mcu:3V3 k:VCC", "mcu:GND k:GND", "mcu:GP3 k:OUT"], "wires.2", "can't measure"),
                               ([PICO, {"id": "k", "type": "potentiometer"}], ["mcu:3V3 k:VCC", "mcu:GND k:GND", "mcu:GP26 k:OUT"])),
@@ -142,10 +142,10 @@ WARNINGS = {
     "a supply that the program has to switch on": ([{**PICO, "type": "heltec-lora32-v3"}, AIR], ["mcu:Ve air:VIN", "mcu:GND air:GND", "mcu:41 air:SDA", "mcu:42 air:SCL"], "wires.0", "Ve of mcu has no voltage until the program holds GPIO36 low"),
     "a solar panel without a battery": ([{**PICO, "type": "heltec-lora32-v4"}, {"id": "sun", "type": "supply"}], ["sun:+ mcu:SOL+", "sun:- mcu:SOL-"], "wires.0", "only charges the battery of mcu, and the plan has none there. Wire one to BAT+ of mcu"),
     "power from a signal pin": ([PICO, AIR], ["mcu:GP2 air:VIN", "mcu:GND air:GND", "mcu:GP4 air:SDA", "mcu:GP5 air:SCL"], "wires.0", "from GP2 of mcu, a signal pin"),
-    "no open hole beside a pin": ([BREAD, {**PICO, "on": "bb:20t.a", "turn": 90}, OLED], I2C, "parts.1.on", "no open hole for a wire at GP4 and GP5 of mcu. It fits for example at bb:1b.h with turn 270"),
-    "more wires than open holes, one of them named by its strip": ([BREAD, {**WIDE, "on": "bb:1b.i", "turn": 270}, *BUTTONS[:5]], ["mcu:GND b0:1", "mcu:GND b1:1", "mcu:GND b2:1", "mcu:GND b3:1", "bb:1t b4:1"], "wires.0", "GND of mcu has 5 wires but room for 4 beside it"),
+    "no open hole beside a pin": ([BREAD, {**PICO, "on": "bb:20t.j", "turn": 90}, OLED], I2C, "parts.1.on", "no open hole for a wire at GP4 and GP5 of mcu. It fits for example at bb:1b.c with turn 270"),
+    "more wires than open holes, one of them named by its strip": ([BREAD, {**WIDE, "on": "bb:1b.b", "turn": 270}, *BUTTONS[:5]], ["mcu:GND b0:1", "mcu:GND b1:1", "mcu:GND b2:1", "mcu:GND b3:1", "bb:1t b4:1"], "wires.0", "GND of mcu has 5 wires but room for 4 beside it"),
     "more wires than open holes beside a bare leg": ([BREAD, {"id": "rgb", "type": "rgb-led", "on": "bb"}, *BUTTONS[:5]], ["rgb:R b%d:1" % i for i in range(5)], "wires.0", "R of rgb has 5 wires but room for 4 beside it"),
-    "more wires than open holes, three of them under a radio module": ([BREAD, {**WIDE, "on": "bb:19t.b", "turn": 90}, *BUTTONS[:3]], ["bb:22t b%d:1" % i for i in range(3)], "wires.0", "22t of bb has 3 wires but room for 2"),
+    "more wires than open holes, three of them under a radio module": ([BREAD, {**WIDE, "on": "bb:19t.i", "turn": 90}, *BUTTONS[:3]], ["bb:22t b%d:1" % i for i in range(3)], "wires.0", "22t of bb has 3 wires but room for 2"),
     "strips in front of a USB socket come last": ([BREAD, XIAO, *BUTTONS[:4]], ["mcu:D0 b%d:1" % i for i in range(4)], "wires.0", "such as mcu:D0 to bb:20t,"),
     "no strip left to share": ([MINI, {**CHIP, "on": "bb", "pins": ["%d io" % i for i in range(34)]}, *BUTTONS[:5]], ["timer:3 b%d:1" % i for i in range(5)], "wires.0", "room for 3 beside it. bb has no free strip to share"),
     "more wires than a pin can take": ([PICO, OLED, AIR], I2C + ["mcu:3V3 air:VIN", "mcu:GND air:GND", "mcu:GP4 air:SDA", "mcu:GP5 air:SCL"], "wires.0", "3V3 of mcu has 2 wires but room for 1"),
@@ -215,8 +215,8 @@ class Checks(unittest.TestCase):
                 self.finds(*case, "warning")
 
     def test_no_false_alarms(self):
-        self.assertEqual(look([BREAD, PICO, {**OLED, "on": "bb:3b.j"}, {**AIR, "on": "bb:12t.a"}], BUS), [])     # two parts share a bus
-        self.assertEqual(look([BREAD, {**PICO, "on": "bb:20t.c", "turn": 90}, OLED], I2C), [])           # plugged in, most pins unused
+        self.assertEqual(look([BREAD, PICO, {**OLED, "on": "bb:3b.a"}, {**AIR, "on": "bb:12t.j"}], BUS), [])     # two parts share a bus
+        self.assertEqual(look([BREAD, {**PICO, "on": "bb:20t.h", "turn": 90}, OLED], I2C), [])           # plugged in, most pins unused
         self.assertEqual(look([PICO, OLED, {"id": "box", "type": "module", "name": "Printed case", "pins": ["- none"], "model": "case.glb"}], I2C), [])       # nothing to wire
         for parts, wires in (([PICO, *BUTTONS[:2], DIODE, {**DIODE, "id": "e"}], ["mcu:3V3 b0:1", "b0:2 d:A", "d:K mcu:GP4", "mcu:3V3 b1:1", "b1:2 e:A", "e:K mcu:GP4"]),          # two buttons for one pin
                              ([PICO], ["mcu:VBUS mcu:VSYS"]),                                                                              # a board that gives itself power
@@ -240,7 +240,7 @@ class Checks(unittest.TestCase):
         for board_type, pin in (("feather-nrf52840", "BAT"), ("waveshare-s3-amoled-1-43", "VBAT"), ("waveshare-s3-amoled-2-41", "VBAT")):    # one line with the socket: it takes a battery as well, or gives what is in there
             board = {**MKR, "type": board_type}
             self.assertEqual(look([board, CELL], ["cell:+ mcu:%s" % pin, "cell:- mcu:GND"]) + look([board, CELL, PUMP], IN_SOCKET + ["mcu:%s pump:+" % pin, "mcu:GND pump:-"]), [])
-        begun = look([BREAD, {**R, "on": "bb:5t.a"}, {**LED, "on": "bb:20t.a"}], [])                      # parts first, wires later
+        begun = look([BREAD, {**R, "on": "bb:5t.j"}, {**LED, "on": "bb:20t.j"}], [])                      # parts first, wires later
         self.assertEqual([(p["field"], p["level"]) for p in begun], [("parts.1", "warning"), ("parts.2", "warning")])
 
     def test_a_current_that_nobody_has_said(self):
@@ -319,25 +319,38 @@ class Checks(unittest.TestCase):
     def test_finds_free_places_on_a_breadboard(self):
         loose = [{**part, "on": "bb"} for part in (OLED, {**OLED, "id": "two", "address": "0x3D"}, AIR, {"id": "k", "type": "potentiometer"}, BUTTON, LED, R, {**CHIP, "pins": ["1 ground", "2 in", "3 out", "4 power"]})]
         wires = BUS + ["bb:tp two:VCC", "bb:tn two:GND", "oled:SDA two:SDA", "oled:SCL two:SCL", "bb:tp k:VCC", "bb:tn k:GND", "k:OUT mcu:GP26", "b:1 mcu:GP15", "b:2 bb:tn",
-                       "mcu:GP16 r:1", "r:2 led:A", "led:C bb:tn", "bb:tn timer:1", "bb:tp timer:4", "mcu:GP17 bb:1t.c", "bb:1t.d timer:2"]
+                       "mcu:GP16 r:1", "r:2 led:A", "led:C bb:tn", "bb:tn timer:1", "bb:tp timer:4", "mcu:GP17 bb:1t.h", "bb:1t.g timer:2"]
         done, _ = wiring.complete(plan([PICO, *loose, BREAD], wires))
         self.assertEqual(wiring.check(done), [])                        # so no two of them share a strip, and none is in one that a wire uses
         self.assertEqual(wiring.complete(done)[0], done)                # the places are written down
         lies = [wiring.Part(row, 0).body(wiring.Part(BREAD, 0), row["on"][3:], row.get("turn", 0)) for row in done["parts"] if "on" in row]
         for i, (x, y, w, d) in enumerate(lies):
             self.assertFalse([other for other in lies[:i] if abs(x - other[0]) < w + other[2] and abs(y - other[1]) < d + other[3]])
-        for part, words in (({**OLED, "on": "bb", "turn": 90}, "doesn't fit there. It fits for example at bb:3b.j with turn 0"), ({**UNO, "on": "bb"}, "has no free place for mcu"),
+        for part, words in (({**OLED, "on": "bb", "turn": 90}, "doesn't fit there. It fits for example at bb:3b.a with turn 0"), ({**UNO, "on": "bb"}, "has no free place for mcu"),
                             ({"id": "mcu", "type": "lilygo-t-display-s3", "size": "touch", "on": "bb"}, "has no free place for mcu")):         # its glass covers the last hole beside each pin
             self.assertIn(words, wiring.complete(plan([BREAD, part], []))[1][0]["message"])
+
+    def test_rows_are_named_as_on_a_real_breadboard(self):
+        """With column 1 on the left, a is the lowest row and j the highest. So a chip with its notch on the left has pin 1 in row e. Up to version 1.2 all of that was in a mirror: such a plan is read as it was meant."""
+        for kind, columns, rail in (("breadboard-mini", 17, 0), ("breadboard", 30, 25)):
+            bread = wiring.Part({**BREAD, "type": kind}, 0)
+            ends = [bread.places["%d%s" % (column, row)] for column, row in ((1, "t.j"), (columns, "b.a"))]
+            self.assertEqual([round(a + b, 2) for a, b in zip(*ends)], [round(n, 1) for n in bread.size])                # the holes are in the middle of it
+            self.assertLess(bread.places["1t.j"][1], bread.places["1b.a"][1])
+            self.assertEqual(len(bread.places), 10 * columns + 4 * rail)
+        chip, older = wiring.Part(CHIP, 0), plan([BREAD, UNO, {**CHIP, "on": "bb:9b.f"}, {**R, "on": "bb:20t.a"}], [*TIMER, "mcu:D3 bb:20t.b"])
+        self.assertEqual({pin: hole for pin, hole in chip.holes(bread).items() if pin in "1458"}, {"1": "9b.e", "4": "12b.e", "5": "12t.f", "8": "9t.f"})
+        today = plan([BREAD, UNO, CHIP, {**R, "on": "bb:20t.j"}], [*TIMER, "mcu:D3 bb:20t.i"])
+        self.assertEqual(wiring.complete(older), wiring.complete(today))
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_keeps_the_usb_plug_clear(self):
         """A board on a breadboard needs room for its USB cable. No part and no wire goes there if there is another place, neither in wiring.py nor on the page."""
         bread, full = wiring.Part(BREAD, 0), lambda parts, wires: wiring.complete(plan([BREAD, *parts], wires))[0]
-        plans = [full([XIAO, {**R, "on": "bb:6t.e"}, {**BUTTONS[3], "on": "bb"}, *BUTTONS[:3]], ["r:1 mcu:D1", "bb:5t b0:1", "bb:5t b1:1", "bb:5t b2:1"]),
-                 full([{**WIDE, "on": "bb:19t.b", "turn": 90}], ["bb:22t bb:22b"]),                      # the radio module covers three holes of each of these strips
-                 full([{**PICO, "on": "bb"}, {**LED, "on": "bb:2t.e"}], []),                                       # no place on the left, so its socket has to point to the right
-                 full([{"id": "mcu", "type": "nano", "on": "bb:1b.g", "turn": 270}, *BUTTONS[:5]], ["bb:12t b0:1", "mcu:GND.1 b1:1", "mcu:GND.1 b2:1", "mcu:GND.1 b3:1", "bb:14b b4:1"])]
+        plans = [full([XIAO, {**R, "on": "bb:6t.f"}, {**BUTTONS[3], "on": "bb"}, *BUTTONS[:3]], ["r:1 mcu:D1", "bb:5t b0:1", "bb:5t b1:1", "bb:5t b2:1"]),
+                 full([{**WIDE, "on": "bb:19t.i", "turn": 90}], ["bb:22t bb:22b"]),                      # the radio module covers three holes of each of these strips
+                 full([{**PICO, "on": "bb"}, {**LED, "on": "bb:2t.f"}], []),                                       # no place on the left, so its socket has to point to the right
+                 full([{"id": "mcu", "type": "nano", "on": "bb:1b.d", "turn": 270}, *BUTTONS[:5]], ["bb:12t b0:1", "mcu:GND.1 b1:1", "mcu:GND.1 b2:1", "mcu:GND.1 b3:1", "bb:14b b4:1"])]
                                                                                                   # GND is in 14b and 12t, five open holes for five wires. The last one in 14b is for the wire that names 14b
         for kind, t in wiring.TYPES.items():
             if t["kind"] == "board" and not t.get("own"):
@@ -380,12 +393,12 @@ class Checks(unittest.TestCase):
                 ([PICO], ["mcu:GP4 oled:SDA"], "wires.0.to", "mcu"),
                 ([{"id": "mcu", "type": "arduino"}], [], "parts.0.type", "uno"),
                 ([{**OLED, "size": "64x64"}], [], "parts.0.size", "128x32"),
-                ([BREAD, {**PICO, "on": "bb:5t.c"}], [], "parts.1.on", {"on": "bb:30t.c", "turn": 90})):
+                ([BREAD, {**PICO, "on": "bb:5t.h"}], [], "parts.1.on", {"on": "bb:30t.h", "turn": 90})):
             done, found = wiring.complete(plan(parts, wires))
             self.assertIsNone(done)
             self.assertEqual([p["field"] for p in found], [field])
             self.assertIn(accepted, found[0]["accepted"])
-        for part, more, wires in (({**CHIP, "on": "bb:9b.j"}, [], []), ({**PICO, "on": "bb:20t.a", "turn": 90}, [OLED], I2C)):     # a place it suggests has to work
+        for part, more, wires in (({**CHIP, "on": "bb:9b.a"}, [], []), ({**PICO, "on": "bb:20t.j", "turn": 90}, [OLED], I2C)):     # a place it suggests has to work
             tried = [[p for p in look([BREAD, {**part, **place}, *more], wires) if more or p["level"] == "error"] for place in look([BREAD, part, *more], wires)[0]["accepted"]]
             self.assertEqual(tried, [[], []])
         for data in ({}, [], {**plan([PICO], []), "extra": 1}, {**plan([PICO], []), "schema": "hardwire-wiring/2"}):
@@ -454,7 +467,7 @@ class Checks(unittest.TestCase):
         rows += [{**own, "id": "x"} for own in (SENSOR, OWN, PORTS, CHIP, {**CHIP, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30, 12]})]
         whole = [wiring.complete(plan([{key: value for key, value in row.items() if key not in ("on", "turn")}], []))[0]["parts"][0] for row in rows]       # with all their settings, as the 3D view gets them
         # JavaScript would put pins that are numbers first and in order, if it could
-        odd = {**CHIP, "id": "odd", "type": "board", "mm": [10.16, 10], "on": "bb:20t.e", "turn": 90, "pins": ["IN in", "4 in", "3 out", "GND ground", "2 in", "1 in"]}
+        odd = {**CHIP, "id": "odd", "type": "board", "mm": [10.16, 10], "on": "bb:20t.f", "turn": 90, "pins": ["IN in", "4 in", "3 out", "GND ground", "2 in", "1 in"]}
         # four wires in the port of this board, and then four at its back. The first has a colour that the plan chose
         port = wiring.complete(plan([ATOM, UNIT, AIR], ["mcu:5V unit:5V", "mcu:GND unit:GND", "mcu:G2 unit:SDA", "mcu:G1 unit:SCL", "mcu:3V3 air:VIN", "mcu:GND air:GND", "mcu:G38 air:SDA", "mcu:G39 air:SCL"]))[0]
         port["wires"][0]["color"] = "brown"

@@ -90,7 +90,7 @@
         "active": {"enum": ["low", "high"], "description": "the level that switches it on"},
         "volts": {"type": "number", "minimum": 1, "maximum": 60, "description": "of a power supply or a battery"},
 
-        "on": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}(:[0-9]{1,2}[tb]\\.[a-j])?$", "description": "plugged into a breadboard. Its id alone, such as bb: Hardwire finds a free place and writes it down. Or the hole of the first pin, such as bb:3t.a"},
+        "on": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}(:[0-9]{1,2}[tb]\\.[a-j])?$", "description": "plugged into a breadboard. Its id alone, such as bb: Hardwire finds a free place and writes it down. Or the hole of the first pin, such as bb:3t.j"},
         "at": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": -2000, "maximum": 2000}, "description": "middle of the part on the desk in mm: right, towards you. Default: Hardwire finds a place"},
         "turn": {"enum": [0, 90, 180, 270], "description": "degrees clockwise"},
         "model": {"type": "string", "maxLength": 200, "pattern": "\\.(glb|gltf|stl)$", "description": "your own 3D model, a file in the project folder, .glb or .gltf in metres, or .stl in millimetres with Z up. Enclosure leaves room for the whole STL"},

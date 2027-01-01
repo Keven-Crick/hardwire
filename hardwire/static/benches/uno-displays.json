@@ -4,11 +4,11 @@
   "parts": [
     {"id": "mcu", "type": "uno", "at": [0, -62]},
     {"id": "bb", "type": "breadboard", "at": [0, 0]},
-    {"id": "lcd", "type": "lcd1602", "on": "bb:4b.j", "color": "green", "size": "16x2"},
-    {"id": "temp", "type": "tmp36", "on": "bb:3t.c"},
-    {"id": "buzzer", "type": "buzzer", "on": "bb:10t.a"},
-    {"id": "a", "type": "button", "on": "bb:23t.d", "turn": 90, "color": "green", "size": "12mm"},
-    {"id": "b", "type": "button", "on": "bb:28t.d", "turn": 90, "color": "blue", "size": "12mm"},
+    {"id": "lcd", "type": "lcd1602", "on": "bb:4b.a", "color": "green", "size": "16x2"},
+    {"id": "temp", "type": "tmp36", "on": "bb:3t.h"},
+    {"id": "buzzer", "type": "buzzer", "on": "bb:10t.j"},
+    {"id": "a", "type": "button", "on": "bb:23t.g", "turn": 90, "color": "green", "size": "12mm"},
+    {"id": "b", "type": "button", "on": "bb:28t.g", "turn": 90, "color": "blue", "size": "12mm"},
     {"id": "lcd20", "type": "lcd2004-i2c", "color": "blue", "at": [8, 86], "size": "20x4", "address": "0x27"},
     {"id": "clock", "type": "tm1637", "color": "red", "at": [68, -62]},
     {"id": "knob", "type": "potentiometer", "at": [62, -10], "value": "10k"}

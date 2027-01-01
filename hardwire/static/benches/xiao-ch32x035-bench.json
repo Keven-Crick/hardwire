@@ -2,15 +2,15 @@
   "schema": "hardwire-wiring/1",
   "title": "Voltmeter with OLED, LED and buzzer",
   "parts": [
-    {"id": "mcu", "type": "xiao-ch32x035", "on": "bb:12b.g", "turn": 270},
+    {"id": "mcu", "type": "xiao-ch32x035", "on": "bb:12b.d", "turn": 270},
     {"id": "bb", "type": "breadboard", "at": [0, -62]},
     {"id": "bb2", "type": "breadboard", "at": [0, 0]},
-    {"id": "oled", "type": "ssd1306", "on": "bb2:5b.j", "size": "128x64", "color": "white", "address": "0x3C"},
-    {"id": "knob", "type": "potentiometer", "on": "bb2:20b.f", "value": "10k"},
-    {"id": "r1", "type": "resistor", "on": "bb2:7t.c", "value": "220"},
-    {"id": "led", "type": "led", "on": "bb2:11t.e", "color": "yellow"},
-    {"id": "buzzer", "type": "buzzer", "on": "bb2:1t.a"},
-    {"id": "a", "type": "button", "on": "bb:24t.d", "turn": 90, "color": "green", "size": "12mm"}
+    {"id": "oled", "type": "ssd1306", "on": "bb2:5b.a", "size": "128x64", "color": "white", "address": "0x3C"},
+    {"id": "knob", "type": "potentiometer", "on": "bb2:20b.e", "value": "10k"},
+    {"id": "r1", "type": "resistor", "on": "bb2:7t.h", "value": "220"},
+    {"id": "led", "type": "led", "on": "bb2:11t.f", "color": "yellow"},
+    {"id": "buzzer", "type": "buzzer", "on": "bb2:1t.j"},
+    {"id": "a", "type": "button", "on": "bb:24t.g", "turn": 90, "color": "green", "size": "12mm"}
   ],
   "wires": [
     {"from": "mcu:3V3", "to": "bb:tp"},
