@@ -371,6 +371,15 @@ class Schematic(unittest.TestCase):
         for value, live in (("SINE(0 {Vp} 50)", True), ("PWL(0 0 1m 170)", True), ("SINE(0 {Vlow} 50)", False)):
             r = made(ASC.replace("SYMATTR InstName V1\nSYMATTR Value 5\n", "SYMATTR InstName V1\nSYMATTR Value 5\nFLAG 200 616 X\nFLAG 200 696 0\nSYMBOL voltage 200 600 R0\nSYMATTR InstName V2\nSYMATTR Value %s\n" % value) + "TEXT 0 540 Left 2 !.param Vp=325 Vlow=5\n", "x.asc")
             self.assertEqual("V2" not in {p["id"] for p in r["wiring"]["parts"]}, live, value)
+        for name, level in {"18650": 3.7, "2x18650": 7.4, "3S LiPo": 11.1, "CR2032": 3, "2xAA": 3, "9 V": 9, "12": 12, "LiPo 1000mAh": 3.7, "1000mAh": None, "100V": 100}.items():              # 18650 is a size, and more than 60 V only looks like it
+            self.assertEqual(schematic.battery_volts(name), level, name)
+        SYMBOLS["Device:Battery_Cell"] = [(1, "+", "passive", 0, 5.08), (2, "-", "passive", 0, -2.54)]
+        s = blinker()
+        s.part("Device:Battery_Cell", "BT1", "18650", 200, 100)
+        s.label("VBAT", (200, 94.92))
+        s.power("GND", (200, 102.54))
+        bill = schematic.Bill(schematic.read_any("x.kicad_sch", {"x.kicad_sch": s.text()}.get))
+        self.assertEqual(([row["volts"] for row in bill.rows if row["id"] == "BT1"], sorted(bill.power.values()), bill.review), ([3.7], [3.7, 5], []))
         SYMBOLS["Simulation_SPICE:VSIN"] = [(1, "+", "passive", 0, 5.08), (2, "-", "passive", 0, -5.08)]
         for field, text, live in (("Sim.Params", "dc=0 ampl=325 f=50 ac=1", True), ("Sim.Params", 'pwl=\\"0 0 1m 170\\"', True), ("Spice_Model", "sin(0 325 50)", True), ("Sim.Params", "dc=0 ampl=5 f=1k", False)):           # KiCad calls each of them VSIN
             s = blinker()

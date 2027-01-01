@@ -566,6 +566,14 @@ def source(text, by):
     return -level if level and steady[1].startswith("-") else level, wave and wave[0].strip(), None if isOpen else most
 
 
+def battery_volts(text):
+    """How many volts a battery has that is called so: 9V, CR2032, 2xAA, 3S LiPo, or 12. None if nothing says it: 1000mAh only says how long it lasts. And 18650 is how large it is"""
+    cell = next((v for words, v in ((r"life", 3.2), (r"li-?po|li-?ion|(?<!\d)(?:18650|21700|14500|16340)(?!\d)", 3.7), (r"cr\d{4}", 3), (r"(?<![a-z])(?:\d+ ?x ?)?a{2,4}(?![a-z])|lr\d\d", 1.5)) if re.search(words, text, re.I)), None)
+    row = re.search(r"(?<!\d)(\d{1,2}) ?(?:x|s\b)", text, re.I)
+    alone = re.fullmatch(r"\s*(\d{1,3}(?:[.,]\d+)?)\s*", text)
+    return volts(re.sub(r"(\d) (?=V)", r"\1", text, flags=re.I)) or (round(cell * int(row[1] if row else 1), 2) if cell else float(alone[1].replace(",", ".")) if alone else None)
+
+
 def zener(text):
     """How many volts such a diode holds, as people write it: BZX55C3V3, 1N4728A, 5V1, Zener 3.3 V. None: it is another diode, or nothing says it. SMAJ5.0A doesn't: that one begins at 6.4 V."""
     number = re.search(r"\b1N47(2[89]|[345]\d)(?!\d)", text, re.I)
@@ -723,13 +731,17 @@ class Bill:
                 found.setdefault(net, "%s of %s" % (name, part["ref"]))
             level = 0
             if part["kind"] in ("battery", "voltage"):
-                level = source(written(part), self.by)[2] or 0
+                level = max(filter(None, self.says(part)[::2]), default=0)
             elif part["kind"] == "connector" and (says := OUTLET.fullmatch(value.strip())):                 # 300V 16A is only what it could take
                 level = float(says[1] or 230)
             for _, net in pins if level > MOST_VOLTS else ():
                 if not any(map(GROUND.fullmatch, self.names.get(net, ()))):                                # such as the earth of a plug
                     found.setdefault(net, self.names.get(net, [part["ref"]])[0])
         return found
+
+    def says(self, part):
+        """What a battery or a source says about its volts, as source() gives it"""
+        return (battery_volts(part["value"]), None, None) if part["kind"] == "battery" else source(written(part), self.by)
 
     def levels(self, parts, strong):
         """Which nets are ground, and which of them carry power with how many volts, as far as their names say it"""
@@ -749,7 +761,7 @@ class Bill:
         if not self.ground:                         # then it is the lower end of what feeds the circuit
             self.ground = {minus: True for _, _, minus in feeds[:1]}
         for part, plus, minus in feeds:
-            if minus in self.ground and plus not in self.ground and not self.power.get(plus) and (level := source(written(part), self.by)[0] or 0) > 0:
+            if minus in self.ground and plus not in self.ground and not self.power.get(plus) and (level := self.says(part)[0] or 0) > 0:
                 self.power[plus] = level
                 self.called.setdefault(plus, part["ref"])
 
@@ -1019,7 +1031,7 @@ class Bill:
 
     def battery(self, part):
         said = "%s %s" % (part["value"], " ".join(self.called.get(self.net(pin), "") for pin in part["pins"][:1]))
-        level = volts(said) or next((v for words, v in ((r"li-?po|li-?ion|18650", 3.7), (r"cr\d{4}", 3), (r"\ba{2,3}\b", 1.5)) if re.search(words, said, re.I)), None) or amount(part["value"], self.by)
+        level = battery_volts(part["value"]) or volts(said)
         if not level or not 1 <= level <= MOST_VOLTS:
             level = 3.7
             self.tell(part["ref"], "It doesn't say how many volts it has. Taken as 3.7 V. Correct it before you build this")
@@ -1031,7 +1043,7 @@ class Bill:
         said, ends = part["value"], self.sides(part, ("+", "1"), ("-", "2"))
         if not ends:
             return False
-        level, wave, most = source(written(part), self.by)
+        level, wave, most = self.says(part)
         if wave or part["lib"].rpartition(":")[2].upper() not in ("VDC", "V") and self.by == "KiCad":
             said = wave or said or part["lib"]
             self.tell(part["ref"], "It is a signal: %s. %sHere it is two contacts, for a pin of your board or a signal generator" % (said, "" if most is not None else "Nothing says how many volts it reaches, and with more than %d V it can kill you. " % MOST_VOLTS))
