@@ -413,6 +413,22 @@ class Schematic(unittest.TestCase):
         r = made("* camera\nXMCU GND:0 3V3:V33 GPIO4:VSYNC esp32-devkitc\nXCAM 3V3:V33 GND:0 VSYNC:VSYNC module name=OV7670\n", "x.cir")
         self.assertEqual(({p["id"] for p in r["wiring"]["parts"]} - {"bb"}, r["problems"]), ({"MCU", "CAM"}, []))
 
+    def test_a_board_joins_its_own_pins(self):
+        """An Uno has SDA and A4 in two places, and inside they are one. So what a shield leads to both of them is one net, and it is still an Uno. Sockets on one pin are no mistake, because nobody knows what is in them"""
+        SYMBOLS["My:Arduino_UNO_R3"] = [(9, "SDA/A4", "bidirectional", 0, 0), (31, "SDA/A4", "bidirectional", 5.08, 0), (6, "GND", "power_in", 10.16, 0), (7, "GND", "power_in", 15.24, 0)]
+        SYMBOLS["My:Socket"] = [(1, "SDA", "bidirectional", 0, 0), (2, "GPIO", "bidirectional", 5.08, 0), (3, "GND", "passive", 10.16, 0)]
+        s = Drawing()
+        s.part("My:Arduino_UNO_R3", "A1", "Arduino_UNO_R3", 101.6, 101.6)
+        s.part("My:Socket", "J1", "I2C", 101.6, 50.8)
+        s.label("SDA", (101.6, 101.6), (101.6, 50.8))
+        s.label("A4", (106.68, 101.6), (106.68, 50.8))
+        s.power("GND", (111.76, 101.6), (111.76, 50.8))
+        s.power("GNDA", (116.84, 101.6))
+        r = made(s.text())
+        self.assertEqual((next(p["type"] for p in r["wiring"]["parts"] if p["id"] == "A1"), nets(r["wiring"])[0]), ("uno", ["A1.A4", "J1.GPIO", "J1.SDA"]))
+        self.assertIn("Its symbol has SDA/A4 2 times on different nets. Inside it is one pin, so these are one net", str(r["review_items"]))
+        self.assertEqual((r["equivalence"]["ok"], [p["message"] for p in r["problems"] if p["level"] == "error"]), (True, []))
+
     def test_symbols_of_the_makers(self):
         """KiCad, Espressif and Seeed call a board or a pin a little longer than what is printed on it. It is that board all the same, so its pins are checked. The value says more than the symbol"""
         for symbol, value, type, gnd, pin, own in (

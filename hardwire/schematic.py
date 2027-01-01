@@ -11,6 +11,7 @@ import base64
 import binascii
 import collections
 import contextlib
+import functools
 import itertools
 import json
 import math
@@ -597,11 +598,23 @@ def called(pin):
     return list(dict.fromkeys([*pieces, *(p.lstrip("+") for p in pieces if p != "+"), *(long.sub(short, p) for p in pieces for long, short in LONGER if long.fullmatch(p)), *(ALSO[p.upper()] for p in pieces if p.upper() in ALSO)]))
 
 
+def names_of(part):
+    """What a part is called, as its value and as its symbol, without what the makers of symbols add"""
+    return [SAME_BOARD.sub("", text.replace("_", " ")).strip() for text in (part["value"], part["lib"].rpartition(":")[2].rpartition("\\")[2])]
+
+
+def boards_of(part, *others):
+    """Which boards a part can be, by its value, by both of its names, and by its symbol. The value says more than the symbol: Pico 2 W. others: what else it can be called"""
+    value, name = names_of(part)
+    return [*dict.fromkeys(id for text in dict.fromkeys((value, *others, "%s %s" % (value, name), name)) for way in (text, re.sub(r"(?<=[a-z])(?=[A-Z]|\d{4})", " ", text)) for id in boards_named(way))]
+
+
+@functools.lru_cache(1024)
 def boards_named(text):
     """Which boards a part can be that is called so: a longer name without anything else in it, or just the short one, such as Pico. That alone says too little, but here its pins have to fit, too"""
     known, short = enricher.known_boards(text), re.sub(r"\W+", "-", text.lower())
     boards = {kind: t for kind, t in TYPES.items() if t["kind"] == "board" and not t.get("own")}
-    return [*([short] if short in boards else [b["id"] for b, more, _ in known if len(known) == 1 and not more and b["id"] in boards]), *(kind for kind, t in boards.items() if "called" in t and re.search(t["called"], text.lower()))]
+    return (*([short] if short in boards else [b["id"] for b, more, _ in known if len(known) == 1 and not more and b["id"] in boards]), *(kind for kind, t in boards.items() if "called" in t and re.search(t["called"], text.lower())))
 
 
 def listed(things, most=6):
@@ -639,6 +652,7 @@ class Bill:
                 self.out.append(part["ref"])
             elif part["kind"] != "wire" or not self.wire(part):
                 parts.append(part)
+        self.inside(parts)
         parts = self.safe(parts, {self.same.root(net) for net in drawn["power"]})
         self.users = collections.Counter(self.same.root(pin["net"]) for part in parts for pin in part["pins"])
         self.levels(parts, drawn["power"])
@@ -680,12 +694,36 @@ class Bill:
             self.tell(part["ref"], "%s would join %s. It stays open here. Look up whether it belongs there" % (self.title(part), listed([self.names[self.net(pin)][0] for pin in ends])))
             return True
         for pin in ends[1:]:
-            a, b = self.net(pin), self.net(ends[0])
-            self.same.join(a, b)
-            if a != b and a in self.names:
-                self.names.setdefault(b, []).extend(self.names.pop(a))
+            self.join(self.net(pin), self.net(ends[0]))
         self.tell(part["ref"], "%s is a plain wire on the breadboard" % self.title(part))
         return True
+
+    def join(self, a, b):
+        """These two nets are one from now on, with the names of both"""
+        self.same.join(a, b)
+        if a != b and a in self.names:
+            self.names.setdefault(b, []).extend(self.names.pop(a))
+
+    def inside(self, parts):
+        """Two pins in the symbol of a board can be one inside of it, such as SDA and A4 of an Uno, or all GND of a Pico. Then the board joins what the schematic leads to each of them. But never two
+        different voltages: that is a mistake, and known() says so"""
+        users = collections.Counter(self.net(pin) for part in parts for pin in part["pins"])
+        level = lambda net: next((0 if GROUND.fullmatch(name) else volts(name) or "?" for name in self.names.get(net, ()) if GROUND.fullmatch(name) or is_rail(name)), None)
+        for part in parts:
+            used = [pin for pin in part["pins"] if pin["type"] != "no_connect" and (users[self.net(pin)] > 1 or level(self.net(pin)) is not None)]
+            for kind in boards_of(part) if len(used) > 1 and part["kind"] is None else ():
+                there, at = Part(usual({"id": part["ref"], "type": kind}), 0), collections.defaultdict(dict)
+                for pin in used:
+                    at[next((found for word in called(pin["name"]) if (found := there.pin(word))), None)][self.net(pin)] = plain(pin["name"])
+                if None in at:                      # it has a pin that this board doesn't have
+                    continue
+                for own, nets in at.items():
+                    if len(nets) > 1 and len({level(net) for net in nets} - {None}) < 2:
+                        first, *others = nets
+                        for net in others:
+                            self.join(net, first)
+                        self.tell(part["ref"], "%s are one pin inside, so what is connected to them is one net" % listed(dict.fromkeys(nets.values())) if len(set(nets.values())) > 1 else "Its symbol has %s %d times on different nets. Inside it is one pin, so these are one net" % (nets[first], len(nets)))
+                break
 
     def title(self, part):
         """What people call it: its value, or else the name of its symbol"""
@@ -872,16 +910,16 @@ class Bill:
         few = len(part["pins"]) < 3                             # such as an LED. But if it has the name of a board, and its pins have names of pins there, it is that board
         if part["kind"] and part["kind"] != "connector" or few and not all(pin["name"] for pin in part["pins"]):
             return False
-        value, name = (SAME_BOARD.sub("", text.replace("_", " ")).strip() for text in (part["value"], part["lib"].rpartition(":")[2].rpartition("\\")[2]))
+        value, name = names_of(part)
         said = value if name == value else "%s %s" % (value, name)
         if part["kind"] == "connector" and self.is_header(part) and not re.search(r"raspberry|\br?pi(?![a-z])", said, re.I):
             said = "Raspberry Pi"
-        boards = [id for text in dict.fromkeys((value, said, name)) for way in (text, re.sub(r"(?<=[a-z])(?=[A-Z]|\d{4})", " ", text)) for id in boards_named(way)]          # the value says more than the name of its symbol: Pico 2 W
+        boards = boards_of(part, said)
         fed = self.ground.keys() | self.power.keys()            # a power supply may still come to these
         used, missing = [pin for pin in part["pins"] if (self.users[self.net(pin)] > 1 or self.net(pin) in fed) and pin["type"] != "no_connect"], []
         smd = SMD.search(part["fields"].get("Footprint", ""))
         isPlain = PLUG.fullmatch(name.replace(" ", "_")) and all(re.fullmatch(r"Pin_\d+", pin["name"]) for pin in part["pins"])           # then its name only says where it leads
-        for kind in [*dict.fromkeys(boards), *(kind for kind, t in TYPES.items() if not few and t["kind"] in ("display", "sensor", "output", "power", "light", "small", "module") and "called" in t and re.search(t["called"], said.lower()))]:
+        for kind in [*boards, *(kind for kind, t in TYPES.items() if not few and t["kind"] in ("display", "sensor", "output", "power", "light", "small", "module") and "called" in t and re.search(t["called"], said.lower()))]:
             there, legs, nets = Part(usual({"id": part["ref"], "type": kind}), 0), [], {}
             chip = "dip" in there.type
             if chip and len(part["pins"]) != len(there.roles) or isPlain and not (there.numbers and len(part["pins"]) in (26, 40)):

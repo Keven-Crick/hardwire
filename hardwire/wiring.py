@@ -1019,8 +1019,8 @@ def sharing(c):
             sides = {bool((c.level((m[0], pin)) or [0])[0]) for m in (first, n) for pin in [c.parts[m[0]].type.get("pair")] if pin}       # of two microphones: left, right or both
             on_purpose = c.role(n) in SHARED and c.role(n) == c.role(first) or n[1] == first[1] and (c.role(n) in ("in", "anode", "cathode") or len(sides) == 2)
             if n[0] != first[0] and not on_purpose:
-                yield problem(c.field[n], "%s is already used by %s. Give %s a pin of its own" % (name(pins[0]), name(first), name(n)),
-                              "warning" if c.role(n) == c.role(first) == "contact" else "error", free(c, pins[0][0]))
+                isOpen = c.role(n) == c.role(first) == "contact" or any(c.role(m) == "contact" and c.parts[m[0]].type.get("own") for m in (n, first))             # a socket of a shield: nobody knows what is in it
+                yield problem(c.field[n], "%s is already used by %s. Give %s a pin of its own" % (name(pins[0]), name(first), name(n)), "warning" if isOpen else "error", free(c, pins[0][0]))
 
 
 def free(c, board, among=None):
