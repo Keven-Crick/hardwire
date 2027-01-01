@@ -423,14 +423,18 @@ def spice(name, read):
         ref = ref[1:] if letter == "X" and ref[1:2].isalpha() else ref
         kind = value.lower() if not lib and value.lower() in TYPES else None           # a part that Hardwire knows, by its type
         own = bool(kind and TYPES[kind].get("own"))    # module, chip and board: the line says all that there is to know about it
-        by_name = kind == "module" or bool(kind) and TYPES[kind]["kind"] == "board"            # the legs of a chip are counted from leg 1 on, but 7 on an Uno is D7, wherever it stands in the line
+        named = kind == "module" or bool(kind) and TYPES[kind]["kind"] == "board"              # 7 at an Uno is D7, wherever it stands in the line. At a chip it is leg 7
+        ends = [end.rpartition(":")[::2] for end in ends]
+        legs = {str(int(pin)): net for pin, net in ends if pin.isdigit()} if not lib and not named and (kind or all(pin.isdigit() for pin, _ in ends)) else {}
+        others = (str(n) for n in itertools.count(1) if str(n) not in legs)                     # the rest is counted from leg 1 on
         row = {"key": len(parts), "ref": ref, "symbol": letter, "value": given.get("name", "") if own else given.pop("value", "" if kind else value), "lib": lib or "SPICE:" + value, "about": models.get(value.lower(), ""), "fitted": True, "units": {1}, "pins": [],
                "fields": {**given, **({"Type": kind, "Hardwire": ref} if kind else {})}}
-        for i, end in enumerate(ends):
-            pin, _, net = end.rpartition(":")
-            number, pin = (pins.split()[i], pins.split()[i]) if lib else (str(i + 1), pin)
+        for i, (pin, net) in enumerate(ends):
+            number, pin = (pins.split()[i], pins.split()[i]) if lib else (str(int(pin)), pin) if legs and pin.isdigit() else (next(others), pin)
+            if legs.get(number, net) != net:
+                raise wrong(name, "leg %s is on two nets, %s and %s: %s" % (number, net, legs[number], line.strip()[:80]))
             net = "GND" if net == "0" else net
-            row["pins"].append({"number": number, "name": "" if pin.isdigit() and not by_name else pin, "type": "passive" if lib else "power_out" if kind == "board" and POWER.fullmatch(pin) and volts(pin) else
+            row["pins"].append({"number": number, "name": "" if pin.isdigit() and kind and not named else pin, "type": "passive" if lib else "power_out" if kind == "board" and POWER.fullmatch(pin) and volts(pin) else
                                 "power_in" if GROUND.fullmatch(pin) or POWER.fullmatch(pin) else "io" if kind == "board" else "passive", "unit": 1, "spot": (0, i), "node": ("pin", row["key"], i)})
             nets.join(("pin", row["key"], i), ("name", net.upper()))
             names.append((net, ("name", net.upper()), net == "GND"))
@@ -678,7 +682,7 @@ class Bill:
         order = [*dict.fromkeys(split(pin)[0] for pin in there.places)]
         for i, pin in sorted(enumerate(part["pins"]), key=lambda one: self.users[self.net(one[1])] < 2):          # the used ones first
             if pin["type"] != "no_connect":
-                own = there.pin(pin["name"]) if pin["name"] else there.pin(pin["number"]) or next(iter(order[i:]), None)
+                own = there.pin(pin["name"]) if pin["name"] else there.pin(pin["number"]) or next(iter(order[int(pin["number"]) - 1 if pin["number"].isdigit() else i:]), None)
                 if own is None:
                     words, some = there.unknown(pin["name"] or pin["number"])
                     raise wrong(part["ref"], words if len(some) < 3 else "%s has no pin %s. It has %s" % (kind, pin["name"] or pin["number"], listed(some, 40)))
@@ -708,7 +712,8 @@ class Bill:
 
     def known(self, part):
         """A board or module that Hardwire has in 3D, if each of its pins that the schematic uses is there"""
-        if part["kind"] and part["kind"] != "connector" or len(part["pins"]) < 3:
+        few = len(part["pins"]) < 3                             # such as an LED. But a netlist that names two pins of a board means that board
+        if part["kind"] and part["kind"] != "connector" or few and (self.by != "SPICE" or not all(pin["name"] for pin in part["pins"])):
             return False
         name = part["lib"].rpartition(":")[2].rpartition("\\")[2].replace("_", " ")
         said = re.sub(r"\bv\d+(?:\.[\dx]+)*\b", "", "%s %s" % (part["value"].replace("_", " "), "" if name == part["value"].replace("_", " ") else name), flags=re.I)
@@ -718,8 +723,8 @@ class Bill:
         fed = self.ground.keys() | self.power.keys()            # a power supply may still come to these
         used, missing = [pin for pin in part["pins"] if (self.users[self.net(pin)] > 1 or self.net(pin) in fed) and pin["type"] != "no_connect"], []
         smd = SMD.search(part["fields"].get("Footprint", ""))
-        for kind in [*dict.fromkeys(boards), *(kind for kind, t in TYPES.items() if t["kind"] in ("board", "display", "sensor", "output", "power", "light", "small", "module") and "called" in t and re.search(t["called"], said.lower()))]:
-            there, legs, nets = Part(usual({"id": "x", "type": kind}), 0), [], {}
+        for kind in [*dict.fromkeys(boards), *(kind for kind, t in TYPES.items() if t["kind"] in ("board", *("display", "sensor", "output", "power", "light", "small", "module") * (not few)) and "called" in t and re.search(t["called"], said.lower()))]:
+            there, legs, nets = Part(usual({"id": part["ref"], "type": kind}), 0), [], {}
             chip = "dip" in there.type
             if chip and len(part["pins"]) != len(there.roles):
                 continue
@@ -730,6 +735,8 @@ class Bill:
                 own = there.pin(pin["number"]) if chip else next((found for found in names if nets.get(found, self.net(pin)) == self.net(pin)), None)
                 if own is None and self.users[self.net(pin)] < 2:
                     continue
+                if own is None and there.numbers and self.by == "SPICE" and pin["name"].isdigit():
+                    raise wrong(part["ref"], there.unknown(pin["name"])[0])
                 if own is None or chip and names and own not in names:
                     missing.append((there.type["name"], plain(pin["name"]) or pin["number"]))
                     break
@@ -980,9 +987,10 @@ class Bill:
         if takes := not given and re.search(r"(?<![\d.])(\d(?:\.\d+)?)\s?V?\s?(?:-|to|\.\.)\s?(\d(?:\.\d+)?)\s?V\b", part["about"]):
             row["takes"] = [float(takes[1]), float(takes[2])]
         guessed = any(pin["type"] == "guessed" for pin in pins)
-        single = row["type"] == "module" or len(pins) <= 3 or part["kind"] == "connector" and not re.search(r"0[2-9]x", part["lib"])
+        whole = self.by != "SPICE" or not numbers or max(numbers) <= len(pins)                  # else there are legs that the netlist leaves out
+        single = row["type"] == "module" or whole and len(pins) <= 3 or part["kind"] == "connector" and not re.search(r"0[2-9]x", part["lib"])
         if self.by == "SPICE":                       # no chip has an odd number of legs, and one with power has at least six. So it is a module, with one row of pins
-            single = single or "Type" not in part["fields"] and (len(pins) % 2 == 1 or len(pins) < 6 and all(any(map(words.fullmatch, names.values())) for words in (GROUND, POWER)))
+            single = single or whole and "Type" not in part["fields"] and (len(pins) % 2 == 1 or len(pins) < 6 and all(any(map(words.fullmatch, names.values())) for words in (GROUND, POWER)))
             for key in ("logic", "max", "ma", "takes"):
                 said = part["fields"].get(key)
                 m = said and re.fullmatch(r"(\d+(?:\.\d+)?) ?(m?[AV])?(?: ?(?:-|to|\.\.) ?(\d+(?:\.\d+)?) ?V?)?", re.sub(r"(?i)(\d)V(\d)", r"\1.\2", said).strip(), re.I)

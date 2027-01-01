@@ -49,7 +49,7 @@ D1 A 0 LED red
 | Q | C, B, E, and what is printed on it, such as 2N2222. Else NPN or PNP |
 | M | D, G, S, and what is printed on it, such as IRLZ44N |
 | V | plus, minus, and the volts: a power supply |
-| X | all legs of a chip **from leg 1 on**, each as name:net. A leg that isn't used gets a net of its own, such as NC1 |
+| X | all legs of a chip **from leg 1 on**, each as name:net. A leg that isn't used gets a net of its own, such as NC1. Or only the legs that are used, each by its number and in any order, such as 8:VCC 1:0 3:OUT. Then write the last leg of the chip, too, so that it gets all of them |
 
 X also takes any part that Hardwire knows, by its type, with its pins by name in any order and its settings behind it. find("part:") lists the types, and find("part:ssd1306") the pins:
 

@@ -293,6 +293,8 @@ class Schematic(unittest.TestCase):
         self.assertIn(["PI.GPIO17", "R1"], nets(r["wiring"]))
         with self.assertRaisesRegex(Refused, "11 isn't clear for PI. Write GPIO11 or PIN11 for the one with that number in its header, which is GPIO17"):
             made(lamp % "XPI GND:0 11:LAMP raspberry-pi-4", "x.cir")
+        for name in ("Pi_40pin", "Raspberry_Pi", "RPI-GPIO"):                # by any of its names, and with two pins it isn't checked less
+            self.assertIn("5 V reaches GPIO17 of PI", str(made("* too much\nV1 S 0 5\nR1 S 0 10k\nXPI PIN6:0 PIN11:S %s\n" % name, "x.cir")["problems"]))
         plan, _ = wiring.complete(r["wiring"])
         part = next(part for part in schematic.kicad("x", {"x": exported(plan)}.get)["parts"] if part["fields"].get("Hardwire") == "PI")
         self.assertEqual({pin["number"]: pin["name"] for pin in part["pins"]}, {number: wiring.split(pin)[0] for number, pin in wiring.Part({"id": "x", "type": "raspberry-pi-4"}, 0).numbers.items()})
@@ -364,6 +366,13 @@ class Schematic(unittest.TestCase):
 
         r = made("* digits\nXU1 GND:0 7:LAMP uno\nR1 LAMP A 330\nD1 A 0 LED red\n", "x.cir")
         self.assertIn(["R1", "U1.D7"], nets(r["wiring"]))                 # and not D2, because it is the second one in its line
+        timer = "* legs\nV1 VCC 0 5\nR1 OUT A 330\nD1 A 0 LED red\nXU1 %s:OUT 8:VCC 1:0 %s\n"
+        for name, kind, out in (("ne555", "ne555", "U1.OUT"), ("LM393", "chip", "U1.3")):              # a number is that of a leg, in any order, and also if others are missing
+            r = made(timer % (3, name), "x.cir")
+            self.assertEqual(next(p["type"] for p in r["wiring"]["parts"] if p["id"] == "U1"), kind)
+            self.assertIn(sorted(["R1", out]), nets(r["wiring"]))
+        with self.assertRaisesRegex(Refused, "leg 1 is on two nets, OUT and 0"):
+            made(timer % (1, "ne555"), "x.cir")
         r = made("* dimmer\nV1 VCC 0 9\nXVR1 GND:N OUT:VCC VCC:VCC potentiometer value=10k\nR1 N 0 1k\n", "x.cir")
         self.assertEqual(r["problems"], [])         # a variable resistor needs no supply
         r = made("* knob\nXU1 3V3:V GND:0 A0:P uno\nXRV1 GND:0 OUT:P VCC:NC1 potentiometer value=10k\n", "x.cir")
