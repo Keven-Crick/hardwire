@@ -501,7 +501,7 @@ class Realtime(Mind):
         self.untold, self.stopped = [], False       # stopped: the voice has done it, and needn't be told
         self.over = False                           # the page hears the user talk over it, and the provider hasn't said so yet
         row = call.chat.row
-        about = {"agent": app.agents.get(row["agent"])["name"], "board": app.situation(row["target"]), "past": "\n".join(call.story)[-PAST:] or "(Nothing yet.)"}
+        about = {"agent": app.agents.get(row["agent"])["name"], "board": app.situation(app.board_of(call.chat)), "past": "\n".join(call.story)[-PAST:] or "(Nothing yet.)"}
         wish = speech.Wish(VOICE % about, TOOLS, call.how.voice, call.how.speed, call.hands, call.language)
         call.aside(lambda: call.hold(speech.Live(call.how.place, wish, self.hear)), self.connected)
 

@@ -103,9 +103,9 @@ class Message:
 class Chat:
     def __init__(self, app, row, kept=None):
         """row is what the page sees. kept is what only Hardwire needs: the agent's own session id, whether it knows the brief,
-        the options the user chose, who named the chat, and what the agent last heard about the boards and the user's desk."""
+        the options the user chose, who named the chat, whether somebody has picked its board, and what the agent last heard about the boards and the user's desk."""
         self.app, self.row, self.id, self.lock = app, {"archived": False, "steers": False, **row}, row["id"], threading.RLock()
-        self.kept = {"acp": None, "briefed": False, "config": {}, "named": None, "boards": None, "bench": "", **(kept or {})}
+        self.kept = {"acp": None, "briefed": False, "config": {}, "named": None, "picked": row["target"] is not None, "boards": None, "bench": "", **(kept or {})}
         if self.kept["named"] is None:
             self.row["title"] = UNNAMED
         self.token = secrets.token_urlsafe(24)      # for this chat's agent at /mcp
@@ -357,7 +357,7 @@ class Chat:
 
     def _prompt(self, blocks, sender="user"):
         with self.lock:
-            boards = self.app.situation(self.row["target"])
+            boards = self.app.situation(self.app.board_of(self))
             news = None if boards == self.kept["boards"] else boards
             self.kept["boards"] = boards
             entry = self._note(blocks, sender, news)

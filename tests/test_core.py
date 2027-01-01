@@ -587,6 +587,37 @@ class Hardwire(unittest.TestCase):
         self.assertEqual((row(), self.app.store.events(id), self.app.store.sessions()), (None, [], []))
         self.assertEqual(self.page.ask("PATCH", path, {"archived": True})[0], 404)
 
+    def test_the_board_of_a_chat(self):
+        """The one that somebody has picked. Until then the virtual one of its wiring plan, whenever that comes, and without a plan the one it began with. Its agent works with the same one."""
+        def plan(*types):
+            parts = [{"id": "board%d" % i, "type": kind} for i, kind in enumerate(types)]
+            (self.project / "wiring.json").write_text(json.dumps({"schema": "hardwire-wiring/1", "parts": parts, "wires": []}), encoding="utf-8")
+
+        def start(**more):
+            return self.page.do("POST", "/api/sessions", {"cwd": str(self.project), "agent": "local", **more})
+        board, heard, round_one = lambda id: self.app.chat(id).row["target"], [], "sim:waveshare-s3-lcd-1-85"
+        self.model.say = lambda messages: heard.append(json.dumps(messages)) or "Hello."
+        early = self.chat(fallback="sim:pico")
+        self.assertEqual((board(early), self.page.do("GET", "/api/fs?path=" + urllib.parse.quote(str(self.project)))["target"]), ("sim:pico", None))
+        plan("leonardo", round_one[4:])                  # the agent has written one. There is no virtual Leonardo
+        self.assertEqual(self.page.event("target", early), {"target": round_one, "name": "a virtual Waveshare ESP32-S3-LCD-1.85"})
+        self.assertEqual(self.page.wait(lambda m: m["t"] == "session" and m["session"]["id"] == early)["session"]["target"], round_one)
+        # the launch menu shows it before, and the first message of a new chat comes with it
+        self.assertEqual(self.page.do("GET", "/api/fs?path=" + urllib.parse.quote(str(self.project)))["target"], round_one)
+        new = start(fallback="sim:pico", prompt=text("Hi"))
+        self.assertEqual(new["target"], round_one)
+        self.page.wait(lambda m: m["t"] == "session" and m["session"]["id"] == new["id"] and m["session"]["activity"] == "Hello." and m["session"]["status"] == "ready")
+        self.assertIn("the board of this chat is " + round_one, heard[0])
+        # what somebody picks stays, also if the chat had that board already
+        mine = start(target="sim:pico", fallback="sim:uno")["id"]
+        self.page.do("PATCH", "/api/sessions/" + early, {"target": round_one})
+        plan("uno")
+        uses = lambda id: self.page.run("screenshot", {}, id)["message"]       # no page has these two open, so nobody has looked at the plan since
+        self.assertIn("The virtual Arduino Uno runs in", uses(new["id"]))
+        self.assertIn("The virtual Raspberry Pi Pico runs in", uses(mine))
+        self.assertEqual((self.app.board_of(self.app.chat(early)), board(new["id"]), board(mine), start()["target"]), (round_one, "sim:uno", "sim:pico", "sim:uno"))
+        self.assertEqual(self.page.do("PATCH", "/api/sessions/" + mine, {"target": None})["target"], "sim:uno")       # nobody picks it any more
+
     def test_what_the_user_owns(self):
         """An agent hears at the start that there are parts. Of a large photo it sees the smaller copy that the page has made,
         knows where the photo itself is, and can name it as the user does. An answer to a CLI holds only as much of pictures as it takes."""

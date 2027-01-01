@@ -39,7 +39,7 @@ class Job:
         self.session, self.folder = chat and chat.row, chat and pathlib.Path(chat.row["cwd"]).resolve()
         self.device = args.get("device")
         if not self.device and chat and verb not in ("probe", "helper") and "device" in spec["arguments"].get("properties", {}):
-            self.device = chat.row["target"]
+            self.device = app.board_of(chat)
         self.stopped, self.enough, self.ended = threading.Event(), threading.Event(), threading.Event()
         self.lock, self.cleanup, self.told = threading.Lock(), None, 0
         self.turn, self.read = chat and chat.turn, False        # the turn that wants it; whether an agent has got its end

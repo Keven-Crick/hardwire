@@ -274,6 +274,7 @@ class Mcp(unittest.TestCase):
 
             def close(self):
                 pass
+        self.assertIn("The virtual Seeed XIAO ESP32-S3 runs in", c.refused("screenshot")["message"])        # that of the plan, until the agent names another one
         self.assertEqual(c.refused("screenshot", device="sim:uno")["code"], "no_page")
         page = Page()
         app.pages.add(page)

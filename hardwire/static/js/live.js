@@ -3,7 +3,7 @@ import { api, jobEnded, Socket } from './api.js';
 import { attempt, notify } from './dom.js';
 import { SerialLog } from './serial-log.js';
 import { BENCHES } from './sim/bench.js';
-import { currentSession, deviceById, forget, isVirtual, nextChat, put, remember, remembered, sessionById, set, state } from './store.js';
+import { boardById, currentSession, deviceById, forget, isVirtual, nextChat, put, remember, remembered, sessionById, set, state } from './store.js';
 import { Thread } from './thread.js';
 import { VirtualBoard } from './virtual.js';
 
@@ -96,7 +96,6 @@ const receive = {
   // The plan of what is wired to what: the file wiring.json in the folder of a chat.
   wiring({ session, path, wiring, problems }) {
     set({ wirings: { ...state.wirings, [session]: { path, wiring, problems } } });
-    if (session === state.session) followPlan();
     for (const board of boards.values()) if (board.session === session) board.setWired({ wiring, problems });
   },
 
@@ -192,21 +191,11 @@ export function openChat(id) {
   const session = state.sessions.find((s) => s.id === id);
   remember('session', id);
   set({ session: id, target: session?.target ?? state.target ?? firstTarget() });
-  followPlan();
   follow();
 }
 
-// The virtual board that the plan of this chat is made for, or undefined.
-export function plannedBoard() {
-  const plan = state.wirings[state.session]?.wiring;
-  return plan && state.boards.find(({ id, sim }) => sim?.available && plan.parts.some((part) => part.type === (BENCHES[id]?.type ?? id)))?.id;
-}
-
-// A chat for which nobody has chosen a board gets that one. A real board stays on the stage.
-function followPlan() {
-  const planned = plannedBoard();
-  if (planned && !currentSession()?.target && isVirtual(state.target)) set({ target: `sim:${planned}` });
-}
+// The virtual board that the plan of this chat is made for, or undefined. Until somebody picks a board, the server puts the chat on that one by itself.
+export const plannedBoard = () => state.wirings[state.session]?.wiring?.parts.find(({ type }) => boardById(type)?.sim?.available)?.type;
 
 // Without a chat: the board that was on the stage last time, if it's still there. A virtual one needs no hardware.
 function firstTarget() {
@@ -223,13 +212,13 @@ export async function startChat(options) {
 
 // ---- Boards --------------------------------------------------------------------------------
 
-// Puts another board on the stage. The chat on screen works with that one from here on.
+// The user picks a board for the stage. The chat on screen works with that one from here on, whatever its plan says. So the server hears of it even if the chat has that board already.
 export function chooseTarget(target) {
   set({ target });
   remember('target', target);
   if (isVirtual(target)) remember('virtual', target.slice(4));
   const session = currentSession();
-  if (target && session && session.target !== target) attempt(() => api.changeSession(session.id, { target }));
+  if (target && session) attempt(() => api.changeSession(session.id, { target }));
 }
 
 // Each chat has its own virtual board, so two agents can't get in each other's way.

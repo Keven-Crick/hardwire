@@ -10,7 +10,7 @@ import { JobView } from './job-view.js';
 import { boardFor, chooseTarget, logFor, plannedBoard, runsHere, send } from './live.js';
 import { openLogic } from './logic-view.js';
 import { SerialView } from './serial-view.js';
-import { boardById, chipName, deviceById, isVirtual, remembered, state, targetName, watch } from './store.js';
+import { boardById, chipName, currentSession, deviceById, isVirtual, remembered, set, state, targetName, watch } from './store.js';
 import { reopen, serialOf, UsbView } from './usb-view.js';
 
 export class ScreenPane {
@@ -49,8 +49,11 @@ export class ScreenPane {
 
   // ---- What is on show ---------------------------------------------------------------------
 
+  // Who looks at the other tab and comes back has picked nothing. So the chat keeps its board if that is of this kind.
   chooseKind(kind) {
-    if (kind === 'usb') return chooseTarget(usbBoards()[0]?.id ?? null);
+    const own = currentSession()?.target ?? state.target;
+    if (kind === 'usb') return chooseTarget((usbBoards().find(({ id }) => id === own) ?? usbBoards()[0])?.id ?? null);
+    if (isVirtual(own)) return set({ target: own });
     const last = remembered('virtual', 'pico');
     chooseTarget(`sim:${plannedBoard() ?? (virtualBoards().some((board) => board.id === last && board.sim.available) ? last : 'pico')}`);
   }

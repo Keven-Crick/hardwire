@@ -5,7 +5,7 @@ import { boardFacts, deviceFacts, missingRunners, needs, usbBoards, virtualBoard
 import { attempt, button, endOf, fill, h, iconButton, openDialog, shortPath } from './dom.js';
 import { icon, mark } from './icons.js';
 import { startChat } from './live.js';
-import { agentById, agentName, choiceName, choices, deviceName, isReady, option, remember, remembered, state, targetName } from './store.js';
+import { agentById, agentName, choiceName, choices, deviceName, isReady, isVirtual, option, remember, remembered, state, targetName } from './store.js';
 
 // Resolves with true once a chat was started. options.prompt: what the user had written before there was a chat. It goes along as the first message.
 export function openLaunch({ prompt, settings } = {}) {
@@ -23,7 +23,9 @@ class Launch {
     this.folder = last.folder ?? state.recent_folders[0] ?? state.home;
     this.agent = (ready.find((agent) => agent.id === last.agent) ?? ready[0] ?? state.agents[0])?.id;
     this.config = last.config ?? {}; // agent id -> { option id: value }
-    this.target = state.target ?? last.target ?? 'sim:pico';
+    this.usual = state.target ?? last.target ?? 'sim:pico'; // the board of last time
+    this.picked = isVirtual(this.usual) ? null : this.usual; // the one that the user wants. A real one on the stage counts as picked
+    this.planned = null; // the virtual one that the wiring plan in the folder is made for
 
     this.steps = [
       this.step('Folder', () => shortPath(this.folder, state.home), (body) => this.folderStep(body)),
@@ -34,6 +36,22 @@ class Launch {
     this.go = button('Launch', () => this.launch(), { kind: 'primary', autofocus: true }); // with everything remembered it is one key away
     sheet.append(h('div.sheet-body', this.steps.map((step) => step.element)), h('footer.sheet-foot', this.summary, button('Cancel', close, { kind: 'ghost' }), this.go));
     this.openStep(last.folder ? null : this.steps[0]);
+    this.look();
+  }
+
+  get target() {
+    return this.picked ?? this.planned ?? this.usual;
+  }
+
+  // Shows the board that the folder is for. When the chat starts, the server finds it by itself, so nobody has to wait for this.
+  async look() {
+    const { folder, steps: [, , board] } = this;
+    const found = await api.folder(folder).catch(() => null);
+    if (folder !== this.folder) return;
+    const before = this.target;
+    this.planned = found?.target ?? null;
+    if (board.isOpen && this.target !== before) this.openStep(board);
+    else this.summarize();
   }
 
   step(title, value, fill) {
@@ -89,6 +107,7 @@ class Launch {
       attempt(async () => {
         const folder = await api.folder(to);
         this.folder = folder.path;
+        this.planned = folder.target;
         path.value = folder.path;
         const isInList = list.contains(document.activeElement);
         fill(
@@ -100,7 +119,12 @@ class Launch {
         if (isInList) list.querySelector('button')?.focus();
         this.summarize();
       });
-    const use = button('Use this folder', () => ((this.folder = path.value.trim() || this.folder), this.next(0)));
+    const take = (to) => {
+      this.folder = to;
+      this.look();
+      this.next(0);
+    };
+    const use = button('Use this folder', () => take(path.value.trim() || this.folder));
     const name = h('input.field', { placeholder: 'Name of the new folder', 'aria-label': 'Name of the new folder', hidden: true });
     const make = () =>
       attempt(async () => {
@@ -117,7 +141,7 @@ class Launch {
         name.focus();
       })),
       name,
-      ...(recent.length ? [h('div.recent', recent.map((folder) => h('button.pill', { type: 'button', title: folder, onclick: () => ((this.folder = folder), this.next(0)) }, endOf(folder))))] : []),
+      ...(recent.length ? [h('div.recent', recent.map((folder) => h('button.pill', { type: 'button', title: folder, onclick: () => take(folder) }, endOf(folder))))] : []),
       list,
       h('div.step-foot', h('p.aside', 'The agent starts in this folder. It is not a fence: what else it may touch is up to its own permission mode.'), use),
     );
@@ -179,7 +203,7 @@ class Launch {
 
   boardStep(body) {
     const tile = (target, name, facts, live) =>
-      h('label.tile', h('input', { type: 'radio', name: 'target', checked: this.target === target, onchange: () => ((this.target = target), this.summarize()) }), h('span', h('b', h('i.dot', { dataset: { state: live ? 'ready' : 'off' } }), name), h('small', facts)), icon('check', 14));
+      h('label.tile', h('input', { type: 'radio', name: 'target', checked: this.target === target, onchange: () => ((this.picked = target), this.summarize()) }), h('span', h('b', h('i.dot', { dataset: { state: live ? 'ready' : 'off' } }), name), h('small', facts)), icon('check', 14));
     const usb = usbBoards();
     body.append(
       h('h3', 'On USB'),
@@ -200,7 +224,7 @@ class Launch {
       try {
         const known = agentById(this.agent).config_options ?? [];
         const config = Object.fromEntries(Object.entries(this.config[this.agent] ?? {}).filter(([id]) => known.some((o) => o.id === id)));
-        await startChat({ cwd: this.folder, agent: this.agent, target: this.target, config, prompt: this.prompt });
+        await startChat({ cwd: this.folder, agent: this.agent, target: this.picked, fallback: this.usual, config, prompt: this.prompt });
         remember('launch', { folder: this.folder, agent: this.agent, config: this.config, target: this.target });
         this.done();
         this.close();

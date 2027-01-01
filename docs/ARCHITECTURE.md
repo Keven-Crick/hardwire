@@ -125,6 +125,10 @@ The wiring plan is `wiring.json` in the project folder, next to the code, so it 
 view, the build guide and the agent all read it, and the page is told when it changes, whoever changed it. The build guide can also save it
 for KiCad: see [KICAD.md](KICAD.md).
 
+A chat works with the board that somebody has picked for it. Until then it is the virtual one that its plan is made for, also if that plan
+only comes later, and without a plan the one it began with. The server decides this (`board_of` in `server.py`), so the page, the tools and
+what the agent is told always mean the same board.
+
 `.hardwire/refs/` in a project folder holds open-source projects that an agent fetched to learn from, as the skill `github-leapfrog` tells it
 to. Nothing else uses that folder, so it can be deleted at any time.
 

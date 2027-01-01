@@ -91,12 +91,12 @@
     "GET /api/state": {"does": "Everything for the first paint.", "returns": {"$ref": "#/$defs/state"}},
     "POST /api/sessions": {
       "does": "Start a chat. The agent program starts at once in cwd; what it reports arrives as events. config holds values for ids from the agent's config_options. Without title, Hardwire names the chat after its first message, and then as the agent suggests.",
-      "body": {"type": "object", "required": ["cwd", "agent"], "additionalProperties": false, "properties": {"cwd": {"type": "string", "description": "absolute path of an existing folder"}, "agent": {"type": "string"}, "parent": {"type": ["string", "null"], "description": "the chat that this one helps"}, "target": {"type": ["string", "null"]}, "title": {"type": "string", "pattern": "\\S", "maxLength": 200}, "config": {"type": "object", "additionalProperties": {"type": "string"}}, "prompt": {"$ref": "#/$defs/prompt"}}},
+      "body": {"type": "object", "required": ["cwd", "agent"], "additionalProperties": false, "properties": {"cwd": {"type": "string", "description": "absolute path of an existing folder"}, "agent": {"type": "string"}, "parent": {"type": ["string", "null"], "description": "the chat that this one helps"}, "target": {"type": ["string", "null"], "description": "the board that somebody has picked. Without one, the chat takes the virtual board of its wiring plan, also if that plan only comes later"}, "fallback": {"type": ["string", "null"], "description": "the board to begin with if there is neither"}, "title": {"type": "string", "pattern": "\\S", "maxLength": 200}, "config": {"type": "object", "additionalProperties": {"type": "string"}}, "prompt": {"$ref": "#/$defs/prompt"}}},
       "returns": {"$ref": "#/$defs/session"}
     },
     "PATCH /api/sessions/{id}": {
       "does": "Rename, archive or take out of the archive, choose another board, or continue with another agent. A message brings an archived chat back too. Another folder needs a new chat.",
-      "body": {"type": "object", "additionalProperties": false, "properties": {"title": {"type": "string", "pattern": "\\S", "maxLength": 200}, "archived": {"type": "boolean"}, "target": {"type": ["string", "null"]}, "agent": {"type": "string"}}},
+      "body": {"type": "object", "additionalProperties": false, "properties": {"title": {"type": "string", "pattern": "\\S", "maxLength": 200}, "archived": {"type": "boolean"}, "target": {"type": ["string", "null"], "description": "picked by somebody: from now on the wiring plan doesn't change it. null: it does again"}, "agent": {"type": "string"}}},
       "returns": {"$ref": "#/$defs/session"}
     },
     "DELETE /api/sessions/{id}": {"does": "Stop its agent and delete the chat and its helpers. Files in the folder stay.", "returns": {"type": "object"}},
@@ -415,7 +415,7 @@
         "offset": {"type": ["string", "null"], "description": "only for bin"}, "size": {"type": "integer"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "url": {"type": "string"}
       }
     },
-    "folder": {"type": "object", "required": ["path", "parent", "dirs"], "properties": {"path": {"type": "string"}, "parent": {"type": ["string", "null"]}, "dirs": {"type": "array", "items": {"type": "object", "required": ["name", "path"], "properties": {"name": {"type": "string"}, "path": {"type": "string"}}}}}},
+    "folder": {"type": "object", "required": ["path", "parent", "dirs", "target"], "properties": {"path": {"type": "string"}, "parent": {"type": ["string", "null"]}, "dirs": {"type": "array", "items": {"type": "object", "required": ["name", "path"], "properties": {"name": {"type": "string"}, "path": {"type": "string"}}}}, "target": {"type": ["string", "null"], "description": "the virtual board of the wiring plan in it. A new chat there begins with that one, unless the user picks another"}}},
     "slicer": {"type": "object", "required": ["id", "name", "path"], "description": "A program that makes a case ready for a 3D printer. Only those that are on this computer.", "properties": {"id": {"enum": ["orca", "bambu", "prusa", "cura", "super"]}, "name": {"type": "string"}, "path": {"type": "string", "description": "or its id as a Flatpak"}}},
     "bench": {
       "type": "object", "additionalProperties": false, "description": "What the user has on the desk. Everything is optional. Agents hear it at the start of a chat, and the printed case is made for it. The choices are in static/bench.json.",

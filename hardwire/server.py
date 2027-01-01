@@ -112,10 +112,12 @@ class Guest(chat.Chat):
     def call(self, params):
         """tools/call -> its result"""
         tool, given, id = str(params.get("name")), params.get("arguments"), secrets.token_hex(4)
-        name, board = tool, self.row["target"]
+        name, board = tool, None
         with contextlib.suppress(Refused, AttributeError):      # what is wrong with a call, the tool says
             name, fields = unwrap(given) if tool == "run" else (tool, given)
-            board = target(self.app, fields.get("device")) or board         # the board that it works with is the one that the page shows, and the one for its next calls
+            board = target(self.app, fields.get("device"))         # the board that it works with is the one that the page shows, and the one for its next calls
+        self.kept["picked"] = self.kept["picked"] or board is not None
+        board = board or self.app.board_of(self)
         title = chat.short(str(name or tool), 120)
         with self.opened:
             self.calls += 1
@@ -279,12 +281,13 @@ class App:
             raise Refused("not_found", "That chat does not exist any more.", 404)
         return self.chats[id]
 
-    def add_chat(self, cwd, agent, parent=None, title=None, target=None, config=None, can_prompt=True, kind=None):
+    def add_chat(self, cwd, agent, parent=None, title=None, target=None, config=None, can_prompt=True, kind=None, fallback=None):
+        """target: the board that somebody has picked for it. fallback: the one that it begins with if nobody has and there is no plan for a virtual one, see board_of"""
         if kind is None:                            # a guest can be any program
             self.agents.get(agent)
         row = {"id": secrets.token_hex(8), "parent": parent and parent.id, "can_prompt": can_prompt, "title": title and chat.short(title, 80),
-               "agent": agent, "cwd": cwd, "target": target, "status": "ready", "activity": "", "model": None, "effort": None, "queued": [], "updated_at": now(), "turn_started_at": None}
-        new = self.chats[row["id"]] = (kind or chat.Chat)(self, row, {"config": dict(config or {}), "named": "user" if title else None})
+               "agent": agent, "cwd": cwd, "target": target or self.planned(cwd) or fallback, "status": "ready", "activity": "", "model": None, "effort": None, "queued": [], "updated_at": now(), "turn_started_at": None}
+        new = self.chats[row["id"]] = (kind or chat.Chat)(self, row, {"config": dict(config or {}), "named": "user" if title else None, "picked": target is not None})
         new.show()
         return new
 
@@ -381,6 +384,25 @@ class App:
         plan, problems = wiring.read(path)
         for page in pages:
             page.send({"t": "wiring", "session": session.id, "path": str(path), "wiring": plan, "problems": problems})
+        self.board_of(session)
+
+    def planned(self, folder):
+        """The virtual board that the wiring plan in this folder is made for, as sim:<board>, or None"""
+        plan = wiring.read(pathlib.Path(folder) / "wiring.json")[0]
+        for part in plan["parts"] if plan else ():
+            board = boards.all().get(part["type"])
+            if board and board.get("sim") and self.sims.available(board)["available"]:
+                return "sim:" + board["id"]
+
+    def board_of(self, session):
+        """The board that a chat works with. Until somebody picks one, it is the virtual one of its wiring plan, as soon as there is a plan"""
+        if not session.kept["picked"]:
+            board = self.planned(session.row["cwd"])
+            with session.lock:
+                if board not in (None, session.row["target"]) and not session.kept["picked"]:
+                    session.log("target", {"target": board, "name": self.called(board)})
+                    session.show(target=board, updated_at=session.row["updated_at"])
+        return session.row["target"]
 
     def _watch_plans(self):
         while not self.ended.wait(0.5):
@@ -696,7 +718,7 @@ def start_session(r):
         raise Refused("not_found", "There is no folder %s." % cwd, problems=[{"field": "cwd", "message": "is not an existing folder"}])
     cwd = str(cwd.resolve())
     parent = app.chat(wish["parent"]) if wish.get("parent") else None
-    new = app.add_chat(cwd, wish["agent"], parent, wish.get("title"), target(app, wish.get("target")), wish.get("config"))
+    new = app.add_chat(cwd, wish["agent"], parent, wish.get("title"), target(app, wish.get("target")), wish.get("config"), fallback=target(app, wish.get("fallback")))
     app.store.put("recent", [cwd, *(p for p in app.store.get("recent", []) if p != cwd)][:12])
     if wish.get("prompt"):
         new.prompt(wish["prompt"])
@@ -712,9 +734,15 @@ def change_session(r):
         session.kept["named"], look["title"] = "user", chat.short(look["title"], 200)
     if look:                                        # the chat itself has done nothing, so its time stays
         session.show(**look, updated_at=session.row["updated_at"])
-    if "target" in wish and target(app, wish["target"]) != session.row["target"]:
-        session.log("target", {"target": wish["target"], "name": app.called(wish["target"]) if wish["target"] else "no board"})
-        session.show(target=wish["target"])
+    if "target" in wish:
+        board = target(app, wish["target"])
+        session.kept["picked"] = board is not None      # also if it's the same as before: from now on no plan changes it
+        board = board or app.planned(session.row["cwd"])
+        if board != session.row["target"]:
+            session.log("target", {"target": board, "name": app.called(board) if board else "no board"})
+            session.show(target=board)
+        else:
+            session.show(updated_at=session.row["updated_at"])
     if "agent" in wish and app.agents.get(wish["agent"])["id"] != session.row["agent"]:
         session.add("agent", wish["agent"])
     return session.row
@@ -724,7 +752,7 @@ def remove_session(r):
     r.app.remove_chat(r.params["id"])
 
 
-def folder(path):
+def folder(app, path):
     path = pathlib.Path(path).expanduser()
     if not path.is_absolute() or not path.is_dir():
         raise Refused("not_found", "There is no folder %s." % path, 404)
@@ -736,20 +764,20 @@ def folder(path):
                     dirs.append({"name": entry.name, "path": entry.path})
     except PermissionError:
         raise Refused("not_possible", "You may not look into %s." % path, 409)
-    return {"path": str(path), "parent": str(path.parent) if path.parent != path else None, "dirs": sorted(dirs, key=lambda d: d["name"].lower())}
+    return {"path": str(path), "parent": str(path.parent) if path.parent != path else None, "dirs": sorted(dirs, key=lambda d: d["name"].lower()), "target": app.planned(path)}
 
 
 def list_folder(r):
-    return folder(r.query.get("path") or pathlib.Path.home())
+    return folder(r.app, r.query.get("path") or pathlib.Path.home())
 
 
 def make_folder(r):
-    new = pathlib.Path(folder(r.body["path"])["path"]) / r.body["name"].strip()
+    new = pathlib.Path(folder(r.app, r.body["path"])["path"]) / r.body["name"].strip()
     try:
         new.mkdir()
     except OSError as e:
         raise Refused("not_possible", "Can't make the folder %s: %s" % (new, e.strerror), 409)
-    return folder(new)
+    return folder(r.app, new)
 
 
 def find_files(r):

@@ -552,7 +552,7 @@ def helper(call):
     if device:                                      # refused if there is no such board
         boards.get(device[4:]) if device.startswith("sim:") else app.devices.get(device)
     agent, config = app.agents.choose(above, *map(call.args.get, ("agent", "model", "effort")))
-    chat = app.add_chat(above.row["cwd"], agent, parent=above, title=call.args["title"], target=device or own_board(app, above.row["target"]), config=config)
+    chat = app.add_chat(above.row["cwd"], agent, parent=above, title=call.args["title"], target=device or own_board(app, app.board_of(above)), config=config)
     chat.after.append(lambda kind, data: box.put((kind, data, "".join(chat.words).strip())))
     if not above.waits_for(call):
         app.remove_chat(chat.id)
