@@ -8,6 +8,7 @@ Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 from __future__ import annotations
 
 import base64
+import bisect
 import collections
 import contextlib
 import functools
@@ -177,7 +178,9 @@ class Part:
         self.kind = t["kind"]
         self.gives = {pin: row.get("volts", v[0] if isinstance(v, list) else v) for pin, v in t.get("gives", {}).items()}
         self.size, self.places, self.clash = size_of(t, row.get("size")), places(t, row.get("size")), []
-        self.screws = screws(t, row.get("size"))
+        self.screws, self.higher = screws(t, row.get("size")), t.get("higher", ())
+        if isinstance(self.higher, dict):
+            self.higher = self.higher[row["size"]]
         self.covers, self.cables = boxes(t, *self.size, row.get("size")) if self.size else ([], [])
         if self.size and "model_mm" in row:
             w, d, _ = row["model_mm"]["size"]
@@ -240,8 +243,9 @@ class Part:
         """Pins that the breadboard would join, because they are in the same strip: [[1, 8], [2, 7]]"""
         strips = collections.defaultdict(list)
         for pin, hole in holes.items():
-            strips[split(hole)[0]].append(split(pin)[0])
-        return [list(dict.fromkeys(pins)) for pins in strips.values() if len(set(pins)) > 1]
+            strips[hole.partition(".")[0]].append(pin)
+        shared = [list(dict.fromkeys(split(pin)[0] for pin in pins)) for pins in strips.values() if len(pins) > 1]
+        return [names for names in shared if len(names) > 1]
 
     def body(self, bread, first, turn, box=None):
         """How the part lies on the breadboard, or a box of it: (x and y of its middle, half its width and depth) in mm"""
@@ -264,21 +268,26 @@ class Part:
         open, taken, bodies, cables = bread.open([p for p in parts.values() if p is not self])
         ends = [end.partition(":") for wire in wires for end in (wire["from"], wire["to"])]
         busy = {split(hole)[0] for hole in taken} | {split(bread.pin(pin) or pin)[0] for id, _, pin in ends if id == bread.id}
-        used = busy & {strip for _, strip, _ in open}           # they have to keep an open hole too
+        strip_of, room = {hole: strip for hole, strip, _ in open}, collections.Counter(strip for _, strip, _ in open)
+        row = sorted((at, hole) for hole, at in bread.places.items())           # from left to right, so that only what is near has to be looked at
+        xs = [at[0] for at, _ in row]
+        under = lambda box: (hole for at, hole in row[bisect.bisect_left(xs, box[0] - box[2] - 0.6):bisect.bisect_right(xs, box[0] + box[2] + 0.6)] if not clear(at, *box))
+        used = busy & room.keys()                               # they have to keep an open hole too
         lines, middle, out = {y for _, y in bread.places.values()}, bread.size[0] / 2, []
         left = next((SIDES[side][2] for *_, side in self.type.get("usb_at", ())), None)
         for turn in sorted((0, 270, 90, 180), key=lambda turn: turn != left):       # a board has its USB socket on the left, a chip its notch (270)
             found = []
             for first in bread.places:
                 holes = first[0].isdigit() and self.holes(bread, first, turn)
-                strips = {split(hole)[0] for hole in holes.values()} if holes else busy
+                strips = {hole.partition(".")[0] for hole in holes.values()} if holes else busy
                 if not holes or strips & busy or self.joined(holes):
                     continue
                 mine, plugs = [[self.body(bread, first, turn, box) for box in some] for some in (self.covers, self.cables)]
-                (x, y, w, d), need = mine[0], strips | used
-                free = collections.Counter(strip for hole, strip, at in open if strip in need and hole not in holes.values() and all(clear(at, *box) for box in mine))
-                if len(free) == len(need) and all(apart(a, b, PITCH) for a in mine for b in bodies):
-                    tight = not all(apart(a, b, 0) for a in mine for b in cables) or not all(clear(at, *box) for box in plugs for at in bread.places.values())
+                x, y, w, d = mine[0]
+                lost = collections.Counter(strip_of[hole] for hole in {*holes.values(), *(hole for box in mine for hole in under(box))} if hole in strip_of)           # open holes that it covers or needs itself
+                free = {strip: room[strip] - lost[strip] for strip in strips | (used & lost.keys())}
+                if min(free.values()) > 0 and all(apart(a, b, PITCH) for a in mine for b in bodies):
+                    tight = not all(apart(a, b, 0) for a in mine for b in cables) or any(True for box in plugs for _ in under(box))
                     # nothing in front of a USB socket, then many free holes, then not over the left or right edge, then few rows covered, then far left
                     found.append((tight, -min(free[strip] for strip in strips), abs(x - middle) + w > middle + 0.5, sum(abs(line - y) < d for line in lines), len(found), first))
             out += [(min(found)[0], {"on": "%s:%s" % (bread.id, min(found)[-1]), "turn": turn})] if found else []
@@ -595,19 +604,26 @@ class Circuit:
         """The nets that meet the board, whose ground is home, only at the contacts of a relay. They are a circuit of their own, and need no common ground with it."""
         circuits, switched = Groups(), []
         for part in self.parts.values():
-            contacts = {pin for pair in part.type.get("closes", ()) for pin in pair}
+            contacts = {pin for pair in part.type["closes"] for pin in pair} if "isolates" in part.type else ()
             nets = {yes: [self.nets.root((part.id, pin)) for pin in part.roles if ((part.id, pin) in self.field or (part.id, pin) == home) and (pin in contacts) == yes] for yes in (True, False)}
             for some in nets.values() if part.kind != "breadboard" else ():         # its strips have nothing to do with each other
                 for a, b in zip(some, some[1:]):
                     circuits.join(a, b)
-            if set(part.roles) - contacts:                                          # a button is nothing but contacts
-                switched += nets[True]
+            switched += nets[True]
         behind = {circuits.root(net) for net in switched} - {circuits.root(self.nets.root(home))}
         return {net for net in self.net if circuits.root(net) in behind}
 
     def level(self, n):
         """(volts, the pin they come from) if a supply or ground is on the net of this pin, else None"""
         return self.levels.get(self.nets.root(n))
+
+    def grounded(self, net, been=(), path=()):
+        """The ground that is on this net, or gets there when contacts close, or None"""
+        if net in self.levels:                                  # a supply or ground decides alone
+            volts, pin = self.levels[net]
+            return None if volts else pin
+        ways = [(id, other) for id, other, r, lost in self.ways.get(net, ()) if r == CLOSED and not lost and id not in path and other not in been]
+        return next(filter(None, (self.grounded(other, (*been, net), (*path, id)) for id, other in ways)), None)
 
     def role(self, n):
         return self.parts[n[0]].roles[n[1]]
@@ -639,8 +655,9 @@ class Circuit:
         """(volts, the pin they come from) at a power pin, also behind a switch, a resistor or a diode, or None"""
         if n not in self.power:
             self.power[n] = None                                # for as long as it takes, in case two parts feed each other
-            got = self.level(n) or self.arrives(n)
-            if got and (self.role(got[1]) in ("supply", "ground") or got[2] == "sends it"):
+            level = self.level(n)
+            got = level or self.arrives(n)
+            if level or got and (self.role(got[1]) == "supply" or got[2] == "sends it"):               # only ground behind a resistor or a contact means no power, and not the wrong way round
                 self.power[n] = got[:2]
         return self.power[n]
 
@@ -709,7 +726,7 @@ def plugged(c):
 def protection(c, part):
     """The pin of a charger that the - of this battery belongs to, because its + is at a contact of that charger, or None. From there the charger can cut the battery off from ground."""
     ends = [c.nets.root((part.id, pin)) for pin, role in part.roles.items() if role == "supply"]
-    return next(((id, a) for end in ends for id, pin in c.net.get(end, ()) if c.role((id, pin)) == "contact" for a, b in c.parts[id].type.get("closes", ()) if c.parts[id].roles[b] == "ground"), None)
+    return next(((id, a) for end in ends for id, pin in c.net.get(end, ()) if c.parts[id].kind == "power" and c.role((id, pin)) == "contact" for a, b in c.parts[id].type.get("closes", ()) if c.parts[id].roles[b] == "ground"), None)
 
 
 def beside(c, part):
@@ -753,7 +770,7 @@ def connected(c):
                 yield problem(part.field, "%s has no power. Wire its %s to a supply" % (part.id, pin))
             elif pin not in wired and role != "ground":
                 yield problem(part.field, "%s isn't connected" % name(n), "warning")
-        for a, b in part.type.get("closes", ()):
+        for a, b in part.type.get("closes", ()) if part.kind == "power" else ():
             if part.roles[b] == "ground" and (part.id, a) in c.field and c.nets.root((part.id, a)) == c.nets.root((part.id, b)):
                 yield problem(c.field[part.id, a], "%s are joined, so %s can't cut the battery off when it is empty or in a short circuit. Wire - of the battery to %s only" % (name((part.id, a), (part.id, b)), part.id, a))
         for n, role in (((part.id, pin), role) for pin, role in part.roles.items() if c.level((part.id, pin))):
@@ -851,7 +868,7 @@ def voltages(c):
         supply = c.logic(n)
         if supply and got and got[2] == "sends it" and c.role(n) in HEARS and c.role(got[1]) == "io" and got[0] < 0.6 * supply - 0.05:
             weak[part.id, supply, got[1][0], got[0]].append(n)
-        elif c.role(n) == "in" and "high" in part.type and supply and got and got[0] < part.type["high"] * supply - 0.05:
+        elif c.role(n) == "in" and "high" in part.type and supply and got and 0 < got[0] < part.type["high"] * supply - 0.05:
             yield problem(field, "%s wants %.2g V or more for a high signal at %g V and gets %.3g V. It often works; if it flickers, put a 74AHCT125 in between or power %s from 3.3 V"
                           % (name(n), part.type["high"] * supply, supply, got[0], part.id), "warning")
     for (id, supply, board, volts), pins in weak.items():
@@ -955,15 +972,40 @@ def choice(c):
                 yield problem(c.field[part.id, pin], "%s %s" % (name((part.id, pin)), part.type["careful"][pin]), "warning")
 
 
+def one_way(c):
+    """What only works one way round, and the other way breaks itself or something else: an electrolytic capacitor, a transistor, and a diode straight from plus to ground"""
+    fixed = lambda n: c.level(n) and (c.level(n)[0] or any(c.role(m) == "ground" and c.parts[m[0]].kind in ("board", "power") for m in c.net[c.nets.root(n)]))        # the GND of a pump alone is no ground yet
+    for part in c.parts.values():
+        ends = [(part.id, pin) for pin in part.higher]
+        if ends and all(n in c.field for n in ends) and c.nets.root(ends[0]) != c.nets.root(ends[1]):
+            a, b = ends
+            high, low = (c.arrives(n, path=(part.id,)) for n in ends)
+            steady = high and c.role(high[1]) in ("supply", "ground")                # a signal can be low, too
+            least = high[0] if steady else 0
+            if (c.level(a) or c.level(b)) and low and low[0] > least + 0.05:
+                there = "%s%.3g V (%s)" % ("" if steady else "at times ", least, name(high[1])) if high else "nothing"
+                yield problem(part.field, "%s is the wrong way round: its %s gets %.3g V (%s), and its %s %s. %s" % (part.id, b[1], low[0], name(low[1]), a[1], there, part.type["harm"]))
+            elif fixed(a) and least == 0 and not fixed(b):
+                yield problem(part.field, "%s is the wrong way round, unless its %s gets less than 0 V: its %s is on %s. %s" % (part.id, b[1], a[1], name(c.level(a)[1]), part.type["harm"]), "error" if "closes" in part.type else "warning")
+        if "drops" in part.type and (part.id, "A") in c.field:
+            plus, ground = c.arrives((part.id, "A")), c.grounded(c.nets.root((part.id, "K")))
+            if plus and ground and plus[0] > part.type["drops"] and plus[3] < 1 and c.role(plus[1]) == "supply":
+                yield problem(part.field, "a short circuit: the current from %s goes through %s from A to K and on to %s, with nothing in between. This can destroy the board. If %s is there to protect something, turn it around: K, the end with the ring, belongs to plus"
+                              % (name(plus[1]), part.id, name(ground), part.id))
+
+
 def lamps(c):
-    """A resistor for each LED, and plus at its anode"""
+    """A resistor for each LED and at the base of each transistor, and plus at the anode"""
     for part in c.parts.values():
         bare, wrong = {}, None                      # a pin of each side that nothing limits the current of; the pin that is on the wrong side
+        base, emitter = ((n in c.field and c.arrives(n)) or None for n in ((part.id, "B"), (part.id, "E"))) if part.row["type"] == "transistor" else (None, None)
+        if base and emitter and max(base[3], emitter[3]) < 1 and (base[0] != emitter[0] or c.role(base[1]) in ("io", "out")):
+            yield problem(part.field, "%s has no resistor between its B and %s, so too much current goes through B and E. That can destroy %s and %s. Put 1k in between" % (part.id, name(base[1]), part.id, base[1][0]), "warning")
         for n in ((part.id, pin) for pin, role in part.roles.items() if role in ("anode", "cathode")):
             got, role = n in c.field and c.arrives(n), c.role(n)
             if got and got[3] < 1:                  # a closed contact is no resistor
                 bare.setdefault(role, n)
-            if got and (not got[0] if role == "anode" else got[0] and c.role(got[1]) == "supply"):
+            if got and (not got[0] if role == "anode" else got[0] and c.role(got[1]) == "supply" and not c.grounded(c.nets.root(n))):
                 wrong = wrong or n
         if len(bare) == 2:
             yield problem(part.field, "%s has no resistor from %s to %s, so it can draw excessive current. Put 220 to 470 ohms in series" % (part.id, bare["anode"][1], bare["cathode"][1]), "warning")
@@ -1044,7 +1086,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, lamps, crowded) for p in rule(c)]
+    found = [*plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, lamps, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 

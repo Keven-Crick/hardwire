@@ -3240,16 +3240,44 @@ function breakout(m, color, text, size, more) {
   more?.(m);
 }
 
-function tmp36(m) {
-  const up = m.plugged ? 3 : 1.2;
-  m.top = up;
-  m.window({ kind: 'air', x: m.w / 2, y: m.d / 2, w: 9, d: 7, up: up + 4.8 });
+// A TO-92: a round body with a flat side, which looks towards you. lines: what is printed there, each as [text, how far from its top, size]
+function to92(m, lines) {
+  const up = (m.top = m.plugged ? 3 : 1.2);
   const outline = new Shape().absarc(0, 0, 2.4, (200 * Math.PI) / 180, (340 * Math.PI) / 180, true);
   const [x, y] = [m.w / 2, m.d / 2];
   m.legs().claim(new ExtrudeGeometry(outline, { depth: 4.8, bevelEnabled: false, curveSegments: 24 }).rotateX(-Math.PI / 2), x, y, up);
   m.trim(soften(new ExtrudeGeometry(outline, { depth: 4.5, bevelSize: 0.15, bevelThickness: 0.15, bevelOffset: -0.15, bevelSegments: 2, curveSegments: 24 }).rotateX(-Math.PI / 2)), paint(EPOXY, 0.58, 0, { finish: GRAIN }), x, y, up + 0.15, 0, 0.3);
-  const print = m.own(picture(3.6, 3.4, (ink) => [['TMP36', 0.9, 0.95], ['GT9Z', 1.95, 0.72], ['#2548', 2.8, 0.6]].forEach(([line, at, size]) => ink.text(line, 1.8, at, size, { color: '#9a9ea5', font: SANS }))));
-  m.mesh(new PlaneGeometry(3.6, 3.4).translate(x, up + 2.5, y + 0.835), m.own(new Surface({ map: print, transparent: true, roughness: 0.7, depthWrite: false })), false);
+  front(m, 3.6, 3.4, [x, y + 0.835, up + 2.5], (ink) => lines.forEach(([line, at, size]) => ink.text(line, 1.8, at, Math.min(size, 5.4 / line.length), { color: '#9a9ea5', font: SANS })));
+}
+
+// A picture on an upright face that looks towards you. at: its middle, as [x, y, up]
+function front(m, w, h, [x, y, up], draw) {
+  m.mesh(new PlaneGeometry(w, h).translate(x, up, y), m.own(new Surface({ map: m.own(picture(w, h, draw)), transparent: true, roughness: 0.7, depthWrite: false })), false);
+}
+
+function tmp36(m) {
+  to92(m, [['TMP36', 0.9, 0.95], ['GT9Z', 1.95, 0.72], ['#2548', 2.8, 0.6]]);
+  m.window({ kind: 'air', x: m.w / 2, y: m.d / 2, w: 9, d: 7, up: m.top + 4.8 });
+}
+
+// What is printed on one of these: its size, or of a size that only says NPN or PNP and the order of its legs, the name
+const markOf = ({ size, name }) => (size.includes(' ') ? (name ?? size.split(' ')[0]) : size);
+
+function transistor(m) {
+  to92(m, [[markOf(m.part), 1.1, 0.95], ['K51', 2.3, 0.72]]);
+}
+
+// A TO-220, upright on its legs. The metal tab with its hole stands behind the plastic
+function mosfet(m) {
+  const up = (m.top = m.plugged ? 4 : 2.2);
+  const x = m.w / 2;
+  m.legs();
+  for (const s of m.spots) m.trim(new BoxGeometry(1.25, up - 0.6, 0.5), tin(), s.x, s.y, 0.6 + (up - 0.6) / 2);
+  const tab = roundRect(new Shape(), -5.1, 0, 10.2, 15.3, 0.3);
+  tab.holes.push(new Path().absarc(0, 12.6, 1.85, 0, 2 * Math.PI, true));
+  m.claim(new BoxGeometry(10.2, 15.3, 1.3), x, 0.65, up + 7.65).trim(new ExtrudeGeometry(tab, { depth: 1.3, bevelEnabled: false, curveSegments: 32 }), steel(), x, 0, up, 0, 0.25);
+  m.claim(new BoxGeometry(10, 9, 3.2), x, 2.9, up + 4.5).trim(new RoundedBoxGeometry(10, 9, 3.2, 1, 0.25), paint(EPOXY, 0.58, 0, { finish: GRAIN }), x, 2.9, up + 4.5, 0, 0.3);
+  front(m, 9, 6, [x, 4.515, up + 4.8], (ink) => [[markOf(m.part), 1.9, 1.7], ['N  526K', 4, 1.1]].forEach(([line, at, size]) => ink.text(line, 4.5, at, Math.min(size, 13.5 / line.length), { color: '#9a9ea5', font: SANS })));
 }
 
 function lightSensor(m) {
@@ -3792,6 +3820,21 @@ function capacitor(m) {
   m.mesh(new CylinderGeometry(4.015, 4.015, high, 64, 1, true, -Math.PI, 2 * Math.PI).translate(4, m.top + 6.5, 4), label, false).receiveShadow = true;
 }
 
+// A disc of ceramics, upright, in brown resin that has run down its legs a little. The number on it counts picofarads: two digits, and how many zeros follow
+function disc(m) {
+  const up = (m.top = m.plugged ? 1.7 : 1.2);
+  const [x, y, r] = [m.w / 2, m.d / 2, 3.2];
+  const [, number, unit] = m.part.value.match(/^([\d.]+)([a-zA-Z]*)$/);
+  const pico = +number * ({ n: 1e3, u: 1e6, m: 1e9 }[unit[0]?.toLowerCase()] ?? 1);
+  const zeros = Math.max(0, Math.floor(Math.log10(pico || 1)) - 1);
+  const resin = paint('#b9783a', 0.42);
+  m.legs();
+  for (const s of m.spots) m.trim(new CylinderGeometry(0.28, 0.28, up + 1.4, 10), tin(), s.x, s.y, 0.2 + (up + 1.4) / 2).trim(soften(spun([[0.3, 0], [0.5, 0.7], [0.75, 1.5], [0, 1.7]], 20)), resin, s.x, s.y, up, 0, 0);
+  m.claim(new BoxGeometry(2 * r, 2 * r, 2.6), x, y, up + r);
+  m.trim(soften(spun([[0, -1.3], [1.9, -1.25], [2.6, -1], [3.05, -0.55], [r, 0], [3.05, 0.55], [2.6, 1], [1.9, 1.25], [0, 1.3]], 48)).rotateX(Math.PI / 2), resin, x, y, up + r, 0, 0.3);
+  front(m, 4, 2, [x, y + 1.32, up + r], (ink) => ink.text(pico < 100 ? `${pico}` : `${Math.round(pico / 10 ** zeros)}${zeros}`, 2, 1, 1.7, { color: '#2a180b', font: SANS, weight: 600 }));
+}
+
 function shifter(m) {
   m.pcb('#9b1c20', { chip: [m.w / 2, m.d / 2, 3] }).header();
   for (const x of [2.8, 5.8, 9.5, 12.5]) m.chip(x, m.d / 2, 1.4, 2.4, { h: 1, legs: 2 });
@@ -3884,14 +3927,14 @@ function breadboard(m) {
 }
 
 // The body of a chip and its two rows of legs. (x, y) is its middle, out: how far the legs are from it, along: the place of each in its row. turn: 0 if the rows run towards you
-function twoRows(m, x, y, up, w, d, h, out, along, turn = 0) {
+function twoRows(m, x, y, up, w, d, h, out, along, turn = 0, body = hewn([[w - 0.5, d - 0.5, 0], [w, d, 0.47 * h], [w, d, 0.55 * h], [w - 0.45, d - 0.45, h]], 0.05)) {
   // each leg comes out of its side, bends down and gets narrow
   const leg = [[w / 2 - out - 0.3, 1.5], [-0.3, 1.5], [-0.15, 1.35], [-0.15, -0.2], [0.15, -0.2], [0.15, 1.5], [-0.12, 1.8], [w / 2 - out - 0.3, 1.8]];
   for (const at of along) for (const way of [-1, 1]) {
     const [dx, dy] = turned([way * out, at], turn);
     m.trim(folded(leg, 1.3), tin(), x + dx, y + dy, up, turn + (way < 0 ? 180 : 0), 0.3);
   }
-  m.trim(hewn([[w - 0.5, d - 0.5, 0], [w, d, 0.47 * h], [w, d, 0.55 * h], [w - 0.45, d - 0.45, h]], 0.05), paint(EPOXY, 0.6, 0, { finish: GRAIN }), x, y, up, turn, 0.35);
+  m.trim(body, paint(EPOXY, 0.6, 0, { finish: GRAIN }), x, y, up, turn, 0.35);
 }
 
 // A chip with two rows of legs, its notch at the top
@@ -3906,12 +3949,15 @@ function dip(m) {
     m.claim(new BoxGeometry(1.1, 0.3, 1.3), s.x - 0.45 * way, s.y, up + 1.65).claim(new BoxGeometry(0.3, 1.8, 1.3), s.x, s.y, up + 0.7);
   }
   m.claim(new BoxGeometry(w, 3.2, d), m.w / 2, m.d / 2, up + 1.6);
-  twoRows(m, m.w / 2, m.d / 2, up, w, d, 3.2, (right - left) / 2, [...new Set(m.spots.map((s) => s.y - m.d / 2))]);
-  const name = nameOf(m.part);
+  twoRows(m, m.w / 2, m.d / 2, up, w, d, 3.2, (right - left) / 2, [...new Set(m.spots.map((s) => s.y - m.d / 2))], 0, hewn([[w - 0.5, d - 0.5, 0], [w, d, 1.5], [w, d, 1.76]], 0.05));
+  // the upper half of its body, with the notch. The bevel below it is hidden in the other half
+  const upper = new Shape([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [1.3, d / 2]].map((p) => new Vector2(...p))).absarc(0, d / 2, 1.3, 0, -Math.PI, true).lineTo(-w / 2, d / 2);
+  m.trim(soften(new ExtrudeGeometry(upper, { depth: 0.05, bevelThickness: 1.4, bevelSize: 0.22, bevelOffset: -0.22, bevelSegments: 1, curveSegments: 20 }).rotateX(-Math.PI / 2)), paint(EPOXY, 0.6, 0, { finish: GRAIN }), m.w / 2, m.d / 2, up + 1.75, 0, 0.35);
+  m.trim(new CylinderGeometry(1.5, 1.5, 0.04, 32, 1, false, -Math.PI / 2, Math.PI), paint('#5d6168', 0.8), m.w / 2, (m.d - d) / 2 + 0.1, up + 1.81, 0, 0);
+  const name = m.part.name ?? m.type.chip ?? m.type.name;
   m.decal(m.w / 2, m.d / 2, w - 0.5, d - 0.5, up + 3.2, (ink) => {
     const [cx, cy] = [(w - 0.5) / 2, (d - 0.5) / 2];
-    ink.dent(cx, 0, 1);
-    ink.dent(1.1, 1.3, 0.42);
+    ink.disc(1.1, 1.3, 0.42, '#a5a8ad'); // at pin 1
     const size = Math.min(1.7, (m.d - 3.4) / (name.length * 0.62), w * 0.36);
     ink.text(name, cx + 0.5 * size, cy + 0.6, size, { color: '#a5a8ad', turn: 90, font: SANS }); // upright when the notch is on the left
     ink.text('26K4  A17', cx - 0.75 * size, cy + 0.6, 0.62 * size, { color: '#8e9197', turn: 90, font: SANS, weight: 500 });
@@ -4036,6 +4082,6 @@ const ART = {
   vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1]).window({ kind: 'eye', x: m.w / 2, y: m.d * 0.58, r: 3, up: m.top + 1 })),
   hcsr04: hcsr04,
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
-  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, diode: rectifier, 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard,
-  module: plain, chip: dip, board: plain,
+  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'capacitor-ceramic': disc, diode: rectifier, transistor, mosfet, 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
+  module: plain, chip: dip, ne555: dip, '74hc595': dip, board: plain,
 };

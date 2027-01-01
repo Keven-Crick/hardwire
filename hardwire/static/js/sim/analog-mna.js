@@ -106,6 +106,7 @@ function sensor(join, ohms, toVolts, start) {
 const PARTS = {
   resistor: (part, join) => void (join('1', '2').ohms = ohmsOf(part)),
   capacitor: (part, join) => void (join('+', '-').farads = faradsOf(part)),
+  'capacitor-ceramic': (part, join) => void (join('1', '2').farads = faradsOf(part)),
   led: ({ color }, join) => void (join('A', 'C').curve = new Curve(LEDS[color] ?? LEDS.red)),
   'rgb-led': ({ common }, join) => {
     for (const [pin, volts] of Object.entries(RGB)) (common === 'anode' ? join('COM', pin) : join(pin, 'COM')).curve = new Curve(volts);

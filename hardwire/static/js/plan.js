@@ -5,7 +5,8 @@ import { BENCHES, PART_TYPES } from './sim/bench.js';
 import { OWN } from './sim/own-parts.js';
 import { takesTouch } from './sim/panels.js';
 
-const PASSIVE = ['breadboard', 'small', 'power']; // they only pass on what others do
+// They only pass on what others do. A transistor is small, too, but it switches
+const isPassive = ({ type }) => ['breadboard', 'small', 'power'].includes(TYPES[type].kind) && !(TYPES[type].kind === 'small' && TYPES[type].closes);
 const SILENT = ['power', 'ground', 'supply', 'contact', 'none']; // pins without a signal
 
 // The board that a plan is made for: this one if it is in there, else the first.
@@ -94,7 +95,7 @@ export function partsOf(plan, id) {
   const tied = [...chip].flatMap((pin) => holds(`${board.id}:${pin}`, `${board.id}:${pin}`, `${board.id}:${pin}`));
 
   // A loudspeaker belongs to its amplifier. Of what only the user knows, the outputs can be set, but it doesn't hear anything and is on no bus.
-  const others = plan.parts.filter((part) => part !== board && !PASSIVE.includes(TYPES[part.type].kind) && !(TYPES[part.type].driver in PART_TYPES));
+  const others = plan.parts.filter((part) => part !== board && !isPassive(part) && !(TYPES[part.type].driver in PART_TYPES));
   const isOutput = ([, role]) => role === 'analog' || role === 'out';
   const isI2c = ([, role]) => role === 'i2c-sda' || role === 'i2c-scl';
   const isWhole = (part) => part.type in PART_TYPES && (!TYPES[part.type].own || rolesOf(part).every((pin) => isOutput(pin) || (part.sim && isI2c(pin)) || SILENT.includes(pin[1])));

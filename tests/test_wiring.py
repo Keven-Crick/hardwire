@@ -71,6 +71,13 @@ EARS, EAR = [MIC, {**MIC, "id": "two"}], ["mcu:3V3 mic:VDD", "mcu:GND mic:GND", 
 STEREO = EAR + [w.replace("mic:", "two:") for w in EAR] + ["mcu:GND mic:LR"]
 H4 = {"id": "mcu", "type": "esp32-h4-devkitc-1"}                                                           # its pins work at 1.8 V
 TIMER = ["mcu:5V timer:8", "mcu:GND timer:1", "mcu:D2 timer:3", "timer:2 timer:6"]
+FULL, CAN, DISC = {**BREAD, "type": "breadboard-full"}, {"id": "c", "type": "capacitor"}, {"id": "k", "type": "capacitor-ceramic"}
+NPN, GATE, FAN = {"id": "q", "type": "transistor"}, {"id": "q", "type": "mosfet"}, {"id": "fan", "type": "dc-motor"}
+DRIVEN = ["mcu:GP2 r:1", "r:2 q:B", "q:E mcu:GND", "q:C fan:-", "fan:+ mcu:VBUS", "d:A q:C", "d:K mcu:VBUS"]                 # a transistor that switches a motor, with a diode beside that
+PUMPED = ["mcu:GP2 q:G", "r:1 q:G", "r:2 mcu:GND", "q:S psu:-", "psu:- mcu:GND", "pump:- q:D", "pump:+ psu:+"]                    # a MOSFET that switches a pump with a supply of its own
+BLINK = [{"id": "psu", "type": "supply", "volts": 9}, {"id": "t", "type": "ne555"}, {**R, "value": "10k"}, {**R2, "value": "68k"}, {**R, "id": "r3", "value": "470"}, CAN, DISC, LED]
+BLINKS = ["psu:+ t:VCC", "psu:- t:GND", "t:RESET t:VCC", "r:1 t:VCC", "r:2 t:DISCH", "r2:1 t:DISCH", "r2:2 t:THRES", "t:2 t:6", "c:+ t:THRES", "c:- t:GND", "k:1 t:CONT", "k:2 t:GND", "t:OUT r3:1", "r3:2 led:A", "led:C t:GND"]
+swapped = lambda wires, a, b: [" ".join({a: b, b: a}.get(end, end) for end in wire.split()) for wire in wires]
 
 # what is wrong: (parts, wires, field, words of the message), and the same done right: (parts, wires)
 FAULTS = {
@@ -124,6 +131,17 @@ FAULTS = {
                                 ([BREAD, PICO, {**BUTTON, "on": "bb:10t.f", "turn": 90}], ["mcu:GP4 b:1", "mcu:GND b:2"])),
     "chip in one half of the breadboard": (([BREAD, UNO, {**CHIP, "on": "bb:9b.a"}], TIMER, "parts.2.on", "1 and 8; 2 and 7; 3 and 6; 4 and 5 of timer share a strip"), ([BREAD, UNO, CHIP], TIMER)),
     "button that is bridged": (([PICO, BUTTON], ["mcu:GND b:1", "mcu:GND b:2"], "parts.1", "b does nothing"), ([PICO, BUTTON], ["mcu:GP4 b:1", "mcu:GND b:2"])),
+    "an electrolytic capacitor the wrong way round": (([UNO, CAN], ["mcu:5V c:-", "mcu:GND c:+"], "parts.1", "c is the wrong way round: its - gets 5 V (5V of mcu), and its + 0 V (GND of mcu). An electrolytic capacitor can burst"),
+                                                        ([UNO, CAN, DISC, {**DISC, "id": "l"}], ["mcu:5V c:+", "mcu:GND c:-", "mcu:5V k:1", "mcu:GND k:2", "mcu:5V l:2", "mcu:GND l:1"])),        # a ceramic one works either way
+    "an electrolytic capacitor the wrong way round behind a resistor": ((BLINK, swapped(BLINKS, "c:+", "c:-"), "parts.5", "its - gets 9 V (+ of psu)"), (BLINK, BLINKS)),
+    "an electrolytic capacitor between 5 V and a signal": (([UNO, CAN], ["mcu:5V c:-", "mcu:D2 c:+"], "parts.1", "and its + at times 0 V (D2 of mcu)"), ([UNO, CAN], ["mcu:5V c:+", "mcu:3V3 c:-"])),
+    "a diode from plus to ground": (([UNO, DIODE], ["mcu:5V d:A", "d:K mcu:GND"], "parts.1", "a short circuit: the current from 5V of mcu goes through d from A to K and on to GND of mcu"), ([UNO, DIODE], ["mcu:5V d:K", "d:A mcu:GND"])),
+    "a diode beside a motor the wrong way round": (([PICO, NPN, FAN, DIODE, R], swapped(DRIVEN, "d:A", "d:K"), "parts.3", "a short circuit"), ([PICO, NPN, FAN, DIODE, R], DRIVEN)),
+    "a transistor with nothing to switch": (([PICO, NPN, R], [*DRIVEN[:3], "q:C mcu:VBUS"], "parts.1", "q joins VBUS of mcu and GND of mcu when it closes: a short circuit"), ([PICO, NPN, R, FAN], DRIVEN[:5])),
+    "C and E swapped": (([PICO, NPN, FAN, R], swapped(DRIVEN[:5], "q:C", "q:E"), "parts.1", "q is the wrong way round"), ([PICO, {**NPN, "size": "BC557"}, FAN, R], [*DRIVEN[:2], "q:E mcu:3V3", "q:C fan:+", "fan:- mcu:GND"])),        # a PNP one is at plus
+    "D and S swapped": (([PICO, GATE, TANK[1], PUMP, R], swapped(PUMPED, "q:D", "q:S"), "parts.1", "the current goes through it all the time"), ([PICO, GATE, TANK[1], PUMP, R], PUMPED)),
+    "no common ground behind a MOSFET": (([PICO, GATE, TANK[1], PUMP, R], [w.replace("mcu:GND", "q:S") for w in PUMPED if w != "psu:- mcu:GND"], "wires.3", "psu has no common ground with mcu"), ([PICO, GATE, TANK[1], PUMP, R], PUMPED)),
+    "a timer that joins plus and ground": ((BLINK, [*BLINKS, "t:DISCH psu:+"], "parts.1", "t joins + of psu and - of psu when it closes"), (BLINK, BLINKS)),
     "knob on a digital pin": (([PICO, {"id": "k", "type": "potentiometer"}], ["mcu:3V3 k:VCC", "mcu:GND k:GND", "mcu:GP3 k:OUT"], "wires.2", "can't measure"),
                               ([PICO, {"id": "k", "type": "potentiometer"}], ["mcu:3V3 k:VCC", "mcu:GND k:GND", "mcu:GP26 k:OUT"])),
 }
@@ -136,6 +154,9 @@ WARNINGS = {
                              [w.replace("oled", "x") for w in I2C], "wires.2", "no pull-up"),
     "LED without a resistor": ([PICO, LED, {**LED, "id": "good"}, R], ["mcu:GP6 led:A", "led:C mcu:GND", "mcu:GP7 good:A", "good:C r:1", "r:2 mcu:GND"], "parts.1", "no resistor"),
     "LED behind a button without a resistor": ([PICO, BUTTON, LED], ["mcu:3V3 b:1", "b:2 led:A", "led:C mcu:GND"], "parts.2", "no resistor"),
+    "LED at a transistor without a resistor": ([PICO, NPN, R, LED], [*DRIVEN[:3], "mcu:3V3 led:A", "led:C q:C"], "parts.3", "led has no resistor"),
+    "a transistor without a resistor": ([PICO, NPN, FAN], ["mcu:GP2 q:B", *DRIVEN[2:5]], "parts.1", "q has no resistor between its B and GP2 of mcu"),
+    "plus of a capacitor on ground, and who knows what at its minus": ([UNO, CAN, SPEAKER], ["mcu:GND c:+", "c:- voice:+"], "parts.1", "c is the wrong way round, unless its - gets less than 0 V"),
     "one colour without a resistor": ([PICO, {"id": "rgb", "type": "rgb-led"}, R, R2], ["mcu:GP6 r:1", "r:2 rgb:R", "mcu:GP7 r2:1", "r2:2 rgb:G", "mcu:GP8 rgb:B", "rgb:COM mcu:GND"], "parts.1", "no resistor from B to COM"),
     "3.3 V data for 5 V pixels": ([PICO, STRIP, R], ["mcu:VBUS strip:VCC", "mcu:GND strip:GND", "mcu:GP2 r:1", "r:2 strip:DIN"], "wires.3", "wants 3.5 V or more"),
     "1.8 V signals for a display on 3.3 V": ([H4, {"id": "tft", "type": "st7735"}], ["mcu:3V3 tft:VCC", "mcu:GND tft:GND", "mcu:GPIO26 tft:SCK", "mcu:GPIO27 tft:MOSI"], "wires.2", "has only 1.8 V. That is too low for SCK and MOSI of tft"),
@@ -332,7 +353,7 @@ class Checks(unittest.TestCase):
 
     def test_rows_are_named_as_on_a_real_breadboard(self):
         """With column 1 on the left, a is the lowest row and j the highest. So a chip with its notch on the left has pin 1 in row e. Up to version 1.2 all of that was in a mirror: such a plan is read as it was meant."""
-        for kind, columns, rail in (("breadboard-mini", 17, 0), ("breadboard", 30, 25)):
+        for kind, columns, rail in (("breadboard-mini", 17, 0), ("breadboard", 30, 25), ("breadboard-full", 63, 50)):
             bread = wiring.Part({**BREAD, "type": kind}, 0)
             ends = [bread.places["%d%s" % (column, row)] for column, row in ((1, "t.j"), (columns, "b.a"))]
             self.assertEqual([round(a + b, 2) for a, b in zip(*ends)], [round(n, 1) for n in bread.size])                # the holes are in the middle of it
@@ -342,6 +363,36 @@ class Checks(unittest.TestCase):
         self.assertEqual({pin: hole for pin, hole in chip.holes(bread).items() if pin in "1458"}, {"1": "9b.e", "4": "12b.e", "5": "12t.f", "8": "9t.f"})
         today = plan([BREAD, UNO, CHIP, {**R, "on": "bb:20t.j"}], [*TIMER, "mcu:D3 bb:20t.i"])
         self.assertEqual(wiring.complete(older), wiring.complete(today))
+
+    def test_chips_lie_across_the_gap(self):
+        """Each of its two rows of legs is in a half of its own, with the notch on the left and pin 1 in row e"""
+        for bread, chip in itertools.product((BREAD, FULL), (*({**CHIP, "on": "bb", "turn": 0, "pins": ["%d io" % (i + 1) for i in range(n)]} for n in (8, 14, 16)), {"id": "timer", "type": "ne555", "on": "bb"}, {"id": "timer", "type": "74hc595", "on": "bb"})):
+            with self.subTest(bread["type"], chip=chip):
+                chip.pop("turn", None)
+                done, _ = wiring.complete(plan([bread, chip], []))
+                part = wiring.Part(done["parts"][1], 1)
+                holes, n = list(part.holes(wiring.Part(bread, 0)).values()), len(part.places)
+                self.assertEqual((part.row["turn"], [hole[-3:] for hole in holes]), (270, ["b.e"] * (n // 2) + ["t.f"] * (n // 2)))
+                self.assertEqual(part.joined(part.holes(wiring.Part(bread, 0))), [])
+
+    def test_the_same_on_a_full_breadboard(self):
+        """With all in it that has legs for it, each mistake is still found, and the same circuit done right has none"""
+        beside = {"uno", "supply", "battery", "tp4056", "dc-motor", "speaker"}
+        plugged = lambda parts: [FULL, *(part if part["type"] in beside else {**part, "on": "bb"} for part in parts if part["type"] != "breadboard")]
+        for title in ("LED backwards", "5 V from a sensor", "a battery beside the pin for it", "an electrolytic capacitor the wrong way round", "an electrolytic capacitor the wrong way round behind a resistor", "a diode beside a motor the wrong way round",
+                      "a transistor with nothing to switch", "C and E swapped", "D and S swapped", "a timer that joins plus and ground"):
+            with self.subTest(title):
+                (parts, wires, _, words), right = FAULTS[title]
+                self.assertIn(words, str([p["message"] for p in look(plugged(parts), wires) if p["level"] == "error"]))
+                self.assertEqual([p for p in look(plugged(right[0]), right[1]) if "room for" not in p["message"]], [])
+        for title in ("LED without a resistor", "a transistor without a resistor", "a battery that USB would charge"):
+            with self.subTest(title):
+                parts, wires, _, words = WARNINGS[title]
+                self.assertIn(words, str(look(plugged(parts), wires)))
+        self.assertIn("VCC of t isn't connected to a supply", str(look(plugged(BLINK), BLINKS[1:])))
+        self.assertIn("1 and 8; 2 and 7; 3 and 6; 4 and 5 of timer share a strip", str(look([FULL, UNO, {**CHIP, "on": "bb:60t.j", "turn": 90}], TIMER)))
+        many = [PICO, {"id": "out", "type": "74hc595"}, {"id": "t", "type": "ne555"}, NPN, {**GATE, "id": "m"}, CAN, DISC, DIODE, BUTTON, OLED, *({**R, "id": "r%d" % i} for i in range(4)), *({**LED, "id": "l%d" % i} for i in range(4))]
+        self.assertEqual({p["on"][:3] for p in wiring.complete(plan(plugged(many), []))[0]["parts"][1:]}, {"bb:"})                 # all of that fits on one
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_keeps_the_usb_plug_clear(self):

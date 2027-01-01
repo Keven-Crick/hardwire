@@ -77,7 +77,7 @@
         "note": {"$ref": "#/$defs/line", "description": "shown in the build guide"},
         "item": {"type": "integer", "minimum": 1, "description": "id of this part in the user's own hardware, from inventory_search"},
 
-        "size": {"type": "string", "maxLength": 20, "description": "such as 128x64"},
+        "size": {"type": "string", "maxLength": 20, "description": "such as 128x64 of a display, or 2N2222 of a transistor"},
         "color": {"type": "string", "maxLength": 20},
         "address": {"type": "string", "pattern": "^0x[0-9A-Fa-f]{2}$", "description": "I2C address"},
         "sim": {"type": "string", "maxLength": 200, "pattern": "\\.m?js$", "description": "module and chip only: a JavaScript ES module in the project folder that simulates this I2C part on a virtual board, such as sim/sen66.js"},
