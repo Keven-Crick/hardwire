@@ -13,7 +13,6 @@ import math
 import operator
 import pathlib
 import struct
-import sys
 import zlib
 from math import ceil
 

@@ -1,6 +1,6 @@
 """Binary STL strict audit for the six two-piece plates. Python 3.10+, stdlib only."""
-import math, struct, sys
-from collections import defaultdict,Counter
+import math, struct
+from collections import defaultdict
 from pathlib import Path
 from plates import plates,T,N,posts
 
