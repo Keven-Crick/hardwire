@@ -891,7 +891,7 @@ class Checks(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_is_yours(self):
-        """A search for an LED also finds a ring of 16 LEDs. The build guide doesn't take that for the LED, unless somebody has chosen it."""
+        """A search for an LED also finds a ring of 16 LEDs. The build guide doesn't take that for the LED, unless somebody has chosen it. Nor does it look for a 1N4001 if the plan needs a 1N4007, which withstands 1000 V and not 50."""
         ring, led, lamp, kit, amp, air = "NeoPixel ring, 16 LEDs", "LED, green", "LEDs out of an old lamp", "LED and resistor assortment", "MAX98357A amplifier", "BME280 sensor"
         red, generic, multi = "LED 5 mm red", "5 mm LED assortment", "LED 5 mm kit (red, green, yellow)"
         cases = [({"type": "led"}, [ring], None), ({"type": "led"}, [ring, led], led), ({"type": "led", "item": 1}, [ring], ring),
@@ -904,9 +904,14 @@ class Checks(unittest.TestCase):
                  ({"type": "led", "color": "green"}, ["LED 5mm ultraviolet"], None), ({"type": "led", "color": "green"}, ["LED_red"], None),
                  ({"type": "led", "color": "", "drawing": "/static/parts/led-green.webp"}, [red], None)]
         found = [(line, [{"name": n, "qty": 1, "status": "in_stock", "drawing": drawings.drawing(n), "pack": facts.is_pack(n)} for n in names]) for line, names, _ in cases]
-        script = "const { mineOf } = await import(process.argv[1]); console.log(JSON.stringify(JSON.parse(process.argv[2]).map(([line, found]) => mineOf({ count: 1, ...line }, found)?.name ?? null)))"
-        ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(found)], capture_output=True, text=True, check=True)
-        self.assertEqual(json.loads(ran.stdout), [right for _, _, right in cases])
+        prints = [({"type": "diode", "size": "1N4007"}, ["1N4007"]), ({"type": "diode", "size": "1N4007", "name": "1N4001"}, ["1N4001"]), ({"type": "diode", "size": "1N4007", "name": "1N4001 flyback diode"}, ["1N4001"]),
+                  ({"type": "transistor", "size": "BC547", "name": "BC547B"}, ["BC547B", "BC547"]), ({"type": "transistor", "size": "NPN CBE", "name": "BC548"}, ["BC548"]), ({"type": "transistor", "size": "NPN CBE", "name": "Pump"}, ["BC547", "BC337", "NPN Transistor"]),
+                  ({"type": "zener", "volts": 3.3, "name": "BZX55C3V3"}, ["BZX55C3V3"]), ({"type": "resistor", "value": "10k", "name": "10k"}, None)]
+        script = "const [{ mineOf }, { printsOf }] = await Promise.all(process.argv.slice(1, 3).map((file) => import(file))); const [found, parts] = JSON.parse(process.argv[3]); " \
+                 "console.log(JSON.stringify([found.map(([line, some]) => mineOf({ count: 1, ...line }, some)?.name ?? null), parts.map(printsOf)]))"
+        files = [(ROOT / "hardwire" / "static" / name).as_uri() for name in ("build_guide.js", "netlist.js")]
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, *files, json.dumps([found, [part for part, _ in prints]])], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(ran.stdout), [[right for _, _, right in cases], [right for _, right in prints]])
 
 
 class OwnShape(unittest.TestCase):

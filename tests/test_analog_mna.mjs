@@ -20,7 +20,7 @@ const r = (id, a, b, value) => ({ id, type: 'resistor', value, pins: { 1: a, 2: 
 const c = (id, a, b, value) => ({ id, type: 'capacitor', value, pins: { '+': a, '-': b } });
 const led = (id, a, b, color) => ({ id, type: 'led', color, pins: { A: a, C: b } });
 const button = (id, a, b) => ({ id, type: 'button', pins: { 1: a, 2: b } });
-const transistor = (id, c, b, e, size = '2N3904') => ({ id, type: 'transistor', size, carries: TYPES.transistor.carries[size], flow: size === '2N3906' ? ['E', 'C'] : ['C', 'E'], pins: { C: c, B: b, E: e } });
+const transistor = (id, c, b, e, size = '2N3904') => ({ id, type: 'transistor', size, print: size, carries: TYPES.transistor.carries[size], flow: size === '2N3906' ? ['E', 'C'] : ['C', 'E'], pins: { C: c, B: b, E: e } });
 const mosfet = (id, d, g, s) => ({ id, type: 'mosfet', size: 'IRLZ44N', pins: { D: d, G: g, S: s } });
 const knob = (id, vcc, out, gnd, value) => ({ id, type: 'potentiometer', value, pins: { VCC: vcc, OUT: out, GND: gnd } });
 const rails = { V: 5, GND: 0 };
@@ -155,7 +155,7 @@ function current(supply, ohms, volts, amps = 0.01, thermal = 2 * 0.02585, series
 
 // The diodes, against what onsemi shows for a 1N4148 and, between that and what Vishay shows, for a 1N4007, at 25 degrees
 {
-  const diode = (size, supply, ohms) => new AnalogCircuit({ rails: { V: supply, GND: 0 }, parts: [r('r', 'V', 'a', `${ohms}`), { id: 'd', type: 'diode', size, pins: { A: 'a', K: 'GND' } }] }).solve();
+  const diode = (size, supply, ohms) => new AnalogCircuit({ rails: { V: supply, GND: 0 }, parts: [r('r', 'V', 'a', `${ohms}`), { id: 'd', type: 'diode', size, print: size, carries: TYPES.diode.carries[size], pins: { A: 'a', K: 'GND' } }] }).solve();
   for (const [size, ...points] of [['1N4148', [0.1, 0.5], [1, 0.617], [10, 0.733], [100, 0.91]], ['1N4007', [100, 0.775], [1000, 0.92]], ['1N5817', [1000, 0.39]]]) {
     for (const [ma, volts] of points) near(diode(size, 50, Math.round(((50 - volts) / ma) * 1e3)).branches.d.v, volts, 0.01, `a ${size} with ${ma} mA`);
   }
@@ -468,6 +468,13 @@ const [demo] = BENCHES.uno.demos;
   plan.wires.push(...wires('up:1 mcu:A4', 'up:2 mcu:5V', 'odd:1 mcu:D7', 'odd:2 mcu:GND'));
   const other = circuitOf(plan, 'uno');
   assert.deepEqual([other.parts.length, other.unknown], [6, ['odd: 0 is not a resistance, such as 220 or 4.7k. One of 0 ohms is a wire']]);
+  // With 1.1 A. A warning calls a diode what is printed on it, and says what that one carries. About one that we don't know it says what is true of many.
+  const burns = (part) => {
+    const own = { schema, parts: [{ id: 'mcu', type: 'uno' }, { id: 'psu', type: 'supply', volts: 12 }, { id: 'r', type: 'resistor', value: '10' }, { id: 'd', type: 'diode', ...part }], wires: wires('psu:- mcu:GND', 'psu:+ r:1', 'r:2 d:A', 'd:K psu:-') };
+    return new AnalogCircuit(circuitOf(own, 'uno')).solve().branches.d.warnings.map(({ message }) => message.split('. ')[1]).join();
+  };
+  for (const [size, name, says] of [['1N4007', undefined, 'A 1N4007 carries no more than 1000 mA'], ['1N4007', '1N4003', 'A 1N4003 carries no more than 1000 mA'], ['1N4007', '1N5408 at the pump', ''],
+    ['1N5817', 'BAT85', 'A BAT85 carries no more than 200 mA'], ['1N5817', 'SS34', 'Many a small diode carries no more than 1000 mA']]) assert.equal(burns({ size, name }), says);
   // A transistor switches a motor and a buzzer, and both get what is there from the circuit. A strip gets its power through one. For a display that isn't calculated yet, and the plan says so.
   const drives = (type, ...ends) => {
     const some = planOf(demo);

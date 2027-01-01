@@ -17,8 +17,27 @@ export function typeOf(part) {
   return { ...t, ...part, order: pins.map(([name]) => name), pins: Object.fromEntries(pins) }; // an object alone would put 1 before VCC
 }
 export const nameOf = (part) => part.name ?? TYPES[part.type].name;
-// The size of a part as people should read it. Of a transistor or a diode that is what is printed on it: one that is called 1N4003 is like a 1N4007, but it isn't one
-export const sizeNamed = ({ type, name, size }) => (TYPES[type].kind === 'small' && /^\S+$/.test(size ?? '') && /^(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+$/i.test(name ?? '') ? name : size);
+const isPrint = (name) => /^(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+$/i.test(name ?? ''); // BC548, but not D12
+// The numbers on parts of this size: its own, and those of others that behave like it
+const numbersOf = ({ type, size }) => [size, ...(TYPES[type].alike?.[size]?.split(' ') ?? [])].filter((one) => /\d/.test(one));
+// The size of a part as people should read it. Of a transistor or a diode that is what is printed on it: a 1N4003, or a 1N4003 flyback diode, is like a 1N4007, but it isn't one
+export function sizeNamed(part) {
+  const { type, name, size } = part;
+  if (TYPES[type].kind !== 'small' || !/^\S*\d\S*$/.test(size ?? '')) return size; // NPN EBC is nothing that is printed on one
+  return isPrint(name) ? name : (name?.match(new RegExp(`(?<![a-z0-9])(?:${numbersOf(part).join('|')})(?!\\d)\\w*`, 'i'))?.[0] ?? size);
+}
+// The number in it that we know, or undefined: BC547 for a BC547B
+const modelOf = (part) => numbersOf(part).find((one) => new RegExp(`^${one}(?!\\d)`, 'i').test(sizeNamed(part)));
+// What can be printed on a part of the user's that is this one, or null if people don't know it by that. A BC547B is also a BC547. But a 1N4001 is no 1N4007: it behaves like one, and withstands 50 V
+// instead of 1000. Whoever wants to use it anyway chooses it for the part, as its item.
+export function printsOf(part) {
+  const t = TYPES[part.type];
+  const print = isPrint(part.name) ? part.name : sizeNamed(part);
+  if (t.kind !== 'small' || t.settings?.value || !print) return null;
+  if (!print.includes(' ')) return [...new Set([print, modelOf(part) ?? print])];
+  const isSame = (size) => ['rows', 'higher'].every((what) => String(t[what]?.[size]) === String(t[what]?.[print]));
+  return [...t.settings.size.filter((size) => size !== print && isSame(size)), `${print.split(' ')[0]} ${t.name.split(' ').at(-1)}`]; // NPN EBC without a name: a 2N3904, or any other NPN with these legs
+}
 // What a setting of a part is if the plan doesn't say it, or undefined
 export function usual({ type, size }, setting) {
   const { settings } = TYPES[type];
@@ -203,6 +222,13 @@ export class Circuit {
 
   role(n) {
     return this.parts.get(partOf(n)).roles.get(pinOf(n));
+  }
+
+  // How many mA a transistor or a diode of this size carries, and what is printed on it if we know that one. Otherwise the number is only that of many others.
+  rating(id, size) {
+    const { part, type } = this.parts.get(id);
+    const model = modelOf({ ...part, size });
+    return { carries: type.carries?.[model] ?? type.carries?.[size], print: model && sizeNamed({ ...part, size }) };
   }
 
   kind(n) {

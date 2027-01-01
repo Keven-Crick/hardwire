@@ -45,8 +45,8 @@ const RGB = { R: LEDS.red, G: LEDS.blue, B: LEDS.blue }; // the green one in an 
 const RATED = 0.01; // amps at which an LED counts as fully on: that is 1. The light grows with the current. Data sheets give it at 20 mA, but the LEDs of today are bright long before that
 const TOO_MUCH = 0.025; // amps
 
-// What a Curve needs, which begins with the volts at so many amps, and the most amps. The one of a 1N4148 is that in the datasheet of onsemi, and a 1N4007 lies between those of onsemi and Vishay
-const DIODES = { '1N5817': [[0.39, 1, 1.05 * KELVIN, 0.1], 1], '1N4148': [[0.733, 0.01, 1.93 * KELVIN, 0.7], 0.3], '1N4007': [[0.92, 1, 1.85 * KELVIN, 0.035], 1] };
+// What a Curve needs, which begins with the volts at so many amps. The one of a 1N4148 is that in the datasheet of onsemi, and a 1N4007 lies between those of onsemi and Vishay
+const DIODES = { '1N5817': [0.39, 1, 1.05 * KELVIN, 0.1], '1N4148': [0.733, 0.01, 1.93 * KELVIN, 0.7], '1N4007': [0.92, 1, 1.85 * KELVIN, 0.035] };
 // How many times the current into its base a transistor lets through, at a few mA. Typical values from the datasheets. Any other small one has that at the end.
 const GAINS = { '2N3904': 200, '2N2222': 200, BC547: 300, BC337: 250, S8050: 200, '2N3906': 200, BC557: 300, BC327: 250, S8550: 200, other: 200 };
 const BACK = 2; // the same with C and E swapped
@@ -174,10 +174,7 @@ const PARTS = {
   'rgb-led': ({ common }, join) => {
     for (const [pin, volts] of Object.entries(RGB)) Object.assign(common === 'anode' ? join('COM', pin) : join(pin, 'COM'), { curve: new Curve(volts), limit: TOO_MUCH });
   },
-  diode: ({ size }, join) => {
-    const [curve, limit] = DIODES[size];
-    Object.assign(join('A', 'K'), { curve: new Curve(...curve), limit });
-  },
+  diode: ({ size, carries }, join) => void Object.assign(join('A', 'K'), { curve: new Curve(...DIODES[size]), limit: carries / 1e3 }),
   // From K to A nothing goes through it until it gets its volts, and those are with 5 mA. Below 5 V that begins softly, and above it is sharp. With this formula all sizes from 2.4 to 75 V lie in the ranges that
   // onsemi gives for a BZX84C at 1, 5 and 20 mA. A BZX55 and a BZX79 are like it. From A to K it is a diode of silicon, as in Vishay's datasheet of the BZX55.
   zener: ({ volts }, join) => {
@@ -266,7 +263,7 @@ const LISTENS = new Set(['in', 'none', 'spi-sck', 'spi-mosi', 'spi-cs', 'uart-rx
 
 // A plan as data that can be sent to a worker. circuit: its Circuit from netlist.js. board: the id of the board in it. pins and volts: of that board, from bench.js.
 // -> { board, volts,
-//      parts: [{ id, type, value, color, common, size, volts, flow, carries, pins: { pin: net } }], and { id, type: 'load', ohms, full, pins } for one that gets its power through a transistor or a switch
+//      parts: [{ id, type, value, color, common, size, volts, flow, carries, print, pins: { pin: net } }], and { id, type: 'load', ohms, full, pins } for one that gets its power through a transistor or a switch
 //      rails: { net: volts },          nets with a fixed voltage: supplies and ground
 //      pins: { D9: net },              of the chip, and what parts.js calls '@knob:OUT' or '@q:C', a voltage that another part gets from here
 //      outs: { '@sr:QA': volts },      those of the pins that are outputs of another chip, and how many volts high is there
@@ -341,8 +338,9 @@ export function netlistOf(circuit, { board, pins, volts }) {
   const known = [...circuit.parts.values()].filter(({ part }) => part.type in PARTS).map(({ part, type, roles }) => {
     const setting = (name) => part[name] ?? type.settings?.[name]?.default ?? type.settings?.[name]?.[0];
     const settings = ['value', 'color', 'common', 'size', 'volts'].map((name) => [name, setting(name)]).filter(([, value]) => value !== undefined);
-    const [flow, carries] = [type.closes && type.higher, type.carries].map((of) => of?.[setting('size')]); // of a transistor
-    return { id: part.id, type: part.type, ...Object.fromEntries(settings), ...(flow && { flow }), ...(carries && { carries }), pins: Object.fromEntries([...roles.keys()].map((pin) => [pin, netOf(`${part.id}:${pin}`)])) };
+    const flow = type.closes && type.higher?.[setting('size')]; // of a transistor
+    const { carries, print } = circuit.rating(part.id, setting('size'));
+    return { id: part.id, type: part.type, ...Object.fromEntries(settings), ...(flow && { flow }), ...(carries && { carries, print }), pins: Object.fromEntries([...roles.keys()].map((pin) => [pin, netOf(`${part.id}:${pin}`)])) };
   });
   const islands = islandsOf({ parts: [...known, ...fed.values()], rails, pins: {} })
     .filter((island) => netsOf(island).every((net) => net in rails || !nets[net].some(isOther)))
@@ -437,7 +435,7 @@ export class AnalogCircuit {
         const set = PARTS[part.type](part, join, sense);
         set?.();
         this.branches.push(...branches);
-        return [part.id, { id: part.id, type: part.type, size: part.size, branches, set }];
+        return [part.id, { id: part.id, type: part.type, print: part.print, branches, set }];
       }),
     );
     this.pins = new Map(
@@ -1038,8 +1036,8 @@ class Lead {
 const light = (ma) => Math.min(Math.max(ma / 1e3 / RATED, 0), 1);
 const about = (ma) => `~${+ma.toPrecision(2)} mA`; // no plan says enough about a real part for more digits
 const short = (why, part) => ({ code: 'SHORT_CIRCUIT', ...(part && { part }), message: `A short circuit: ${why}. Nothing has power until that is gone` });
-const tooMuch = ({ id, type, size }, { from, to, limit }, ma) => {
-  const name = type === 'zener' ? 'One of 0.5 W' : size in DIODES || size in GAINS ? `A ${size}` : 'Many a small transistor';
+const tooMuch = ({ id, type, print }, { from, to, limit }, ma) => {
+  const name = type === 'zener' ? 'One of 0.5 W' : print ? `A ${print}` : `Many a small ${type === 'diode' ? 'diode' : 'transistor'}`;
   const why = isLamp({ type }) ? `More than ${TOO_MUCH * 1e3} mA ruins an LED. Put 220 to 470 ohms in series` : `${name} carries no more than ${+(limit * 1e3).toPrecision(2)} mA`;
   return { code: 'OVERCURRENT', part: id, message: `${id}${type === 'rgb-led' ? ` (${from === 'COM' ? to : from})` : ''} gets ${about(ma)} (estimated). ${why}` };
 };
