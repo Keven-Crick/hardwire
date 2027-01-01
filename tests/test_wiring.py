@@ -1277,6 +1277,15 @@ class Verb(unittest.TestCase):
                 (left, low, _), (w, _, _) = stl.box(base)
                 edge = crossings(base, 2, left + w / 2 + right, low + 1)[-1]                          # of the opening, in the middle of the near wall. The plug with its sleeve gets in there
                 self.assertAlmostEqual(edge + half - up, middle, delta=0.2)
+        # This one has sockets at both ends, so it lies turned by 180 degrees, and two of them end 0.3 mm deep in the far wall. From there on a sleeve has to fit through that, which is wider than the socket
+        about = ask(plan=plan([{"id": "mcu", "type": "ch32v203-evt"}], []), enclosure_export="case.3mf")[1]["enclosure"]
+        (right, near, up), base, (wide, deep) = about["places"]["mcu"], dict(stl.parts(about["file"]))["base"], wiring.TYPES["ch32v203-evt"]["mm"]
+        (left, low, _), (w, d, _) = stl.box(base)
+        for (kind, x, y, side), half in zip(wiring.TYPES["ch32v203-evt"]["usb_at"][1:], (8, 6.2), strict=True):
+            with self.subTest(kind):
+                mouth = low + d / 2 - near + y - deep / 2
+                beside = [crossings(base, 1, left + w / 2 + right - (x - wide / 2) + way * half, up + 3) for way in (-1, 1)]
+                self.assertEqual((side, [[at for at in line if at > mouth] for line in beside]), ("near", [[], []]))
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_hangs_from_a_board_stays_clear_of_a_battery(self):

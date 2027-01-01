@@ -1005,11 +1005,13 @@ export function fit(parts, wants = {}) {
     base.cut([strip(from, wall, side + loose)], seam, seam + RIM + 1);
     lid.add([strip(from, wall, side)], seam, inside);
   }
+  // The sleeve of a plug goes into the wall until it is near enough to the socket. What the wall has further in is as narrow as the socket itself
   for (const { cut, own, sleeve, away, deep, floor } of openings) {
-    if (deep) {
-      cut(away > POCKET - WEB + NEAR || frail(WEB) ? sleeve : own, -POCKET - 0.5, WEB - POCKET);
-      cut(sleeve, WEB - POCKET, wall + 1);
-    } else cut(away > 0.6 && sleeve ? sleeve : own, -0.5, floor ? wall - floor : wall + 1);
+    const [inner, outer] = [deep ? -POCKET : 0, floor ? wall - floor : wall + 1];
+    const reach = NEAR - away;
+    const seat = !sleeve || reach >= wall ? outer : reach >= inner + WEB && !frail(WEB) ? inner + WEB : inner - 0.5; // where the narrow part ends
+    if (seat > inner) cut(own, inner - 0.5, seat);
+    if (seat < outer) cut(sleeve, seat, outer);
   }
 
   // In the lid, for what is behind it
