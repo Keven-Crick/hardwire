@@ -96,7 +96,7 @@ def size_of(t, size):
     """[width, depth] in mm, or None if that depends on the number of pixels"""
     mm = t.get("mm")
     if mm or not t.get("own"):
-        return mm[size] if isinstance(mm, dict) else mm and mm[:2]      # one of the user's own can also say how high it is
+        return (mm[size] if isinstance(mm, dict) else mm or ())[:2] or None      # some also say how high they are
     n = len(t["pins"])
     half = (n + 1) // 2 * PITCH
     return [17.78 if n >= 24 else 10.16, half] if "dip" in t else [25.4, half + 8] if t["kind"] == "board" else [max(n * PITCH + 3, 14), 16]
@@ -278,6 +278,33 @@ class Part:
                 "%s has no free place for %s. Without on it lies beside the breadboard" % (bread.id, self.id)), out
 
 
+def usual(t, setting, size):
+    """What a setting of this type is if the plan doesn't say it, or None"""
+    rule = t["settings"][setting]
+    value = rule[0] if isinstance(rule, list) else rule.get("default")
+    return value.get(size or t["settings"]["size"][0]) if isinstance(value, dict) else value
+
+
+CALLED_BATTERY = re.compile(r"^(?!.*solar).*(batt?er|akku|18650|21700|(^|[^a-z])(li-?(po|ion|fepo)|(batt?|cells?|aaa?)(?![a-z])))", re.I)
+
+
+def as_battery(row):
+    """A power supply that is called a battery, as the battery that it is. Plans had no other way to say it before there was a type for that. Any other part stays as it is."""
+    said, volts = ("%s %s" % (row["id"], row.get("name", ""))).lower(), row.get("volts", 5)
+    if row["type"] != "supply" or not CALLED_BATTERY.match(said):
+        return row
+    cells = re.search(r"(\d*) ?[x×]? ?(?<!a)aa(?![a-z])", said)
+    if cells:
+        size = {1: "AA", 2: "2xAA", 3: "3xAA", 4: "4xAA"}.get(int(cells[1] or round(volts / 1.5)))
+    elif re.search("18650|21700", said):
+        size = "18650" if volts < 5 else "2x18650" if volts < 9 else None
+    elif re.search(r"(?<!\d)9 ?v", said):
+        size = "9V"
+    else:
+        size = "LiPo" if re.search("li-?(po|fepo)", said) or 3.6 < volts < 3.9 else None
+    return {**row, "type": "battery", "size": size or "pack", "volts": volts}
+
+
 def complete(data, folder=None):
     """-> (the plan with nothing left open, or None; what is wrong with it)"""
     found = misfits(data, SCHEMA)
@@ -286,7 +313,7 @@ def complete(data, folder=None):
     parts, rows, wires, broken, seen = {}, [], [], set(), set()
     measured = {}
 
-    for i, row in enumerate(data["parts"]):
+    for i, row in enumerate(map(as_battery, data["parts"])):
         field, t = "parts.%d." % i, TYPES.get(row["type"])
         before = len(found)
         if row["id"].lower() in map(str.lower, [*parts, *broken]):         # who presses button A doesn't want to look at the letter
@@ -331,9 +358,16 @@ def complete(data, folder=None):
                     row = {**row, "model_mm": measured[path]}
                 except (OSError, ValueError) as e:
                     found.append(problem(field + "model", "%s can't be used: %s" % (name, e.strerror if isinstance(e, OSError) else e)))
-            row = {**row, **{k: v[0] if isinstance(v, list) else v["default"] for k, v in settings.items() if k not in row and (isinstance(v, list) or "default" in v)}}
+            row = {**row, **{k: v for k in settings if k not in row and (v := usual(t, k, row.get("size"))) is not None}}
             if row["type"] == "resistor" and not ohms(row["value"]):
                 found.append(problem(field + "value", "must be a resistance, such as 220 or 4.7k. One of 0 ohms is a wire: leave it out and join its two ends"))
+            if row["type"] == "battery" and "volts" not in row and len(found) == before:
+                found.append(problem(field + "volts", "is missing. A %s has no usual voltage" % row["size"]))
+            if row["type"] == "battery" and "mm" in row:
+                *flat, high = row["mm"]
+                row = {**row, "mm": [*sorted(flat), high]}              # its wires come out at a short side
+                if len(flat) < 2 or min(row["mm"]) < 1:
+                    found.append(problem(field + "mm", "needs all three: width, depth and height, such as [34, 54, 10]"))
         if len(found) > before:
             broken.add(row["id"])
         else:
@@ -1087,9 +1121,9 @@ def either(word):
 
 
 def named(words):
-    """The types with all these words in their name, else in what their card says. If none has a word that begins like that, any part of a name will do: oled is not AMOLED,
+    """The types with all these words in their name or their sizes, else in what their card says. If none has a word that begins like that, any part of a name will do: oled is not AMOLED,
     but pixel is NeoPixel."""
-    names = {kind: " ".join([kind, t["name"], t.get("chip", "")]) for kind, t in TYPES.items()}
+    names = {kind: " ".join([kind, t["name"], t.get("chip", ""), *t.get("settings", {}).get("size", ())]) for kind, t in TYPES.items()}
     cards = {kind: " ".join(t.get("about", ())) for kind, t in TYPES.items()}
     fits = lambda texts, start: [kind for kind, text in texts.items() if all(re.search(start + either(w), text, re.I) for w in words.split())]
     return fits(names, r"\b") or fits(names, "") or fits(cards, r"\b")
@@ -1158,8 +1192,8 @@ def text(plan):
     """The file: one line for each part and each wire, without the settings that have their default value"""
     rows = []
     for row in plan["parts"]:
-        settings = TYPES[row["type"]].get("settings", {})
-        rows.append({k: v for k, v in row.items() if k != "model_mm" and (k not in settings or v != (settings[k][0] if isinstance(settings[k], list) else settings[k].get("default")))})
+        t = TYPES[row["type"]]
+        rows.append({k: v for k, v in row.items() if k != "model_mm" and (k not in t.get("settings", ()) or v != usual(t, k, row.get("size")))})
     head = ["  %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False)) for k, v in plan.items() if k not in ("parts", "wires")]
     lists = ["  %s: [%s]" % (json.dumps(k), ",".join("\n    " + json.dumps(x, ensure_ascii=False) for x in v) + "\n  " * bool(v)) for k, v in (("parts", rows), ("wires", plan["wires"]))]
     return "{\n%s\n}\n" % ",\n".join(head + lists)

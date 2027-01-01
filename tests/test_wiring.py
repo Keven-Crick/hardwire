@@ -50,7 +50,7 @@ SWITCHED = ["mcu:VBUS s:COM", "s:1 far:VCC", "mcu:GND far:GND", "mcu:GP3 far:TRI
 TWO = ["mcu:GND oled:GND", "mcu:A4 oled:SDA", "mcu:A5 oled:SCL", "mcu:3V3 air:VCC", "mcu:GND air:GND", "oled:SDA air:SDA", "oled:SCL air:SCL"]
 STRIP = {"id": "strip", "type": "neopixel-strip", "count": 4}
 TANK, PUMP = [{"id": "rel", "type": "relay"}, {"id": "psu", "type": "supply"}], {"id": "pump", "type": "module", "name": "Pump", "takes": [3, 6], "ma": 300, "pins": ["+ power", "- ground"]}
-CHARGER, CELL = {"id": "chg", "type": "tp4056"}, {"id": "cell", "type": "supply", "volts": 3.7}
+CHARGER, CELL = {"id": "chg", "type": "tp4056"}, {"id": "cell", "type": "battery"}
 MINI_C3, DIODE = {"id": "mcu", "type": "esp32-c3-supermini"}, {"id": "d", "type": "module", "name": "Schottky diode", "pins": ["A contact", "K contact"]}
 CHARGED = ["chg:OUT+ mcu:VSYS", "chg:OUT- mcu:GND", "cell:+ chg:BAT+", "cell:- chg:BAT-"]
 MKR, IN_SOCKET = {"id": "mcu", "type": "mkr-wifi-1010"}, ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]             # a board with a socket for a battery
@@ -349,6 +349,7 @@ class Checks(unittest.TestCase):
         found = wiring.explain(["OLED", "knob", "button"])["types"]
         self.assertLessEqual({"ssd1306", "potentiometer", "button"}, {kind for kind, card in found.items() if "pins" in card})
         self.assertEqual(wiring.explain(["display"])["types"]["ssd1306"], "OLED display")      # too many for all details
+        self.assertLessEqual({"battery", "tp4056"}, set(wiring.explain(["lipo"])["types"]))              # by its size
         some = wiring.explain(["soil", "warp drive"])                   # what it knows comes, whatever else was asked for
         self.assertIn("soil-moisture", some["types"])
         self.assertIn("warp drive", some["unknown"])
@@ -386,6 +387,20 @@ class Checks(unittest.TestCase):
         self.assertEqual(done["parts"][1], {**OLED, "size": "128x64", "color": "white", "address": "0x3C"})
         self.assertEqual(wiring.parts(done), {"oled": "SSD1306 128x64 white, I2C 0x3C: SCL GPIO9, SDA GPIO8"})
 
+    def test_batteries(self):
+        """Each kind has its own voltage. An older plan could only call a power supply a battery. That is read as one, and says only what its name and its voltage prove. The file keeps what isn't usual."""
+        for row, size, volts in (({"size": "3xAA"}, "3xAA", 4.5), ({"size": "9V", "volts": 8.4}, "9V", 8.4), ({"type": "supply", "volts": 3.7}, "LiPo", 3.7), ({"type": "supply", "name": "4xAA NiMH", "volts": 4.8}, "4xAA", 4.8),
+                                 ({"type": "supply", "name": "3 AAA cells", "volts": 4.5}, "pack", 4.5), ({"type": "supply", "name": "2S LiPo", "volts": 7.4}, "LiPo", 7.4), ({"type": "supply", "name": "18650 x 2", "volts": 7.4}, "2x18650", 7.4), ({"type": "supply"}, "pack", 5)):
+            with self.subTest(row):
+                done, _ = wiring.complete(plan([{**CELL, **row}], []))
+                self.assertEqual({k: done["parts"][0][k] for k in ("type", "size", "volts")}, {"type": "battery", "size": size, "volts": volts})
+                self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
+        for part in ({"id": "psu", "type": "supply"}, {"id": "sun", "type": "supply", "name": "Solar cell"}):
+            self.assertEqual(wiring.complete(plan([part], []))[0]["parts"][0]["type"], "supply")
+        self.assertEqual(wiring.complete(plan([{**CELL, "mm": [62, 34, 5]}], []))[0]["parts"][0]["mm"], [34, 62, 5])                      # its wires are at a short side
+        for row, field in (({"mm": [34, 62]}, "mm"), ({"size": "pack"}, "volts"), ({"size": "lipo"}, "size")):
+            self.assertEqual([p["field"] for p in wiring.complete(plan([{**CELL, **row}], []))[1]], ["parts.0." + field])
+
     def test_catalogue(self):
         for kind, t in wiring.TYPES.items():
             with self.subTest(kind):
@@ -416,7 +431,7 @@ class Checks(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_page_sees_the_same_pins_and_nets(self):
         """netlist.js draws what wiring.py checks, so both have to agree on where a pin is and what it is joined to. And no two pins lie on each other in 3D, else nobody can see the wires there."""
-        rows = [{"id": "x", "type": kind, **({"size": size} if size else {}), **({"count": 16} if "count" in t.get("settings", {}) else {})}
+        rows = [{"id": "x", "type": kind, **({"size": size} if size else {}), **({"count": 16} if "count" in t.get("settings", {}) else {}), **({"volts": 12} if size == "pack" else {})}
                 for kind, t in wiring.TYPES.items() if not t.get("own") for size in t.get("settings", {}).get("size", [None])]
         rows += [{**own, "id": "x"} for own in (SENSOR, OWN, PORTS, CHIP, {**CHIP, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30, 12]})]
         whole = [wiring.complete(plan([{key: value for key, value in row.items() if key not in ("on", "turn")}], []))[0]["parts"][0] for row in rows]       # with all their settings, as the 3D view gets them
@@ -642,11 +657,11 @@ class Checks(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_wires_in_a_case(self):
         """No wire in a case goes through a part, a wall or the lid, neither closed nor open. If there is no way for one, it is only a dashed guide, and says so. That goes for a case that an agent made, too, wherever
-        its parts are. A battery fills its bay, and its wires end where the plan leads them. If the plan has none, it is that of the charger."""
+        its parts are. A battery fills its bay, which is as large as it says itself or else as the plan says, and its wires end where the plan leads them. If the plan has none, it is that of the charger."""
         plans = {name: json.loads((ROOT / "examples" / name / "wiring.json").read_text(encoding="utf-8")) for name in ("pocket-synth", "desk-station", "thirsty-plant/gemini-4-neon")}
         plans["a strip outside"] = {**plan([PICO, {**STRIP, "count": 30}], ["mcu:VBUS strip:VCC", "mcu:GND strip:GND", "mcu:GP2 strip:DIN"]), "enclosure": {"outside": [{"part": "strip"}]}}   # with pins at both ends
         plans["a battery behind a switch"] = {**plan([XIAO, BREAD, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]), "enclosure": {"bays": [{"id": "battery", "w": 30, "d": 20, "h": 6}]}}     # to a pad on the back of the board
-        plans["a battery in its socket"] = {**plan([MKR, CELL], IN_SOCKET), "enclosure": {"bays": [{"id": "battery", "w": 34, "d": 62, "h": 5}]}}         # a pin GND of this board is nearer
+        plans["a battery in its socket"] = plan([MKR, {**CELL, "mm": [34, 62, 5]}], IN_SOCKET)         # a pin GND of this board is nearer
         plans["a charger"] = {**plan([PICO, CHARGER], CHARGED[:2]), "enclosure": {"bays": [{"id": "battery", "w": 34, "d": 56, "h": 10}]}}                 # as wide as the case, so its wires go over it
         plans = {name: wiring.complete(data)[0] for name, data in {**plans, "two rooms": plan([PICO, OLED], I2C)}.items()}
         script = """const [at, plans] = process.argv.slice(1);
@@ -678,7 +693,7 @@ class Checks(unittest.TestCase):
               const sides = position.count / (rings + 1);
               return Array.from({ length: rings + 1 }, (_, i) => Array.from({ length: sides }, (_, k) => new Vector3().fromBufferAttribute(position, i * sides + k)).reduce((sum, p) => sum.add(p)).divideScalar(sides));
             };
-            const cells = (desk) => [...desk.placed.values()].filter(({ part, boxed }) => boxed && part.type === 'supply').map(({ part: { id }, body }) => {
+            const cells = (desk) => [...desk.placed.values()].filter(({ part, boxed }) => boxed && part.type === 'battery').map(({ part: { id }, body }) => {
               const ends = desk.wires.map(({ from, to }) => [from, to]).filter((pair) => pair.some((end) => end.startsWith(`${id}:`)));
               return [id, body.getSize(new Vector3()).toArray().map(Math.round), ends.map((pair) => pair.toSorted().join(' ')).sort()];
             });

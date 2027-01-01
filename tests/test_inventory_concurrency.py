@@ -288,7 +288,7 @@ class InventoryTest(unittest.TestCase):
         for name, picture in {
                 "6 × 6 mm tactile push button": "button-6mm-black", "Red push button 12mm": "button-12mm-red", "5 V single-channel relay module": "relay", "Arduino Nano-compatible board": "nano", "Arduino Nano 33 IoT": "nano-33-iot",
                 "Seeed Studio XIAO ESP32-C3": "xiao-esp32-c3", "Green LED 5mm": "led-green", "OLED 0.91 inch 128x32 SSD1306": "ssd1306-128x32", "NeoPixel ring, 24 × WS2812B": "neopixel-ring-24", "220 Ω ¼ W resistor": "resistor",
-                "LCD 1602 with I2C backpack": "lcd1602-i2c-blue", "Arduino Nano Every": None, "Pro Micro 5V": None, "Arduino Uno proto shield": None, "Button battery CR2032": None, "LED driver TLC5940": None, "Photoresistor 5mm": None,
+                "LCD 1602 with I2C backpack": "lcd1602-i2c-blue", "Arduino Nano Every": None, "Pro Micro 5V": None, "Arduino Uno proto shield": None, "Button battery CR2032": None, "LiPo battery 3.7V 1200mAh JST PH connector": "battery-LiPo", "9V battery": "battery-9V", "LiPo battery connector": None, "LiPo fuel gauge MAX17048": None, "LED driver TLC5940": None, "Photoresistor 5mm": None,
                 "2-channel relay module": None, "Ceramic capacitor 100nF": None, "Pico Display Pack": None, "Micro servo": "sg90", "SG90": "sg90", "MG996R servo": None, "ESP32-C3 Super Mini development board": "esp32-c3-supermini", "DRV8833 motor driver": "drv8833", "N20 DC motor": "dc-motor", "TP4056 LiPo charger": "tp4056"}.items():
             with self.subTest(name):
                 self.assertEqual(drawings.drawing(name), picture and "/static/parts/%s.webp" % picture)

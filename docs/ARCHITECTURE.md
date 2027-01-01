@@ -282,9 +282,9 @@ checks the arguments itself and says what is wrong with them.
 `static/enclosure.js` builds a case around the parts of the wiring plan. The user sees it in the 3D view. An agent gets the same one from the verb `wiring`: `enclosure_preview` checks it and
 returns a picture of it, and `enclosure_export` also saves it in the project folder.
 
-**What lies inside:** all parts of the plan except breadboards. These stay outside, each at the end of a cable with a notch of its own: a servo, a motor, a soil sensor, a power supply that isn't a battery, and what
+**What lies inside:** all parts of the plan except breadboards. These stay outside, each at the end of a cable with a notch of its own: a servo, a motor, a soil sensor, a power supply, and what
 `outside` in the enclosure names. The USB socket of the board is at the near wall. A part with a socket of its own, such as the LiPo charger, lies at the far wall, as high as the board needs it, because base and lid meet at the
-middle of both sockets. Nobody but the plan knows how large a battery is, so it needs a place in `bays`. If a board has a socket for a battery and the plan uses it, there is room for the plug as well.
+middle of both sockets. Nobody but the plan knows how large a battery is: the case keeps a place free that is as large as its `mm`, or as the one in `bays` that is called a battery. If a board has a socket for a battery and the plan uses it, there is room for the plug as well.
 The 3D view shows the battery in that place, with its two wires.
 
 `mounting` in the enclosure of the plan says where the four screws are:
@@ -382,7 +382,7 @@ What can be wired to a board in the page, by its driver chip:
 | Colour displays | ST7735, ST7789, ILI9341 with the touch chip XPT2046, and GC9A01, also with the touch chip CST816S |
 | Other displays | OLEDs with SSD1306 or SH1106, e-paper with SSD1680 or SSD1681, character LCDs with 16x2 or 20x4 letters, TM1637, plain 7-segment digits |
 | Light and sound | LEDs, NeoPixels, relay, SG90 servo, DRV8833 dual H-bridge, N20 DC motor, buzzer, the amplifier MAX98357A, the microphones INMP441 and PDM |
-| Power and wiring | bench power supply, TP4056 1S LiPo charger breakout (with DW01A/FS8205A protection), resistors, capacitors, BSS138 level shifter, breadboards |
+| Power and wiring | bench power supply, batteries (LiPo, 18650, AA and 9 V), TP4056 1S LiPo charger breakout (with DW01A/FS8205A protection), resistors, capacitors, BSS138 level shifter, breadboards |
 | Input | buttons, switches, knobs, light sensor, soil moisture sensor, TMP36, BME280, BMP280, MPU-6050, ADS1115, VL53L0X, HC-SR04, SHT40 |
 
 Boards with a screen of their own bring what is soldered to them: an ILI9342C, a GC9107, a CO5300 or RM690B0 on four data lines, an ST7789 on SPI or eight data lines, the touch chips

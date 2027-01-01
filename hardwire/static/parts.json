@@ -8,7 +8,7 @@
     "rows": "[x, y, right or down, pin names, pitch]: where the pins are, in mm. The pitch is 2.54 unless it says otherwise. A name that occurs more than once is numbered in this order: GND.1, GND.2. All pins that share the name before the dot are one pin inside the part. A sixth value says what else it is: pins a row of bare pins on a board that otherwise has sockets, screws one of terminals on top, and battery the two contacts of the socket for a battery. The last two stay out of a breadboard",
     "cable": "for pins that are not 2.54 mm apart, so that jumper wires don't fit: the cable that does, one for each row",
     "plug": "the plug that a battery needs for the socket of this board, as the maker calls it. plus: which of the two contacts there is plus. Batteries are sold both ways round",
-    "by size": "mm, holes and rows can be an object with one value for each size",
+    "by size": "mm, holes, rows and the default of a setting can be an object with one value for each size",
     "pins": "role of each pin; the roles are in contracts/wiring.schema.json. Boards don't list them: GND is ground, gives are supplies, takes are power, other are inputs of the board itself, NC is nothing, the rest is io",
     "prefix": "what stands before the number in a pin name, so 8 and IO8 are understood as GPIO8. short: the board prints the name without it, or with this instead, such as G8",
     "also": "other names of a pin",
@@ -1407,7 +1407,19 @@
       "kind": "power", "name": "Power supply", "mm": [34, 24], "outside": true, "lead": 6.2, "rows": [[14.46, 22.6, "right", "+ -", 5.08, "screws"]],
       "pins": {"+": "supply", "-": "ground"}, "also": {"GND": "-", "VCC": "+"}, "needs": ["+", "-"], "gives": {"+": [5, 2000]},
       "settings": {"volts": {"default": 5}},
-      "about": ["It stays outside of the printed case. Its cable goes through a notch between base and lid, so lay it in before you close the case. A battery belongs inside: call it one in the plan, and keep a place free for it."]
+      "about": ["It stays outside of the printed case. Its cable goes through a notch between base and lid, so lay it in before you close the case."]
+    },
+    "battery": {
+      "kind": "power", "name": "Battery", "called": "^(?=.*(?:batter|akku|\\bcells?\\b|\\d ?mah))(?!.*(?:charg|holder|box|case|bag|clip|snap|shield|module|board|pack|protect|batter\\w+ (?:connect|plug|socket)|bms|gauge|check|test|indicat|boost|cable|adapt)).*(?:\\bli-?po(?:ly|lymer)?\\b|\\bpolymer\\b|\\b9v\\b)", "looks": ["size"], "sideways": true, "own_wires": true,
+      "mm": {"LiPo": [34, 52, 5], "18650": [21, 77, 19], "2x18650": [40, 77, 19], "AA": [17, 58, 15], "2xAA": [32, 58, 15], "3xAA": [47, 58, 15], "4xAA": [63, 58, 15], "9V": [27, 54, 18], "pack": [40, 70, 20]},
+      "pins": {"+": "supply", "-": "ground"}, "also": {"GND": "-", "VCC": "+", "BAT+": "+", "BAT-": "-", "RED": "+", "BLACK": "-"}, "needs": ["+", "-"], "gives": {"+": [3.7, 2000]},
+      "settings": {
+        "size": ["LiPo", "18650", "2x18650", "AA", "2xAA", "3xAA", "4xAA", "9V", "pack"],
+        "volts": {"default": {"LiPo": 3.7, "18650": 3.7, "2x18650": 7.4, "AA": 1.5, "2xAA": 3, "3xAA": 4.5, "4xAA": 6, "9V": 9}},
+        "mm": {}
+      },
+      "notes": {"+": "The red wire", "-": "The black wire"},
+      "about": ["A printed case keeps a place free for it, as large as mm says in the plan. Measure yours: LiPo batteries come in hundreds of sizes, and holders for 18650 or AA cells differ, too."]
     },
     "tp4056": {
       "kind": "power", "name": "TP4056 LiPo charger", "chip": "TP4056", "called": "\\btp-?4056\\b|\\blipo[ -]?charger\\b",

@@ -11,7 +11,7 @@ import { attempt, button, h, iconButton, notify, openMenu, segmented } from './j
 import { icon } from './js/icons.js';
 import { remember, remembered, state, watch } from './js/store.js';
 import { Case } from './case3d.js';
-import { cellsIn, fit, given, partsInside, partsOutside, wishes } from './enclosure.js';
+import { cellsIn, fit, given, isBattery, partsInside, partsOutside, wishes } from './enclosure.js';
 import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, isError, nameOf, partOf, pinOf, placeOf, plugs, turned, WIRE_COLORS } from './netlist.js';
 import { bareWire, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
 import { boxOf, surfaceIn } from './solid.js';
@@ -691,7 +691,7 @@ export class Desk {
     const { screws, lid, exits, missing = [] } = this.case.fit;
     const [outside, homeless] = [[...exits.keys()], missing].map((ids) => ids.map((id) => this.circuit.parts.get(id).part));
     const names = (parts) => parts.map(nameOf).join(', ');
-    const batteries = [...new Set(homeless.map((part) => (part.type === 'supply' && part.name) || 'your battery'))].join(' and '); // a charger stands for its own
+    const batteries = [...new Set(homeless.map((part) => (isBattery(part) && part.name) || 'your battery'))].join(' and '); // a charger stands for its own
     const above = screws ? [...this.case.places.values()].filter(({ over }) => over).map(({ part }) => nameOf(part)) : []; // in a case that an agent made they can be anywhere
     const grams = Math.ceil(this.case.grams);
     const [w, d] = this.case.onBed('both', state.settings.bench.bed_mm).size.map(Math.ceil);
@@ -1320,7 +1320,7 @@ export class Desk {
 
   aboutPart(id) {
     const { part, type } = this.placed.get(id);
-    const facts = [type.chip, part.size, part.count && count(part.count, 'pixel'), part.value, part.volts && volts(part.volts), part.address && `I2C ${part.address}`].filter(Boolean);
+    const facts = [type.chip, !nameOf(part).includes(part.size) && part.size, part.count && count(part.count, 'pixel'), part.value, part.volts && part.size !== `${part.volts}V` && volts(part.volts), part.address && `I2C ${part.address}`].filter(Boolean);
     const mine = this.wires.filter((w) => [w.from, w.to].some((end) => partOf(end) === id));
     return [
       h('strong', nameOf(part)),

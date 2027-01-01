@@ -18,6 +18,12 @@ export function typeOf(part) {
   return { ...t, ...part, order: pins.map(([name]) => name), pins: Object.fromEntries(pins) }; // an object alone would put 1 before VCC
 }
 export const nameOf = (part) => part.name ?? TYPES[part.type].name;
+// What a setting of a part is if the plan doesn't say it, or undefined
+export function usual({ type, size }, setting) {
+  const { settings } = TYPES[type];
+  const value = settings[setting][0] ?? settings[setting].default;
+  return typeof value === 'object' ? value[size ?? settings.size[0]] : value;
+}
 // The address of our own picture of a part, or null for a module, chip or board of the user's own. drawings.py finds it for a part that somebody owns.
 export function drawingOf(part) {
   const { own, looks = [] } = TYPES[part.type];
@@ -58,10 +64,13 @@ const sized = (value, part) => (value && !Array.isArray(value) ? value[part.size
 // Its screw holes: [[x, y, diameter], ...] in mm
 export const screwHoles = (part) => sized(typeOf(part).holes, part) ?? [];
 
+// Width, depth and, if somebody knows it, height in mm: what the part says itself, or else its type
+export const bodyOf = (part) => part.mm ?? sized(typeOf(part).mm, part);
+
 // Width and depth in mm
 export function sizeOf(part) {
   const t = typeOf(part);
-  if (t.mm) return sized(t.mm, part).slice(0, 2); // one of the user's own can also say how high it is
+  if (t.mm) return bodyOf(part).slice(0, 2);
   if (!t.own) return pixelsOf(part).mm;
   const n = t.order.length;
   if (t.dip) return [n >= 24 ? 17.78 : 10.16, Math.ceil(n / 2) * PITCH];

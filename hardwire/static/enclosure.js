@@ -186,53 +186,71 @@ function inRows(places, wide, air, apart, corner, far, near) {
 
 // ---- The case ------------------------------------------------------------------------------
 
-// Is this power supply a battery? Then it belongs into the case
-export const isBattery = ({ id, name = '' }) => /^(?!.*solar).*(batt?er|akku|18650|21700|(^|[^a-z])(li-?(po|ion|fepo)|(batt?|cells?|aaa?)(?![a-z])))/i.test(`${id} ${name}`);
+export const isBattery = ({ type }) => type === 'battery';
 
 // Is it in the finished device? A breadboard is only for trying things out, and what has no pins is a case or a stand itself
 const isBuiltIn = (part) => TYPES[part.type].kind !== 'breadboard' && hasPins(part);
 
-// Does it stay outside of the case, at the end of a cable? So do what works somewhere else, a power supply that isn't a battery, and what the plan names
-const isOutside = (part, { outside = [] } = {}) => outside.some((it) => it.part === part.id) || (TYPES[part.type].outside && !(TYPES[part.type].kind === 'power' && isBattery(part)));
+// Does it stay outside of the case, at the end of a cable? So do what works somewhere else, a power supply, and what the plan names
+const isOutside = (part, { outside = [] } = {}) => outside.some((it) => it.part === part.id) || !!TYPES[part.type].outside;
 
-// Which parts of a plan go into a case. None, if the board is sold in a case of its own. In a case that an agent made lie the parts that it names.
+// Which parts of a plan go into a case. None, if the board is sold in a case of its own. In a case that an agent made lie the parts that it names. A battery has a bay instead, see baysOf().
 export function partsInside({ parts, enclosure }) {
   if (enclosure?.base) return parts.filter(({ id }) => enclosure.parts[id]);
-  return parts.some((part) => TYPES[part.type].cased) ? [] : parts.filter((part) => isBuiltIn(part) && !TYPES[part.type].outside && !isOutside(part, enclosure));
+  return parts.some((part) => TYPES[part.type].cased) ? [] : parts.filter((part) => isBuiltIn(part) && !isBattery(part) && !isOutside(part, enclosure));
 }
 
 // Those that stay outside of it
 export const partsOutside = ({ parts, enclosure }) => (enclosure?.base ? [] : parts.filter((part) => isBuiltIn(part) && isOutside(part, enclosure)));
 
-const isCharger = ({ type }) => TYPES[type].kind === 'power' && type !== 'supply';
+// Does the plan call this bay a battery?
+const isForBattery = ({ id }) => /bat|akku|li-?(po|ion)|cell|18650|21700/i.test(id);
 
-// The batteries of a plan that belong into its case
-const batteriesOf = ({ parts, enclosure }) => parts.filter((part) => part.type === 'supply' && !isOutside(part, enclosure));
+// The chargers in a case without a battery in the plan
+function hungry({ parts, wires, enclosure }) {
+  const circuit = new Circuit({ parts, wires });
+  return parts.filter((part) => TYPES[part.type].pins?.['BAT+'] === 'contact' && !isOutside(part, enclosure) && circuit.net(`${part.id}:BAT+`).length < 2);
+}
 
-// The batteries in a case from fit(), each in a bay -> { cells: [[part, place], ...], whole: the plan with all of them, as large as their bays: mm is the short side, the long one and the height }. Those of the
-// plan come first. In a bay that is called a battery and is left over lies one that the plan doesn't name. It belongs to a charger that has none, or else nobody knows where its wires go.
-export function cellsIn(plan, { bays = [] }) {
-  const free = bays.filter(({ bay }) => !bay.vent).sort((a, b) => isBattery(b.bay) - isBattery(a.bay));
-  const found = batteriesOf(plan).slice(0, free.length).map((part) => [part, free.shift()]);
-  const [circuit, wires] = [new Circuit(plan), []];
-  const chargers = plan.parts.filter((part) => isCharger(part) && !isOutside(part, plan.enclosure) && circuit.net(`${part.id}:BAT+`).length < 2);
-  for (const place of free.filter(({ bay }) => isBattery(bay))) {
-    const { id } = place.bay;
-    const charger = chargers.shift();
-    if (charger) wires.push({ from: `${id}:+`, to: `${charger.id}:BAT+` }, { from: `${id}:-`, to: `${charger.id}:BAT-` });
-    found.push([{ id, type: 'supply', ...(charger ? { volts: charger.volts } : { loose: true, note: 'The wiring plan doesn\u2019t say where its wires go' }) }, place]);
+// The bays of a case -> { bays, homeless }. bays: those that the plan names, and one for each battery that says how large it is. cell: the battery that lies there. A battery that doesn't say it takes one of
+// the others, best one that is called so. homeless: what has no place, as [{ id, field, message }, ...]: the other batteries or, if there are none in this case, the chargers, which stand for their own.
+function baysOf(plan) {
+  const { parts, enclosure = {} } = plan;
+  const bays = (enclosure.bays ?? []).map((bay, i) => ({ ...bay, field: `enclosure.bays.${i}` }));
+  const [batteries, chargers, homeless] = [parts.filter((part) => isBattery(part) && !isOutside(part, enclosure)), hungry(plan), []];
+  for (const part of batteries) {
+    const { id, mm } = part;
+    const field = `parts.${parts.indexOf(part)}.mm`;
+    const bay = bays.find((it) => !it.cell && isForBattery(it)) ?? (mm ? null : bays.find((it) => !it.cell && !it.vent));
+    if (bay) bay.cell = id;
+    else if (mm) bays.push({ id, cell: id, w: mm[0], d: mm[1], h: mm[2], field });
+    else homeless.push({ id, field, message: `There is no place in this case for ${id}, because nobody knows how large it is. Say it with mm, such as [34, 54, 10]` });
   }
-  const cells = found.map(([part, place]) => {
-    const { w, d, boxes: [[, , , , , h]] } = place.part;
-    return [{ name: 'Battery', ...part, mm: [Math.min(w, d), Math.max(w, d), h] }, { ...place, turn: (place.turn + (w > d ? 90 : 0)) % 360 }];
+  if (!batteries.length && chargers.length > bays.length) {
+    homeless.push(...chargers.map(({ id }) => ({ id, field: 'parts', message: `There is no place in this case for the battery of ${id}. Add it to the plan, as a part of the type battery that says with mm how large it is` })));
+  }
+  return { bays, homeless: homeless.slice(enclosure.space ? 1 : 0) }; // that is a place for one, too
+}
+
+// The batteries in a case from fit() -> { cells: [[part, place], ...], whole: the plan with all of them, as large as their bays }. In a bay that is called a battery and is left over lies one that the plan
+// doesn't name. It belongs to a charger that has none, or else nobody knows where its wires go.
+export function cellsIn(plan, { bays = [] }) {
+  const [parts, chargers, wires] = [new Map(plan.parts.map((part) => [part.id, part])), hungry(plan), []];
+  const cells = bays.filter(({ bay }) => bay.cell || isForBattery(bay)).map((place) => {
+    const { bay: { id, cell }, part: { w, d, boxes: [[, , , , , h]] } } = place;
+    const charger = !cell && chargers.shift();
+    if (charger) wires.push({ from: `${id}:+`, to: `${charger.id}:BAT+` }, { from: `${id}:-`, to: `${charger.id}:BAT-` });
+    const about = parts.get(cell) ?? { id, type: 'battery', ...(charger ? { volts: charger.volts } : { loose: true, note: 'The wiring plan doesn\u2019t say where its wires go' }) };
+    const part = { ...about, mm: [Math.min(w, d), Math.max(w, d), h] };
+    parts.set(part.id, part);
+    return [part, { ...place, turn: (place.turn + (w > d ? 90 : 0)) % 360 }];
   });
-  const parts = new Map([...plan.parts, ...cells.map(([part]) => part)].map((part) => [part.id, part]));
   return { cells, whole: { ...plan, parts: [...parts.values()], wires: [...plan.wires, ...wires] } };
 }
 
 // What the plan says about its case.
 // cables: those that leave it, as [{ id, wide }, ...]. id: the part at its end or, of a cable to something that isn't in the plan, the relay that switches that. wide: how wide it is in mm
-// homeless: the batteries, which belong into it, but only the plan can say how large they are. If it has none, a charger stands for its own
+// bays, homeless: see baysOf()
 // pads: where a wire is soldered to the back of a board, as [part id, x, y]. What carries the board stays clear of it
 // plugged: the sockets for a cable or a battery that are in use, as "part id, row". Their plugs need room
 export function wishes(plan) {
@@ -246,13 +264,10 @@ export function wishes(plan) {
     const said = plan.enclosure?.outside?.find((it) => it.part === part.id)?.cable;
     return { id: part.id, wide: said ?? (isOut && closes ? null : lead) ?? 1.5 * (0.3 + Math.sqrt(wires / 0.75)) }; // as many wires in a bundle, each of them 1.5 wide
   });
-  const power = plan.parts.filter((part) => TYPES[part.type].kind === 'power' && !outside.includes(part));
-  const batteries = batteriesOf(plan);
-  const homeless = (batteries.length ? batteries : power).map(({ id }) => id);
   const pads = plan.parts.flatMap(({ id, type }) => Object.entries(TYPES[type].pads ?? {}).filter(([pin]) => circuit.net(`${id}:${pin}`).length > 1).map(([, at]) => [id, ...at]));
   const hasSockets = plan.parts.some(({ type }) => TYPES[type].cable || TYPES[type].plug);
   const plugged = hasSockets ? [...new Set(endsOf(plan).flat().filter(({ cable }) => cable).map(({ part, row }) => `${part}, ${row}`))] : [];
-  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, cables, homeless, pads, plugged };
+  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, ...baysOf(plan), cables, pads, plugged };
 }
 
 // parts: the shape of each, from Model in parts3d.js. bench: the user's printer, see bench.js. The rest is what wishes() found. lane: mm to keep free along the far wall, because no wall had room for the
@@ -265,15 +280,14 @@ export function fit(parts, wants = {}) {
   const frail = (mm) => mm < 1.5 * nozzle - 0.001; // a slicer leaves out a wall that is thinner than one line, and into less than one and a half it presses two
   const lost = []; // what the plan wants and doesn't get: [{ field, message, level }, ...]
   const take = (kind, anchors) =>
-    (wants[kind] ?? []).map((it, i) => ({ ...it, field: `enclosure.${kind}.${i}` })).filter(({ id, field, part }) => {
+    (wants[kind] ?? []).map((it, i) => ({ field: `enclosure.${kind}.${i}`, ...it })).filter(({ id, field, part }) => {
       const known = !part || anchors.some((other) => other.id === part);
       if (!known) lost.push({ field, message: `${part} isn\u2019t in this case, so ${id} has no place to count from` });
       return known;
     });
   const bays = take('bays', parts);
   const [pockets, cutouts] = ['pockets', 'cutouts'].map((kind) => take(kind, [...parts, ...bays]));
-  const missing = homeless.length > bays.length + (space ? 1 : 0) ? homeless : [];
-  if (missing.length) lost.push({ field: 'enclosure.bays', message: `There is no place in this case for ${missing.map((id) => (parts.some((part) => part.id === id) ? `the battery of ${id}` : id)).join(' and ')}. Keep one free with bays, as large as it is`, level: 'warning' });
+  for (const { field, message } of homeless) lost.push({ field, message, level: 'warning' });
   const stout = Math.max(fence, ...bays.map((bay) => bay.wall ?? 0)); // the thickest fence
   const apart = Math.max(APART, 2 * usual + stout);
   const [shaft, cone, tapped, melted] = SCREWS[thread].map((wide) => wide / 2);
@@ -679,7 +693,7 @@ export function fit(parts, wants = {}) {
     taken.push([...area, from - 1, to + 1]);
     wells.push({ at, r, face, floor, high });
   }
-  for (const { id, field, box } of rooms.filter((it) => it.id && /bays|pockets/.test(it.field))) {
+  for (const { id, field, box } of rooms.filter((it) => it.of.bay || /pockets/.test(it.field))) {
     for (const aerial of near(box)) {
       const where = meets(box, aerial) ? `${id} and the antenna of ${board.part.id} are on top of each other` : `${id} is only ${mm(distance({ box }, { box: aerial }))} mm away from the antenna of ${board.part.id}`;
       lost.push({ field, message: `${where}. A battery or other metal there costs range. Beside the board keep it ${AERIAL} mm away, and below the board out of the area of the antenna`, level: 'warning' });
@@ -702,7 +716,7 @@ export function fit(parts, wants = {}) {
     places: new Map(all.map((p) => [p.part.id, p])), seam, inside,
     size: [W + 2 * wall, L + 2 * wall, top], room: [W, L],
     screws: { at: screws, thread, heads, long, start, insert: inserts ? bush : 0, wide: own || (inserts ? INSERTS[thread] : 0), shaft: shaft - 0.3, head: head - 0.2, sunk, from: upper, hold, end: upper + depth, good: [0, deepest].map((by) => lengths.filter((l) => start + l + by >= hold - 0.01)).find((some) => some.length) },
-    exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn, rooms, gates, lost, missing, bays: cells, mounting: bolted ? 'board-holes' : 'corners', why: refused?.why,
+    exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn, rooms, gates, lost, missing: homeless.map(({ id }) => id), bays: cells, mounting: bolted ? 'board-holes' : 'corners', why: refused?.why,
   };
   // If the plan leaves it open, they go through the board only if nothing speaks against it
   const against = bolted && mounting === 'auto' && checked(made).issues.find(({ check }) => check === 'screws');
@@ -796,7 +810,7 @@ export function fit(parts, wants = {}) {
     const held = pegs(base, p, FLOOR - 1, p.z, FLOOR - 1, p.z + thick + 1.2);
     const legs = perches(p, 1.4, FLOOR, p.z - 0.05, held, pads.filter(([id]) => id === p.part.id).map(([, ...at]) => at));
     for (const [x, y] of legs) base.add([circle(x, y, 1.4)], FLOOR - 1, p.z);
-    if (p.over && held.length + legs.length < 3) lost.push({ field: p.over.bay.field, message: `${p.part.id} lies above ${p.over.part.id}, and too few posts carry it there: ${held.length + legs.length}. Put foam between them, or give ${p.over.part.id} a place beside it with at`, level: 'warning' });
+    if (p.over && held.length + legs.length < 3) lost.push({ field: p.over.bay.field, message: `${p.part.id} lies above ${p.over.part.id}, and too few posts carry it there: ${held.length + legs.length}. Put foam between them, or give ${p.over.part.id} a place beside it, in bays with at`, level: 'warning' });
     if (held.length < 2) fences(base, p, FLOOR - 1, Math.min(p.z + thick + 1, seam));
     if (p === board && ((above && !level) || bolted)) continue;
     // from above, posts of the lid keep it down

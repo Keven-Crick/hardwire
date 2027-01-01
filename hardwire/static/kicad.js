@@ -1,6 +1,6 @@
 // Embedded, single-sheet KiCad 8 (also read by 9). No external symbol libraries or CAD runtime.
 // Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT
-import { base, Circuit, holesOf, nameOf, partOf, pinOf, places, TYPES } from './netlist.js';
+import { base, Circuit, holesOf, nameOf, partOf, pinOf, places, TYPES, usual } from './netlist.js';
 
 const electrical = {
   ground: 'power_in', power: 'power_in', supply: 'power_out', io: 'bidirectional',
@@ -9,7 +9,7 @@ const electrical = {
   'i2s-sck': 'input', 'i2s-ws': 'input', in: 'input', out: 'output', analog: 'output',
   anode: 'passive', cathode: 'passive', contact: 'passive', none: 'no_connect',
 };
-const prefixes = { resistor: 'R', capacitor: 'C', button: 'SW', switch: 'SW', led: 'D', 'rgb-led': 'D', supply: 'J' };
+const prefixes = { resistor: 'R', capacitor: 'C', button: 'SW', switch: 'SW', led: 'D', 'rgb-led': 'D', supply: 'J', battery: 'BT' };
 function requireThat(ok, why) {
   if (!ok) throw new Error(`KiCad: ${why}`);
 }
@@ -40,7 +40,7 @@ function resolve(input) {
     requireThat(Object.hasOwn(TYPES, p.type), `unknown type ${p.type}; use board, chip or module with pins`);
     const t = TYPES[p.type], row = { ...p };
     for (const [key, options] of Object.entries(t.settings ?? {})) {
-      const fallback = Array.isArray(options) ? options[0] : options.default;
+      const fallback = usual(row, key);
       if (fallback !== undefined) row[key] ??= fallback;
       requireThat(!Array.isArray(options) || options.includes(row[key]), `${p.id}: invalid ${key}`);
     }

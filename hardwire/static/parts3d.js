@@ -6,7 +6,7 @@ import {
   Mesh, MeshBasicMaterial, MeshStandardMaterial, NearestFilter, Path, PlaneGeometry, RepeatWrapping, RoundedBoxGeometry, Shape, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector2,
   mergeGeometries,
 } from './vendor/three.js';
-import { base, nameOf, pixelsOf, places, printed, screwHoles, sizeOf, turned, typeOf } from './netlist.js';
+import { base, bodyOf, nameOf, pixelsOf, places, printed, screwHoles, sizeOf, turned, typeOf } from './netlist.js';
 
 const THICK = 1.6; // of a circuit board
 const CHAMFER = 0.14; // of its edges
@@ -3241,7 +3241,6 @@ function shifter(m) {
 }
 
 function supply(m) {
-  if (m.part.mm) return cell(m, ...m.part.mm);
   m.top = 0.4;
   m.box(17, 10, 34, 20, 14, plastic('#17181b'), { round: 1.6 }).claim(new BoxGeometry(12, 8, 4), 17, 21.4, m.top + 4);
   terminal(m, m.spots, [17, 21.4, 12, 4, 8], 1);
@@ -3252,32 +3251,44 @@ function supply(m) {
   }
 }
 
-// A battery in a case, as large as its place there: see cellsIn() in enclosure.js. Round cells lie in a holder. Any other is a LiPo: a soft pouch, folded at its far end over the small circuit board that guards
-// it, with yellow tape around that. There its two wires come out
-function cell(m, w, d, h) {
-  [m.w, m.d, m.top] = [w, d, 0];
+// A battery, as large as the plan or its bay in the case says, with its two wires at the far end. A LiPo is a soft pouch, folded there over the small circuit board that guards it, with yellow tape around
+// that. A block of 9 V has a clip there. Round cells with metal ends lie in a holder, every other one the other way round, and any other pack is wrapped in blue foil
+function cell(m) {
+  const { size, volts, mm, loose } = m.part;
+  const [w, d, h] = bodyOf(m.part);
   const end = Math.min(5, 0.16 * d);
-  const isRound = /18650|21700|(^|[^a-z])aaa?(?![a-z])/i.test(`${m.part.id} ${m.part.name}`);
-  const out = (isRound ? 0.5 : 0.7) * h; // how high its wires come out
-  if (isRound) {
-    m.box(w / 2, d / 2, w, d, out, plastic(), { round: 0.6 });
-    const n = Math.max(1, Math.round(w / h)); // so many lie beside each other
-    const r = 0.46 * Math.min(h, w / n);
+  let high = 0.7 * h; // of what the wires come out of
+  m.top = 0;
+  m.pads = true;
+  if (/18650|AA/.test(size)) {
+    high = 0.5 * h;
+    m.box(w / 2, d / 2, w, d, high, plastic(), { round: 0.6 });
+    const n = Math.max(1, Math.round(w / h));
+    const r0 = 0.46 * Math.min(h, w / n);
     for (let i = 0; i < n; i++) {
-      const [x, way] = [((i + 0.5) * w) / n, i % 2 ? 1 : -1]; // every other one the other way round
-      m.solid(new CylinderGeometry(r, r, d - 2 * end, 40).rotateX(Math.PI / 2), paint('#2f6f52', 0.36), x, d / 2, h - r);
-      m.solid(new CylinderGeometry(0.3 * r, 0.3 * r, 1.2, 24).rotateX(Math.PI / 2), tin(), x, d / 2 + way * (d / 2 - end + 0.6), h - r);
+      const [x, way] = [((i + 0.5) * w) / n, i % 2 ? 1 : -1];
+      const rod = (r, long, material, y = 0) => m.solid(new CylinderGeometry(r, r, long, 40).rotateX(Math.PI / 2), material, x, d / 2 + y, h - r0);
+      rod(r0, d - 2 * end, paint(size.includes('AA') ? '#3c67a8' : '#2f6f52', 0.36));
+      rod(0.86 * r0, d - 2 * end + 0.3, tin());
+      rod(0.3 * r0, 1.2, tin(), way * (d / 2 - end + 0.6));
     }
   } else {
-    m.box(w / 2, (d + end) / 2, w, d - end, h, paint('#b4b8bd', 0.4, 0.75), { round: Math.min(2.4, 0.4 * h) });
-    m.box(w / 2, end / 2 + 0.3, w - 1, end, out, paint('#c08a1e', 0.34), { round: 0.4 });
-    m.decal(w / 2, (d + end) / 2, w - 4, Math.min(16, d - end - 4), h, (ink) => {
-      const size = Math.min(5, 0.17 * w);
-      if (m.part.volts) ink.text(`${m.part.volts} V`, w / 2 - 2, 0.3 * Math.min(16, d - end - 4), size, { weight: 700, color: '#26292e', font: SANS });
-      ink.text(`${m.part.mm.map((n) => +n.toFixed(1)).join(' \u00d7 ')} mm`, w / 2 - 2, 0.75 * Math.min(16, d - end - 4), 0.5 * size, { color: '#4a4e55', font: SANS });
+    if (size === 'pack') high = h;
+    const [wrap, tip, color] = { '9V': [paint('#2b2e35', 0.36, 0.4), plastic(), '#e4e6ea'], pack: [paint('#27508c', 0.3), paint('#27508c', 0.3), '#e4e6ea'] }[size] ?? [paint('#b4b8bd', 0.4, 0.75), paint('#c08a1e', 0.34), '#26292e'];
+    m.box(w / 2, (d + end) / 2, w, d - end, h, wrap, { round: Math.min(2.4, 0.4 * h) }).box(w / 2, end / 2 + 0.3, w - 1, end, high, tip, { round: 0.4 });
+    if (size === '9V') m.box(w / 2, end + 6, w + 0.2, 6, h + 0.1, paint('#b5342c', 0.4), { round: 0.4 });
+    const [wide, deep] = [w - 4, Math.min(16, d - end - 4)];
+    if (wide > 4 && deep > 4) m.decal(w / 2, (d + end) / 2, wide, deep, h, (ink) => {
+      const large = Math.min(5, 0.17 * w);
+      if (volts) ink.text(`${volts} V`, wide / 2, (mm ? 0.3 : 0.5) * deep, large, { weight: 700, color, font: SANS });
+      if (mm) ink.text(`${mm.map((n) => +n.toFixed(1)).join(' \u00d7 ')} mm`, wide / 2, 0.75 * deep, 0.5 * large, { color, font: SANS });
     });
   }
-  if (!m.part.loose) for (const [pin, x] of [['+', -2], ['-', 2]]) m.pins.push({ pin, x: w / 2 + x, y: end / 2, up: out, way: [0, 0] });
+  if (loose) return;
+  for (const [pin, x, color] of [['+', w / 2 - 2, '#dc3440'], ['-', w / 2 + 2, '#2c2e33']]) {
+    if (!m.boxed) m.solid(new CylinderGeometry(0.6, 0.6, 5, 16).rotateX(Math.PI / 2), plastic(color), x, -2, 0.5 * high);
+    m.pins.push({ pin, x, ...(m.boxed ? { y: end / 2, up: high, way: [0, 0] } : { y: -4.2, up: 0.5 * high, way: [0, -1] }) });
+  }
 }
 
 // Its holes are real ones, with the springs in them that hold a wire
@@ -3467,6 +3478,6 @@ const ART = {
   vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1]).window({ kind: 'eye', x: m.w / 2, y: m.d * 0.58, r: 3, up: m.top + 1 })),
   hcsr04: hcsr04,
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
-  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'level-shifter': shifter, supply, tp4056, breadboard, 'breadboard-mini': breadboard,
+  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard,
   module: plain, chip: dip, board: plain,
 };

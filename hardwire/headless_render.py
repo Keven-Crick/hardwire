@@ -566,7 +566,7 @@ def drawn_like(p):
     kind = max((k for k in wiring.TYPES if stem == k or stem.startswith(k + "-")), key=len)
     settings = {k: v[0] for k, v in wiring.TYPES[kind].get("settings", {}).items() if isinstance(v, list)}
     if "size" in settings:
-        settings["size"] = next((s for s in wiring.TYPES[kind]["settings"]["size"] if str(s) in stem[len(kind):]), settings["size"])
+        settings["size"] = next((s for s in wiring.TYPES[kind]["settings"]["size"] if str(s) in stem[len(kind):].split("-")), settings["size"])
     return wiring.Part({"id": "x", "type": kind, **settings}, 0)
 
 

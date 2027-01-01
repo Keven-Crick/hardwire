@@ -17,7 +17,7 @@ const MIME = { '.js': 'text/javascript', '.json': 'application/json', '.woff2': 
 // This part runs in the browser.
 async function draw() {
   const { Box3, DirectionalLight, PerspectiveCamera, PMREMGenerator, Scene, Vector3, WebGLRenderer } = await import('/static/vendor/three.js');
-  const [{ drawingOf, TYPES }, { Model }, { makeStudio }] = await Promise.all(['netlist', 'parts3d', 'workbench3d'].map((name) => import(`/static/${name}.js`)));
+  const [{ drawingOf, TYPES, usual }, { Model }, { makeStudio }] = await Promise.all(['netlist', 'parts3d', 'workbench3d'].map((name) => import(`/static/${name}.js`)));
   const [SIZE, FINER, SHOTS] = [192, 3, 8]; // pixels; drawn so much larger; and so many times, each with the light in another place, for soft shadows
   const [FROM, LIGHT] = [[-0.45, 0.95, 0.8], [-0.95, 1.3, -0.35]].map((at) => new Vector3(...at).normalize());
 
@@ -78,10 +78,10 @@ async function draw() {
   let made = 0;
   for (const [type, t] of Object.entries(TYPES)) {
     if (!drawingOf({ type })) continue;
-    const usual = Object.fromEntries(Object.entries(t.settings ?? {}).map(([name, values]) => [name, values[0] ?? values.default]));
     const looks = (t.looks ?? []).reduce((all, name) => all.flatMap((one) => t.settings[name].map((value) => ({ ...one, [name]: value }))), [{}]);
     for (const look of looks) {
-      const part = { id: type, type, ...usual, ...look };
+      const part = { id: type, type, ...look };
+      for (const name of Object.keys(t.settings ?? {})) part[name] ??= usual(part, name);
       const image = await shoot(part);
       if (image.type !== 'image/webp') throw new Error('This browser can\u2019t write WebP. Take Chrome or Firefox.');
       await fetch(drawingOf(part), { method: 'POST', body: image });

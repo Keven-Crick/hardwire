@@ -24,4 +24,4 @@ def drawing(name):
     if kind not in TYPES:                               # nothing fits, or a board that has no 3D model
         return None
     options = [[str(o) for o in TYPES[kind]["settings"][setting]] for setting in TYPES[kind].get("looks", ())]
-    return "/static/parts/%s.webp" % "-".join([kind, *(next((o for o in some if re.search(r"(?<!\w)%s(?!\w)" % o, said)), some[0]) for some in options)])
+    return "/static/parts/%s.webp" % "-".join([kind, *(next((o for o in some if re.search(r"(?<!\w)%s(?!\w)" % o.lower(), said)), some[0]) for some in options)])

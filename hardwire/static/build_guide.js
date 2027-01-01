@@ -202,7 +202,7 @@ class Guide {
 
   needs() {
     const { plan } = this;
-    const fed = new Set(plan.parts.filter(isCell).map((part) => this.boardFor(part)?.id));
+    const fed = new Set(plan.parts.filter(isBattery).map((part) => this.boardFor(part)?.id));
     const lines = new Map();
     const add = (key, line) => {
       const known = lines.get(key);
@@ -211,21 +211,21 @@ class Guide {
     };
     for (const part of plan.parts) {
       const t = typeOf(part); // its name is that of the type; a module, chip or board of the user's own has only its own
-      const detail = [t.kind !== 'board' && !t.name.includes(t.chip) && t.chip, part.size, part.color, part.count && `${part.count} pixels`, part.value, part.volts && `${part.volts} V`, isCell(part) && this.boardFor(part) && `${typeOf(this.boardFor(part)).plug} plug`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
+      const name = isBattery(part) ? nameOf(part) : t.name; // what a battery is called says how large it is
+      const detail = [t.kind !== 'board' && !t.name.includes(t.chip) && t.chip, !name.includes(part.size) && part.size, part.color, part.count && `${part.count} pixels`, part.value, part.volts && part.size !== `${part.volts}V` && `${part.volts} V`, isBattery(part) && this.boardFor(part) && `${typeOf(this.boardFor(part)).plug} plug`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
       const value = ['resistor', 'capacitor'].includes(part.type) && part.value;
-      const name = isCell(part) ? (part.name ?? 'Battery') : t.name;
-      const queries = isCell(part) ? [name] : value ? [`${t.name} ${value}`] : t.own ? [t.name] : part.type === 'led' && part.color ? [`${t.name} ${part.color}`, t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')];
+      const queries = isBattery(part) ? [part.name ?? `${part.size} battery`] : value ? [`${t.name} ${value}`] : t.own ? [t.name] : part.type === 'led' && part.color ? [`${t.name} ${part.color}`, t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')];
       const kits = value && ['kit', 'assortment', 'assorted', 'set'].map((word) => `${t.name} ${word}`);
       const key = JSON.stringify([part.type, name, detail, part.item]);
       add(key, { ...lookOf(part), color: part.color, name, detail, count: 1, queries, kits, item: part.item, called: [], printed: !!part.model && !hasPins(part) }); // such as a case that an agent drew
-      if (!t.own && part.name && !isCell(part)) lines.get(key).called.push(part.name);
+      if (!t.own && part.name && !isBattery(part)) lines.get(key).called.push(part.name);
     }
     for (const line of lines.values()) line.detail = [line.detail, line.called.join(', ')].filter(Boolean).join(': '); // 10k: Horizontal, Vertical
     for (const usb of plan.parts.map((p) => TYPES[p.type].usb).filter(Boolean)) add(usb, { glyph: 'usb', name: `USB cable, ${usb}`, detail: 'one that carries data; many only charge', count: 1, queries: [`${usb} cable`] });
     if (this.wires.length) {
       const cables = new Map(this.spots.flat().filter((s) => s.cable && !(s.pad && fed.has(s.part))).map((s) => [`${s.part} ${s.row}`, s.cable])); // for sockets that take no jumper wires
       for (const [name, all] of Map.groupBy(cables.values(), (cable) => cable)) add(name, { glyph: 'cable', name, detail: 'one for each socket that you use', count: all.length, queries: [name.split(/,| with/)[0]] });
-      const jumpers = this.spots.filter((spots) => !spots.some((s) => s.cable || TYPES[this.parts.get(s.part).type].own_wires || isCell(this.parts.get(s.part))));
+      const jumpers = this.spots.filter((spots) => !spots.some((s) => s.cable || TYPES[this.parts.get(s.part).type].own_wires));
       const kinds = Map.groupBy(jumpers, (spots) => spots.map((s) => plugOf(this.parts.get(s.part), s)).sort().join());
       const detail = Object.entries(WIRES).filter(([ends]) => kinds.has(ends)).map(([ends, words]) => `${kinds.get(ends).length} ${words}`).join(', ');
       if (jumpers.length) add('wires', { glyph: 'cable', name: 'Jumper wires', detail, count: jumpers.length, queries: ['jumper wire'], packs: true });
@@ -348,7 +348,7 @@ class Guide {
       h(
         'ul.guide-notes',
         h('li', 'Unplug the USB cable first, and leave it out until the last wire is in.'),
-        this.plan.parts.some(isCell) && h('li', 'Nobody can switch a battery off, so connect it last.'),
+        this.plan.parts.some(isBattery) && h('li', 'Nobody can switch a battery off, so connect it last.'),
         supplies.length > 1 && h('li', `This build has ${listed(supplies.map((v) => `${v} V`))}. Orange wires carry ${supplies[0]} V, red ones more. Keep them apart.`),
         h('li', 'The colours only help you to find a wire. Any other colour works too.'),
       ),
@@ -362,7 +362,7 @@ class Guide {
   }
 
   group(part, wires) {
-    const about = part && !isCell(part) ? (typeOf(part).about ?? []) : [];
+    const about = part ? (typeOf(part).about ?? []) : [];
     return h(
       'tbody',
       h('tr.guide-group', { dataset: { id: part?.id } }, h('th', { colSpan: 6, scope: 'rowgroup' }, shown(part ? lookOf(part) : { glyph: 'cable' }, h('span', part ? nameOf(part) : 'From the board to the breadboard'), part && nameOf(part) !== part.id && h('code', part.id), part?.note && h('small', part.note), about.map((line) => h('small', line))))),
@@ -391,15 +391,15 @@ class Guide {
   switchOn() {
     const { plan } = this;
     const c = new Circuit(plan);
-    const supplies = plan.parts.filter((p) => p.type === 'supply');
+    const supplies = plan.parts.filter((p) => p.type === 'supply' || isBattery(p));
     const boards = plan.parts.filter((p) => TYPES[p.type].kind === 'board');
     const steps = [
       ['check wires', 'Compare every wire with this list once more', 'A tug on each one shows whether it sits.'],
       ['check short', 'Look for metal that touches', 'Pins, legs and bare wires must not touch each other, and nothing metal may lie under a board.'],
       ...supplies.map((p) => {
-        const board = isCell(p) && this.boardFor(p);
-        if (board) return [`check ${p.id}`, `Compare the plug of ${nameOf(p)} with its socket on ${nameOf(board)} before you plug it in`, `Plus is ${typeOf(board).plus}, and the red wire has to meet it. Batteries are sold both ways round, and the wrong one can destroy the board.`];
-        return [`check ${p.id}`, isCell(p) ? `Find plus and minus of ${nameOf(p)} before you connect it` : `Set ${nameOf(p).toLowerCase()} ${p.id} to ${p.volts} V before you connect it`, 'Measure it if you can. Plus and minus must not be swapped.'];
+        const [board, battery] = [isBattery(p) && this.boardFor(p), p.name ?? 'the battery'];
+        if (board) return [`check ${p.id}`, `Compare the plug of ${battery} with its socket on ${nameOf(board)} before you plug it in`, `Plus is ${typeOf(board).plus}, and the red wire has to meet it. Batteries are sold both ways round, and the wrong one can destroy the board.`];
+        return [`check ${p.id}`, isBattery(p) ? `Find plus and minus of ${battery} before you connect it` : `Set ${nameOf(p).toLowerCase()} ${p.id} to ${p.volts} V before you connect it`, 'Measure it if you can. Plus and minus must not be swapped.'];
       }),
       ...plan.parts.filter((p) => p.type === 'relay' && c.net(`${p.id}:COM`).length > 1).map((p) => [`check ${p.id}`, `Keep mains voltage away from ${p.id}`, 'This guide is for low voltage only.']),
       ['check on', boards.length ? `Plug in the USB cable of ${nameOf(boards[0])}` : 'Switch it on', 'If anything gets hot or smells, pull the plug at once and look for a mistake.'],
@@ -452,10 +452,7 @@ export function shoppingList(title, lines) {
 }
 
 // What a part of the plan looks like. For one of the user's own there is only an icon.
-// Is this power supply a battery? Then it brings its own two wires, mostly with a plug at their end
-const isCell = (part) => part.type === 'supply' && isBattery(part);
-
-const lookOf = (part) => ({ type: part.type, drawing: isCell(part) ? null : drawingOf(part), glyph: isCell(part) ? 'battery' : part.type === 'module' ? 'cube' : 'cpu' });
+const lookOf = (part) => ({ type: part.type, drawing: drawingOf(part), glyph: part.type === 'module' ? 'cube' : 'cpu' });
 const tile = (look) => thumb(h('span.thumb'), look, look.glyph);
 const shown = (look, ...words) => h('div.guide-part', tile(look), h('div', words));
 
