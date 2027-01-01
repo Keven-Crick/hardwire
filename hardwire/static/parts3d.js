@@ -1961,7 +1961,7 @@ function nanoS3(m) {
       for (const [word, y] of [['NANO', 22.1], ['ESP32', 23.5], ['ARDUINO', 25.1]]) ink.text(word, 8.9, y, 1.05, { weight: 700 });
     },
   }).header();
-  m.ports().push(8.89, 10.5, '#eceded', 3.5).chip(10.6, 18, 5.6, 5, { legs: 0, h: 0.6 }).diode(11.6, 14.2, 3.2, 1.9, 1.1).chip(9.1, 7.3, 1.3, 2.7, { legs: 2 }).chip(5.5, 14.2, 2, 1.6, { legs: 0, h: 0.8 }).box(6, 17.2, 1.6, 2, 1, inductor()).quartz(7.4, 27, 3.2, 1.6, 0.8);
+  m.ports(false, 0).push(8.89, 10.5, '#eceded', 3.5).chip(10.6, 18, 5.6, 5, { legs: 0, h: 0.6 }).diode(11.6, 14.2, 3.2, 1.9, 1.1).chip(9.1, 7.3, 1.3, 2.7, { legs: 2 }).chip(5.5, 14.2, 2, 1.6, { legs: 0, h: 0.8 }).box(6, 17.2, 1.6, 2, 1, inductor()).quartz(7.4, 27, 3.2, 1.6, 0.8);
   m.lamp(3.5, 1.5, '#ffd75e', pinIs('D13')).lamp(14.3, 1.5, '#5fe08a', always).lamp(12.4, 10.6, '#e9eae6', pinsLow('B0', 'B1', 'BLUE'));
   m.box(8.89, 35.9, 8.6, 14.2, 0.6, plastic('#1f6a3c'), { round: 0.05 }).box(8.89, 34.2, 8.2, 10, 1.4, lid(), { up: m.top + 0.6, round: 0.3 }).aerial(8.89, 41.3, 10.4, 3.6);
   m.decal(8.89, 34.2, 7.2, 8.8, m.top + 2, (ink) => (ink.box(0, 0, 7.2, 8.8, CHALK, 0.3), ink.disc(1.5, 1.7, 0.8, '#e02c2c'), ink.text('u-blox', 4.5, 1.7, 1.15, { color: '#23262b', weight: 700 }), ink.text('NORA-W106', 3.6, 7.5, 1, { color: '#23262b' })));
@@ -2432,7 +2432,7 @@ function heltec(m) {
     outline: new Shape(m.outline.map(([x, y]) => new Vector2(x, -y))), labels: false,
     silk: (ink) => [['RST', 17.95, 45.4, 1.3], ['PRG', 7.5, 45.4, 1.3], ['V3', 8.7, 2.7, 1.6]].forEach(([word, x, y, size]) => ink.text(word, x, y, size, { color: '#17191c', weight: 700, turn: -90 })),
   });
-  m.ports().push(20.6, 48.26, '#2a2c30', 3.4).push(4.8, 48.26, '#2a2c30', 3.4);
+  m.ports(false, 0).push(20.6, 48.26, '#2a2c30', 3.4).push(4.8, 48.26, '#2a2c30', 3.4);
   const screws = grid([5.7, 19.7], [5.71, 34.91]);
   for (const { x, y } of screws) m.trim(spun([[0.95, 0], [0.95, 3], [0, 3]]), steel(), x, y, m.top);
   m.box(12.7, 20.31, 18.6, 33, 3.5, paint('#e6eef1', 0.08, 0, { transparent: true, opacity: 0.38 }));
