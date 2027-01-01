@@ -447,7 +447,7 @@ def spice(name, read):
 UNITS = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "\u00b5": 1e-6, "\u03bc": 1e-6, "m": 1e-3, "": 1, "r": 1, "k": 1e3, "meg": 1e6, "g": 1e9}
 OHMS, FARADS = ((1e6, "M"), (1e3, "k"), (1, "")), ((1e-6, "uF"), (1e-9, "nF"), (1e-12, "pF"))
 GROUND = re.compile(r"0|0V|(?:\w+[-_])?[ADPS]?GND(?:[ADPS]|REF|PWR|\d)*(?:[-_ (].*)?|VSS\w*|Earth\w*", re.I)
-POWER = re.compile(r"\+.+|(?:\w+_)?\d+(?:\.\d+)?V\d*(?:_\w+)?|V(?:CC|DD|BUS|BAT|IN|SYS|S|MOT|M)(?:[-_ ]?\w{1,5})?|V\+|BATT?\+?", re.I)
+POWER = re.compile(r"\+.+|(?:\w+_)?V?\d+(?:\.\d+)?V\d*(?:_\w+)?|V(?:CC|DD|BUS|BAT|IN|SYS|S|MOT|M)(?:[-_ ]?\w{1,5})?|V\+|BATT?\+?", re.I)
 NEGATIVE = re.compile(r"-.+|VEE\w*|V-|VNEG\w*|\w+_NEG", re.I)
 SMD = re.compile(r"SO(?:IC|T|P|N)?-|QF[NP]|BGA|SMD|_\d{4}_\d{4}Metric|TSSOP|LGA|DFN|WLCSP")             # cases that go into no breadboard
 ROLES = {"input": "in", "output": "out", "tri_state": "out", "no_connect": "none", "io": "io"}         # the others are contact: nobody can say what such a pin does
@@ -479,6 +479,7 @@ KINDS = [(kind, re.compile(r"(?:%s)(?:_.*)?" % names, re.I)) for kind, names in 
     ("motor", r"motor(?:_dc)?"),
     ("connector", r"conn|barrel_?jack|screw_?terminal|usb\w*|jack|pin_?header\w*|header\w*|terminal\w*"),
 )]
+PLUG = dict(KINDS)["connector"]
 LETTERS = {"R": ("resistor", 2), "C": ("capacitor", 2), "D": ("diode", 2), "LED": ("led", 2), "Q": ("transistor", 3), "T": ("transistor", 3), "BT": ("battery", 2), "BAT": ("battery", 2), "SW": ("button", 2), "S": ("button", 2), "BTN": ("button", 2),
            "F": ("wire", 2), "FB": ("wire", 2), "RV": ("potentiometer", 3), "POT": ("potentiometer", 3), "BZ": ("buzzer", 2), "M": ("motor", 2), "J": ("connector", 0), "P": ("connector", 0), "CN": ("connector", 0), "X": ("connector", 0), "TP": ("nothing", 0)}
 
@@ -540,11 +541,11 @@ def usual(row):
 
 class Bill:
     """The parts of a netlist as parts of a wiring plan. rows: as in the plan. at: {(id, pin): net}. legs: {(key of the part in the schematic, number of its pin): (id, pin)}. review: what somebody has to look at. out: what stays out of the plan. plugged: ids of the
-    parts that go into the breadboard"""
+    parts that go into the breadboard. strange: those of parts that Hardwire only knows from the schematic"""
 
     def __init__(self, drawn, folder=None):
         self.by, self.names, self.folder, self.same = drawn["by"], {net: [*some] for net, some in drawn["names"].items()}, folder, Groups()
-        self.rows, self.at, self.legs, self.review, self.out, self.plugged, self.ids = [], {}, {}, [], [], [], {"bb", "bb2", "bb3", "bb4"}
+        self.rows, self.at, self.legs, self.review, self.out, self.plugged, self.strange, self.ids = [], {}, {}, [], [], [], [], {"bb", "bb2", "bb3", "bb4"}
         for file in drawn["missing"]:
             self.tell(None, "The sheet %s isn't here, so its parts are missing. Import the schematic together with all its sheets" % file)
         if drawn["buses"]:
@@ -637,6 +638,12 @@ class Bill:
                 self.power[plus] = level
                 self.called.setdefault(plus, part["ref"])
 
+    def is_spare(self, net, other):
+        """Only one pin of a board is on this net, and inside the board it is the same pin as the one on the net other. Is nothing lost without it? A second GND at +5V, or 12 V at a second 5V pin, would be"""
+        if net in self.ground or net in self.power and other in self.ground:
+            return self.users[net] < 2 and net in self.ground and other in self.ground
+        return self.users[net] < 2 and self.power.get(net) in (None, self.power.get(other))
+
     def add(self, part, row, legs, plugged=True):
         """legs: (pin of the plan, pin of the schematic) for each that is used. Several of the schematic can be one of the plan, such as all GND of a board"""
         ref = row.pop("id", None) or re.sub(r"\W+", "_", part["ref"], flags=re.A).strip("_")
@@ -689,7 +696,7 @@ class Bill:
                 own = split(own)[0]
                 if nets.setdefault(own, self.net(pin)) == self.net(pin):
                     legs.append((own, pin))
-                elif self.users[self.net(pin)] > 1:
+                elif not self.is_spare(self.net(pin), nets[own]):
                     self.tell(part["ref"], "Its pins called %s are on two nets, but inside the part they are one. Only the first is here" % own)
         ends = [nets.get(end) for end in ("GND", "VCC")]
         if kind == "potentiometer" and self.by == "SPICE" and (nets.get("OUT") in ends or min(self.users[end] for end in ends) < 2 and nets.get("OUT") not in self.boards):
@@ -723,6 +730,8 @@ class Bill:
         fed = self.ground.keys() | self.power.keys()            # a power supply may still come to these
         used, missing = [pin for pin in part["pins"] if (self.users[self.net(pin)] > 1 or self.net(pin) in fed) and pin["type"] != "no_connect"], []
         smd = SMD.search(part["fields"].get("Footprint", ""))
+        if len(part["pins"]) not in (26, 40) and all(re.fullmatch(r"Pin_\d+", pin["name"]) for pin in part["pins"]) and PLUG.fullmatch(name.replace(" ", "_")):
+            return False                                        # a plain connector, and its name only says where it leads
         for kind in [*dict.fromkeys(boards), *(kind for kind, t in TYPES.items() if t["kind"] in ("board", *("display", "sensor", "output", "power", "light", "small", "module") * (not few)) and "called" in t and re.search(t["called"], said.lower()))]:
             there, legs, nets = Part(usual({"id": part["ref"], "type": kind}), 0), [], {}
             chip = "dip" in there.type
@@ -733,16 +742,18 @@ class Bill:
                 if not names and len(part["pins"]) in (26, 40) and pin["number"] in there.numbers:         # a plain connector says no more. The first models had only 26 pins, and these are the same
                     names = [split(there.numbers[pin["number"]])[0]]
                 own = there.pin(pin["number"]) if chip else next((found for found in names if nets.get(found, self.net(pin)) == self.net(pin)), None)
-                if own is None and self.users[self.net(pin)] < 2:
-                    continue
+                if own is None and names and self.is_spare(self.net(pin), nets.get(names[0])):
+                    continue                                    # another 5V or GND of the board, and it leads nowhere
                 if own is None and there.numbers and pin["name"].isdigit():
                     words = there.unknown(pin["name"])[0]
                     if self.by == "SPICE":
                         raise wrong(part["ref"], words)
-                    self.tell(part["ref"], "%s. Until its symbol does, nobody checks the voltages at it" % words)
-                    return False
+                    self.tell(part["ref"], "%s. Until then it is here as its symbol shows it" % words)
+                    return self.generic(part, isTold=True)
                 if own is None or chip and names and own not in names:
-                    missing.append((there.type["name"], plain(pin["name"]) or pin["number"]))
+                    said, twins = plain(pin["name"]) or pin["number"], [plain(other["name"]) for found, other in legs if found in names]
+                    if there.kind == "board":
+                        missing.append((there.type["name"], "%s, which is one pin there, leads to different nets here" % " or ".join(dict.fromkeys([twins[0], said])) if twins else "without the pin " + said))
                     break
                 nets[own] = self.net(pin)
                 legs.append((own, pin))
@@ -754,8 +765,9 @@ class Bill:
                 if there.numbers and not re.search(r"pi[ -]?(?:\d(?!\d)|zero)", said, re.I):
                     self.tell(part["ref"], "Taken as a %s. The header of all others is the same. Only the 3D view and a printed case need the right one" % there.type["name"])
                 return self.add(part, {"type": kind}, legs, self.fits({"type": kind}))
-        if missing and boards:
-            self.tell(part["ref"], "%s is in Hardwire, but without the pin %s. So it is here as its symbol shows it" % missing[0])
+        if missing:
+            self.tell(part["ref"], "%s is in Hardwire, but %s. So it is here as its symbol shows it" % missing[0])
+            return self.generic(part, isTold=True)              # and not as the power supply that a connector with two such pins can be
         return False
 
     def resistor(self, part):
@@ -943,14 +955,16 @@ class Bill:
         if len(nets) != 2 or not plus or not minus or plus & self.fed:          # one after a regulator is where power goes out
             return False
         self.fed |= plus
+        if not PLUG.fullmatch(part["lib"].rpartition(":")[2].rpartition("\\")[2]):
+            self.tell(part["ref"], "Nothing but power and ground goes to it, so it is here as the power supply of the circuit. Correct that if it is something that needs power")
         level = self.power[min(plus)] if len(plus) == 1 and len(minus) == 1 else None
         if level is None or not 1 <= level <= MOST_VOLTS:
             self.tell(part["ref"], "Power comes in here, but the schematic doesn't say how many volts. Taken as 5 V. Correct it before you build this")
             level = 5
         return self.add(part, {"type": "supply", "name": self.title(part), "volts": level}, [("+" if self.net(pin) in plus else "-", pin) for pin in part["pins"] if self.net(pin) in nets], False)
 
-    def generic(self, part, row=None):
-        """Any other part, with the legs that its symbol has"""
+    def generic(self, part, row=None, isTold=False):
+        """Any other part, with the legs that its symbol has. isTold: there is a note already that says why"""
         pins = sorted(part["pins"], key=lambda pin: [(0, int(w), "") if w.isdigit() else (1, 0, w) for w in re.findall(r"\d+|\D+", pin["number"])])
         if not pins:
             self.out.append(part["ref"])
@@ -964,7 +978,7 @@ class Bill:
         numbers, several = [int(pin["number"]) for pin in pins if pin["number"].isdigit()], len(part["units"]) > 1
         spare, first = set(), {}
         for pin in sorted(pins, key=lambda pin: self.users[self.net(pin)] < 2) if self.by == "SPICE" else ():
-            if first.setdefault(pin["name"].upper() or pin["number"], pin) is not pin and self.users[self.net(pin)] < 2:
+            if (same := first.setdefault(pin["name"].upper() or pin["number"], pin)) is not pin and self.is_spare(self.net(pin), self.net(same)):
                 spare.add(pin["number"])            # a netlist names each leg, also the other GND of a board, which nothing uses. Inside it is the same pin
         pins = [{**first[pin["name"].upper()], "number": pin["number"]} if pin["number"] in spare else pin for pin in pins]
         names, seen = {}, collections.defaultdict(set)
@@ -1025,9 +1039,12 @@ class Bill:
             if isinstance(was, dict) and isinstance(was.get("pins"), list) and [line.split()[0] for line in was["pins"]] == names:
                 row.update({key: was[key] for key in was.keys() & wiring.OWN})
         plugged = row["type"] == "chip" and len(order) <= 40 or row["type"] == "module" and "mm" in row
-        if "Type" not in part["fields"] or self.by == "SPICE":
+        isNew = "Type" not in part["fields"] or self.by == "SPICE"
+        if isNew and not isTold:
             self.doubts(part, row, guessed, print_, plugged)
-        return self.add(part, row, legs, plugged and not (part["kind"] == "connector" and row["type"] == "chip"))
+        self.add(part, row, legs, plugged and not (part["kind"] == "connector" and row["type"] == "chip"))
+        self.strange += [self.rows[-1]["id"]] * isNew
+        return True
 
     def doubts(self, part, row, guessed, print_, plugged):
         """What the symbol alone doesn't tell about a part that Hardwire doesn't know"""
@@ -1477,19 +1494,36 @@ def equivalence(plan, drawn, bill):
     there = {key for key, _ in bill.legs}
     users = collections.Counter(bill.net(pin) for part in drawn["parts"] if part["key"] in there for pin in part["pins"])
     for part in drawn["parts"]:
-        for pin in part["pins"] if part["key"] in there else ():
-            net, said = bill.net(pin), "%s.%s" % (part["ref"], plain(pin["name"]) or pin["number"])
+        pins = [(pin, bill.net(pin), "%s.%s" % (part["ref"], plain(pin["name"]) or pin["number"])) for pin in part["pins"]] if part["key"] in there else []
+        placed = [({*called(pin["name"])}, net) for pin, net, _ in pins if (part["key"], pin["number"]) in bill.legs]
+        for pin, net, said in pins:
             if (part["key"], pin["number"]) in bill.legs:
                 id, own = bill.legs[part["key"], pin["number"]]
                 group = joined.root(leg(parts[id], own) if "on" in parts[id].row else (id, split(own)[0]))
                 nets[net].setdefault(group, []).append(said)
                 groups[group].setdefault(net, []).append(said)
-            elif users[net] > 1 and pin["type"] != "no_connect":
-                lost.append(said)
+            elif pin["type"] != "no_connect" and (users[net] > 1 or (net in bill.power or net in bill.ground) and not any(names & {*called(pin["name"])} and bill.is_spare(net, other) for names, other in placed)):
+                lost.append(said)                   # also what is alone at +5V, because that leads to a power supply
     report = {"missing_connections": [{"net": bill.called.get(net), "apart": [*some.values()]} for net, some in nets.items() if len(some) > 1],
               "unintended_joins": [{"nets": [bill.called.get(net) for net in some], "pins": [*some.values()]} for some in groups.values() if len(some) > 1],
               "shorts": bill.shorts + [p["message"] for p in wiring.Circuit(plan).shorts if p["level"] != "warning"], "pin_mismatches": lost}
     return {"ok": not any(report.values()), **report}
+
+
+def unchecked(plan, bill):
+    """Which voltages reach parts that Hardwire only knows from the schematic, and nothing there says whether they can take them -> {volts: [id, ...]}, the highest one of each part"""
+    c, found = wiring.Circuit(plan), collections.defaultdict(list)
+
+    def reaches(n):
+        role, t = c.role(n), c.parts[n[0]].type
+        if role in ("ground", "supply", "out", "none") or c.limit(n) or role == "power" and "takes" in t:        # the wiring check knows these
+            return 0
+        got, fine = c.arrives(n), t.get("max") or "takes" in t and c.logic(n) or 0         # its signals can be as high as what it runs on
+        return got[0] if got and got[0] > fine + 0.05 else 0
+    for id in bill.strange:
+        if volts := max((reaches((id, split(pin)[0])) for other, pin in bill.at if other == id), default=0):
+            found[round(volts, 2)].append(id)
+    return found
 
 
 def plan(name, read, folder=None):
@@ -1519,6 +1553,8 @@ def plan(name, read, folder=None):
     if same["missing_connections"] or same["unintended_joins"]:
         raise RuntimeError("the breadboard isn't the circuit of %s: %s" % (name, same))
     problems = [wiring.problem("(schematic)", message) for message in bill.shorts] + wiring.check(whole)
+    if some := unchecked(whole, bill):
+        bill.tell(None, "Hardwire doesn't know %s. Look it up before you connect the power" % wiring.listed(["whether %s can take %g V" % (listed(ids, 12), volts) for volts, ids in sorted(some.items(), reverse=True)]))
     kinds = collections.Counter(ONES.get(row["type"], "board" if bill.parts[row["id"]].kind == "board" else "module") for row in bill.rows)
     there = [bread for bread in bench.breads if bread.id in used]
     summary = ["From %s: %s%s, with %s." % (drawn["by"], wiring.listed([count(n, one) for one, n in kinds.items()]),

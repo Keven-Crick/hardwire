@@ -69,7 +69,7 @@ For a part that Hardwire doesn't know, the last word says where it goes:
 - chip: across the gap, with two rows of legs
 - module or board: beside the breadboard, with wires
 
-Behind that goes what else you know: name, logic (volts of its signals), takes (volts at its supply pin) and ma. With logic the check finds 5 V at a pin for 3.3 V:
+Behind that goes what else you know: name, logic (volts of its signals), takes (volts at its supply pin) and ma. With logic the check finds 5 V at a pin of a board for 3.3 V. Of a module or chip it knows only the supply pin, SDA and SCL, so review_items says how many volts reach the others:
 
 ```
 XMB 3V:3V3 P0:SOIL P1:LIGHT GND:0 board name="micro:bit V2" logic=3.3
@@ -86,7 +86,7 @@ Then `run("wiring", {"import_file": "circuit.cir"})`. Where each part sits is Ha
 
 - **problems** is what is wrong with the circuit: an LED the wrong way round, one without a resistor, 5 V at a 3.3 V pin. Look at the picture again first. If you misread it, correct the file and import it again. Is the drawing itself wrong, and would that destroy something, such as an electrolytic capacitor the wrong way round? Then correct it, import it again, and begin your answer with what you changed and why. Anything else stays as it is drawn, and you say how you would change it. Work out the current of each LED, too: a resistor can be there and still be far too small.
 - **equivalence** compares the breadboard with your netlist, hole by hole. ok means that Hardwire has built what you wrote. It doesn't mean that you have read the picture correctly, so never say that the picture is verified.
-- **review_items** is what nobody can know from a drawing. Give each of them to the user.
+- **review_items** is what nobody can know from a drawing. Look up in the datasheets what you can, such as how many volts a part takes, and tell the user what you found. Give them all others as they are.
 - Compare your table with the plan once more: as many parts as symbols, and every value.
 - Small changes afterwards go with add and remove of wiring. An import replaces the whole plan, and with it such changes.
 - Unless it is a draft, tell the user what to do first: open the Build Guide, put the parts in and then the wires, and connect the power at the very end.

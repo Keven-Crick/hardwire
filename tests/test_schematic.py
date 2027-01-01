@@ -302,6 +302,37 @@ class Schematic(unittest.TestCase):
         part = next(part for part in schematic.kicad("x", {"x": exported(plan)}.get)["parts"] if part["fields"].get("Hardwire") == "PI")
         self.assertEqual({pin["number"]: pin["name"] for pin in part["pins"]}, {number: wiring.split(pin)[0] for number, pin in wiring.Part({"id": "x", "type": "raspberry-pi-4"}, 0).numbers.items()})
 
+    def test_no_voltage_gets_lost(self):
+        """Each pin with +5V or another voltage at it has that on the breadboard, too, or somebody hears of it. Such a pin can be alone there, because often a schematic only names its power supply"""
+        def sheet(name, *pins, lib="My:Part", load=False):
+            SYMBOLS[lib] = [(number, pin, "passive", 2.54 * i, 2.54 * (i % 2)) for i, (number, pin, _) in enumerate(pins)]
+            s = Drawing()
+            s.part(lib, "J1", name, 101.6, 101.6)
+            for (_, _, net), (_, _, _, x, y) in zip(pins, SYMBOLS[lib]):
+                (s.power if net[0] in "+G" else s.label)(net, (101.6 + x, 101.6 - y))
+            if load:
+                s.part("Device:R", "R1", "1k", 200, 100)
+                s.power("+5V", (200, 96.19))
+                s.power("GND", (200, 103.81))
+            return s.text(), "x.kicad_sch"
+        gnd, unknown = (6, "GND", "GND"), "doesn't know whether J1 can take 5 V"
+        for what, (text, name), volts, said, lost in (
+            ("a number that can be two pins", sheet("Pi_40pin", gnd, (11, "11", "+5V")), {"GND": 0, "11": 5}, ("11 isn't clear for J1. Write GPIO11 or PIN11", unknown), []),
+            ("a pin that the board doesn't have", sheet("Raspberry_Pi", gnd, (11, "FOO", "+5V"), lib="My:Raspberry_Pi"), {"GND": 0, "FOO": 5}, ("without the pin FOO", unknown), []),
+            ("a part that Hardwire doesn't know", sheet("Wobbler", gnd, (1, "IN", "+5V")), {"GND": 0, "IN": 5}, (unknown,), []),
+            ("a name without a plus", sheet("Wobbler", gnd, (1, "IN", "V3V3")), {"GND": 0, "IN": 3.3}, ("doesn't know whether J1 can take 3.3 V",), []),
+            ("a second GND", sheet("Arduino_Uno", gnd, (7, "GND", "+5V")), {"GND_6": 0, "GND_7": 5}, ("GND, which is one pin there, leads to different nets here", unknown), []),
+            ("a second GND in a netlist", ("* t\nXJ1 GND:0 GND:+5V uno\nR1 +5V 0 1k\n", "x.cir"), {"GND": 0}, ("Its pins called GND are on two nets",), ["J1.GND"]),
+            ("a plug with two voltages", sheet("Conn_01x03", (1, "Pin_1", "+5V"), (2, "Pin_2", "GND"), (3, "Pin_3", "+12V"), lib="Connector:Conn_01x03", load=True), {"+": 5, "-": 0}, (), ["J1.Pin_3"]),
+        ):
+            with self.subTest(what):
+                r = made(text, name)
+                c = wiring.Circuit(wiring.complete(r["wiring"])[0])
+                self.assertEqual({pin: level[0] for net in c.net.values() for id, pin in net if id == "J1" and (level := c.level((id, pin)))}, volts)
+                for words in said:
+                    self.assertIn(words, str([item["message"] for item in r["review_items"]]))
+                self.assertEqual((r["equivalence"]["ok"], r["equivalence"]["pin_mismatches"]), (not lost, lost))
+
     def test_broken_circuits(self):
         """A mistake in the drawing is still there on the breadboard, and Hardwire says so"""
         said = lambda s: [(p["level"], p["message"]) for p in made(s.text())["problems"]]
@@ -336,13 +367,14 @@ class Schematic(unittest.TestCase):
         r = made(s.text())
         self.assertEqual(r["equivalence"]["ok"], True)
         items = {item.get("part", "") + " " + item["message"] for item in r["review_items"]}
-        for wanted in ("U2 .*SOT-23-5, which doesn't go into a breadboard", "U3 .*left out.*Nowhere:GONE", "R4 Its value can't be read: RSET", "C3 Its symbol has no plus", "F1 .*plain wire", r" VIN has no source", r" .*bus.*D\[0\.\.7\]"):
+        for wanted in ("U2 .*SOT-23-5, which doesn't go into a breadboard", "U3 .*left out.*Nowhere:GONE", "R4 Its value can't be read: RSET", "C3 Its symbol has no plus", "F1 .*plain wire", r" VIN has no source", r" .*bus.*D\[0\.\.7\]",
+                       r" Hardwire doesn't know whether U2 can take 5 V\. Look it up"):
             self.assertTrue(any(re.match(wanted, item) for item in items), (wanted, items))
-        self.assertEqual(len(items), 7, items)
+        self.assertEqual(len(items), 8, items)
         self.assertRegex(r["summary"], r"Not on it: F1, R5 and U3\.|Not on it: R5, F1 and U3\.")
 
         r = made("R1 VCC N1 1M\nQ1 N1 B 0 BC547B\nD1 VCC N2 1N4148\nR2 N2 0 1k\nXU1 O1:A I-:A I+:B GND:0 P5:N5 P6:N6 O2:N7 VCC:VCC LM358\nV1 VCC 0 9\n", "x.net")
-        self.assertEqual([item["part"] for item in r["review_items"]], ["R1", "U1"])
+        self.assertEqual([item.get("part") for item in r["review_items"]], ["R1", "U1", None])
         parts = {p["id"]: p for p in r["wiring"]["parts"]}
         self.assertTrue(r["equivalence"]["ok"])
         self.assertEqual((parts["R1"]["value"], parts["Q1"]["size"], parts["U1"]["type"], parts["V1"]["volts"]), ("1M", "BC547", "chip", 9))
@@ -423,7 +455,7 @@ class Schematic(unittest.TestCase):
         text = skills.open_skill("schematic-to-breadboard", "netlist")
         some = re.findall(r"```\n(.*?)```", text, re.S)
         self.assertEqual(len(some), 3)
-        for example, parts, unknown in zip(some, (8, 5, 5), (0, 0, 4)):
+        for example, parts, unknown in zip(some, (8, 5, 5), (0, 0, 5)):
             r = made(example, "circuit.cir")
             self.assertEqual((len([p for p in r["wiring"]["parts"] if p["type"] != "breadboard"]), r["equivalence"]["ok"], len(r["review_items"])), (parts, True, unknown))
             self.assertEqual([p for p in r["problems"] if p["level"] != "warning"], [])

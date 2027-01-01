@@ -13,9 +13,9 @@ Drop a schematic on **3D Wiring** or **Build Guide**, or press the arrow above t
 
 **Three answers come back with the plan.**
 
-* `equivalence`: is the breadboard the same circuit as the file? Hardwire works that out a second time from the finished plan alone, through its holes, strips, rails and wires, and compares each net. A plan that joins anything else is never saved. This says nothing about a picture from which somebody has read the netlist.
+* `equivalence`: is the breadboard the same circuit as the file? Hardwire works that out a second time from the finished plan alone, through its holes, strips, rails and wires, and compares each net. A plan that joins anything else is never saved. `pin_mismatches` names each pin of the file that isn't in the plan, also one with nothing but +5V at it. This says nothing about a picture from which somebody has read the netlist.
 * `problems`: what is wrong with the circuit, such as an LED the wrong way round, one without a resistor or with one that is far too small, or 5 V at a pin for 3.3 V. A mistake in the schematic is still one on the breadboard.
-* `review_items`: what the file doesn't say. A symbol that Hardwire doesn't know keeps the legs of its symbol, and you check them in the datasheet. A value that can't be read, a power supply without volts, a case that goes into no breadboard: each is named, and none is guessed in silence.
+* `review_items`: what the file doesn't say. A symbol that Hardwire doesn't know keeps the legs of its symbol, and you check them in the datasheet. So does a board with a pin that Hardwire's model of it doesn't have, and the pin is named. Nobody has checked the voltages at such parts, so the last item says which of them get how many volts. A value that can't be read, a power supply without volts, a case that goes into no breadboard: each is named, and none is guessed in silence.
 
 **What becomes what.** Boards and modules that Hardwire knows become these, with their 3D models. A plain connector with 2 x 20 pins becomes a Raspberry Pi if its name says so, or if its grounds and supplies are where a Raspberry Pi has them. Fuses, ferrite beads, closed jumpers and resistors of 0 ohms become plain wires. A net such as +5V that nothing feeds gets a power supply. Parts that are marked as not fitted stay out.
 
