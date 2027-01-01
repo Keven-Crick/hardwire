@@ -937,6 +937,10 @@ def choice(c):
                     yield problem(c.field[n], "%s is far too weak for %s and can burn out. Put a %s in between" % (name(pin), n[0], c.parts[n[0]].type["driver"]))
             if users and pin[1] in t.get("careful", ()):
                 yield problem(c.field[users[0]], "%s %s" % (name(pin), t["careful"][pin[1]]), "warning")
+    for part in c.parts.values():                               # a supply with a catch, such as one that the program has to switch on
+        for pin in part.type.get("careful", ()):
+            if part.roles.get(pin) == "supply" and (part.id, pin) in c.field:
+                yield problem(c.field[part.id, pin], "%s %s" % (name((part.id, pin)), part.type["careful"][pin]), "warning")
 
 
 def lamps(c):

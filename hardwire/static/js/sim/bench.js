@@ -333,7 +333,6 @@ const feather = {
   demos: [],
   print: 'FEATHER',
   same: {},
-  top: ['', '', '', '', 'BAT', 'EN', 'USB', 'D13', 'D12', 'D11', 'D10', 'D9', 'D6', 'D5', 'SCL', 'SDA'],
 };
 
 // Where its pins are is in the catalogue, parts.json. Only a board that isn't there says it here: top and bottom are its header rows seen from above, left to right, with the USB socket on the left.
@@ -411,7 +410,6 @@ export const BENCHES = {
     pins: [...range('A', 0, 3), 'D24', 'D25', 'SCK', 'MOSI', 'MISO', 'RX', 'TX', 'D4', 'D13', 'D12', 'D11', 'D10', 'D9', 'D6', 'D5', 'SCL', 'SDA', 'NEOPIXEL'],
     numbers: [26, 27, 28, 29, 24, 25, 18, 19, 20, 1, 0, 6, 13, 12, 11, 10, 9, 8, 7, 3, 2, 16],
     ...feather,
-    bottom: ['RST', '3V3', '3V3', 'GND', 'A0', 'A1', 'A2', 'A3', 'D24', 'D25', 'SCK', 'MOSI', 'MISO', 'RX', 'TX', 'D4'],
   },
   'esp32-c3': { ...c3Devkit, name: 'ESP32-C3' },
   'esp32-c3-devkitm-1': { ...c3Devkit, name: 'ESP32-C3-DevKitM-1', serial: ['UART0'] },
@@ -505,9 +503,7 @@ export const BENCHES = {
     parts: small({ tft: { SCK: 'D13', MOSI: 'D11', CS: 'D10', DC: 'D9', RST: 'VCC' }, sda: 'A4', scl: 'A5', ring: 'D6', a: 'D2', b: 'D3', knob: 'A0' }),
     demos: [],
     print: 'NANO',
-    same: { D0: 'RX', D1: 'TX' },
-    top: ['D12', 'D11', 'D10', 'D9', 'D8', 'D7', 'D6', 'D5', 'D4', 'D3', 'D2', 'GND', 'RST', 'RX', 'TX'],
-    bottom: ['D13', '3V3', 'B0', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'VBUS', 'B1', 'GND', 'VIN'],
+    same: {},
   },
   'feather-esp32-s3': {
     ...s3,
@@ -517,7 +513,6 @@ export const BENCHES = {
     serial: ['USB_DEVICE'],
     psram: { size: 2 * MB, lines: 4 },
     ...feather,
-    bottom: ['RST', '3V3', '3V3', 'GND', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'SCK', 'MOSI', 'MISO', 'RX', 'TX', 'DB'],
   },
   'm5stack-cores3': {
     ...s3Complete,
@@ -556,13 +551,11 @@ export const BENCHES = {
     bottom: ['3', '4', '6', '8', '9', '13', '15', '', '40', '14', '39', '5', 'GND', '5V'], // EXT 2.54-14P header
   },
   'heltec-lora32-v3': {
-    ...s3Numbered,
+    ...s3Complete,
     name: 'Heltec WiFi LoRa 32 V3',
     serial: ['UART0'],
     flash: 8 * MB,
     print: 'HELTEC',
-    top: ['GND', '3V3', '3V3', '37', '46', '45', '42', '41', '40', '39', '38', '1', '2', '3', '4', '5', '6', '7'],
-    bottom: ['GND', '5V', 'Ve', 'Ve', 'RX', 'TX', 'RST', '0', '36', '35', '34', '33', '47', '48', '26', '21', '20', '19'],
   },
   'waveshare-s3-amoled-1-43': {
     ...s3Complete,

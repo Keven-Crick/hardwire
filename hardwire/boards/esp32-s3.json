@@ -524,12 +524,17 @@
         "LED": "35", "button": "0", "screen SDA": "17", "screen SCL": "18", "screen reset": "21", "power for the screen (on when low)": "36", "I2C SDA": "41", "I2C SCL": "42", "SPI MOSI": "10 (LoRa)", "SPI MISO": "11 (LoRa)", "SPI SCK": "9 (LoRa)", "SPI CS": "8 (LoRa)",
         "LoRa reset": "12", "LoRa busy": "13", "LoRa DIO1": "14", "battery voltage": "1", "measure the battery": "37"
       },
-      "facts": ["LoRa radio (SX1262), screen, battery charger. Its USB connector goes through a CP2102, so Serial prints there."],
+      "facts": [
+        "LoRa radio (SX1262), screen, battery charger. Its USB connector goes through a CP2102, so Serial prints there.",
+        "Its battery socket is on the back and takes one LiPo cell of 3.7 V with a 1.25 mm plug, which Heltec calls SH1.25-2. USB charges it with about 0.5 A.",
+        "Plus isn't marked at the battery socket: it is the contact with about 4 V while only USB is plugged in. Cells are sold both ways round: compare before you plug one in.",
+        "The pins Ve give 3.3 V for parts of your own, but only while GPIO36 is low, as with the screen."
+      ],
       "traps": [
         "Connect the antenna before the radio sends. Without it the radio can break.",
         "The screen stays dark until GPIO36 is low. Then set GPIO21 low for 20 ms and high again, and start its bus with Wire.begin(17, 18). Its address is 0x3C.",
         "In RadioLib: SX1262 radio = new Module(8, 14, 12, 13). Before begin(), radio.tcxoVoltage = RadioLibTCXOVoltage_t::Voltage1V8; up to version 7 that voltage is an argument of begin(). After it, radio.setDio2AsRfSwitch(true).",
-        "GPIO1 shows the battery's voltage divided by 4.9, but only while GPIO37 switches it on. Whether that is low or high depends on the version: read GPIO37 as an input first, then set it the other way round.",
+        "GPIO1 shows the battery's voltage divided by 4.9, but only while GPIO37 switches it on: low on V3 and V3.1, high from V3.2 on. To find out which one it is, read GPIO37 as an input first, then set it the other way round.",
         "The virtual one has no LoRa radio: in RadioLib, begin() gives -2 there after a few seconds."
       ],
       "sources": ["https://heltec.org/project/wifi-lora-32-v3/", "https://resource.heltec.cn/download/WiFi_LoRa_32_V3", "https://github.com/meshtastic/firmware/tree/master/variants/esp32s3/heltec_v3"]
@@ -590,7 +595,8 @@
       },
       "facts": [
         "Battery charger, RGB LED, and a connector for I2C parts (STEMMA QT). In an Arduino sketch for this board, Serial is the USB port.",
-        "A chip on I2C measures the battery: a MAX17048 at 0x36, on boards from before February 2023 an LC709203F at 0x0B."
+        "A chip on I2C measures the battery: a MAX17048 at 0x36, on boards from before February 2023 an LC709203F at 0x0B.",
+        "Its battery socket takes one LiPo cell of 3.7 V with a JST PH plug (2.0 mm) and charges it with about 0.2 A. The pin BAT is the same line. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in."
       ],
       "traps": [
         "The RGB LED needs GPIO21 high, and the I2C connector GPIO7 high. Arduino's setup for this board does both, an ESP-IDF program has to do it itself.",
@@ -598,7 +604,7 @@
         "The first flash with esptool replaces Adafruit's boot loader. Their guide has the file that brings it back.",
         "There is also a version without PSRAM, with 8 MB of flash."
       ],
-      "sources": ["https://learn.adafruit.com/adafruit-esp32-s3-feather"]
+      "sources": ["https://learn.adafruit.com/adafruit-esp32-s3-feather", "https://github.com/adafruit/Adafruit-Feather-ESP32-S3-PCB"]
     }
   ]
 }

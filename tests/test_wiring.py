@@ -134,6 +134,7 @@ WARNINGS = {
     "one colour without a resistor": ([PICO, {"id": "rgb", "type": "rgb-led"}, R, R2], ["mcu:GP6 r:1", "r:2 rgb:R", "mcu:GP7 r2:1", "r2:2 rgb:G", "mcu:GP8 rgb:B", "rgb:COM mcu:GND"], "parts.1", "no resistor from B to COM"),
     "3.3 V data for 5 V pixels": ([PICO, STRIP, R], ["mcu:VBUS strip:VCC", "mcu:GND strip:GND", "mcu:GP2 r:1", "r:2 strip:DIN"], "wires.3", "wants 3.5 V or more"),
     "1.8 V signals for a display on 3.3 V": ([H4, {"id": "tft", "type": "st7735"}], ["mcu:3V3 tft:VCC", "mcu:GND tft:GND", "mcu:GPIO26 tft:SCK", "mcu:GPIO27 tft:MOSI"], "wires.2", "has only 1.8 V. That is too low for SCK and MOSI of tft"),
+    "a supply that the program has to switch on": ([{**PICO, "type": "heltec-lora32-v3"}, AIR], ["mcu:Ve air:VIN", "mcu:GND air:GND", "mcu:41 air:SDA", "mcu:42 air:SCL"], "wires.0", "Ve of mcu has no voltage until the program holds GPIO36 low"),
     "power from a signal pin": ([PICO, AIR], ["mcu:GP2 air:VIN", "mcu:GND air:GND", "mcu:GP4 air:SDA", "mcu:GP5 air:SCL"], "wires.0", "from GP2 of mcu, a signal pin"),
     "no open hole beside a pin": ([BREAD, {**PICO, "on": "bb:20t.a", "turn": 90}, OLED], I2C, "parts.1.on", "no open hole for a wire at GP4 and GP5 of mcu. It fits for example at bb:1b.h with turn 270"),
     "more wires than open holes, one of them named by its strip": ([BREAD, {**WIDE, "on": "bb:1b.i", "turn": 270}, *BUTTONS[:5]], ["mcu:GND b0:1", "mcu:GND b1:1", "mcu:GND b2:1", "mcu:GND b3:1", "bb:1t b4:1"], "wires.0", "GND of mcu has 5 wires but room for 4 beside it"),
@@ -1214,6 +1215,24 @@ class Verb(unittest.TestCase):
             through = lambda x, y: crossings(lid, 2, left + w / 2 - (right + x - wide / 2), low + d / 2 - near - (y - deep / 2))        # a place on the sensor. The lid lies on its face
             self.assertEqual([through(*eye) for eye in eyes] + [through(*shut)], [[], [], [0, 2]], id)
             self.assertEqual(id == "far", abs(up + 1.6 + 12 - about["size"][2]) < 0.5)               # its eyes are 12 mm high, on a board of 1.6
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_board_without_corners_stands_on_its_screws(self):
+        """The far corners of the Heltec are cut off, and small parts cover most of its back. So in its case it stands on the heads of the four screws that hold its display, and the fence at the far end is where
+        the board has an edge. A small battery below it stays off its antenna."""
+        spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
+        stl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stl)
+        ask, board = agent(self, self.folder), {"id": "mcu", "type": "heltec-lora32-v3"}
+        about = ask(plan=plan([board, {**CELL, "mm": [34, 52, 6]}], IN_SOCKET), enclosure_export="case.3mf")[1]["enclosure"]                  # so wide that it lies behind the board
+        (right, near, up), (wide, deep), base = about["places"]["mcu"], wiring.TYPES[board["type"]]["mm"], dict(stl.parts(about["file"]))["base"]
+        (left, low, _), (w, d, _) = stl.box(base)
+        top = lambda x, y: crossings(base, 2, left + w / 2 + right + x - wide / 2, low + d / 2 - near - (y - deep / 2))[-1]        # how high the base is below a place on the board, or beside it
+        self.assertEqual({top(x, y) for x in (5.7, 19.7) for y in (5.71, 34.91)}, {round(up - 1.3, 2)})
+        self.assertEqual(top(1.6, 1.6), 2)                                                                 # only the floor, because there is no board above
+        self.assertEqual([top(x, -1.1) > up for x in (1.6, 10, 15.4, 23.8)], [False, True, True, False])       # a fence right behind the edge
+        about = ask(plan=plan([board, {**CELL, "mm": [20, 30, 4]}], IN_SOCKET), enclosure_preview=True)[1]["enclosure"]
+        self.assertEqual((about["size"][1] < 62, [p for p in about["issues"] if "antenna" in p["message"]]), (True, []))
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_hangs_from_a_board_stays_clear_of_a_battery(self):

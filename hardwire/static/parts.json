@@ -231,6 +231,23 @@
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "D6": "The board's own LED is on this pin", "A0": "Can also put out a voltage, as a DAC", "5V": "Has 5 V only while USB is plugged in", "D11": "The board pulls it up for I2C", "D12": "The board pulls it up for I2C"},
       "about": ["Its names are printed on the back only, and 3.3 V is called VCC there.", "The battery socket takes a single LiPo cell of 1024 mAh or more, because the board charges it with 512 mA."]
     },
+    "nano-esp32": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 8.89, -1.1, "far"]], "name": "Arduino Nano ESP32", "chip": "ESP32-S3", "mm": [17.78, 43.18],
+      "holes": [[1.27, 1.27, 1.66], [16.51, 1.27, 1.66], [1.27, 41.91, 1.66], [16.51, 41.91, 1.66]], "solder": "headers",
+      "rows": [
+        [1.27, 3.81, "down", "D13 3V3 B0 A0 A1 A2 A3 A4 A5 A6 A7 VBUS B1 GND VIN"],
+        [16.51, 3.81, "down", "D12 D11 D10 D9 D8 D7 D6 D5 D4 D3 D2 GND RST RX TX"]
+      ],
+      "labels": {"3V3": "3.3V", "RX": "RX0", "TX": "TX1"},
+      "prefix": "D", "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "VBUS": [5, 500]}, "takes": {"VIN": [6, 18]}, "from_usb": {"VIN": 4.7}, "other": {"RST": "low restarts the board"},
+      "also": {"GPIO48": "D13", "GPIO47": "D12", "GPIO38": "D11", "GPIO21": "D10", "GPIO18": "D9", "GPIO17": "D8", "GPIO10": "D7", "GPIO9": "D6", "GPIO8": "D5", "GPIO7": "D4", "GPIO6": "D3", "GPIO5": "D2", "GPIO44": "RX", "GPIO43": "TX", "GPIO1": "A0", "GPIO2": "A1", "GPIO3": "A2", "GPIO4": "A3", "GPIO11": "A4", "GPIO12": "A5", "GPIO13": "A6", "GPIO14": "A7", "GPIO46": "B0", "GPIO0": "B1", "SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "D0": "RX", "D1": "TX", "BOOT0": "B0", "BOOT1": "B1", "5V": "VBUS", "VUSB": "VBUS", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13", "LED_RED": "B0", "LED_GREEN": "B1"},
+      "uart": [{"tx": ["TX"], "rx": ["RX"]}],
+      "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9"],
+      "careful": {"B0": "is GPIO46, and the red of the board's RGB light. It must be low or open at power-up while you upload", "B1": "is GPIO0, and the green of the board's RGB light. Low at power-up starts the loader instead of your program"},
+      "notes": {"D12": "GPIO47", "D11": "GPIO38", "D10": "GPIO21", "D9": "GPIO18", "D8": "GPIO17", "D7": "GPIO10", "D6": "GPIO9", "D5": "GPIO8", "D4": "GPIO7", "D3": "GPIO6", "D2": "GPIO5", "RX": "GPIO44", "A0": "GPIO1", "A1": "GPIO2", "A2": "GPIO3", "A3": "GPIO4", "A4": "GPIO11", "A5": "GPIO12", "A6": "GPIO13", "A7": "GPIO14", "D13": "GPIO48. The yellow light of the board is on this pin", "TX": "GPIO43. The chip prints here while it starts", "GND": "On the front it has no name, but a white field", "VBUS": "Has 5 V only while USB is plugged in", "VIN": "Arduino names 21 V as the highest voltage in its datasheet, but 18 V in its guide. USB feeds it, too, through a diode"},
+      "about": ["It has the shape of a 5 V Nano, but its pins take only 3.3 V.", "In Arduino code a plain number is the one on the board: 2 is D2, which is GPIO5.", "The board has no pull-ups for I2C."]
+    },
     "feather-nrf52840": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 11.4, -1.4, "far"]], "name": "Adafruit Feather nRF52840", "chip": "nRF52840", "mm": [22.9, 50.8], "holes": [[2.6, 2.6, 2.5], [20.3, 2.6, 2.5]], "solder": "headers",
       "rows": [
@@ -246,6 +263,44 @@
       "analog": ["A0", "A1", "A2", "A3", "A4", "A5"],
       "notes": {"D2": "Also the second pin of the chip's NFC", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "BAT": "The same line as BAT+ in the socket beside it", "USB": "Has 5 V only while USB is plugged in"},
       "about": ["The board has no pull-ups for I2C."]
+    },
+    "feather-rp2040": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 11.43, -1.2, "far"]], "name": "Adafruit Feather RP2040", "chip": "RP2040", "mm": [22.86, 50.8],
+      "holes": [[2.54, 2.54, 2.5], [20.32, 2.54, 2.5], [2.54, 48.26, 2.5], [20.32, 48.26, 2.5]], "solder": "headers",
+      "rows": [
+        [1.27, 6.35, "down", "RST 3V3 3V3 GND A0 A1 A2 A3 D24 D25 SCK MOSI MISO RX TX D4"],
+        [21.59, 16.51, "down", "BAT EN USB D13 D12 D11 D10 D9 D6 D5 SCL SDA"],
+        [18.55, 9.92, "down", "BAT- BAT+", 2, "battery"]
+      ],
+      "labels": {"RST": "Rst", "3V3": "3.3V", "BAT": "Bat", "EN": "En", "MOSI": "MO", "MISO": "MI", "D4": "D4", "BAT+": "+", "BAT-": "−"},
+      "prefix": "D", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 400], "USB": [5, 500]}, "takes": {"BAT+": [3.2, 4.3], "BAT": [3.2, 4.3]}, "same": {"BAT-": "GND", "BAT+": "BAT"}, "plug": "JST PH 2.0 mm", "plus": "the contact at the + on the board",
+      "other": {"RST": "low restarts the board", "EN": "low switches the 3.3 V supply off"},
+      "also": {"GP26": "A0", "GP27": "A1", "GP28": "A2", "GP29": "A3", "GP24": "D24", "GP25": "D25", "GP18": "SCK", "GP19": "MOSI", "GP20": "MISO", "GP1": "RX", "GP0": "TX", "GP6": "D4", "GP13": "D13", "GP12": "D12", "GP11": "D11", "GP10": "D10", "GP9": "D9", "GP8": "D6", "GP7": "D5", "GP3": "SCL", "GP2": "SDA", "GPIO26": "A0", "GPIO27": "A1", "GPIO28": "A2", "GPIO29": "A3", "GPIO24": "D24", "GPIO25": "D25", "GPIO18": "SCK", "GPIO19": "MOSI", "GPIO20": "MISO", "GPIO1": "RX", "GPIO0": "TX", "GPIO6": "D4", "GPIO13": "D13", "GPIO12": "D12", "GPIO11": "D11", "GPIO10": "D10", "GPIO9": "D9", "GPIO8": "D6", "GPIO7": "D5", "GPIO3": "SCL", "GPIO2": "SDA", "D0": "RX", "D1": "TX", "5V": "USB", "VBUS": "USB", "VBAT": "BAT", "B+": "BAT+", "B-": "BAT-", "3.3V": "3V3", "RESET": "RST", "LED_BUILTIN": "D13"},
+      "i2c": [{"sda": ["SDA", "D4", "D10", "SCK", "A0"], "scl": ["SCL", "D5", "D11", "MOSI", "A1"]}, {"sda": ["D24", "TX", "D6", "D12", "MISO", "A2"], "scl": ["D25", "RX", "D9", "D13", "A3"]}],
+      "spi": [{"sck": ["SCK", "SDA", "D4"], "mosi": ["MOSI", "SCL", "D5"], "miso": ["MISO", "TX"]}, {"sck": ["D10", "A0"], "mosi": ["D11", "A1"], "miso": ["D12", "D6", "D24", "A2"]}],
+      "uart": [{"tx": ["TX", "D12", "A2"], "rx": ["RX", "D13", "A3"]}, {"tx": ["D24", "D6", "MISO"], "rx": ["D25", "D9"]}],
+      "analog": ["A0", "A1", "A2", "A3"],
+      "notes": {"A0": "GP26", "A1": "GP27", "A2": "GP28", "A3": "GP29", "D24": "GP24", "D25": "GP25", "SCK": "GP18", "MOSI": "GP19", "MISO": "GP20", "RX": "GP1", "TX": "GP0", "D4": "GP6", "D12": "GP12", "D11": "GP11", "D10": "GP10", "D9": "GP9", "D6": "GP8", "D5": "GP7", "SCL": "GP3", "SDA": "GP2", "D13": "GP13. The red light of the board is on this pin", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it with about 200 mA", "BAT-": "In the battery socket. It is the same as GND", "BAT": "The same line as BAT+ in the socket beside it", "USB": "Has 5 V only while USB is plugged in", "3V3": "500 mA for a moment, but not all the time: then its regulator gets too hot"},
+      "about": ["D4, D5 and D6 are GP6, GP7 and GP8. In Arduino code write D5, not 5.", "The board has no pull-ups for I2C."]
+    },
+    "feather-esp32-s3": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 11.43, -1.1, "far"]], "name": "Adafruit Feather ESP32-S3", "chip": "ESP32-S3", "mm": [22.86, 50.8],
+      "holes": [[2.54, 2.54, 2.5], [20.32, 2.54, 2.5], [1.84, 48.26, 2.2], [20.96, 48.26, 2.2]], "solder": "headers",
+      "rows": [
+        [1.27, 6.35, "down", "RST 3V3 3V3 GND A0 A1 A2 A3 A4 A5 SCK MOSI MISO RX TX DB"],
+        [21.59, 16.51, "down", "BAT EN USB D13 D12 D11 D10 D9 D6 D5 SCL SDA"],
+        [18.55, 9.92, "down", "BAT- BAT+", 2, "battery"]
+      ],
+      "labels": {"3V3": "3V", "MOSI": "MO", "MISO": "MI", "BAT+": "+", "BAT-": "−"},
+      "prefix": "D", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["SCL", "SDA"],
+      "gives": {"3V3": [3.3, 400], "USB": [5, 500]}, "takes": {"BAT+": [3.2, 4.3], "BAT": [3.2, 4.3]}, "same": {"BAT-": "GND", "BAT+": "BAT"}, "plug": "JST PH 2.0 mm", "plus": "the contact at the + on the board",
+      "other": {"RST": "low restarts the board", "EN": "low switches the 3.3 V supply off"},
+      "also": {"GPIO18": "A0", "GPIO17": "A1", "GPIO16": "A2", "GPIO15": "A3", "GPIO14": "A4", "GPIO8": "A5", "GPIO36": "SCK", "GPIO35": "MOSI", "GPIO37": "MISO", "GPIO38": "RX", "GPIO39": "TX", "GPIO43": "DB", "GPIO13": "D13", "GPIO12": "D12", "GPIO11": "D11", "GPIO10": "D10", "GPIO9": "D9", "GPIO6": "D6", "GPIO5": "D5", "GPIO4": "SCL", "GPIO3": "SDA", "5V": "USB", "VBUS": "USB", "VBAT": "BAT", "B+": "BAT+", "B-": "BAT-", "3V": "3V3", "3.3V": "3V3", "RESET": "RST", "LED_BUILTIN": "D13"},
+      "uart": [{"tx": ["TX"], "rx": ["RX"]}],
+      "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "SCL", "SDA", "D5", "D6", "D9", "D10", "D11", "D12", "D13"],
+      "notes": {"A0": "GPIO18", "A1": "GPIO17", "A2": "GPIO16", "A3": "GPIO15", "A4": "GPIO14", "A5": "GPIO8", "SCK": "GPIO36", "MOSI": "GPIO35", "MISO": "GPIO37", "RX": "GPIO38", "TX": "GPIO39", "D12": "GPIO12", "D11": "GPIO11", "D10": "GPIO10", "D9": "GPIO9", "D6": "GPIO6", "D5": "GPIO5", "D13": "GPIO13. The red light of the board is on this pin", "DB": "GPIO43. The chip prints here while it starts", "SCL": "GPIO4. Its pull-up works while GPIO7 is high. Arduino and CircuitPython see to that", "SDA": "GPIO3. Its pull-up works while GPIO7 is high. Arduino and CircuitPython see to that", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it with about 200 mA", "BAT-": "In the battery socket. It is the same as GND", "BAT": "The same line as BAT+ in the socket beside it", "USB": "Has 5 V only while USB is plugged in", "3V3": "500 mA for a moment, but not all the time: then its regulator gets too hot"},
+      "about": ["A chip on the board measures the battery. It is on the same I2C lines, at 0x36 or, on boards from before February 2023, at 0x0B."]
     },
     "pico": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 10.5, -1.3, "far"]], "name": "Raspberry Pi Pico", "chip": "RP2040", "mm": [21, 51],
@@ -896,6 +951,29 @@
       "careful": {"GPIO16": "belongs to the touch panel, if your board has one", "GPIO21": "belongs to the touch panel, if your board has one"},
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO17": "If your board has a touch panel, it is on the same I2C lines", "GPIO18": "If your board has a touch panel, it is on the same I2C lines"},
       "about": ["The display and the two buttons (GPIO0 and GPIO14) are wired on the board and need no wires here. GPIO15 has to be high, or the display stays dark on battery or 5V pin power.", "The pins are printed on the back, because the display covers the front."]
+    },
+    "heltec-lora32-v3": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 12.7, 52.06, "near"]], "name": "Heltec WiFi LoRa 32 V3", "chip": "ESP32-S3", "mm": [25.4, 51.69], "solder": "headers", "sideways": true,
+      "rows": [
+        [1.27, 5.08, "down", "GPIO7 GPIO6 GPIO5 GPIO4 GPIO3 GPIO2 GPIO1 GPIO38 GPIO39 GPIO40 GPIO41 GPIO42 GPIO45 GPIO46 GPIO37 3V3 3V3 GND"],
+        [24.13, 5.08, "down", "GPIO19 GPIO20 GPIO21 GPIO26 GPIO48 GPIO47 GPIO33 GPIO34 GPIO35 GPIO36 GPIO0 RST GPIO43 GPIO44 Ve Ve 5V GND"],
+        [12.07, 46.9, "right", "BAT+ BAT-", 1.25, "battery"]
+      ],
+      "labels": {"GPIO43": "TX", "GPIO44": "RX", "BAT+": "+", "BAT-": "−"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500], "Ve": [3.3, 350]}, "takes": {"BAT+": [3.3, 4.2]}, "same": {"BAT-": "GND"},
+      "plug": "SH1.25-2", "plus": "not marked on the board: it is the contact with about 4 V while only USB is plugged in",
+      "other": {"RST": "low restarts the board"},
+      "also": {"SDA": "GPIO41", "SCL": "GPIO42", "TX": "GPIO43", "RX": "GPIO44", "PRG": "GPIO0", "LED_BUILTIN": "GPIO35", "VE": "Ve", "VEXT": "Ve", "EN": "RST", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V", "BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-"},
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
+      "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO19", "GPIO20"],
+      "careful": {
+        "GPIO0": "is the button PRG. Low at power-up starts the loader instead of your program", "GPIO1": "measures the battery of the board, and a resistor of 100 kΩ joins it to ground", "GPIO21": "resets the display of the board",
+        "GPIO36": "switches the supply of the display and of Ve. That is on while it is low", "GPIO37": "switches the measuring of the battery on", "GPIO43": "sends the serial monitor", "GPIO44": "receives from the serial monitor",
+        "GPIO45": "sets the voltage of the memory at power-up. High there stops the board from starting", "GPIO46": "must be low or open at power-up while you upload", "Ve": "has no voltage until the program holds GPIO36 low"
+      },
+      "notes": {"GPIO35": "The white light of the board is on this pin", "GPIO19": "D- of the chip's own USB, which the socket doesn't use", "GPIO20": "D+ of the chip's own USB, which the socket doesn't use", "5V": "Comes from USB, so on battery there is no voltage", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it with about 500 mA. Heltec doesn't say which of the two contacts this is", "BAT-": "In the battery socket. On the board it goes to ground"},
+      "about": ["Connect the LoRa antenna before the radio sends. Without it the radio can break. In a printed case it needs an opening of its own.", "The display (I2C on GPIO17 and 18) and the radio (SPI on GPIO8 to 14) are wired on the board and need no wires here. A part of your own on SPI needs other pins, so name them in SPI.begin().", "The pins are printed on the back, because the display covers the front."]
     },
     "bluepill": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 11.45, -1.2, "far"]], "name": "STM32 Blue Pill", "chip": "STM32F103C8", "mm": [22.9, 53.3], "solder": "headers",

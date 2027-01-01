@@ -155,12 +155,15 @@
         }
       },
       "pins": {"LED": "GP13", "RGB LED": "GP16", "I2C SDA": "GP2", "I2C SCL": "GP3", "SPI MOSI": "GP19", "SPI MISO": "GP20", "SPI SCK": "GP18", "SPI CS": "any free pin", "ADC": "GP26, GP27, GP28, GP29"},
-      "facts": ["Battery charger, RGB LED, and a connector for I2C parts (STEMMA QT)."],
+      "facts": [
+        "Battery charger, RGB LED, and a connector for I2C parts (STEMMA QT).",
+        "Its battery socket takes one LiPo cell of 3.7 V with a JST PH plug (2.0 mm) and charges it with about 0.2 A. The pin BAT is the same line. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in."
+      ],
       "traps": [
         "D4, D5 and D6 on the board are GP6, 7 and 8. D9 to D13 are GP9 to 13. In Arduino code write D5, not 5.",
         "With the Pico SDK, SDA and SCL are i2c1."
       ],
-      "sources": ["https://learn.adafruit.com/adafruit-feather-rp2040-pico"]
+      "sources": ["https://learn.adafruit.com/adafruit-feather-rp2040-pico", "https://github.com/adafruit/Adafruit-Feather-RP2040-PCB"]
     }
   ]
 }

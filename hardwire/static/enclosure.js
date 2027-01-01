@@ -90,6 +90,11 @@ const hull = (areas) => [0, 1, 2, 3].map((k) => Math[k < 2 ? 'min' : 'max'](...a
 const grown = ([x0, y0, x1, y1], by) => [x0 - by, y0 - by, x1 + by, y1 + by];
 const meets = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 const between = (low, high) => (n) => Math.max(low, Math.min(high, n));
+// Is a point inside of a line around something?
+const isWithin = (line, [x, y]) => line.filter(([a, b], i) => {
+  const [c, d] = line.at(i - 1);
+  return b > y !== d > y && x < a + ((c - a) * (y - b)) / (d - b);
+}).length % 2 === 1;
 const mm = (n) => +n.toFixed(1);
 
 // How far apart two things are, seen from above. Below 0 they meet. round: the radius of one that is a circle in its box
@@ -438,12 +443,15 @@ export function fit(parts, wants = {}) {
       const row = [aerial + air, air].map((from) => inRows(some, x1 - x0, air, apart, foot, from, air)).find(({ end }) => end <= y1 - y0);
       if (!row) continue;
       const spare = y1 - y0 - row.end;
-      // They share the room that is left over, but only as far as the board doesn't have to lie higher for it, such as where a socket hangs below it
+      // They share the room that is left over, but only as far as the board doesn't have to lie higher for it, such as where a socket hangs below it. If one would lie on the aerial then, and not at the far
+      // end, they stay there
       const lift = (slack) => {
         row.place(slack);
-        return Math.max(...some.map((p) => heightOver(board, p, [x0, y0])));
+        return [Math.max(...some.map((p) => heightOver(board, p, [x0, y0]))), some.filter((p) => near(p.room().map((n, k) => n + (k % 2 ? y0 : x0))).length).length, slack];
       };
-      const [[, slack]] = [1, 0.8, 0.6, 0.4, 0.2, 0].map((share) => [lift(share * spare), share * spare]).sort((a, b) => a[0] - b[0]);
+      const tries = [1, 0.8, 0.6, 0.4, 0.2, 0].map((share) => lift(share * spare));
+      if (tries.at(-1)[1] < tries[0][1]) tries.reverse();
+      const [[, , slack]] = tries.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
       row.place(slack);
       under.push(...rest.splice(0, n));
     }
@@ -798,12 +806,15 @@ export function fit(parts, wants = {}) {
   const fences = (body, p, from, to) => {
     const [x0, y0, x1, y1] = grown(p.part.modelHeight ? p.room() : p.area([0, 0, p.part.w, p.part.d]), air);
     const [a, b, by] = [Math.min(5, (x1 - x0) / 3), Math.min(5, (y1 - y0) / 3), p.part.fence ?? fence];
+    const line = p.part.outline?.map((at) => p.at(...at));
+    const begin = (k, side, way) => way * Math.min(...line.filter((at) => Math.abs(at[k] - side) < air + 0.3).map((at) => way * at[1 - k])); // of an edge whose corner is cut off
     for (const [x, sx] of [[x0, 1], [x1, -1]]) {
       for (const [y, sy] of [[y0, 1], [y1, -1]]) {
         for (const [dx, dy] of [[a, -by], [-by, b]]) {
+          const [u, v, lap] = line ? [dx > 0 ? begin(1, y, sx) : x, dy > 0 ? begin(0, x, sy) : y, 0] : [x, y, by];
           // Where something of the part sticks out over its edge, such as a radio, a shorter piece holds it as well
           const area = [1, 0.7, 0.4].map((share) => {
-            const [ex, ey] = [[x - (dx > 0 ? sx * by : 0), x + sx * (dx > 0 ? share * dx : dx)], [y - (dy > 0 ? sy * by : 0), y + sy * (dy > 0 ? share * dy : dy)]].map((e) => e.sort((m, n) => m - n));
+            const [ex, ey] = [[u - (dx > 0 ? sx * lap : 0), u + sx * (dx > 0 ? share * dx : dx)], [v - (dy > 0 ? sy * lap : 0), v + sy * (dy > 0 ? share * dy : dy)]].map((e) => e.sort((m, n) => m - n));
             const [[u0, u1], [v0, v1]] = [ex.map(between(0, W)), ey.map(between(0, L))];
             return u1 - u0 > 0.5 && v1 - v0 > 0.5 && free(grown([u0, v0, u1, v1], share < 1 ? air / 2 : 0), from, to) && [u0, v0, u1, v1];
           }).find(Boolean);
@@ -826,12 +837,13 @@ export function fit(parts, wants = {}) {
   // The place nearest to each corner of a circuit board, in its own quarter, where a round post of this radius touches nothing but the board itself. Not where a peg is already, nor a soldered wire. The sheet
   // of a board can be smaller than its display, and round
   const perches = (p, r, from, to, pegs = [], wires = []) => {
-    const { sheet: [x0, y0, x1, y1], spots, holes, edge } = p.part;
+    const { sheet: [x0, y0, x1, y1], outline, spots, holes, edge } = p.part;
     const [w, d] = [x1 - x0, y1 - y0];
     const bare = [];
     for (let x = x0 + r + 0.2; x <= x1 - r - 0.2; x += 0.5) {
       for (let y = y0 + r + 0.2; y <= y1 - r - 0.2; y += 0.5) {
         if (p === board && p.part.round && Math.hypot(x - x0 - w / 2, y - y0 - w / 2) > w / 2 - r - 0.2) continue; // one can be longer towards its USB socket
+        if (outline && !circle(x, y, r + 0.2, 12).every((at) => isWithin(outline, at))) continue; // a corner that is cut off
         const [u, v] = p.at(x, y);
         const near = (list, by) => list.some(([a, b, c = 0]) => Math.hypot(a - x, b - y) < r + by + c);
         if (near(spots, 1.1) || near(wires, 1.8) || near(holes, 1) || edge.some((e) => Math.abs(e.x - x) < (SIDES[e.side][0] ? 8 : e.w / 2 + 1) + r && Math.abs(e.y - y) < (SIDES[e.side][0] ? e.w / 2 + 1 : 8) + r)) continue;
@@ -849,9 +861,16 @@ export function fit(parts, wants = {}) {
       continue;
     }
     const held = pegs(base, p, FLOOR - 1, p.z, FLOOR - 1, p.z + thick + 1.2);
-    const legs = perches(p, 1.4, FLOOR, p.z - 0.05, held, pads.filter(([id]) => id === p.part.id).map(([, ...at]) => at));
+    const stood = p.part.feet.filter(([x, y, h]) => {
+      const [u, v] = p.at(x, y);
+      const isFree = free(grown([u, v, u, v], 1.4 + air), FLOOR, p.z - h - 0.05);
+      if (isFree) base.add([circle(u, v, 1.4)], FLOOR - 1, p.z - h);
+      return isFree;
+    });
+    const legs = perches(p, 1.4, FLOOR, p.z - 0.05, [...held, ...stood], pads.filter(([id]) => id === p.part.id).map(([, ...at]) => at));
     for (const [x, y] of legs) base.add([circle(x, y, 1.4)], FLOOR - 1, p.z);
-    if (p.over && held.length + legs.length < 3) lost.push({ field: p.over.bay.field, message: `${p.part.id} lies above ${p.over.part.id}, and too few posts carry it there: ${held.length + legs.length}. Put foam between them, or give ${p.over.part.id} a place beside it, in bays with at`, level: 'warning' });
+    const posts = held.length + stood.length + legs.length;
+    if (p.over && posts < 3) lost.push({ field: p.over.bay.field, message: `${p.part.id} lies above ${p.over.part.id}, and too few posts carry it there: ${posts}. Put foam between them, or give ${p.over.part.id} a place beside it, in bays with at`, level: 'warning' });
     if (held.length < 2) fences(base, p, FLOOR - 1, Math.min(p.z + thick + 1, seam));
     if (p === board && held.length < 2 && !level && seam < p.z) { // the base ends below it, because its USB socket is on its back. So the lid goes around its display
       if (p.around(0)) lid.add([p.around(air + fence), p.around(air)], inside - 3, joined);

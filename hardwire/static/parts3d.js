@@ -510,10 +510,12 @@ export class Model {
   front = []; // { kind, x, y, w, d or r, up, sink?, body?, glass? }: what has to be seen, heard or pressed from above, or has to see. sink: how far it goes into the lid. body: what of it does, if it is more than the opening. glass: how high
   // its glass can be above the board, the likeliest first, if its maker isn't sure. Then `up` is above all of them
   aerials = []; // [x0, y0, x1, y1]: where the board sends and receives. Its case keeps batteries and magnets away from there
+  feet = []; // [x, y, h]: what it can stand on in a case, such as the head of a screw. h: how far that reaches down from its underside
   loud = null; // [x0, y0, from, x1, y1, to]: the plug of a loudspeaker and its wires, if one is in the case
   plugs = []; // { row, box }: the same for the plug in a socket of this row, if the plan uses it
   round = 0; // radius, if it is round
   rim = null; // [x, y] of points around its display, if that is neither round nor a rectangle
+  outline = null; // the same for its circuit board, if corners of that are cut off
   covered = false; // a display of its own lies over its pins, so in a case the wires come out below it
   proud = []; // [x0, y0, from, x1, y1, to] of what sticks out of a case, such as the cap of a knob. Wires and names on the desk keep clear of it too
   #pieces = []; // what is in `bulk`, or an object to measure
@@ -584,8 +586,8 @@ export class Model {
     }
     if (type.own && part.mm?.[2]) boxes.push([0, 0, 0, w, d, part.mm[2]]); // nobody knows its shape, so all of that stays free
     return {
-      id: part.id, kind: type.kind, guessed: !!type.own && !part.model_mm && !part.mm?.[2], w, d, under, round, rim: this.rim, sheet: [x0, y0, x1, y1], boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
-      edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, loud: this.loud && lying(this.loud), plugs: this.plugs.map(({ row, box }) => ({ row, box: lying(box) })), spots: this.spots.map(({ x, y }) => [x, y]),
+      id: part.id, kind: type.kind, guessed: !!type.own && !part.model_mm && !part.mm?.[2], w, d, under, round, rim: this.rim, sheet: [x0, y0, x1, y1], outline: this.outline, boxes, modelHeight: part.model_mm?.size[2], holes: this.board ? this.holes.map(([x, y, wide]) => [x, y, wide / 2]) : [], thick: this.board ? THICK : 0, low: Math.min(0, ...boxes.map((b) => b[2])),
+      edge: this.edge.map(({ up, ...more }) => ({ ...more, z: up - under })), front: this.front.map(({ up, ...more }) => ({ ...more, z: up - under })), aerials: this.aerials, feet: this.feet, loud: this.loud && lying(this.loud), plugs: this.plugs.map(({ row, box }) => ({ row, box: lying(box) })), spots: this.spots.map(({ x, y }) => [x, y]),
     };
   }
 
@@ -1895,6 +1897,44 @@ function nano(m) {
   m.many(PIN_SHAPE(7), gold(), icsp, m.top + 2.6, new BoxGeometry(PIN, 7, PIN));
 }
 
+// The Feathers with USB-C. Places are from Adafruit's board files. What would lie on the names beside the pins is drawn further in, and the radio module narrower.
+function featherC(m) {
+  const isS3 = m.part.type === 'feather-esp32-s3';
+  m.pcb('#15171b', {
+    radius: 2.5, size: 0.95, chip: isS3 ? [11.4, 30, 5] : [11.43, 34.4, 4],
+    silk(ink) {
+      for (const x of [2.54, 20.32]) (ink.disc(x, 2.54, 2.45, CHALK), ink.disc(x, 2.54, 2.25, PLATE));
+      ink.text(isS3 ? '#13' : '13', 17.5, 3.6, 1);
+      ink.text(isS3 ? 'Chg' : 'CHG', 5.6, 3.6, 1);
+      ink.text(isS3 ? 'Reset' : 'RESET', 6.5, isS3 ? 8.4 : 9.6, 0.95);
+      if (isS3) (ink.text('Boot', 5.9, 18.9, 0.95), ink.text('I2C', 11.4, 20.1, 1), ink.text('Neo', 10.4, 29.2, 0.95));
+      else {
+        ink.line([[3.9, 20.6], [16.8, 20.6], [16.8, 26], [3.9, 26], [3.9, 20.6]], CHALK, 0.14);
+        for (const [word, x, y, size, turn] of [['SWD', 5.6, 23.3, 1, 90], ['Adafruit', 11.4, 29.7, 1.3], ['Feather', 16.9, 34, 1.5, 90], ['RP2040', 11.4, 39, 1.1], ['8MB', 10.4, 42, 1], ['BOOTSEL', 15.2, 46.6, 0.95], ['I2C', 8.3, 45.4, 1]]) ink.text(word, x, y, size, { weight: 700, turn });
+      }
+    },
+  }).header();
+  m.ports();
+  forCell(m, SOCKET());
+  m.lamp(17.5, 1.7, '#ff5a5a', pinIs('D13')).lamp(5.5, 1.7, '#ffb454', never).push(isS3 ? 5.7 : 6.4, isS3 ? 10.8 : 11.8, '#1f2125', 3.2);
+  if (isS3) {
+    m.radio(11.43, 40.6, 13.5, 20.3, 'ESP32-S3-MINI-1', 5.4, 180).push(5.7, 21, '#1f2125', 3.2).rgb(8.1, 29.2, 1.5, 0.7);
+    m.box(11.43, 22.35, 6, 2.9, 4.2, SOCKET()).box(11.43, 22.35, 5, 1.7, 0.1, paint('#050506', 0.9), { up: m.top + 4.2, round: 0 }).many(new BoxGeometry(0.3, 3, 0.3), gold(), grid([9.93, 10.93, 11.93, 12.93], [22.35]), m.top + 2.4, null); // for I2C, from above
+    m.chip(9.5, 10.4, 1.4, 2.6, { legs: 2 }).diode(12, 11.5, 1.8, 3.6, 1.1).chip(10.2, 15.5, 1.5, 2.8, { legs: 2 }).chip(16.3, 18.1, 1.5, 2.8, { legs: 2 }).chip(17.3, 22.2, 1.8, 2.6, { legs: 0, h: 0.7 }).chip(5.9, 25.5, 1.5, 2.8, { legs: 2 }).box(11.9, 26.9, 3.2, 1.6, 0.6, plastic('#17181a'));
+    m.ceramic(13.1, 15.9, 1.25, 2, 1.1).ceramic(12.9, 18.5, 2, 1.25, 1.1).ceramic(15.9, 28.1, 1.25, 2, 1.1).ceramic(17.6, 28.1, 1.25, 2, 1.1).ceramic(5.9, 17.2, 2, 1.25, 1.1).ceramic(9.4, 12.9, 2, 1.25, 1.1).ceramic(15.4, 21.9, 1.25, 2, 1.1).ceramic(8.5, 26, 1.25, 2, 1.1);
+    m.many(new BoxGeometry(0.4, 0.05, 0.6), gold(), grid([15, 15.65, 16.3, 16.95], [24.1, 25.9]), m.top + 0.03, null); // there is no sensor here
+    m.grains([8.9, 18.6, 1], [4.7, 28.8, 1], [5.5, 14.2], [5.5, 15.5], [5.7, 6, 1], [8.6, 8.2], [15.9, 15.7], [17.3, 5.2, 1], [6.3, 28.8, 1], [20.2, 5.9]);
+    return;
+  }
+  m.rgb(6, 17.8, 3.4, 1.3).chip(11.43, 34.4, 7, 7, { legs: 0, h: 0.85, text: 'RP2040' }).chip(14, 42, 4, 4, { legs: 0, h: 0.8 }).quartz(16.2, 28.3, 2.5, 2, 0.7);
+  m.box(15.3, 49, 4, 3.3, 2, steel()).box(15.3, 51.1, 1.7, 1, 1, plastic('#8b8e94'), { up: m.top + 0.5 }); // the button BOOTSEL, pressed from the edge
+  m.box(8.3, 48.2, 6, 4.3, 2.9, SOCKET()).box(8.3, 50.33, 5, 0.1, 1.7, paint('#050506', 0.9), { up: m.top + 0.7, round: 0 }); // for I2C
+  m.chip(9.8, 11.4, 1.4, 2.6, { legs: 2 }).diode(12.6, 12, 1.8, 3.6, 1.1).chip(15.5, 18.5, 1.5, 2.8, { legs: 2 }).chip(11, 16.5, 1.5, 2.8, { legs: 2 }).diode(17.3, 43.3, 1.3, 2.4, 0.9);
+  m.many(new BoxGeometry(0.76, 0.05, 2.3), gold(), grid([7.76, 9.03, 10.3, 11.57, 12.84], [21.9, 24.7]), m.top + 0.03, null); // for a debugger
+  m.ceramic(9.6, 14.2, 2, 1.25, 1.1).ceramic(13.9, 15.3, 1.25, 2, 1.1).ceramic(17, 15.8, 2, 1.25, 1.1).ceramic(7.8, 43.8, 2, 1.25, 1.1);
+  m.grains([5, 14.9, 1], [5.7, 5.9, 1], [11.2, 19.2], [13, 45], [17.7, 19.2, 1], [20.2, 5.9], [12.9, 28.4], [12.9, 27.2], [9.5, 27.6], [17.9, 24.2, 1], [18, 28.2, 1], [12.3, 7.7], [9.3, 8.4], [6.1, 8], [17.9, 5.9], [7.7, 39.4], [7.7, 40.9], [7.7, 42.4], [5.5, 38.3, 1], [5.7, 32.4, 1], [16.9, 39.4], [16.1, 45]);
+}
+
 // Both Nano 33 have their names on the back only. The radio module is drawn narrower to leave room for them here.
 function nano33(m) {
   const iot = m.part.type === 'nano-33-iot';
@@ -1908,6 +1948,23 @@ function nano33(m) {
   m.aerial(9.2, 42.3, 8, 3.8);
   m.decal(9.2, 35.4, 6.6, 8.6, m.top + 3, (ink) => (ink.box(0, 0, 6.6, 8.6, CHALK, 0.3), ink.text('u-blox', 3.3, 1.8, 1.3, { color: '#23262b', weight: 700 }), ink.text(iot ? 'NINA-W102' : 'NINA-B306', 3.3, 6.9, 1, { color: '#23262b' })));
   m.grains([6.4, 7, 1], [5.4, 19.6, 1], [5.4, 22.6, 1], [5.4, 25.4, 1]);
+}
+
+// Places are from Arduino's 3D model. What would lie on the names beside the pins is drawn further in, and the radio module narrower.
+function nanoS3(m) {
+  m.pcb('#0c4a63', {
+    radius: 0.6, size: 0.86, chip: [10.4, 18, 3],
+    silk(ink) {
+      for (const [x, y] of [[0.15, 35.58], [15.24, 30.5]]) ink.box(x, y, 2.39, 2.5, CHALK); // ground has a white field there instead of a name
+      ink.text('RST', 8.9, 13.1, 0.9);
+      for (const [word, y] of [['NANO', 22.1], ['ESP32', 23.5], ['ARDUINO', 25.1]]) ink.text(word, 8.9, y, 1.05, { weight: 700 });
+    },
+  }).header();
+  m.ports().push(8.89, 10.5, '#eceded', 3.5).chip(10.6, 18, 5.6, 5, { legs: 0, h: 0.6 }).diode(11.6, 14.2, 3.2, 1.9, 1.1).chip(9.1, 7.3, 1.3, 2.7, { legs: 2 }).chip(5.5, 14.2, 2, 1.6, { legs: 0, h: 0.8 }).box(6, 17.2, 1.6, 2, 1, inductor()).quartz(7.4, 27, 3.2, 1.6, 0.8);
+  m.lamp(3.5, 1.5, '#ffd75e', pinIs('D13')).lamp(14.3, 1.5, '#5fe08a', always).lamp(12.4, 10.6, '#e9eae6', pinsLow('B0', 'B1', 'BLUE'));
+  m.box(8.89, 35.9, 8.6, 14.2, 0.6, plastic('#1f6a3c'), { round: 0.05 }).box(8.89, 34.2, 8.2, 10, 1.4, lid(), { up: m.top + 0.6, round: 0.3 }).aerial(8.89, 41.3, 10.4, 3.6);
+  m.decal(8.89, 34.2, 7.2, 8.8, m.top + 2, (ink) => (ink.box(0, 0, 7.2, 8.8, CHALK, 0.3), ink.disc(1.5, 1.7, 0.8, '#e02c2c'), ink.text('u-blox', 4.5, 1.7, 1.15, { color: '#23262b', weight: 700 }), ink.text('NORA-W106', 3.6, 7.5, 1, { color: '#23262b' })));
+  m.ceramic(12, 7.6, 1.25, 1.9, 1.1).grains([5.3, 9.6], [5.3, 11], [8.5, 15.4, 1], [12, 27], [5.6, 7.4]);
 }
 
 // Its names are printed on the back only. Some pieces are drawn further in to leave room for them here.
@@ -1935,6 +1992,14 @@ function mkr(m) {
   m.grains([10.2, 8, 1], [14, 8, 1], [16, 8, 1], [10.2, 12, 1], [12.4, 12, 1], [8, 38.8, 1], [16.4, 38.8, 1]);
 }
 
+// The socket for a battery on a Feather. Its plug comes from the right
+function forCell(m, material) {
+  const y = (m.contacts[0].y + m.contacts[1].y) / 2;
+  m.box(18.55, y, 7.5, 8, 5.6, material).box(22.25, y, 0.2, 5.6, 3.4, paint('#050506', 0.9), { up: m.top + 1.2, round: 0 });
+  m.plugs.push({ row: m.contacts[0].row, box: [22.3, y - 3, m.top + 0.4, 27.3, y + 3, m.top + 5.4] });
+  for (const s of m.contacts) m.pins.push({ ...s, x: m.boxed ? 24.5 : 22.5, up: m.top + 2.9, way: [1, 0] });
+}
+
 function feather(m) {
   m.pcb('#0b52b8', {
     radius: 2.5, size: 0.95, chip: [11.4, 40, 5],
@@ -1949,9 +2014,7 @@ function feather(m) {
     },
   }).header();
   m.ports().push(6.8, 11.2, '#1f2125', 3.2).push(6.6, 30, '#1f2125', 3.2);
-  m.box(18.55, 10.8, 7.5, 8, 5.6, plastic('#222428')).box(22.25, 10.8, 0.2, 5.6, 3.4, paint('#050506', 0.9), { up: m.top + 1.2, round: 0 }); // for a battery. Its plug comes from the right
-  m.plugs.push({ row: m.contacts[0].row, box: [22.3, 7.8, m.top + 0.4, 27.3, 13.8, m.top + 5.4] });
-  for (const s of m.contacts) m.pins.push({ ...s, x: m.boxed ? 24.5 : 22.5, up: m.top + 2.9, way: [1, 0] });
+  forCell(m, plastic('#222428'));
   m.box(11.4, 24.7, 12, 5, 4.6, plastic()).box(11.4, 24.7, 10.8, 3.4, 0.1, paint('#050506', 0.9), { up: m.top + 4.6, round: 0 }).many(new BoxGeometry(0.4, 4, 0.4), gold(), grid([8.86, 10.13, 11.4, 12.67, 13.94], [24.07, 25.34]), m.top + 2.9);
   m.rgb(6.8, 19.2, 3.4, 1.2).claim(new CylinderGeometry(1.2, 1.2, 0.1, 32), 6.8, 19.2, m.top + 1.25);
   m.box(11.4, 42.5, 10.2, 15.4, 0.8, plastic('#1c5fa0'), { round: 0.05 }).box(11.4, 41, 9.4, 10.8, 1.6, lid(), { up: m.top + 0.8, round: 0.3 }).box(11.1, 49, 7.8, 1.2, 0.6, plastic('#17181a'), { up: m.top + 0.8 }).aerial(11.4, 48.3, 10.2, 3.8);
@@ -2352,6 +2415,39 @@ function tdisplay(m) {
   onBack(m, 12.05, 18.7, 7, 7, 0.85, CHIP());
   onBack(m, 12.75, 35, 5.2, 4.8, 2, CHIP()); // its flash
   m.claim(new BoxGeometry(23.5, 1.5, 16), 12.4, 45.4, m.floor - 0.75).claim(new BoxGeometry(5.4, 1.2, 3.2), 15.4, 9.6, m.floor - 0.6); // small parts
+  besideDisplay(m);
+}
+
+// Its display lies on a clear frame above the front. Places and heights are from the maker's 3D models and its drawing, and what those lack, such as the coil, is from its photo
+function heltec(m) {
+  if (!m.plugged && !m.boxed) [m.floor, m.top] = [3.7, 5.3];
+  m.outline = [[7.62, 0], [17.78, 0], [21.59, 3.81], [25.4, 3.81], [25.4, 49.53], [23.24, 51.69], [17.97, 51.69], [16.7, 50.42], [8.7, 50.42], [7.43, 51.69], [2.16, 51.69], [0, 49.53], [0, 3.81], [3.81, 3.81]];
+  m.pcb('#e4e7ea', {
+    outline: new Shape(m.outline.map(([x, y]) => new Vector2(x, -y))), labels: false,
+    silk: (ink) => [['RST', 17.95, 45.4, 1.3], ['PRG', 7.5, 45.4, 1.3], ['V3', 8.7, 2.7, 1.6]].forEach(([word, x, y, size]) => ink.text(word, x, y, size, { color: '#17191c', weight: 700, turn: -90 })),
+  });
+  m.ports().push(20.6, 48.26, '#2a2c30', 3.4).push(4.8, 48.26, '#2a2c30', 3.4);
+  const screws = grid([5.7, 19.7], [5.71, 34.91]);
+  for (const { x, y } of screws) m.trim(spun([[0.95, 0], [0.95, 3], [0, 3]]), steel(), x, y, m.top);
+  m.box(12.7, 20.31, 18.6, 33, 3.5, paint('#e6eef1', 0.08, 0, { transparent: true, opacity: 0.38 }));
+  pane(m, 12.4, 20.31, 18.2, 26.7, 1.5, { up: m.top + 3.5 }).screen(10.76, 20.31, 10.87, 21.74, m.top + 5);
+  ribbon(m, 22.2, 20.5, 1.5, 11.6, m.top + 3.52, true);
+  m.trim(new BoxGeometry(0.15, 3.5, 11.6), paint('#8a5218', 0.3), 22.95, 20.5, m.top + 1.77); // it goes down to the board there
+  for (let i = 0; i < 6; i++) m.trim(spun([[1.9, 0], [2.35, 0], [2.35, 0.45], [1.9, 0.45], [1.9, 0]], 40), paint('#c8793f', 0.25, 1), 6.9, 39.9, m.top + 0.5 + 0.62 * i); // the antenna for Wi-Fi: a coil of copper wire
+  m.claim(new CylinderGeometry(2.35, 2.35, 4.1, 32), 6.9, 39.9, m.top + 2.05).aerial(6.9, 39.9, 4.7, 4.7);
+  m.box(12.7, 1.5, 3, 3, 0.5, steel()).rod(12.7, 1.5, 1, 1.25, gold()); // for that of the radio
+  m.lamp(21.3, 43, '#eef3ff', pinIs('GPIO35')).lamp(19, 43, '#ff9a3c', never).chip(18.9, 38.9, 1.4, 2.6, { legs: 2, turn: 90 }).diode(8.9, 43.5, 2.4, 1.3, 1).chip(11, 39.3, 1.4, 2.6, { legs: 2, turn: 90 });
+  m.grains([15.4, 42.6, 1], [13.6, 42.6, 1], [11.8, 42.6, 1], [5.6, 44.2], [21.3, 40.6]);
+  const high = m.plugged ? 2.4 : 3.4; // as with the board above, a breadboard has no room for its socket
+  onBack(m, 12.7, 46.91, 7.5, 4.2, high, SOCKET()).claim(new BoxGeometry(4.5, high - 0.2, 2.5), 12.7, 43.55, m.floor - high / 2); // with a plug in it
+  battery(m, 12.7, 41.9, [20.6, m.d, [0, 1]]);
+  onBack(m, 12.7, 40.01, 5, 5, 0.92, CHIP());
+  onBack(m, 12.7, 27.77, 7, 7, 0.92, CHIP());
+  for (const { x, y } of screws) m.rod(x, y, 1.75, 1.3, steel(), { up: m.floor - 1.3 }).feet.push([x, y, 1.3]); // they hold the frame of the display
+  // small parts. Some of them are at other places on V3 than on V3.7, so this is the room for both
+  for (const [x0, y0, x1, y1, h] of [[3.4, 36.7, 22, 50.5, 1.25], [3.4, 24.5, 22, 34.5, 1.1], [13.6, 17.4, 17.4, 21.6, 0.9], [18.6, 14.6, 20.2, 21, 0.5], [4.6, 19.2, 6.4, 20.4, 0.8], [4, 8.1, 6.2, 9.1, 0.5], [16.8, 0.9, 19, 3.4, 0.4]]) {
+    m.claim(new BoxGeometry(x1 - x0, h, y1 - y0), (x0 + x1) / 2, (y0 + y1) / 2, m.floor - h / 2);
+  }
   besideDisplay(m);
 }
 
@@ -3615,7 +3711,7 @@ function hcsr04(m) {
 }
 
 const ART = {
-  uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-33-ble': nano33, 'nano-33-iot': nano33, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32,
+  uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-33-ble': nano33, 'nano-33-iot': nano33, 'nano-esp32': nanoS3, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32,
   'esp32-s3-devkitc-1': (m) => devkit(m, { module: 'ESP32-S3-WROOM-1', down: 34, keys: ['BOOT', 'RST'] }),
   'esp32-c6-devkitc-1': (m) => devkit(m, { module: 'ESP32-C6-WROOM-1', down: 27.6, keys: ['RST', 'BOOT'] }),
   'esp32-c5-devkitc-1': (m) => devkitNew(m, { module: 'ESP32-C5-WROOM-1', rgb: 27 }).box(14.2, 24.8, 3.4, 3.4, 1.6, inductor(), { round: 0.4 }).chip(18, 25.6, 1.6, 2.8, { legs: 2 }).lamp(17.6, 21.6, '#ff5a5a', always),
@@ -3630,8 +3726,8 @@ const ART = {
   'esp32-s2-saola-1': (m) =>
     devkitm(m, { module: 'ESP32-S2-WROVER', wide: 18, long: 30, size: 1.05, keys: [['BOOT', 7.4, 50.6], ['RST', 20.4, 50.6]], rgb: [8, 40.4], print: ['RGB@IO18', 8.9, 43.7], ldo: [13.6, 31], bridge: [14.6, 39] })
       .chip(20.6, 36, 1.4, 2.8, { legs: 2 }).chip(20.6, 42.4, 1.4, 2.8, { legs: 2 }).lamp(7.6, 30.4, '#ff5a5a', always).grains([7.4, 33.4], [7.4, 35.4], [19.4, 29, 1], [19.4, 32, 1], [11.6, 36.4, 1], [18.2, 39, 1], [13, 43.6], [16, 43.6]),
-  'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic,
-  'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, cyd, 'lilygo-t-display-s3': tdisplay,
+  'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'feather-rp2040': featherC, 'feather-esp32-s3': featherC, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic,
+  'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec,
   'waveshare-rp2040-zero': zeroRp2040, 'waveshare-s3-zero': zeroS3, 'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
   'hosyond-es3c35p': es3c35p, 'waveshare-s3-lcd-1-85': roundLcd, 'waveshare-s3-amoled-1-75': roundAmoledLarge, 'waveshare-s3-amoled-1-75c': roundInMetal,
   'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,
