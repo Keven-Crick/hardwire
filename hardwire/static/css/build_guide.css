@@ -201,7 +201,19 @@
 .guide-group small {
   font-weight: 400;
 }
-.guide-wires tbody:first-of-type .guide-group th {
+.guide-wires tbody:first-of-type .guide-group th,
+.guide-wires tbody:has(.guide-phase) + tbody .guide-group th {
+  padding-top: 8px;
+}
+/* What comes first, and what after that */
+.guide-phase th {
+  padding: 34px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-3);
+  font-weight: 500;
+  text-align: left;
+}
+.guide-wires tbody:first-of-type .guide-phase th {
   padding-top: 8px;
 }
 
@@ -270,10 +282,20 @@
   text-indent: 0;
 }
 .guide-steps li {
+  display: flex;
+  align-items: center;
   border-top: 1px solid var(--hairline);
+}
+.guide-steps .icon-button {
+  margin: 0 4px;
+  color: var(--dim);
+}
+.guide-steps li:hover .icon-button {
+  color: var(--text);
 }
 .guide-steps label {
   display: flex;
+  flex: 1;
   gap: 12px;
   padding: 9px 8px;
   cursor: pointer;
@@ -398,6 +420,7 @@
   .guide-color,
   .guide-head > div > span,
   .guide thead th,
+  .guide-phase th,
   .guide-group code,
   .guide-trouble li > * {
     color: #444;
@@ -443,6 +466,7 @@
   .guide-needs tr {
     break-inside: avoid;
   }
+  .guide-phase,
   .guide-group {
     break-after: avoid;
   }

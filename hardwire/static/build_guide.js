@@ -2,11 +2,70 @@
 // kept in this browser, by wire, so a changed wire is open again and the others stay done.
 import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom } from './js/dom.js';
 import { icon } from './js/icons.js';
-import { remember, remembered } from './js/store.js';
+import { remember, remembered, set, state, watch } from './js/store.js';
 import { isBattery } from './enclosure.js';
 import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, starter, TYPES, typeOf, typeOn, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
+
+// ---- What the 3D view shares with it -------------------------------------------------------
+
+const PHASES = { power: 'First power and ground', signal: 'Then the signals', source: 'Battery and power supply last' };
+
+// How to build it on the breadboard, one thing after the other: the parts go in, then the wires for power and ground, then those for signals, and at the end those of a battery or a power supply,
+// so that nothing is live before. wires: from describe(). id: what the tick of a step is kept under, about: the part or wire that it is about, owner: the part that a wire belongs to, or ''
+// between board and breadboard -> [{ id, about, part } or { id, about, wire, phase, owner }, ...]
+export function buildSteps({ parts }, wires) {
+  const order = new Map(parts.map(({ id }, i) => [id, i]));
+  const isBoard = (i) => ['board', 'breadboard'].includes(TYPES[parts[i].type].kind);
+  const plugged = wires.map((wire) => {
+    const ends = [wire.from, wire.to].map((end) => order.get(partOf(end)));
+    const phase = ends.some((i) => isBattery(parts[i]) || parts[i].type === 'supply') ? 'source' : ['power', 'ground'].includes(wire.carries) ? 'power' : 'signal';
+    return { id: wire.id, about: wire.id, wire, phase, owner: parts[Math.max(...ends.filter((i) => !isBoard(i)))]?.id ?? '' };
+  });
+  const rank = ({ owner }) => order.get(owner) ?? -1;
+  return [
+    ...parts.filter((part) => part.on).map((part) => ({ id: `place ${part.id} ${part.on} ${part.turn ?? 0}`, about: part.id, part })),
+    ...Object.keys(PHASES).flatMap((phase) => plugged.filter((step) => step.phase === phase).sort((a, b) => rank(a) - rank(b))),
+  ];
+}
+
+// What one has to know before the first wire goes in
+export const beforeWires = ({ parts }) => [
+  'Unplug the USB cable first, and leave it out until the last wire is in.',
+  ...new Set(parts.filter(({ type }) => TYPES[type].kind === 'breadboard').flatMap((part) => typeOf(part).about ?? [])),
+];
+
+const FRONTS = { transistor: 'Flat side', tmp36: 'Flat side', mosfet: 'Printed side' }; // what looks towards you, if the part isn't turned
+
+// How a part sits in the breadboard: which pin goes into which hole, and which way it looks, if nothing but a notch or what is printed on it tells its legs apart
+export function seatOf(part) {
+  const turns = (part.turn ?? 0) / 90;
+  const notch = typeOf(part).dip && `Notch ${['at the top', 'on the right', 'at the bottom', 'on the left'][turns]}`;
+  const front = FRONTS[part.type] && `${FRONTS[part.type]} ${['towards you', 'to the left', 'away from you', 'to the right'][turns]}`;
+  return { way: notch || front || '', legs: [...holesOf(part)].map(([pin, hole]) => ({ pin: base(pin), hole: holeName(hole) })) };
+}
+
+// What a part is called in a sentence: BME280 climate sensor, yellow LED, 220 ohm resistor R3. Of resistors, LEDs and the like there are often several, so that says which one. An id only helps
+// if it is like those in a schematic.
+export function inWords(part) {
+  const { kind, name } = TYPES[part.type];
+  const isLoose = ['light', 'small', 'input'].includes(kind);
+  const value = ['resistor', 'potentiometer'].includes(part.type) && part.value ? `${part.value.replace(/r$/i, '')} ohm` : part.value;
+  const look = isLoose && (value ?? part.color ?? (part.size?.includes(' ') ? null : part.size)); // NPN ECB is no name that is printed on it
+  const usual = name.replace(/^(?!Schottky)[A-Z](?=[a-z]+( [a-z]|$))/, (letter) => letter.toLowerCase());
+  return [look, isLoose || !part.name ? usual : part.name, isLoose && part.name, /^[A-Za-z]{1,3}\d+$/.test(part.id) && part.id].filter(Boolean).join(' ');
+}
+
+// The ticks of a plan, by id of the step. They go through the store of the page, so one that is set in the guide or in the 3D view shows in the other at once. watch('ticks') hears of it.
+export const ticksKey = ({ path, wiring }) => `guide.${path ?? wiring?.title ?? 'plan'}`;
+export const ticksOf = (key) => remembered(key, state.ticks?.[key] ?? []); // a browser that keeps nothing still has them until the page is closed
+export function keepTicks(key, ids) {
+  remember(key, ids.length ? ids : null);
+  set({ ticks: { ...state.ticks, [key]: ids } });
+}
+
+// ---- The guide -----------------------------------------------------------------------------
 
 class Guide {
   plan = null;
@@ -20,6 +79,7 @@ class Guide {
     element.classList.add('guide');
     element.replaceChildren(this.body);
     host.on('inventory', () => this.look());
+    watch('ticks', () => this.hear());
   }
 
   // ---- What the shell calls ----------------------------------------------------------------
@@ -32,8 +92,8 @@ class Guide {
     // while the file has a mistake, the guide stays as it was and says so
     if (wiring || !problems.length || isOther) this.plan = wiring;
     if (isOther) [this.session, this.selected, this.toStart] = [session?.id, null, true];
-    this.key = `guide.${path ?? wiring?.title ?? 'plan'}`;
-    this.done = new Set(remembered(this.key, []));
+    this.key = ticksKey({ path, wiring });
+    this.done = new Set(ticksOf(this.key));
     this.before = null; // the ticks that Start over took away
     this.draw(problems, !!wiring, example);
     this.reveal();
@@ -88,6 +148,7 @@ class Guide {
     this.parts = new Map(plan.parts.map((part) => [part.id, part]));
     this.spots = plugs(plan);
     this.wires = describe(plan, this.spots);
+    this.order = buildSteps(plan, this.wires.map((wire, i) => ({ ...wire, spots: this.spots[i] })));
     this.bar = h('i');
     this.tally = h('span');
     this.again = button('Start over', () => this.startOver(), { kind: 'ghost', name: 'reset' });
@@ -144,8 +205,23 @@ class Guide {
 
   keep() {
     const done = this.steps.filter((id) => this.done.has(id));
-    remember(this.key, done.length ? done : null);
+    this.done = new Set(done);
+    keepTicks(this.key, done);
     this.count();
+  }
+
+  // Somebody has ticked a step in the 3D view
+  hear() {
+    if (!this.plan) return;
+    const done = new Set(ticksOf(this.key));
+    if (!done.symmetricDifference(this.done).size) return;
+    [this.done, this.before] = [done, null];
+    this.check();
+    this.count();
+  }
+
+  check() {
+    for (const box of this.element.querySelectorAll('input[type=checkbox]')) box.checked = this.done.has(box.value);
   }
 
   count() {
@@ -159,7 +235,7 @@ class Guide {
   // Opens every step again. The same button takes that back, until the next tick.
   startOver() {
     [this.done, this.before] = this.before ? [this.before, null] : [new Set(), this.done];
-    for (const box of this.element.querySelectorAll('input[type=checkbox]')) box.checked = this.done.has(box.value);
+    this.check();
     this.keep();
   }
 
@@ -186,11 +262,14 @@ class Guide {
     }));
   }
 
-  showIn3D(id) {
+  // step: with what comes later still out of sight
+  showIn3D(id, step = false) {
     this.highlight(id);
     this.host.select(id);
-    this.host.open('wiring');
+    this.host.open('wiring', step && { step: id });
   }
+
+  cube = (id, what) => iconButton('cube', `Show ${what} in 3D`, (event) => (event.stopPropagation(), this.showIn3D(id, true)));
 
   // ---- What you need -----------------------------------------------------------------------
 
@@ -216,7 +295,7 @@ class Guide {
       const t = typeOf(part); // its name is that of the type; a module, chip or board of the user's own has only its own
       const name = isBattery(part) ? nameOf(part) : t.name; // what a battery is called says how large it is
       const detail = [t.kind !== 'board' && !t.name.includes(t.chip) && t.chip, !name.includes(part.size) && part.size, part.color, part.count && `${part.count} pixels`, part.value, part.volts && part.size !== `${part.volts}V` && `${part.volts} V`, isBattery(part) && this.boardFor(part) && `${typeOf(this.boardFor(part)).plug} plug`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
-      const value = ['resistor', 'capacitor'].includes(part.type) && part.value;
+      const value = ['resistor', 'capacitor', 'capacitor-ceramic'].includes(part.type) && part.value;
       const queries = isBattery(part) ? [part.name ?? `${part.size} battery`] : value ? [`${t.name} ${value}`] : t.own ? [t.name] : part.type === 'led' && part.color ? [`${t.name} ${part.color}`, t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')];
       const kits = value && ['kit', 'assortment', 'assorted', 'set'].map((word) => `${t.name} ${word}`);
       const key = JSON.stringify([part.type, name, detail, part.item]);
@@ -331,48 +410,49 @@ class Guide {
   }
 
   placing() {
-    const steps = this.plan.parts.filter((part) => part.on).map((part) => {
-      const holes = [...holesOf(part)];
-      const [first, last] = [holes[0], holes.at(-1)];
-      const notch = typeOf(part).dip && `Notch ${['at the top', 'on the right', 'at the bottom', 'on the left'][(part.turn ?? 0) / 90]}. `;
-      return this.step(`place ${part.id} ${part.on} ${part.turn ?? 0}`, nameOf(part), `${notch || ''}${base(first[0])} in hole ${holeName(first[1])}${holes.length > 1 ? `, ${base(last[0])} in hole ${holeName(last[1])}` : ''}`, part.id);
+    const steps = this.order.filter(({ part }) => part).map(({ id, part }) => {
+      const { way, legs } = seatOf(part);
+      const ends = legs.length > 1 ? [legs[0], legs.at(-1)] : legs;
+      const row = this.step(id, capital(inWords(part)), `${way && `${way}. `}${ends.map(({ pin, hole }) => `${pin} in hole ${hole}`).join(', ')}`, part.id);
+      row.append(this.cube(part.id, nameOf(part)));
+      return row;
     });
     return steps.length ? this.section('Put these into the breadboard', h('ul.guide-steps', steps)) : null;
   }
 
   wiring() {
-    const order = this.plan.parts.map((part) => part.id);
-    const kind = (id) => TYPES[this.parts.get(id).type].kind;
-    // a wire belongs to the part that is being connected; between board and breadboard it brings power
-    const owner = (wire) => [wire.from, wire.to].map(partOf).filter((id) => !['board', 'breadboard'].includes(kind(id))).sort((a, b) => order.indexOf(b) - order.indexOf(a))[0] ?? '';
-    const groups = Map.groupBy(this.wires.map((wire, i) => ({ ...wire, spots: this.spots[i] })), owner);
-    const supplies = [...new Set(this.wires.filter((w) => w.carries === 'power').map((w) => w.volts))].sort((a, b) => a - b);
-    const names = order.filter((id) => groups.has(id));
     if (!this.wires.length) return null;
+    const phases = Map.groupBy(this.order.filter(({ wire }) => wire), ({ phase }) => phase);
+    const supplies = [...new Set(this.wires.filter((w) => w.carries === 'power').map((w) => w.volts))].sort((a, b) => a - b);
+    const said = new Set(); // parts that the table has introduced. Most come again with their signals
     return this.section(
       'Plug in the wires',
       h(
         'ul.guide-notes',
-        h('li', 'Unplug the USB cable first, and leave it out until the last wire is in.'),
+        beforeWires(this.plan).map((line) => h('li', line)),
         this.plan.parts.some(isBattery) && h('li', 'Nobody can switch a battery off, so connect it last.'),
         supplies.length > 1 && h('li', `This build has ${listed(supplies.map((v) => `${v} V`))}. Orange wires carry ${supplies[0]} V, red ones more. Keep them apart.`),
-        [...new Set(this.plan.parts.filter(({ id }) => kind(id) === 'breadboard').flatMap((part) => typeOf(part).about ?? []))].map((line) => h('li', line)),
         h('li', 'The colours only help you to find a wire. Any other colour works too.'),
       ),
       h(
         'table.guide-wires',
         h('thead', h('tr', h('th', h('span.sr', 'Done')), h('th', 'Colour'), h('th', 'From'), h('th', 'To'), h('th', 'Carries'), h('th', h('span.sr', 'In 3D')))),
-        ...(groups.has('') ? [this.group(null, groups.get(''))] : []),
-        ...names.map((id) => this.group(this.parts.get(id), groups.get(id))),
+        [...phases].map(([phase, steps]) => [
+          phases.size > 1 && h('tbody', h('tr.guide-phase', h('th', { colSpan: 6, scope: 'rowgroup' }, PHASES[phase]))),
+          [...Map.groupBy(steps, ({ owner }) => owner)].map(([id, some]) => this.group(this.parts.get(id), some.map(({ wire }) => wire), said)),
+        ]),
       ),
     );
   }
 
-  group(part, wires) {
-    const about = part ? (typeOf(part).about ?? []) : [];
+  group(part, wires, said) {
+    const isNew = !said.has(part);
+    said.add(part);
+    const about = part && isNew ? [part.note, ...(typeOf(part).about ?? [])].filter(Boolean) : [];
+    const isFromBoard = wires.some(({ from, to }) => [from, to].some((end) => TYPES[this.parts.get(partOf(end)).type].kind === 'board'));
     return h(
       'tbody',
-      h('tr.guide-group', { dataset: { id: part?.id } }, h('th', { colSpan: 6, scope: 'rowgroup' }, shown(part ? lookOf(part) : { glyph: 'cable' }, h('span', part ? nameOf(part) : 'From the board to the breadboard'), part && nameOf(part) !== part.id && h('code', part.id), part?.note && h('small', part.note), about.map((line) => h('small', line))))),
+      h('tr.guide-group', { dataset: { id: part?.id } }, h('th', { colSpan: 6, scope: 'rowgroup' }, shown(part ? lookOf(part) : { glyph: 'cable' }, h('span', part ? nameOf(part) : isFromBoard ? 'From the board to the breadboard' : 'On the breadboard'), part && nameOf(part) !== part.id && h('code', part.id), about.map((line) => h('small', line))))),
       wires.map((wire) => this.row(wire)),
     );
   }
@@ -390,8 +470,8 @@ class Guide {
       h('td.guide-color', h('i', { style: { background: WIRE_COLORS[wire.color] } }), h('span', wire.color)),
       cell(from),
       cell(to),
-      h('td.guide-what', h('span', what[0].toUpperCase() + what.slice(1)), wire.note && h('small', wire.note)),
-      h('td', iconButton('cube', `Show ${from.pin} to ${to.pin} in 3D`, (event) => (event.stopPropagation(), this.showIn3D(wire.id)))),
+      h('td.guide-what', h('span', capital(what)), wire.note && h('small', wire.note)),
+      h('td', this.cube(wire.id, `${from.pin} to ${to.pin}`)),
     );
   }
 
@@ -474,4 +554,5 @@ function plugOf(part, { bare, screw, pad }) {
   return t.kind === 'breadboard' || (t.sockets && !bare) ? 'pin' : t.solder === 'wires' || screw || pad ? 'bare' : 'socket';
 }
 
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
 const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);

@@ -1,18 +1,20 @@
 // The wiring in 3D: the parts on a desk, every wire between them, what each one carries, and what is wrong with it. While a
 // virtual board runs, displays, lamps and wires show what it does. It can also show the finished device in a case to print, and saves
-// that for a printer, as a 3MF or STL file, or opens it in the user's slicer. It draws only when something has changed.
+// that for a printer, as a 3MF or STL file, or opens it in the user's slicer. And it can show how to build it, one part or wire at a time,
+// in the order of the build guide. It draws only when something has changed.
 import {
-  AdditiveBlending, Box3, CanvasTexture, Color, BufferGeometry, CubicBezierCurve3, DirectionalLight, DoubleSide, Float32BufferAttribute, GLTFLoader, InstancedMesh, LoadingManager, Matrix4, Mesh, MeshBasicMaterial,
+  AdditiveBlending, Box3, CanvasTexture, Color, BufferGeometry, CubicBezierCurve3, DirectionalLight, DoubleSide, Float32BufferAttribute, GLTFLoader, InstancedMesh, LatheGeometry, LoadingManager, Matrix4, Mesh, MeshBasicMaterial,
   NearestFilter, NormalBlending, OrbitControls, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Raycaster, RepeatWrapping, Scene, SphereGeometry, SRGBColorSpace,
-  TextureLoader, Vector2, Vector3, WebGLRenderer,
+  TextureLoader, Vector2, Vector3, WebGLRenderer, mergeGeometries,
 } from './vendor/three.js';
+import { beforeWires, buildSteps, inWords, keepTicks, seatOf, ticksKey, ticksOf } from './build_guide.js';
 import { api, download } from './js/api.js';
-import { attempt, button, h, iconButton, notify, openMenu, segmented } from './js/dom.js';
+import { attempt, button, fill, h, iconButton, notify, openMenu, segmented } from './js/dom.js';
 import { icon } from './js/icons.js';
 import { remember, remembered, state, watch } from './js/store.js';
 import { Case } from './case3d.js';
 import { cellsIn, fit, given, isBattery, partsInside, partsOutside, wishes } from './enclosure.js';
-import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, isError, nameOf, partOf, pinOf, placeOf, plugs, turned, WIRE_COLORS } from './netlist.js';
+import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, turned, typeOf, WIRE_COLORS } from './netlist.js';
 import { bareWire, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
 import { boxOf, surfaceIn } from './solid.js';
 
@@ -34,6 +36,7 @@ const VIEWS = {
 const CASE_VIEWS = { translucent: new Vector3(-0.42, 0.8, 0.86).normalize(), solid: new Vector3(-0.42, 0.8, 0.86).normalize(), exploded: new Vector3(-0.7, 0.34, 0.92).normalize() };
 const CABLE = 26; // mm of cable between a case and what lies beside it
 const FALL = 34; // mm that a new part comes down from
+const ABOVE_HOLE = new Vector3(0, 1.5, -1.5); // from a hole to its name, so that this doesn't lie on the ring around it
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 // Controls that take a number: lowest, highest, unit
 const RANGES = { potentiometer: [0, 100, ' %'], 'light-sensor': [0, 100, ' %'], tmp36: [-40, 125, ' \u00b0C'], 'soil-moisture': [0, 100, ' %'] };
@@ -71,6 +74,12 @@ export class Desk {
   casing = 'off'; // off, or how the case looks: translucent, solid or exploded
   case = null;
   files = null; // of a case that an agent made: { plan, names, found }
+  steps = []; // how to build it, from buildSteps() in build_guide.js. Empty in a case
+  step = null; // the one of them that is on show, or null while the build steps are off
+  left = null; // the part or wire that it was about when they were switched off
+  later = new Set(); // ids of the parts and wires that come after it, and are out of sight
+  lines = []; // what is drawn around the part or wire of this step
+  bright = 1; // how clearly, from 0 to 1
 
   constructor(element, host) {
     this.element = element;
@@ -82,7 +91,8 @@ export class Desk {
     this.views = segmented('Camera', [['angle', 'ISO'], ['top', 'TOP'], ['side', 'SIDE'], ['macro', 'MACRO']], (view) => this.fly(view));
     const views = { angle: 'Angled overview', top: 'Overhead', side: 'Side elevation', macro: 'Inspect the selected part or board' };
     for (const b of this.views.children) b.ariaLabel = b.title = `${b.textContent}: ${views[b.value]}`;
-    this.head = h('header', h('div', this.title, this.facts), h('div.wiring3d-tools', this.views, iconButton('maximize', 'Show everything', () => this.fly(this.view === 'macro' ? 'angle' : this.view))));
+    this.toggle = button('Build steps', () => (this.step ? this.leave() : this.start()), { kind: 'ghost', name: 'list', title: 'Build it one part or wire at a time' });
+    this.head = h('header', h('div', this.title, this.facts), h('div.wiring3d-tools', h('div.wiring3d-mode', this.toggle), this.views, iconButton('maximize', 'Show everything', () => this.showAll())));
     this.tip = h('div.tip', { hidden: true });
     this.tags = [h('span.wiring3d-tag', { hidden: true }), h('span.wiring3d-tag', { hidden: true })];
     this.signs = h('div.wiring3d-signs');
@@ -105,6 +115,14 @@ export class Desk {
     );
     this.bar = h('div.wiring3d-case', { hidden: true }, this.save, h('div.wiring3d-casings', h('span.wiring3d-label', 'Enclosure'), this.casings));
     this.casings.select('off');
+    this.tally = h('b');
+    this.tick = h('input.check', { type: 'checkbox', onchange: () => this.tickOff(this.tick.checked) });
+    this.say = h('div.wiring3d-say', { ariaLive: 'polite' });
+    this.back = button('Prev', () => this.walk(-1), { title: 'The step before this one: left arrow key' });
+    this.next = button('Next', () => this.walk(1), { title: 'The step after this one: right arrow key' });
+    this.finish = button('', () => (this.tickOff(true), this.walk(1)), { kind: 'primary' });
+    const asker = button('Ask about this step', () => this.askAboutStep(), { kind: 'ghost', name: 'message', title: 'Puts it into the message box. Add your question there, typed or spoken' });
+    this.guide = h('div.wiring3d-steps', { hidden: true, role: 'group', 'aria-label': 'Build steps' }, h('div', this.tally, h('label', this.tick, 'Done'), asker), this.say, h('div', this.back, this.next, this.finish));
     this.empty = h(
       'div.empty',
       { hidden: true },
@@ -114,24 +132,31 @@ export class Desk {
       button('Plan the wiring', () => host.ask('Plan the wiring for this project: which parts it needs and what is wired to what. Save it with the wiring verb.')),
     );
     element.classList.add('wiring3d');
-    element.replaceChildren(this.canvas, this.signs, ...this.tags, this.head, this.trouble, this.bar, this.tip, this.empty);
+    element.replaceChildren(this.canvas, this.signs, ...this.tags, this.head, this.trouble, this.bar, this.guide, this.tip, this.empty);
     this.setUpScene();
     this.setUpPointer();
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(element);
-    this.unwatch = watch('settings slicers', () => this.useBench());
+    const ends = [watch('settings slicers', () => this.useBench()), watch('ticks', () => this.hearTicks())];
+    this.unwatch = () => ends.forEach((end) => end());
   }
 
   // ---- What the shell calls ----------------------------------------------------------------
 
-  set({ session, wiring, problems = [], example = false }) {
+  set({ session, wiring, problems = [], path, example = false }) {
     const other = session?.id !== this.session;
     this.session = session?.id;
     this.example = example;
+    const key = ticksKey({ path, wiring });
+    if (other || key !== this.ticks) { // that is another build
+      if (this.step) this.leave();
+      this.left = null;
+    }
+    this.ticks = key;
     if (wiring || other || !problems.length) {
       const text = JSON.stringify(wiring);
       if (text !== this.text) {
-        this.felt = [];
+        this.felt = this.problems = []; // those of the plan before name its parts and wires by number
         this.build(wiring, other);
       }
       this.text = text;
@@ -142,7 +167,7 @@ export class Desk {
     this.showTrouble(problems, !!wiring);
     this.empty.hidden = !!this.plan || problems.length > 0;
     this.head.hidden = !this.plan;
-    this.bar.hidden = !this.plan || !partsInside(this.plan).length;
+    this.showBars();
     this.draw();
   }
 
@@ -153,18 +178,27 @@ export class Desk {
       this.letGo();
       return;
     }
-    this.watch = setInterval(() => this.host.live() && this.wake(), 250); // notices when a virtual board starts
+    this.watch = setInterval(() => this.live() && this.wake(), 250); // notices when a virtual board starts
     this.resize();
+    if (this.step && document.activeElement?.role === 'tab') this.takeKeys(); // somebody who builds comes back with a click on it
   }
 
   highlight(id) {
-    this.selected = this.plan && id ? id : null;
+    const step = this.step && this.steps.find(({ about }) => about === id);
+    if (step) return this.goTo(step);
+    this.selected = this.plan && id ? id : (this.step?.about ?? null);
     if (this.case && id && !this.placed.has(id) && !this.wires.some((wire) => wire.id === id)) return this.encase('off'); // it is only there on the desk
     this.light();
   }
 
+  // step: the part or wire of the step that the guide wants to have on show
+  reveal({ step }) {
+    this.start(step);
+  }
+
   dispose() {
     this.show(false);
+    removeEventListener('keydown', this.keys);
     cancelAnimationFrame(this.queued);
     this.observer.disconnect();
     this.unwatch();
@@ -266,6 +300,7 @@ export class Desk {
 
   build(plan, other = false) {
     const before = this.models;
+    const [now, at] = [this.step, this.steps.indexOf(this.step)];
     const was = other ? null : { parts: new Map([...this.placed].map(([id, { group }]) => [id, { at: group.position.clone(), turn: group.quaternion.clone() }])), wires: new Map(this.wires.map(({ id, ends: [a, b] }) => [id, [a.point, b.point]])) };
     this.motions = [];
     this.clearWires();
@@ -291,10 +326,13 @@ export class Desk {
       this.layWires(describe(plan, spots), spots);
       this.layNames();
     }
+    this.steps = plan && !this.case ? buildSteps(plan, this.wires) : [];
+    if (now) this.step = this.steps.find(({ id }) => id === now.id) ?? this.steps.find(({ about }) => about === now.about) ?? this.steps[Math.min(at, this.steps.length - 1)] ?? null; // the agent can change the plan while somebody builds
     this.showCase();
     for (const model of before.values()) if (![...this.models.values()].includes(model)) this.remove(model);
     if (this.case) this.solder();
-    if (!this.placed.has(this.selected) && !this.wires.some((w) => w.id === this.selected)) this.selected = null;
+    if (!this.placed.has(this.selected) && !this.wires.some((w) => w.id === this.selected)) this.selected = this.step?.about ?? null;
+    this.cover();
     this.light();
     if (plan) {
       this.renderer.compile(this.scene, this.camera); // in the background: frame() waits for it
@@ -501,10 +539,10 @@ export class Desk {
 
   // ---- What moves --------------------------------------------------------------------------
 
-  // Calls step(t) with t from 0 to 1 while `long` ms pass, after a wait. Nobody misses it: while the view can't be seen, it waits.
-  move(step, long, wait = 0) {
+  // Calls step(t) with t from 0 to 1 while `long` ms pass, after a wait. Nobody misses it: while the view can't be seen, it waits. even: it doesn't slow down towards its end
+  move(step, long, wait = 0, even = false) {
     step(still.matches ? 1 : 0);
-    if (!still.matches) this.motions.push({ step, long, wait, from: null });
+    if (!still.matches) this.motions.push({ step, long, wait, even, from: null });
   }
 
   moveOn(now) {
@@ -512,7 +550,7 @@ export class Desk {
     for (const motion of this.motions) {
       motion.from ??= now + motion.wait;
       const t = Math.min(1, Math.max(0, (now - motion.from) / motion.long));
-      if (t) motion.step(1 - (1 - t) ** 3);
+      if (t) motion.step(motion.even ? t : 1 - (1 - t) ** 3);
       if (t < 1) this.motions[left++] = motion;
     }
     this.motions.length = left;
@@ -524,7 +562,9 @@ export class Desk {
   // from end to end. was: where everything has been, or null if this is another plan. Says how long that takes.
   unfold(was, pace = 1) {
     let [n, late] = [0, 0];
-    for (const [id, { group, w, d }] of this.placed) {
+    for (const [id, model] of this.placed) {
+      if (this.later.has(id)) continue;
+      const { group } = model;
       const [to, turn, old] = [group.position.clone(), group.quaternion.clone(), was?.parts.get(id)];
       if (old) {
         if (old.at.distanceTo(to) < 0.01 && old.turn.angleTo(turn) < 0.01) continue;
@@ -532,31 +572,159 @@ export class Desk {
         late = Math.max(late, 380);
         continue;
       }
-      const middle = new Vector3(w / 2, 0, d / 2).applyQuaternion(turn);
       const wait = Math.min(110, 1100 / this.placed.size) * n++;
-      this.move((t) => {
-        const size = Math.max(0.001, Math.min(1, 2.4 * t)); // it grows as it comes
-        group.visible = t > 0;
-        group.scale.setScalar(size);
-        group.position.copy(to).addScaledVector(middle, 1 - size).setY(to.y + FALL * (1 - t));
-      }, 520, wait);
+      this.land(model, wait);
       late = Math.max(late, wait + 440);
     }
     n = 0;
     const apart = this.wires.length && Math.min(70, 1800 / this.wires.length) * pace;
     const old = (wire) => was?.wires.get(wire.id);
-    const fresh = this.wires.filter((wire) => !old(wire) || wire.ends.some((end, i) => end.point.distanceTo(old(wire)[i]) > 0.01));
-    for (const wire of fresh) {
-      const { geometry } = wire.mesh;
-      this.move((t) => {
-        wire.mesh.visible = t > 0;
-        geometry.setDrawRange(0, 6 * SIDES * Math.ceil(geometry.userData.rings * t));
-        this.setTip(wire, 0, t > 0);
-        this.setTip(wire, 1, t > 0.97);
-      }, 380, late + apart * n++);
-    }
+    const fresh = this.wires.filter((wire) => !this.later.has(wire.id) && (!old(wire) || wire.ends.some((end, i) => end.point.distanceTo(old(wire)[i]) > 0.01)));
+    for (const wire of fresh) this.grow(wire, late + apart * n++);
     this.wake();
     return late + apart * n + 380; // ms until everything is there
+  }
+
+  // A part comes down to its place, and grows as it comes
+  land({ group, w, d }, wait) {
+    const [to, middle] = [group.position.clone(), new Vector3(w / 2, 0, d / 2).applyQuaternion(group.quaternion)];
+    this.move((t) => {
+      const size = Math.max(0.001, Math.min(1, 2.4 * t));
+      group.visible = t > 0;
+      group.scale.setScalar(size);
+      group.position.copy(to).addScaledVector(middle, 1 - size).setY(to.y + FALL * (1 - t));
+    }, 520, wait);
+  }
+
+  // A wire grows from end to end
+  grow(wire, wait) {
+    const { geometry } = wire.mesh;
+    this.move((t) => {
+      wire.mesh.visible = t > 0;
+      geometry.setDrawRange(0, 6 * SIDES * Math.ceil(geometry.userData.rings * t));
+      this.setTip(wire, 0, t > 0);
+      this.setTip(wire, 1, t > 0.97);
+    }, 380, wait);
+  }
+
+  // ---- Build steps -------------------------------------------------------------------------
+
+  // about: the part or wire to begin with. Without one it goes on where somebody has left it, or with the first step that isn't done yet
+  start(about = this.selected ?? this.left) {
+    if (this.casing !== 'off') this.encase('off'); // that is for later
+    const done = ticksOf(this.ticks);
+    const step = this.steps.find((one) => one.about === about) ?? this.steps.find(({ id }) => !done.includes(id)) ?? this.steps.at(-1);
+    if (!step) return;
+    this.trouble.open = false; // or it would cover half of the picture
+    this.goTo(step);
+  }
+
+  leave() {
+    Object.assign(this, { left: this.step.about, step: null, selected: null, hovered: null });
+    this.cover();
+    this.showBars();
+    this.light();
+    this.showAll();
+    this.host.select(null);
+  }
+
+  walk(by) {
+    const step = this.steps[this.steps.indexOf(this.step) + by];
+    if (step) this.goTo(step);
+  }
+
+  // What was done before this step stays as it is, what comes later is out of sight, and what the step is about comes to its place
+  goTo(step) {
+    const [before, isThere] = [this.step, this.step && !this.later.has(step.about)];
+    Object.assign(this, { step, selected: step.about, hovered: null });
+    if (step === before) return this.light(); // it is there, or on its way
+    this.cover();
+    this.showBars();
+    this.tellStep();
+    this.light();
+    if (this.wide) this.glideTo(this.sightOfStep());
+    if (!isThere) step.part ? this.land(this.placed.get(step.about), 240) : this.grow(step.wire, 240);
+    this.beat(isThere ? 240 : 700);
+    this.host.select(step.about);
+  }
+
+  // Puts everything where it belongs, and hides what comes after the current step. Nothing is built again for that, or the wires would find other ways
+  cover() {
+    const ids = this.steps.map(({ about }) => about);
+    const at = this.step ? this.steps.indexOf(this.step) + 1 : ids.length;
+    this.later = new Set(ids.slice(at)).difference(new Set(ids.slice(0, at)));
+    this.motions = [];
+    this.bright = 1;
+    for (const [id, { group, rest }] of this.placed) {
+      rest.decompose(group.position, group.quaternion, group.scale);
+      group.visible = !this.later.has(id);
+    }
+    for (const wire of this.wires) {
+      wire.mesh.visible = !this.later.has(wire.id);
+      wire.mesh.geometry.setDrawRange(0, Infinity);
+      for (const k of [0, 1]) this.setTip(wire, k, wire.mesh.visible);
+    }
+    for (const { id, element } of this.marks) element.hidden = this.later.has(id);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  // The line around the current step comes up three times and then stays, so that the picture can rest
+  beat(wait) {
+    this.move((t) => {
+      this.bright = 0.5 - 0.5 * Math.cos(5 * Math.PI * t);
+      for (const { material } of this.lines) material.opacity = this.bright;
+    }, 2600, wait, true);
+  }
+
+  tellStep() {
+    const [at, last] = [this.steps.indexOf(this.step), this.steps.length - 1];
+    this.tally.textContent = `Step ${at + 1} / ${last + 1}`;
+    fill(this.say, this.aboutStep(this.step), this.wrongWith(this.step.about));
+    this.back.disabled = !at;
+    this.next.disabled = at === last;
+    this.finish.textContent = at === last ? 'Mark done' : 'Mark done & Next';
+    if ([this.back, this.next].some((b) => b.disabled && b === document.activeElement)) this.takeKeys(); // it was just pressed
+    this.showTick();
+  }
+
+  takeKeys() {
+    this.canvas.focus({ preventScroll: true });
+  }
+
+  // A step was ticked, here or in the guide. So what is open now counts more than where somebody has left
+  hearTicks() {
+    this.left = null;
+    this.showTick();
+  }
+
+  showTick() {
+    this.tick.checked = !!this.step && ticksOf(this.ticks).includes(this.step.id);
+  }
+
+  tickOff(isDone) {
+    const ids = new Set(ticksOf(this.ticks));
+    ids[isDone ? 'add' : 'delete'](this.step.id);
+    keepTicks(this.ticks, [...ids]);
+  }
+
+  // Each place that the current step is about, as in endsOf(), with its name: the holes that a part goes into, or the two ends of a wire
+  get places() {
+    const { part, wire } = this.step;
+    if (wire) return this.endsOf(wire).map((end) => ({ ...end, name: end.hole ?? end.pin }));
+    const bread = this.placed.get(partOf(part.on));
+    return [...holesOf(part).values()].filter((hole) => bread.at.has(hole)).map((hole) => {
+      const { x, y, up } = bread.at.get(hole);
+      const at = new Vector3(x, up, y).applyMatrix4(bread.rest);
+      return { stand: new Matrix4().setPosition(at), at: at.clone().add(ABOVE_HOLE), name: holeName(hole) };
+    });
+  }
+
+  // The bar for the case and the one for the build steps lie in the same place
+  showBars() {
+    this.toggle.hidden = !this.plan?.wires.length && !this.plan?.parts.some(({ on }) => on);
+    this.toggle.ariaPressed = String(!!this.step);
+    this.bar.hidden = !this.plan || !!this.step || !partsInside(this.plan).length;
+    this.guide.hidden = !this.step;
   }
 
   // ---- The case ----------------------------------------------------------------------------
@@ -902,19 +1070,37 @@ export class Desk {
     this.glow = [];
   }
 
-  // Light around a wire: soft for the one in focus, a plain coloured band for one with a mistake
-  shine(wire, color, layers, blending) {
-    for (const [radius, opacity] of layers) {
-      const mesh = new Mesh(tube(wire.curve, radius), new MeshBasicMaterial({ color, transparent: true, opacity, blending, depthWrite: false, toneMapped: false }));
-      mesh.renderOrder = 3;
-      this.scene.add(mesh);
-      this.glow.push(mesh);
-    }
+  addGlow(geometry, look, order = 3) {
+    const mesh = new Mesh(geometry, new MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, ...look }));
+    mesh.renderOrder = order;
+    this.scene.add(mesh);
+    this.glow.push(mesh);
+    return mesh;
   }
 
-  // Lights up what the pointer is on, else what is selected, and dims the rest.
+  // Light around a wire: soft for the one in focus, a plain coloured band for one with a mistake
+  shine(wire, color, layers, blending) {
+    for (const [radius, opacity] of layers) this.addGlow(tube(wire.curve, radius), { color, opacity, blending });
+  }
+
+  // Draws a line around what the current step is about, and a ring around every hole and pin that it goes into. Each has black edges, so that it can be seen on a white breadboard and on a black
+  // desk. The holes lie below the part or the plug, so their rings show through everything.
+  outline(places) {
+    const { part, wire } = this.step;
+    const body = part && this.placed.get(part.id).body;
+    const frame = part && [{ stand: new Matrix4().setPosition(body.getCenter(new Vector3()).setY(BREAD + 0.1)), size: body.getSize(new Vector3()).divideScalar(2).addScalar(0.5) }];
+    this.lines = [['#000000', 0.62, 1.66, 1], ['#e6e7ee', 0.78, 1.34, 0.62]].map(([color, from, to, wide], i) => {
+      if (places.length) this.addGlow(rings(places, from, to), { color, depthTest: false }, 4 + i);
+      const around = part ? rings(frame, from, to) : tube(wire.curve, wire.thick + wide);
+      if (wire) around.index.array.reverse(); // inside out: what shows is its far side, and the wire lies in front of that
+      return this.addGlow(around, { color, opacity: this.bright }, 1 + i);
+    });
+  }
+
+  // Lights up what the pointer is on, else what is selected, and dims the rest. While the build steps are on, nothing is dimmed, and the current one has its outline.
   light() {
-    const focus = this.hovered ?? this.selected;
+    const { step } = this;
+    const focus = this.hovered ?? (step && step.about === this.selected ? null : this.selected);
     const wire = this.wires.find((w) => w.id === focus);
     const part = !wire && this.placed.get(focus);
     const pin = !wire && !part && focus?.includes(':') ? focus : null;
@@ -922,21 +1108,30 @@ export class Desk {
     this.clearGlow();
     for (const w of this.wires) {
       const mine = wire ? w === wire : part ? [w.from, w.to].some((end) => partOf(end) === focus) : net ? net.has(`${partOf(w.from)}:${base(pinOf(w.from))}`) : null;
-      w.state = mine === null ? '' : mine ? 'lit' : 'dim';
+      w.state = mine ? 'lit' : mine === null || step ? '' : 'dim';
       w.mesh.material = this.coat(w.color, w.state || (w.high ? 'live' : ''), w.isGuide);
       w.mesh.castShadow = w.state !== 'dim' && !w.isGuide;
-      if (w.level) this.shine(w, w.level === 'error' ? '#ff6b7a' : '#f5c97a', [[1.9, w.state === 'dim' ? 0.16 : 0.42]], NormalBlending);
+      if (w.level && w !== step?.wire && !this.later.has(w.id)) this.shine(w, w.level === 'error' ? '#ff6b7a' : '#f5c97a', [[1.9, w.state === 'dim' ? 0.16 : 0.42]], NormalBlending);
     }
     if (wire) this.shine(wire, wire.color === 'black' ? '#9aa0ab' : WIRE_COLORS[wire.color], [[1.6, 0.3], [3, 0.12]], AdditiveBlending);
+    const places = step ? this.places : [];
+    if (step) this.outline(places);
+    const isOther = wire && wire !== step?.wire;
+    const named = isOther ? this.endsOf(wire).map(({ pin, at }) => ({ at, name: pin })) : [...new Set([places[0], places.at(-1)])].filter(Boolean).sort((a, b) => a.at.x - b.at.x);
     this.tags.forEach((tag, i) => {
-      tag.hidden = !wire;
-      if (!wire) return;
-      const end = ending(this.partsById, i ? wire.to : wire.from, wire.ends[i].spot);
-      tag.textContent = end.pin;
-      tag.at = wire.ends[i].leaves.clone().addScaledVector(wire.ends[i].way, 2);
+      tag.hidden = !named[i];
+      if (!named[i]) return;
+      tag.textContent = named[i].name;
+      tag.at = named[i].at;
+      tag.dataset.side = isOther || i ? '' : 'left';
     });
     if (!this.hovered) this.explain(wire || part ? focus : null, wire ? wire.curve.getPoint(0.5) : part && this.above(part));
     this.draw();
+  }
+
+  // Both ends of a wire: { stand, at, pin, hole }. stand: how a thing stands there, at: where its name goes, above the plug
+  endsOf(wire) {
+    return wire.ends.map(({ spot, stand, leaves, way }, i) => ({ stand, at: leaves.clone().addScaledVector(way, 2), ...ending(this.partsById, i ? wire.to : wire.from, spot) }));
   }
 
   get partsById() {
@@ -961,7 +1156,7 @@ export class Desk {
     if (this.flight) this.glide(now);
     if (this.motions.length) this.moveOn(now);
     this.controls.update(); // calls draw() while the camera still moves
-    const live = this.host.live();
+    const live = this.live();
     if (live || this.wasLive) {
       this.stale = this.showLive(live) || this.stale;
       this.watchCircuit(live?.circuit);
@@ -1011,6 +1206,11 @@ export class Desk {
     camera.position.copy(HERE);
     camera.clearViewOffset();
     camera.updateMatrixWorld();
+  }
+
+  // What the virtual board does right now. Nothing has power while somebody still builds
+  live() {
+    return this.step ? null : this.host.live();
   }
 
   // True if anything looks different now
@@ -1078,13 +1278,20 @@ export class Desk {
     element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
   }
 
-  // Moves the camera so that everything fits, seen from this side.
+  // Moves the camera so that everything fits, seen from this side. While the build steps are on, it goes to the current one.
   fly(view, smooth = true) {
     this.view = view;
     this.views.select(view);
     this.touched = false;
-    if (!this.plan || !this.wide) return;
-    const { position, target } = this.sight();
+    if (this.plan && this.wide) this.glideTo(this.step ? this.sightOfStep() : this.sight(), smooth);
+  }
+
+  showAll() {
+    this.fly(this.view === 'macro' ? 'angle' : this.view);
+    if (this.step && this.wide) this.glideTo(this.sight());
+  }
+
+  glideTo({ position, target }, smooth = true) {
     this.flight = smooth && !still.matches ? { start: null, from: [this.camera.position.clone(), this.controls.target.clone()], to: [position, target] } : null; // one that waits, because nobody saw this tab, is out of date
     if (!this.flight) {
       this.camera.position.copy(position);
@@ -1105,10 +1312,22 @@ export class Desk {
 
   // Where the camera has to be to see everything, from the side that was chosen
   sight(view = this.view) {
-    const direction = (this.case && view === 'angle' ? CASE_VIEWS[this.casing] : VIEWS[view]).clone();
-    if (this.high > this.wide * 1.2) direction.setY(direction.y * 1.9).normalize(); // a tall pane shows more from above
     const focus = view === 'macro' && (this.placed.get(this.selected) ?? [...this.placed.values()].find((m) => m.type.kind === 'board') ?? this.placed.values().next().value);
-    return this.fitting(direction, focus?.body);
+    return this.fitting(this.side(view), focus?.body);
+  }
+
+  // The same for the current step, with some holes around it to count by. Somebody who has turned the view goes on looking from that side
+  sightOfStep() {
+    const { part, wire } = this.step;
+    const room = part ? this.placed.get(part.id).body.clone() : new Box3().setFromPoints(wire.points);
+    const around = this.view === 'macro' ? 4 : 16;
+    return this.fitting(this.touched ? this.camera.position.clone().sub(this.controls.target).normalize() : this.side(), room.expandByVector(new Vector3(around, 0, around)));
+  }
+
+  // Which way the camera lies from what it looks at
+  side(view = this.view) {
+    const direction = (this.case && view === 'angle' ? CASE_VIEWS[this.casing] : VIEWS[view]).clone();
+    return this.high > this.wide * 1.2 ? direction.setY(direction.y * 1.9).normalize() : direction; // a tall pane shows more from above
   }
 
   fitting(direction, focus) {
@@ -1120,7 +1339,8 @@ export class Desk {
     }
     if (!focus) for (const wire of this.wires) points.push(wire.points[7], wire.points[14], wire.points[21]);
     // the part of the picture that nothing lies on, from -1 to 1
-    const free = { left: -1 + 36 / this.wide, right: 1 - 36 / this.wide, bottom: -1 + (this.bar.offsetHeight ? 2 * this.bar.offsetHeight + 48 : 84) / this.high, top: 1 - 124 / this.high };
+    const { offsetHeight: low } = this.step ? this.guide : this.bar;
+    const free = { left: -1 + 36 / this.wide, right: 1 - 36 / this.wide, bottom: -1 + (low ? 2 * low + 48 : 84) / this.high, top: 1 - 124 / this.high };
     const camera = this.camera.clone();
     const target = new Box3().setFromPoints(points).getCenter(new Vector3());
     let far = 500;
@@ -1175,6 +1395,15 @@ export class Desk {
       this.choose(id === this.selected ? null : id);
     });
     canvas.addEventListener('keydown', (event) => event.key === 'Escape' && this.choose(null));
+    // The arrow keys belong to what has the focus, such as a tab or the message box, if that isn't in here
+    this.keys = (event) => {
+      const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      const isFree = event.target === document.body || this.element.contains(event.target);
+      if (!by || !this.step || !this.visible || !isFree || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      this.walk(by);
+    };
+    addEventListener('keydown', this.keys);
   }
 
   // The place just above the middle of a part
@@ -1191,7 +1420,7 @@ export class Desk {
   // What the virtual board says about a part that can be used with the pointer, else undefined
   control(id) {
     const type = this.placed.get(id)?.part.type;
-    return this.host.set && (type === 'button' || type === 'switch' || type in RANGES) ? this.host.live()?.parts.get(id) : undefined;
+    return this.host.set && (type === 'button' || type === 'switch' || type in RANGES) ? this.live()?.parts.get(id) : undefined;
   }
 
   take(x, y) {
@@ -1223,9 +1452,9 @@ export class Desk {
   }
 
   choose(id) {
-    this.selected = id;
+    this.selected = id ?? this.step?.about ?? null;
     this.light();
-    this.host.select(id);
+    this.host.select(this.selected);
   }
 
   point(x, y) {
@@ -1250,13 +1479,15 @@ export class Desk {
       if (d < (near?.d ?? reach)) near = { d, id, wire, far: wire?.isGuide ? 0 : a.clone().lerp(b, t).distanceTo(this.camera.position) }; // a guide lies over everything
     };
     for (const w of this.wires) {
+      if (this.later.has(w.id)) continue;
       const line = w.points.map((p) => this.onScreen(p));
       for (let i = 1; i < line.length; i++) consider(w.id, w, w.points[i - 1], w.points[i], ...toSegment([x, y], line[i - 1], line[i]));
     }
-    for (const model of this.placed.values()) for (const { id, from, to } of model.sticks) consider(id, null, from, to, ...toSegment([x, y], this.onScreen(from), this.onScreen(to)));
+    const models = [...this.placed.values()].filter(({ part }) => !this.later.has(part.id));
+    for (const model of models) for (const { id, from, to } of model.sticks) consider(id, null, from, to, ...toSegment([x, y], this.onScreen(from), this.onScreen(to)));
     this.ray.setFromCamera(new Vector2((x / this.wide) * 2 - 1, 1 - (y / this.high) * 2), this.camera);
     const shell = this.case && this.casing !== 'translucent' ? this.case.bodies : []; // what is behind it can't be seen
-    const hit = this.ray.intersectObjects([...[...this.placed.values()].map((m) => m.group), ...shell], true).find((found) => found.object.isMesh);
+    const hit = this.ray.intersectObjects([...models.map((m) => m.group), ...shell], true).find((found) => found.object.isMesh);
     const use = hit && near?.d > 2.5 && this.control(hit.object.userData.part); // a knob under the pointer counts more than a wire beside it
     if (near && !use && !(hit && hit.distance < near.far - (hit.object.userData.part ? 4 : 0.5))) return near; // nothing stands in front of it
     if (!hit) return null;
@@ -1279,10 +1510,63 @@ export class Desk {
     if (!id) return;
     const wire = this.wires.find((w) => w.id === id);
     const lines = wire ? this.aboutWire(wire) : this.placed.has(id) ? this.aboutPart(id) : this.aboutPin(id);
-    const wrong = this.problems.filter((p) => placeOf(this.plan, p) === id);
     if (!wire) lines.push((this.moment = { element: h('p.wiring3d-now', { hidden: true }) }).element);
-    this.tip.replaceChildren(...lines, ...wrong.map((p) => h('p.wiring3d-wrong', { dataset: { level: isError(p) ? 'error' : 'warning' } }, icon('warn', 13), h('span', p.message))));
-    this.tellMoment(this.host.live());
+    this.tip.replaceChildren(...lines, ...this.wrongWith(id));
+    this.tellMoment(this.live());
+  }
+
+  wrongWith(id) {
+    return this.problems.filter((p) => placeOf(this.plan, p) === id).map((p) => h('p.wiring3d-wrong', { dataset: { level: isError(p) ? 'error' : 'warning' } }, icon('warn', 13), h('span', p.message)));
+  }
+
+  // What to do in the current step: one plain sentence, in this.sentence, with every hole and pin by the name that is printed there, and below it what else one should know
+  aboutStep({ part, wire }) {
+    const mark = (text) => h('b.mono', text);
+    const named = (pin) => [/^\d+$/.test(pin) && 'pin ', mark(pin)];
+    const isOneOfMany = [...this.placed.values()].filter(({ type }) => type.columns).length > 1;
+    const on = (bread) => isOneOfMany && ` of breadboard ${bread}`;
+    if (part) {
+      const { way, legs } = seatOf(part);
+      const { notes } = typeOf(part);
+      const bread = partOf(part.on);
+      const sign = (pin) => notes?.[pin]?.split('. ').find((line) => /^The .*\b(leg|side|ring)\b/.test(line)); // tells it from the others, such as the long leg of an LED
+      const some = legs.length > 4 ? [legs[0], legs.at(-1)] : legs; // the first and the last one say where it goes and which way round
+      const isEven = legs.length === 2 && legs.every(({ pin }) => /^\d$/.test(pin)); // such as a resistor: its legs are the same
+      const list = some.map(({ pin, hole }, i) => [i > 0 && (i < some.length - 1 ? ', ' : ' and '), named(pin), sign(pin) && ` (t${sign(pin).slice(1)})`, i ? ' in ' : ' in hole ', mark(hole)]);
+      this.sentence = h('span', 'Put the ', h('b', inWords(part)), isEven ? [' with one leg into hole ', mark(legs[0].hole), ' and the other into ', mark(legs[1].hole), on(bread)] : [' into ', isOneOfMany ? `breadboard ${bread}` : 'the breadboard', way && `, with its ${way[0].toLowerCase()}${way.slice(1)}`, ': ', list], '.');
+      return [h('p', this.sentence), part.note && h('p', part.note)];
+    }
+    const sides = [wire.from, wire.to].map((end, i) => ({ ...ending(this.partsById, end, wire.ends[i].spot), owner: inWords(this.partsById.get(partOf(end))), bread: wire.ends[i].spot.part }));
+    const [from, to] = wire.flip ? sides.toReversed() : sides;
+    const say = ({ pin, print, hole, owner, bread }, known) =>
+      hole ? [/^\w\d+$/.test(hole) ? 'hole ' : 'the ', mark(hole), bread !== known && on(bread), hole !== pin && [' (', /^\d+$/.test(pin) && 'pin ', `${pin} of the ${owner})`]] : [named(pin), print && ` (printed ${print})`, ` of the ${owner}`];
+    this.sentence = h('span', wire.color === 'orange' ? 'Plug an ' : 'Plug a ', h('b', `${wire.color} wire`), ' from ', say(from), to.hole ? ' into ' : ' to ', say(to, from.bread), '.');
+    return [
+      h('p', h('i', { style: { background: WIRE_COLORS[wire.color] } }), this.sentence, ' ', h('span.pill', this.carriedBy(wire))),
+      wire.note && h('p', wire.note),
+      this.step === this.steps.find((step) => step.wire) && beforeWires(this.plan).map((line) => h('p', line)),
+      this.step === this.steps.find(({ phase }) => phase === 'source') && h('p', 'This brings the power, so it comes last. Compare all the other wires with the plan first.'),
+      this.step === this.steps.at(-1) && h('p', 'This is the last one. The end of the build guide says what to check before you switch it on.'),
+    ];
+  }
+
+  // What a wire carries, in words: Ground, or I2C data, 3.3 V
+  carriedBy({ carries, volts: v }) {
+    return capital(carries) + (v === undefined || carries === 'ground' ? '' : `, ${carries === 'analog voltage' ? '0 to ' : ''}${volts(v)}`);
+  }
+
+  // Puts the current step into the message box, with what an agent has to know about it. Its sentence is written as a voice should say it. The user adds the question there, typed or spoken, and sends it.
+  askAboutStep() {
+    const { part, wire } = this.step;
+    const netOf = (end) => this.circuit.net(end).filter((n) => n !== end && this.circuit.kind(n) !== 'breadboard').join(', ');
+    const pins = part ? [...new Set(seatOf(part).legs.map(({ pin }) => `${part.id}:${pin}`))] : [];
+    const facts = [
+      `In the wiring plan it is ${wire ? `the wire from ${wire.from} to ${wire.to} (${this.carriedBy(wire)})` : `${part.id} (${part.type})`}.`,
+      wire && netOf(wire.from) && `On its net: ${netOf(wire.from)}.`,
+      ...pins.map((pin) => netOf(pin) && `${pin} is joined with ${netOf(pin)}.`),
+    ];
+    const title = this.plan.title ? ` \u201c${this.plan.title}\u201d` : '';
+    this.host.ask(`I\u2019m building${title} and I\u2019m at step ${this.steps.indexOf(this.step) + 1} of ${this.steps.length}: ${spoken(this.sentence.textContent)}\n${facts.filter(Boolean).join(' ')}\n\nMy question: `);
   }
 
   aboutWire(wire) {
@@ -1390,10 +1674,11 @@ export class Desk {
       if (level === 'error') places.get(id).level = level;
     }
     this.marks = [...places.values()].map(({ id, at, level, say }) => ({
+      id,
       at,
       element: h(
         'button.wiring3d-sign',
-        { type: 'button', dataset: { level }, 'aria-label': say.join(' '), onclick: () => this.choose(id), onpointerenter: (event) => this.hover(id, ...this.placeIn(event)), onpointerleave: () => this.hover(null) },
+        { type: 'button', hidden: this.later.has(id), dataset: { level }, 'aria-label': say.join(' '), onclick: () => this.choose(id), onpointerenter: (event) => this.hover(id, ...this.placeIn(event)), onpointerleave: () => this.hover(null) },
         '!',
       ),
     }));
@@ -1406,10 +1691,11 @@ export class Desk {
       h('summary', icon('warn', 14), !drawn ? 'wiring.json has a mistake' : [errors && `${count(errors, 'mistake')} to fix`, problems.length > errors && `${count(problems.length - errors, 'thing')} to know`].filter(Boolean).join(', '), icon('chevron', 14)),
       h('ul', problems.map((p) => {
         const id = drawn && placeOf(this.plan, p);
-        return h('li', { dataset: { level: isError(p) ? 'error' : 'warning' } }, id ? h('button', { type: 'button', onclick: () => this.choose(id) }, p.message) : h('p', h('code', p.field), ` ${p.message}`));
+        return h('li', { dataset: { level: isError(p) ? 'error' : 'warning' } }, id ? h('button', { type: 'button', onclick: () => (this.step ? this.highlight(id) : this.choose(id)) }, p.message) : h('p', h('code', p.field), ` ${p.message}`));
       })),
       button('Ask the agent to fix it', () => this.host.ask(askToFix(problems)), { name: 'message' }),
     );
+    if (this.step) this.tellStep();
     if (this.plan) this.light();
   }
 
@@ -2215,6 +2501,17 @@ function tube(curve, r, old, dashed) {
   return skin;
 }
 
+// Flat rings from one radius to another, as one shape that shows from both sides. size: half of what a ring goes around, if that is more than a point. Then it has straight sides.
+function rings(places, from, to) {
+  const apart = (n, by) => n + Math.sign(Math.round(1000 * n)) * by; // where a ring ends, n is only nearly 0
+  return mergeGeometries(places.map(({ stand, size }) => {
+    const ring = new LatheGeometry([to, from, to].map((r) => new Vector2(r, 0)), 40);
+    const { position } = ring.attributes;
+    if (size) for (let i = 0; i < position.count; i++) position.setXYZ(i, apart(position.getX(i), size.x), 0, apart(position.getZ(i), size.z));
+    return ring.applyMatrix4(stand);
+  }));
+}
+
 // ---- Small things --------------------------------------------------------------------------
 
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -2223,6 +2520,16 @@ const short = (mm) => String(+mm.toFixed(2));
 const isReady = (program) => program.isReady();
 const rounded = (value, digits) => (+value.toFixed(digits) || 0).toFixed(digits); // without it, a hair below zero would be -0.00
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
+// A sentence as a voice should say it: hole a 16, top plus rail, 100 nanofarad
+const PREFIXES = { p: 'pico', n: 'nano', u: 'micro', m: 'milli' };
+const spoken = (text) =>
+  text
+    .replace(/\b([a-j])(\d{1,2})\b/g, '$1 $2')
+    .replace(/(?<=^|[\s(])\+(?=\s)/g, 'plus')
+    .replace(/(?<=^|[\s(])[-\u2212](?=\s)/g, 'minus')
+    .replace(/(\d)([pnum])F\b/g, (_, n, prefix) => `${n} ${PREFIXES[prefix]}farad`)
+    .replace(/ \((.*?)\)/g, ', $1,')
+    .replace(/,(?=[.,:])/g, '');
 const volts = (v) => `${v} V`;
 const said = (end) => `${pinOf(end)} of ${partOf(end)}`;
 

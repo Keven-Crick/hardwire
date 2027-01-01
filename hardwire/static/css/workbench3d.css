@@ -57,6 +57,15 @@
   background: var(--bg);
   pointer-events: auto;
 }
+.wiring3d-mode > .button {
+  padding: 0 9px;
+  font-size: var(--fs-2);
+
+  &[aria-pressed="true"] {
+    background: var(--lift-3);
+    color: var(--text);
+  }
+}
 
 .wiring3d > .empty {
   position: absolute;
@@ -174,7 +183,7 @@
   color: var(--amber);
 }
 
-/* The two ends of a wire */
+/* The two ends of a wire, or the first and the last hole of a part */
 .wiring3d-tag {
   position: absolute;
   top: -27px;
@@ -186,6 +195,10 @@
   font: 700 var(--fs-2) / 18px var(--mono);
   pointer-events: none;
   white-space: nowrap;
+
+  &[data-side="left"] {
+    translate: calc(16px - 100%); /* to the other side of its place, so that two of them can be close together */
+  }
 }
 
 /* ---- What is wrong ---- */
@@ -377,6 +390,89 @@
 .wiring3d-export > .icon-button {
   min-width: 26px;
 }
+
+/* ---- Build steps ---- */
+
+.wiring3d-steps {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end; /* so the buttons stay where they are, however long the text is */
+  gap: 4px 16px;
+  padding: 10px 12px;
+  border-radius: var(--r-panel);
+  background: var(--bg);
+  font-size: var(--fs-3);
+
+  > div {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  > div:first-child {
+    grid-column: 1 / -1;
+    gap: 14px;
+    color: var(--muted);
+    font-size: var(--fs-2);
+    font-variant-numeric: tabular-nums;
+  }
+  b {
+    font-weight: 600;
+  }
+  > div:first-child > :is(label, .button) {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 20px;
+    cursor: pointer;
+
+    &::after {
+      position: absolute;
+      inset: min(0px, (20px - var(--hit)) / 2) -8px;
+      content: ""; /* a target that a finger can hit */
+    }
+  }
+  > div:first-child > .button {
+    margin: 0 0 0 auto;
+    padding: 0 6px;
+    font-size: inherit;
+    font-weight: 500;
+  }
+  .check {
+    --check: var(--green); /* as in the build guide */
+  }
+}
+.wiring3d-steps > .wiring3d-say {
+  display: block;
+  color: var(--prose);
+  line-height: 1.5;
+
+  p:first-child {
+    font-size: var(--fs-4);
+  }
+  i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 7px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--line-strong);
+  }
+  b {
+    color: var(--text);
+  }
+}
+
+/* This bar is as wide as the pane, so what is wrong stands below the title */
+.wiring3d-trouble:has(~ .wiring3d-steps:not([hidden])) {
+  top: 66px;
+  bottom: auto;
+}
+
 /* What is wrong stands above it, if there is no room beside it */
 @container (max-width: 960px) {
   .wiring3d-trouble:has(~ .wiring3d-case:not([hidden])) {
@@ -401,6 +497,30 @@
     justify-content: center;
     max-width: none;
   }
+  /* The title needs the room beside the views */
+  .wiring3d-mode {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    border-radius: var(--r-control);
+    background: var(--bg);
+  }
+  .wiring3d > .tip {
+    max-width: min(340px, calc(100% - 136px)); /* beside that button */
+  }
+  .wiring3d-steps {
+    right: 8px;
+    left: 8px;
+    grid-template-columns: 1fr;
+
+    > div:last-child {
+      margin-top: 4px;
+
+      .button {
+        flex: 1 1 auto;
+      }
+    }
+  }
   .wiring3d-trouble:has(~ .wiring3d-case:not([hidden])) {
     bottom: calc(2 * var(--hit) + 34px);
   }
@@ -409,6 +529,7 @@
 @media print {
   .wiring3d-tools,
   .wiring3d-case,
+  .wiring3d-steps .button,
   .wiring3d-trouble > .button {
     display: none;
   }
