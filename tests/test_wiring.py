@@ -696,6 +696,7 @@ class Checks(unittest.TestCase):
         plans["a strip outside"] = {**plan([PICO, {**STRIP, "count": 30}], ["mcu:VBUS strip:VCC", "mcu:GND strip:GND", "mcu:GP2 strip:DIN"]), "enclosure": {"outside": [{"part": "strip"}]}}   # with pins at both ends
         plans["a battery behind a switch"] = {**plan([XIAO, BREAD, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]), "enclosure": {"bays": [{"id": "battery", "w": 30, "d": 20, "h": 6}]}}     # to a pad on the back of the board
         plans["a battery in its socket"] = plan([MKR, {**CELL, "mm": [34, 62, 5]}], IN_SOCKET)         # a pin GND of this board is nearer
+        plans["a battery close below its board"] = plan([{**MKR, "type": "waveshare-p4-touch-lcd-4-3"}, {**CELL, "mm": [30, 35, 5]}], IN_SOCKET)        # the gap between them is narrower than the steps in which the wires look for a way
         plans["a battery higher than all the rest"] = plan([UNO, {**CELL, "size": "pack", "volts": 12, "mm": [40, 70, 20]}], ["cell:+ mcu:VIN", "cell:- mcu:GND"])
         plans["a charger"] = {**plan([PICO, CHARGER], ["chg:OUT+ mcu:VSYS", "chg:OUT- mcu:GND"]), "enclosure": {"bays": [{"id": "battery", "w": 34, "d": 56, "h": 10}]}}                 # as wide as the case, so its wires go over it
         plans = {name: wiring.complete(data)[0] for name, data in {**plans, "two rooms": plan([PICO, OLED], I2C)}.items()}
@@ -765,8 +766,9 @@ class Checks(unittest.TestCase):
         for name, one in seen.items():
             with self.subTest(name):
                 guides = 4 if name in ("two rooms", "pins in the floor", "under the case", "a metre apart") else 0
-                many = {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15, "a strip outside": 3, "a battery behind a switch": 3, "a battery in its socket": 2, "a battery higher than all the rest": 2}
+                many = {"pocket-synth": 17, "desk-station": 27, "thirsty-plant/gemini-4-neon": 15, "a strip outside": 3, "a battery behind a switch": 3, "a battery in its socket": 2, "a battery close below its board": 2, "a battery higher than all the rest": 2}
                 cells = {"a battery behind a switch": [["cell", [30, 6, 20], ["cell:+ s:COM", "cell:- mcu:BAT-"]]], "a battery in its socket": [["cell", [62, 5, 34], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]]],
+                         "a battery close below its board": [["cell", [35, 5, 30], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]]],
                          "a battery higher than all the rest": [["cell", [40, 20, 70], ["cell:+ mcu:VIN", "cell:- mcu:GND.2"]]],
                          "a charger": [["battery", [34, 10, 56], ["battery:+ chg:BAT+", "battery:- chg:BAT-"]]]}
                 self.assertEqual(one, {"through": [], "guides": guides, "said": guides, "stems": True, "wires": many.get(name.split(",")[0], 4), "cells": cells.get(name.split(",")[0], [])})
@@ -1242,19 +1244,20 @@ class Verb(unittest.TestCase):
             self.assertEqual(id == "far", abs(up + 1.6 + 12 - about["size"][2]) < 0.5)               # its eyes are 12 mm high, on a board of 1.6
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
-    def test_a_board_without_corners_stands_on_its_screws(self):
-        """The far corners of the Heltec are cut off, and small parts cover most of its back. So in its case it stands on the heads of the four screws that hold its display, and the fence at the far end is where
-        the board has an edge. A small battery below it stays off its antenna."""
+    def test_a_board_stands_on_its_screws(self):
+        """Where small parts cover the back of a board, a post could stand on one of them. So in its case it stands on its threaded spacers, or as the Heltec on the heads of the four screws that hold its display. The far
+        corners of that one are cut off, and the fence at the far end is where the board has an edge. A small battery below it stays off its antenna."""
         spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
         stl = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stl)
         ask, board = agent(self, self.folder), {"id": "mcu", "type": "heltec-lora32-v3"}
         behind = {"bays": [{"id": "battery", "w": 34, "d": 52, "h": 6, "at": [0, -35]}]}
-        about = ask(plan={**plan([board], []), "enclosure": behind}, enclosure_export="case.3mf")[1]["enclosure"]
-        (right, near, up), (wide, deep), base = about["places"]["mcu"], wiring.TYPES[board["type"]]["mm"], dict(stl.parts(about["file"]))["base"]
-        (left, low, _), (w, d, _) = stl.box(base)
         top = lambda x, y: crossings(base, 2, left + w / 2 + right + x - wide / 2, low + d / 2 - near - (y - deep / 2))[-1]        # how high the base is below a place on the board, or beside it
-        self.assertEqual({top(x, y) for x in (5.7, 19.7) for y in (5.71, 34.91)}, {round(up - 1.3, 2)})
+        for kind, case, spots, high in (("waveshare-c6-lcd-1-47", {}, [(3.52, 1.97), (16.8, 1.97), (2, 33.97), (18.32, 33.97)], 2.5), (board["type"], behind, [(x, y) for x in (5.7, 19.7) for y in (5.71, 34.91)], 1.3)):
+            about = ask(plan={**plan([{**board, "type": kind}], []), "enclosure": case}, enclosure_export="case.3mf")[1]["enclosure"]
+            (right, near, up), (wide, deep), base = about["places"]["mcu"], wiring.TYPES[kind]["mm"], dict(stl.parts(about["file"]))["base"]
+            (left, low, _), (w, d, _) = stl.box(base)
+            self.assertEqual({top(x, y) for x, y in spots}, {round(up - high, 2)}, kind)
         self.assertEqual(top(12.7, 46.91), round(up - 3.6, 2))                                             # the end with the USB socket stands on that for the battery, which is 3.4 mm high
         self.assertEqual(top(1.6, 1.6), 2)                                                                 # only the floor, because there is no board above
         self.assertEqual([top(x, -1.1) > up for x in (1.6, 10, 15.4, 23.8)], [False, True, True, False])       # a fence right behind the edge
@@ -1269,7 +1272,7 @@ class Verb(unittest.TestCase):
         battery would be below a board, it stays behind that. So it does behind one without a screen if the case would take more room, two posts would have to carry the board, or a magnet would lose its place."""
         ask, magnet = agent(self, self.folder), {"pockets": [{"id": "magnet", "diameter": 8, "depth": 3}]}
         for kind, mm, is_below, most, *more in (("heltec-lora32-v4", [34, 52, 6], True, [60, 60, 23]), ("lilygo-t-display-s3", [34, 52, 6], True, [60, 70, 21]), ("heltec-lora32-v4", [20, 30, 4], True, [47, 60, 19]),
-                                                ("waveshare-p4-touch-lcd-4-3", [34, 52, 6], True, [121, 88, 23]), ("waveshare-c6-lcd-1-47", [34, 52, 6], False, [44, 114, 16]),
+                                                ("waveshare-p4-touch-lcd-4-3", [34, 52, 6], True, [121, 88, 22]), ("waveshare-c6-lcd-1-47", [34, 52, 6], False, [44, 114, 16]),
                                                 ("feather-esp32-s3", [34, 52, 6], True, [60, 59, 21]), ("feather-esp32-s3", [34, 52, 6], False, [49, 129, 15], magnet), ("pico", [30, 35, 5], True, [42, 60, 20]),
                                                 ("pico", [34, 50, 10], False, [42, 120, 15]), ("nano-esp32", [30, 35, 5], False, [39, 104, 15])):
             with self.subTest(kind, mm=mm, more=more):

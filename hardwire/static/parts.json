@@ -923,8 +923,8 @@
       "about": ["The display, the SD slot and the RGB light are wired on the board and need no wires here.", "The pins are printed on the back, because the display covers the front. The screw holes are M2 threads on the back."]
     },
     "waveshare-p4-touch-lcd-4-3": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["c", 104.7, 21.4, "right"], ["c", 104.7, 38.6, "right"]], "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3", "chip": "ESP32-P4", "mm": [102.5, 60], "holes": [[5.6, 5, 2.5], [97.25, 5, 2.5], [5.6, 55, 2.5], [97.25, 55, 2.5]], "sockets": true, "sideways": true,
-      "buttons": {"POWER": [23, 0.35, "far", -0.9, 6], "BOOT": [31.35, 0.35, "far", -0.9, 6], "RESET": [39.7, 0.35, "far", -0.9, 6]}, "starts": "POWER",
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 103.95, 21.4, "right"], ["c", 103.95, 38.6, "right"]], "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3", "chip": "ESP32-P4", "mm": [102.5, 60], "holes": [[5.25, 5, 2.5], [97.25, 5, 2.5], [5.25, 55, 2.5], [97.25, 55, 2.5]], "sockets": true, "sideways": true,
+      "buttons": {"POWER": [23, -0.4, "far", -0.95, 6], "BOOT": [31.35, -0.4, "far", -0.95, 6], "RESET": [39.7, -0.4, "far", -0.95, 6]}, "starts": "POWER",
       "rows": [
         [19.7, 54.5, "right", "3V3 GPIO7 GPIO8 GPIO2 GND GPIO3 GPIO4 GPIO28 3V3 GPIO29 GPIO30 GPIO31 GND GPIO34 GPIO35 GPIO49 GPIO50 GPIO51 GPIO52 GND"],
         [19.7, 57.04, "right", "5V 5V GND GPIO37 GPIO38 GPIO5 GND GPIO21 GPIO22 GND GPIO24 GPIO25 USB_N USB_P GND GPIO32 GND GPIO46 GPIO47 GPIO48"],
@@ -939,7 +939,7 @@
       "analog": ["GPIO21", "GPIO22", "GPIO49", "GPIO50", "GPIO51", "GPIO52"],
       "careful": {"GPIO35": "is the boot button. Low at power-up starts the loader instead of your program"},
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO7": "Also the I2C of the touch panel and the audio chips on the board", "GPIO8": "Also the I2C of the touch panel and the audio chips on the board", "GPIO37": "Sends to the socket USB TO UART", "GPIO38": "Receives from the socket USB TO UART", "GPIO46": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO47": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO48": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does"},
-      "about": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here.", "Its 40-pin socket is on the back; the drawing shows it in front of the glass. It is not arranged like that of a Raspberry Pi.", "From the back of its circuit board to the front of the glass it is 7.15 mm in its maker's drawing, and 7.65 in photos of its sides. Measure yours before you print a case that is level with it."]
+      "about": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here.", "Its 40-pin socket is on the back; the drawing shows it in front of the glass. It is not arranged like that of a Raspberry Pi.", "The screw holes are M2.5 threads on the back, 4 mm high.", "From the back of its circuit board to the front of the glass it is 7.15 mm in its maker's drawing, and 7.65 in photos of its sides. Measure yours before you print a case that is level with it."]
     },
     "waveshare-p4-touch-lcd-7b": {
       "kind": "board", "usb": "USB-C", "usb_at": [["a", -1, 49.9, "left"], ["c", -1, 68.3, "left"], ["c", -1, 83.5, "left"]], "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-7B", "chip": "ESP32-P4", "mm": [164, 97], "holes": [[4, 4, 2.5], [160, 4, 2.5], [4, 93, 2.5], [160, 93, 2.5]], "sideways": true,

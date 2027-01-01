@@ -476,9 +476,9 @@ export function fit(parts, wants = {}) {
   }
   const lone = isLone && (above || below) ? rest.pop() : null; // a battery. It gets the best place there is, see below
   if (above && rest.length) {
-    const { w, d, holes } = board.part;
+    const { w, d, holes, feet } = board.part;
     const [x0, y0, x1, y1] = board.area([0, 0, w, d]);
-    const round = (hole) => (bolted?.includes(hole) ? flank : hole[2] + 0.9); // the post at a hole
+    const round = (hole) => (bolted?.includes(hole) ? flank : Math.max(hole[2] + 0.9, feet.find(([x, y]) => x === hole[0] && y === hole[1])?.[3] ?? 0)); // the post at a hole
     const foot = Math.max(3, ...holes.map((hole) => Math.max(Math.min(hole[0], w - hole[0]), Math.min(hole[1], d - hole[1])) + round(hole))) + air + stout; // what carries the board at its corners
     const aerial = Math.max(0, ...aerials().map(([, from, , to]) => (from - y0 < AERIAL ? to - y0 : 0))); // how far one reaches from the far end
     for (let n = rest.length; n && !under.length; n--) {
@@ -532,7 +532,7 @@ export function fit(parts, wants = {}) {
     // What can carry the board, for each of its quarters: [[box around the places for posts, half of what one of them needs], ...]. In the middle of a side a post counts for both quarters
     const onBack = boxes.filter(([, , from]) => from < -0.05).map(([a, b, from, c, e]) => [board.area([a, b, c, e]), from]);
     const isFree = (area, h = 0) => !onBack.some(([it, from]) => from < -h - 0.05 && meets(area, it));
-    const posts = [...holes.filter(([, , r]) => r > 0.9).map(([x, y, r]) => [x, y, r + 0.35, 0]), ...feet.map(([x, y, h]) => [x, y, 1.4 + air, h])].filter(([x, y, r, h]) => isFree(square(board.at(x, y), r), h));
+    const posts = [...holes.filter(([, , r]) => r > 0.9).map(([x, y, r]) => [x, y, r + 0.35, 0]), ...feet.map(([x, y, h, r = 1.4]) => [x, y, r + air, h])].filter(([x, y, r, h]) => isFree(square(board.at(x, y), r), h));
     const places = bare(board, 1.4, isFree, pads.filter(([id]) => id === board.part.id).map(([, ...at]) => at), 1);
     const quarters = [[p0, q0], [p1, q0], [p0, q1], [p1, q1]].map(([u, v]) => {
       const isHere = ([x, y]) => Math.abs(x - u) < 0.55 * (p1 - p0) && Math.abs(y - v) < 0.55 * (q1 - q0);
@@ -964,10 +964,10 @@ export function fit(parts, wants = {}) {
       continue;
     }
     const held = pegs(base, p, FLOOR - 1, p.z, FLOOR - 1, p.z + thick + 1.2);
-    const stood = p.part.feet.filter(([x, y, h]) => {
+    const stood = p.part.feet.filter(([x, y, h, r = 1.4]) => {
       const [u, v] = p.at(x, y);
-      const isFree = free(grown([u, v, u, v], 1.4 + air), FLOOR, p.z - h - 0.05);
-      if (isFree) base.add([circle(u, v, 1.4)], FLOOR - 1, p.z - h);
+      const isFree = free(grown([u, v, u, v], r + air), FLOOR, p.z - h - 0.05);
+      if (isFree) base.add([circle(u, v, r)], FLOOR - 1, p.z - h);
       return isFree;
     });
     const legs = perches(p, 1.4, FLOOR, p.z - 0.05, [...held, ...stood], pads.filter(([id]) => id === p.part.id).map(([, ...at]) => at));

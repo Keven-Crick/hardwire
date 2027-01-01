@@ -825,7 +825,10 @@ export class Desk {
     const plugs = ends.map(([a, b]) => (isInside(a) === isInside(b) ? null : isInside(a) ? b : a)); // the ends outside of those that go through the wall
     const cable = (plug) => plugs.filter((other) => other?.spot.part === plug.spot.part).map(({ point }) => point);
     const wires = ends.map(([a, b], i) => (plugs[i] ? this.wayOut(a, b, plugs[i], cable(plugs[i]), swayOf(i)) : isInside(a) ? { a, b, plain: this.wayInside(a, b, swayOf(i)) } : null));
-    const inside = new AirInCase([...this.placed.values()].filter(({ boxed }) => boxed), wires.filter(Boolean), this.case).ways();
+    const look = (step) => new AirInCase([...this.placed.values()].filter(({ boxed }) => boxed), wires.filter(Boolean), this.case, step).ways();
+    const dashed = (ways) => ways.filter(({ isGuide }) => isGuide).length;
+    let inside = look(this.case.open ? 1 : 0.5);
+    if (this.case.open && dashed(inside)) inside = [inside, look(0.5)].sort((a, b) => dashed(a) - dashed(b))[0]; // some gaps are narrower than the larger steps, such as the one between a battery and the board above it
     return wires.map((wire, i) => {
       if (!wire) return arch(...ends[i], 14 + 0.2 * ends[i][0].leaves.distanceTo(ends[i][1].leaves), 0); // both parts lie beside the case
       const way = inside.shift();
@@ -1785,8 +1788,8 @@ class AirInCase {
   #first;
   #rooms = []; // for each search in vain: 1 for every run that it could reach
 
-  // wires: [{ a, b, plain }, ...], where a and b are the ends of a wire and plain is its way if nothing is there
-  constructor(models, wires, { fit, turn, middle, halves, open }) {
+  // wires: [{ a, b, plain }, ...], where a and b are the ends of a wire and plain is its way if nothing is there. step: mm between two heights. An open case is so high that larger ones save time
+  constructor(models, wires, { fit, turn, middle, halves, open }, step) {
     const lifts = halves.map(({ body }) => body.parent.position.y);
     const [w, d] = turned(fit.room, turn).map((mm) => (open ? Infinity : Math.abs(mm) / 2)); // as long as it is closed, no wire leaves it
     const room = new Box3(new Vector3(-w, 0, -d), new Vector3(w, open || !fit.lid || fit.beside ? Infinity : fit.inside, d));
@@ -1795,7 +1798,7 @@ class AirInCase {
     this.#isOwn = !!fit.screws;
     if (!this.#isOwn) room.union(box);
     const { min, max } = box.expandByScalar(DETOUR).intersect(room);
-    this.step = open ? 1 : 0.5; // mm between two heights
+    this.step = step;
     [this.x0, this.z0] = [min.x, min.z];
     const size = [max.x - min.x, max.z - min.z, max.y / this.step].map((n) => Math.floor(n) + 1);
     // An agent can put parts under its case, or very far apart. Then there is no air to look at, and all wires are guides.

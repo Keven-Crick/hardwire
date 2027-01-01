@@ -510,7 +510,7 @@ export class Model {
   front = []; // { kind, x, y, w, d or r, up, sink?, body?, glass? }: what has to be seen, heard or pressed from above, or has to see. sink: how far it goes into the lid. body: what of it does, if it is more than the opening. glass: how high
   // its glass can be above the board, the likeliest first, if its maker isn't sure. Then `up` is above all of them
   aerials = []; // [x0, y0, x1, y1, high]: where the board sends and receives. Its case keeps batteries and magnets away from there. high: the copper of the board is below it, so what lies below that does no harm
-  feet = []; // [x, y, h]: what it can stand on in a case, such as the head of a screw or a socket on its back. h: how far that reaches down from its underside
+  feet = []; // [x, y, h, r]: what it can stand on in a case, such as the head of a screw or a socket on its back. h: how far that reaches down from its underside, r: radius of the post below it, if that isn't the usual one
   loud = null; // [x0, y0, from, x1, y1, to]: the plug of a loudspeaker and its wires, if one is in the case
   plugs = []; // { row, box }: the same for the plug in a socket of this row, if the plan uses it
   round = 0; // radius, if it is round
@@ -2516,7 +2516,8 @@ function heltec4(m) {
 }
 
 const FOAM = () => paint('#131315', 1);
-const standoffs = (m, r, h) => m.holes.forEach(([x, y]) => m.rod(x, y, r, h, m.w < 40 ? gold() : steel(), { up: m.floor - h })); // threads on the back
+// Threads on the back. In a case the board stands on them
+const standoffs = (m, r, h) => m.holes.forEach(([x, y]) => m.rod(x, y, r, h, m.w < 40 ? gold() : steel(), { up: m.floor - h }).feet.push([x, y, h, r - 0.25]));
 
 // Everything but the display is on the back, the USB socket too. A sheet of clear plastic carries the display 2.75 mm above the board. Places and heights are from the maker's 3D model
 function waveshareSmall(m) {
@@ -2533,27 +2534,30 @@ function waveshareSmall(m) {
   besideDisplay(m);
 }
 
-// The glass is larger than the board. The double row of sockets on the back is drawn in front of the glass, opening towards you. Places on the back are from the maker's photo with dimensions, and heights
-// from the 3D models of its boards with the same parts. Its display lies on two strips of foam. They are 2 mm thick in the maker's photos of its sides, and 1.5 in its 3D model
+// The glass is larger than the board. The double row of sockets on the back is drawn in front of the glass, opening towards you. Places and heights are from the maker's 3D model of April 2026, or from its photos
+// where a part is larger there. In those the double row is only 3.8 mm high, not 5.2, and the socket for a loudspeaker 3.3, not 4.4. A case has room for the higher ones. The display lies on two strips of foam,
+// which are 2 mm thick in the photos and 1.5 in the model
 function waveshareWide(m) {
-  m.lift(9);
+  m.lift(5.7);
   m.pcb('#15467c', { radius: 1, labels: false }).ports(true);
   for (const y of [6, 54]) m.box(51.25, y, 100.7, 9.3, 2, FOAM(), { round: 0 });
-  m.box(48.96, 30, 106, 61, 3.35, steel(), { up: m.top + 2, round: 0.3 }).plate(48.96, 30, 114.4, 66.8, 0.7, 3.4, GLASS(), { up: m.top + 5.35 });
-  m.screen(48.96, 30, 94.4, 56.96, m.top + 6.05, { sharp: false, glass: [6.05, 5.55], spare: 0.2 });
-  standoffs(m, 2.6, 6);
-  m.box(42.4, 30, 21.4, 17, 3, lid(), { up: m.floor - 3 }).box(51.6, 7.4, 15.3, 14, 1.9, steel(), { up: m.floor - 1.9 }).box(8.3, 15.5, 16.6, 13.2, 2.4, lid(), { up: m.floor - 2.4 }).aerial(2.6, 15.5, 5.4, 13.2);
-  for (const [x, y, w, d, h] of [[80.4, 3.8, 6.1, 5, 3.3], [74.3, 55.9, 7, 6, 3.6], [11.8, 55.4, 5.4, 5.3, 3.3], [60, 29.9, 6.1, 19, 2], [25.5, 29.8, 6.2, 11.6, 2]]) onBack(m, x, y, w, d, h, SOCKET()); // SPK, BAT, RTC, the display and a camera
-  m.plugs.push({ row: m.contacts[0].row, box: [72.05, 50.4, m.floor - 3.4, 76.55, 52.9, m.floor] });
-  battery(m, 74.3, 50.1, [81, m.d, [0, 1]]);
-  for (const [x, y, size, h] of [[87, 49, 7, 2.8], [65.8, 13.2, 4.5, 2], [55.4, 45.2, 4.5, 2]]) onBack(m, x, y, size, size, h, inductor());
-  onBack(m, 64.2, 9.1, 5.1, 2.6, 2.2, CHIP()); // a diode
-  for (const x of [23, 31.35, 39.7]) onBack(m, x, 2, 4.5, 3.3, 1.8, steel()); // POWER, BOOT and RESET
+  m.box(51.7, 30, 103.4, 60.5, 3.35, steel(), { up: m.top + 2, round: 0.3 }).plate(49, 30, 114.4, 66.8, 0.7, 2.5, GLASS(), { up: m.top + 5.35 });
+  m.screen(49, 30, 94.4, 56.96, m.top + 6.05, { sharp: false, glass: [6.05, 5.55], spare: 0.2 });
+  standoffs(m, 2.75, 4);
+  m.box(42.8, 29.8, 21.4, 17.4, 2.5, lid(), { up: m.floor - 2.5 }).box(52.2, 7.3, 16.1, 15, 1.9, steel(), { up: m.floor - 1.9 }).box(8.5, 15.55, 16.6, 13.2, 2.5, lid(), { up: m.floor - 2.5 }).aerial(2.9, 15.55, 5.4, 13.2);
+  for (const [x, y, w, d, h] of [[80.25, 3.45, 5.8, 4.8, 4.4], [74.3, 56.25, 7, 5.6, 3.9], [12.25, 56.1, 4.4, 5.5, 3.1], [59.6, 30, 6.3, 18.8, 3.2], [25.4, 30, 5.8, 11.1, 2]]) onBack(m, x, y, w, d, h, SOCKET()); // SPK, BAT, RTC, the display and a camera
+  m.plugs.push({ row: m.contacts[0].row, box: [72.05, 50.95, m.floor - 3.4, 76.55, 53.45, m.floor] });
+  battery(m, 74.3, 50.65, [81, m.d, [0, 1]]);
+  for (const [x, y, size, h] of [[87, 49.15, 7.3, 2.8], [66, 13.7, 4.5, 2], [55.5, 45.5, 4.5, 2]]) onBack(m, x, y, size, size, h, inductor());
+  onBack(m, 64.5, 9.4, 5.7, 2.6, 2.2, CHIP()); // a diode
+  for (const x of [23, 31.35, 39.7]) onBack(m, x, 1.75, 4.7, 4.3, 1.9, steel()); // POWER, BOOT and RESET
+  small(m, [64.8, 1.3, 75.6, 18.4, 1.15], [72.1, 12.2, 93.1, 45.2, 1.15], [85.5, 0.7, 92.6, 4.2, 1], [85.5, 55.6, 92.6, 59.1, 1], [19.7, 5.5, 41.8, 22.1, 1.1], [44.7, 40.9, 62.7, 48.2, 1.1], [45.5, 16.1, 60, 19.1, 1.1],
+    [12.1, 6.7, 16.7, 7.8, 0.55], [15.1, 50.5, 17.8, 52.9, 1.1], [92.8, 46.9, 95.4, 49.9, 1.1], [96.4, 45, 102.3, 49.5, 0.5], [96.4, 14, 100.9, 15, 0.35], [96.4, 31.5, 98.1, 32.5, 0.35], [18.2, 52.5, 69.5, 53.1, 0.5], [18.2, 58.4, 69.5, 59.1, 0.5]); // the last two are the solder legs of the double row
   m.covered = true;
   const [x, y] = [(m.spots[0].x + m.spots[19].x) / 2, m.d + 7.6];
   if (m.boxed) {
-    m.box(x, 55.77, 50.8, 5.1, 8.5, plastic(), { up: m.floor - 8.5 });
-    for (const s of m.spots) m.pins.push({ ...s, up: m.floor - 8.5, way: [0, 0] });
+    m.box(x, 55.77, 51.3, 5.2, 5.2, plastic(), { up: m.floor - 5.2 });
+    for (const s of m.spots) m.pins.push({ ...s, y: s.row ? 58.75 : 52.8, up: m.floor - 0.5, way: [0, 0] }); // on its solder legs, beside it
     return;
   }
   m.box(x, y, 50.8, 7.4, 5.1, plastic(), { up: 0.5 });
