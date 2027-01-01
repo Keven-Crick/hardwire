@@ -4,7 +4,7 @@ import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom }
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { isBattery } from './enclosure.js';
-import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, starter, TYPES, typeOf, typeOn, usbOf, WIRE_COLORS } from './netlist.js';
+import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, isPrint, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, starter, TYPES, typeOf, typeOn, usbOf, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
 
@@ -356,7 +356,7 @@ class Guide {
     const find = async (line) => {
       const { item, queries, kits } = line;
       let mine = null; // what it knew stays until the end, because the list can be saved at any moment
-      for (const what of item ? [{ ids: [item] }] : [...queries, ...(kits || [])].map((query) => ({ query, full: true }))) mine ??= mineOf(line, (await this.host.run('inventory_search', what)).parts);
+      for (const what of item ? [{ ids: [item] }] : [...queries, ...(kits || [])].map((query) => ({ query, full: true }))) mine ??= mineOf(line, (await this.host.run('inventory_search', what)).parts, what.query);
       line.mine = mine;
     };
     try {
@@ -503,9 +503,16 @@ class Guide {
 const LED_COLORS = new RegExp(`(?<![a-z0-9])(${[...TYPES.led.settings.color, 'amber', 'pink', 'purple', 'violet', 'cyan', 'uv', 'ultraviolet', 'ir', 'infrared'].join('|')})(?![a-z0-9])`, 'gi');
 const ledColors = (name) => [...new Set(String(name ?? '').toLowerCase().match(LED_COLORS) ?? [])];
 
+// The cases of surface-mount parts, as makers and shops write them, with the sizes of resistors and LEDs at the end. Such a part has no legs, so it goes into no breadboard.
+const NO_LEGS = /(?<![a-z0-9])(?<!(?:non|not|no)[ -])(?:sm[dt]|surface[ -]?mount|t?so[dt](?![a-z])|sm[abcf]f?(?![a-z])|do-?21\d|(?:mini|micro)?-?melf|ll-?34|d[2\u00b2]?-?pak|to-?(?:236|243|252|26[13]|277)|sc-?(?:59|70|75|8[89])|(?:mini)?so-?\d|[a-z]*(?:soic|sop|[dq]fn|plcc)(?![a-z]))|(?<!\d)(?:0201|0402|0603|0805|1206|1210|2010|2512|2835|3528|5050)(?!\d)/i;
+// How makers go on after the number of a part with legs: how it was sorted, as in BC547B and BC33725, and then how it is packed, as in 2N3904BU, 1N4007RLG and IRLZ44NPBF. With anything else it is
+// another part: a 1N4148W and an IRLZ44NS have no legs. We took that from the order codes of 670 diodes and transistors.
+const SORTED = '(?:[a-d]|16|25|40)?(?:b[uk]|tap|t[afr]r?|[rz]l\\w*|f*g|gp|pb?f)?';
+
 // The part of yours for a line, out of what a search has found, or null. Its picture says what a thing is: a ring of 16 LEDs is no LED, and a red LED is no green
 // one. But a kit can have other kinds of parts in it, too, and no picture says what a module of your own is. What somebody has chosen for the line stays.
-export function mineOf({ type, color, drawing, item, count, packs }, found) {
+// query: what the search was for. It also finds what only begins with that.
+export function mineOf({ type, color, drawing, item, count, packs }, found, query) {
   const needed = TYPES[type]; // a cable has none
   const want = type === 'led' ? (color || drawing?.match(/^\/static\/parts\/led-([a-z]+)\.webp$/)?.[1] || '').toLowerCase() : '';
   const isOther = ({ drawing: pic, pack }) => {
@@ -517,8 +524,12 @@ export function mineOf({ type, color, drawing, item, count, packs }, found) {
     const named = ledColors(name);
     return named.length > 0 && !named.includes(want);
   };
+  const needsLegs = needed && !needed.solder && (needed.dip || ['small', 'light', 'input'].includes(needed.kind)); // else it comes on a board of its own, and that can say SMD
+  const caseOf = ({ name, specs }) => [name, ...Object.entries(specs ?? {}).filter(([what]) => /package|case|footprint|mounting|geh\u00e4use/i.test(what)).map(([, words]) => words)].join(' '); // an order has a column for it
+  const number = needed?.kind === 'small' && isPrint(query) && new RegExp(`(?<![a-z0-9])${query.match(/\d+|[a-z]+/gi).join('[ _-]?')}${SORTED}(?![a-z0-9])`, 'i');
+  const isAnother = (p) => (needsLegs && NO_LEGS.test(caseOf(p))) || (number && !number.test(p.name));
   const fits = ({ drawing: pic, name }) => (typeOn(pic) === type ? 1 : 0) + (want && ledColors(name).includes(want) ? 2 : 0);
-  const usable = found.filter((p) => p.status !== 'broken' && (item || (!isOther(p) && !wrongColor(p)))).sort((a, b) => fits(b) - fits(a));
+  const usable = found.filter((p) => p.status !== 'broken' && (item || (!isOther(p) && !wrongColor(p) && !isAnother(p)))).sort((a, b) => fits(b) - fits(a));
   return usable.find((p) => p.status === 'in_stock' && p.qty >= (packs || p.pack ? 1 : count)) ?? usable.find((p) => p.qty > 0) ?? null;
 }
 

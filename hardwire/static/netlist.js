@@ -17,7 +17,7 @@ export function typeOf(part) {
   return { ...t, ...part, order: pins.map(([name]) => name), pins: Object.fromEntries(pins) }; // an object alone would put 1 before VCC
 }
 export const nameOf = (part) => part.name ?? TYPES[part.type].name;
-const isPrint = (name) => /^(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+$/i.test(name ?? ''); // BC548, but not D12
+export const isPrint = (name) => /^(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+$/i.test(name ?? ''); // BC548, but not D12
 // The numbers on parts of this size: its own, and those of others that behave like it
 const numbersOf = ({ type, size }) => [size, ...(TYPES[type].alike?.[size]?.split(' ') ?? [])].filter((one) => /\d/.test(one));
 // The size of a part as people should read it. Of a transistor or a diode that is what is printed on it: a 1N4003, or a 1N4003 flyback diode, is like a 1N4007, but it isn't one
