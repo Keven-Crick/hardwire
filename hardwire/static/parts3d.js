@@ -2095,7 +2095,7 @@ function xiao(m) {
     ink.text('seeed', 3.8, 1.5, 1.7, { color, font: SANS, weight: 700 });
     ink.text('studio', 3.8, 2.75, 0.8, { color, font: SANS });
     ink.text(nameOf(m.part).replace('ESP32-', 'ESP32'), 3.8, 4.3, 0.86, { color, font: SANS });
-    if (!['CH32X035', 'RP2040'].includes(m.type.chip)) ink.text(`FCC ID: Z4T-XIAO${m.type.chip.replaceAll('-', '')}`, 3.8, 5.4, 0.47, { color, font: SANS, weight: 500 });
+    if (!['CH32X035', 'RP2040', 'RP2350'].includes(m.type.chip)) ink.text(`FCC ID: Z4T-XIAO${m.type.chip.replaceAll('-', '')}`, 3.8, 5.4, 0.47, { color, font: SANS, weight: 500 });
     ink.text('CE', 5.6, 7.7, 1.2, { color, font: SANS, weight: 500 });
     squares(ink, 1.2, 6.5, 0.2, 13, m.part.type, color);
   });

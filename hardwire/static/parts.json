@@ -738,7 +738,7 @@
       "about": ["3.5 inch IPS touch display. Holes and outline are from the maker's drawing of 2025-07-24.", "The front of its glass is 3.7 or 4.2 mm above the circuit board: its maker gives both. Measure it before you print a case that is level with it.", "Its sockets are on the back and take plugs with 1.25 mm between the pins, not jumper wires. From contact 1, which has a small triangle, I2C has 3V3, GND, SCL, SDA, IO has 3V3, GND, GPIO46, GPIO45, and UART has 5V, GND, TX, RX."]
     },
     "waveshare-s3-amoled-2-41": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["c", 44.72, 30.78, "right"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41", "chip": "ESP32-S3", "mm": [44.72, 61.56], "solder": "headers",
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 44.72, 30.78, "right"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41", "chip": "ESP32-S3", "mm": [44.72, 61.56], "sockets": true,
       "buttons": {"RST": [13.86, 60.3, "near", -0.9, 6], "BOOT": [22.36, 60.3, "near", -0.9, 6], "PWR": [30.86, 60.3, "near", -0.9, 6]}, "starts": "PWR",
       "rows": [
         [5.34, 10.43, "down", "GND 3V3 3V3 GPIO46 GPIO45 GPIO42 GPIO48 GPIO47 GND 3V3 GPIO44 GPIO43 EXIO7 EXIO6 EXIO5 GND VBAT", 2.54],
@@ -760,7 +760,7 @@
         [6.28, 25.3, "right", "BAT- BAT+", 1.25, "battery"]
       ],
       "labels": {"5V": "VBUS", "GPIO43": "TXD", "GPIO44": "RXD", "GPIO14": "SCL/IO14", "GPIO15": "SDA/IO15", "BAT+": "+", "BAT-": "−"},
-      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6,
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO14", "GPIO15"],
       "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "takes": {"BAT+": [3, 4.2]}, "same": {"BAT-": "GND"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO15", "SCL": "GPIO14", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],

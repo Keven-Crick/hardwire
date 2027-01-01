@@ -289,7 +289,7 @@
         "screen CS": "12", "screen SCK": "38", "screen D0 to D3": "4, 5, 6, 7", "screen RST": "39", "screen TE": "13",
         "I2C SDA": "15", "I2C SCL": "14", "touch INT": "11", "touch RST": "40", "IMU INT2": "21 (INT1 on TCA9554 EXIO6)",
         "audio MCLK": "42", "audio BCLK": "9", "audio LRCK": "45", "audio to the speaker": "8", "audio from the microphones": "10",
-        "loudspeaker on": "46", "SD CMD/CLK/D0/CS": "1, 2, 3, 41", "8-pin header H2": "VBUS, GND, 3V3, RX 44, TX 43, 17, 18, 16"
+        "loudspeaker on": "46", "SD CMD/CLK/D0/CS": "1, 2, 3, 41", "8-pin header H2": "VBUS, GND, 3V3, TX 43, RX 44, 16, 17, 18"
       },
       "facts": [
         "Round 1.75 inch AMOLED (also -B case and -G GNSS variants) with AXP2101 (0x34), TCA9554 (0x20), CST9217 touch (0x5A), QMI8658 IMU (0x6B), PCF85063 RTC (0x51), ES8311 (0x18), ES7210 (0x40) on Wire.begin(15, 14), and microSD.",

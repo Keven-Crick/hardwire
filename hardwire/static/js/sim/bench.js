@@ -655,7 +655,7 @@ export const BENCHES = {
     flash: 32 * MB,
     psram: { size: 8 * MB, lines: 8 },
     print: '1.75C',
-    top: ['5V', 'GND', '3V3', 'TX', 'RX', '17', '18', '39', '40', '41', '42'],
+    top: ['5V', 'GND', '15', '14', 'TX', 'RX', 'GND', '3V3', 'GND', '42', '41', '40', '39', '18', '17', 'GND', '3V3'], // round pads on its back, inside the case
     bottom: [],
   },
   'waveshare-s3-amoled-1-75': {
@@ -663,7 +663,7 @@ export const BENCHES = {
     name: 'Waveshare ESP32-S3-Touch-AMOLED-1.75',
     psram: { size: 8 * MB, lines: 8 },
     print: '1.75',
-    top: ['5V', 'GND', '3V3', 'RX', 'TX', '17', '18', '16'], // 8-pin header H2
+    top: ['5V', 'GND', '3V3', 'TX', 'RX', '16', '17', '18'], // 8-pin header H2
     bottom: [],
   },
   'waveshare-s3-lcd-1-85': {
