@@ -1087,7 +1087,7 @@
       "notes": {"PC13": "The board's own LED is on this pin and lights when it is low", "PA0": "The KEY button connects it to ground. It can't take 5 V", "PB5": "It can't take 5 V"}
     },
     "stm32f4-discovery": {
-      "kind": "board", "usb": "Mini-USB", "usb_at": [["mini", 33.4, -1.6, "far"], ["micro", 36.8, 98, "near"]], "name": "STM32F4 Discovery", "chip": "STM32F407VG", "mm": [66, 97],
+      "kind": "board", "usb": "Mini-USB", "usb_at": [["mini", 33.4, -1.6, "far"], ["micro", 36.8, 98, "near"]], "down": true, "name": "STM32F4 Discovery", "chip": "STM32F407VG", "mm": [66, 97],
       "rows": [
         [6.33, 33.82, "down", "GND VDD GND PC1 PC3 PA1 PA3 PA5 PA7 PC5 PB1 GND PE7 PE9 PE11 PE13 PE15 PB11 PB13 PB15 PD9 PD11 PD13 PD15 GND"],
         [8.87, 33.82, "down", "GND VDD NRST PC0 PC2 PA0 PA2 PA4 PA6 PC4 PB0 PB2 PE8 PE10 PE12 PE14 PB10 PB12 PB14 PD8 PD10 PD12 PD14 NC GND"],

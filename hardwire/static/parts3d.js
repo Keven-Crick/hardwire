@@ -2226,6 +2226,8 @@ function blackpill(m) {
   m.many(new CylinderGeometry(0.7, 0.7, 0.1, 20), gold(), grid([6.59, 9.13, 11.67, 14.21], [45.8]), m.top + 0.05);
 }
 
+// The photo in UM1472 shows only solder on this side of its two long headers, so their pins point down. The small parts on its back are where the drawing there shows them: first the solder bridges, then the ends of
+// other pins
 function discovery(m) {
   m.pcb('#0f6b41', {
     radius: 0.6, chip: [32.7, 48.6, 8.4],
@@ -2242,6 +2244,10 @@ function discovery(m) {
   spare(m, [...grid([6.33], [11.3, 13.84, 16.38, 18.92, 21.46, 24]), ...grid([17.6], [41.4, 43.94]), ...grid([47.3], [16.95, 19.49, 22.03, 24.57])]);
   for (const [x, y] of [[17.6, 42.67], [47.3, 18.22], [47.3, 23.3]]) m.box(x, y, 2.4, 4.9, 6, plastic(), { up: m.top + 2.5 });
   m.ports().chip(31.3, 19.9, 7, 7, { text: 'ST-LINK' }).chip(32.7, 48.6, 14, 14, { text: 'STM32F407' });
+  small(m, [53.9, 15.9, 57.3, 26.6, 0.6], [38.2, 15.8, 41.6, 26.6, 0.6], [32.3, 20.3, 36.3, 26.9, 0.6], [32.9, 26.3, 38.3, 34.2, 0.6], [29.2, 26.3, 30.4, 28.5, 0.6], [21.6, 25.4, 22.9, 27.6, 0.6], [13.1, 42.1, 14.5, 44.3, 0.6],
+    [44.8, 44.3, 46.2, 46.4, 0.6], [19, 47.8, 20.4, 50, 0.6], [18.2, 58.2, 19.5, 60.4, 0.6]);
+  small(m, [58.7, 2.3, 60.7, 6.9, 1.5], [5.3, 2.3, 7.3, 6.9, 1.5], [5.3, 10.3, 7.3, 25, 1.5], [46.3, 15.9, 48.3, 25.5, 1.5], [19.3, 14.5, 20.9, 21.1, 1.5], [27.3, 32.5, 33.9, 34.1, 1.5], [16.6, 40.2, 18.6, 44.8, 1.5],
+    [15.2, 86.4, 17.9, 94.5, 1.5], [17.4, 94.2, 20, 96.6, 1.5], [31.8, 93.4, 42, 96.5, 1.5]);
   m.crystal(20.2, 17.9, 90).crystal(30.6, 33.3).chip(33.5, 65.9, 3, 5, { legs: 0, h: 0.9 }).chip(27.05, 76.7, 5, 5).quartz(47.5, 88.4, 3.8, 4.7, 1.1);
   for (const [x, color] of [[21, '#2f7fd0'], [45, '#1d1e21']]) m.box(x, 65.2, 6.2, 6.2, 3.4).rod(x, 65.2, 1.9, 1.6, plastic(color), { up: m.top + 3.35 });
   m.box(19.55, 90.2, 8.4, 15.4, 7, plastic(), { round: 0.3 }).solid(new CylinderGeometry(3.3, 3.3, 3.6, 32).rotateX(Math.PI / 2), plastic(), 19.55, 99.6, m.top + 3.6).socket({ kind: 'audio', x: 19.55, y: 101.4, side: 'near', up: m.top + 3.6, w: 6.6, h: 6.6, r: 3.3 }); // headphones
@@ -2325,6 +2331,7 @@ function nordic(m) {
   const lights = old ? [13, 14, 15, 16] : [28, 29, 30, 31];
   const up = (from, n) => Array.from({ length: n }, (_, i) => from + i * 2.54);
   const [low, chin] = [m.d - 2.8, [10, 12.7, 43, 45.8]];
+  if (!m.plugged && !m.boxed) m.lift(5.2);
   m.pcb('#0f4590', {
     size: 1.1,
     outline: new Shape([[0, 0], [m.w, 0], [m.w, low - 1], [m.w - 1, low], [chin[3], low], [chin[2], m.d], [chin[1], m.d], [chin[0], low], [0, low]].map(([x, y]) => new Vector2(x, -y))),
@@ -2343,6 +2350,8 @@ function nordic(m) {
   }).sockets();
   spare(m, [...grid([45.72], up(18.8, 12)), ...grid([30.48, 33.02, 35.56], [63.63, 66.17])]);
   m.ports();
+  // On its back is only the holder for a coin cell, says Nordic's list of parts. Its place is from there, too, and its size from the drawing of KLS
+  onBack(m, 31.8, old ? 11.6 : 12.8, 28.55, 16, 5.2, plastic('#ecebe6'));
   slider(m, 5.3, 6.2, 3.8, 9, '#eceded');
   slider(m, 38.4, 23, 3.4, 9.6, '#eceded');
   slider(m, ...(old ? [58.2, 104.2, 3.4, 8.6] : [5.4, 88.8, 3.4, 5.4]), '#eceded');
@@ -2357,7 +2366,11 @@ function nordic(m) {
   m.grains(...[20, 24, 28, 32].flatMap((y) => [[14, y, 1], [16.4, y, 1]]), [24, 13], [27, 13], [30, 13], [24, 16], [27, 16], [41.6, 34, 1], [41.6, 38, 1], [36, 34, 1], [36, 47, 1], [15.4, 60, 1], [17.4, 60, 1], [20, 70, 1], [22, 70, 1], [20, 76, 1], [44, 72, 1], [46, 72, 1], [31, 110], [31, 112], [31, 118], [44, 110, 1], [44, 114, 1], [44, 118, 1], [36, 122], [39, 122]);
 }
 
+// Its outer pins go through the board, and ST says that it also fits on a breadboard with them, but not how long they are. In a model by PCBKit they end 7.2 mm below it, so here they have 8. The small parts on its back
+// are where the drawing in UM1724 shows them: first the solder bridges, then the ends of other pins
 function nucleo(m) {
+  const outer = grid([1.6, 4.14, 65.86, 68.4], Array.from({ length: 19 }, (_, i) => 33 + i * 2.54));
+  if (!m.plugged && !m.boxed) m.lift(8);
   m.pcb('#e6e8ea', {
     radius: 2, chip: [35, 55, 7], print: '#1d2f7a',
     silk(ink) {
@@ -2368,7 +2381,13 @@ function nucleo(m) {
       for (const [x, w] of [[0, 14], [19, 32], [56, 14]]) ink.box(x, 24, w, 0.9, '#0a0b0c');
     },
   }).sockets();
-  spare(m, grid([1.6, 4.14, 65.86, 68.4], Array.from({ length: 19 }, (_, i) => 33 + i * 2.54)));
+  spare(m, outer);
+  m.many(PIN_SHAPE(8), gold(), outer, m.floor - 4);
+  m.many(JOINT_SHAPE(), tin(), outer, m.floor, null, true);
+  small(m, [17.7, 1.7, 20.5, 10.9, 0.6], [24, 1.7, 26.9, 10.9, 0.6], [18.3, 14.5, 21.1, 15.9, 0.6], [34.9, 18.1, 40, 21.2, 0.6], [45.1, 16.9, 46.4, 20, 0.6], [17.7, 32.3, 20.5, 33.7, 0.6], [46.2, 43.7, 49.1, 61, 0.6],
+    [41.7, 43.7, 45.3, 63.5, 0.6], [38.1, 50.7, 39.5, 53.4, 0.6], [42.3, 65.3, 45.3, 73.1, 0.6], [26, 46.3, 31.1, 49, 0.6], [30.5, 62.2, 35.8, 70.6, 0.6], [21.5, 63.4, 24.3, 70.6, 0.6]);
+  small(m, [2.2, 2.7, 4.2, 7.3, 1.5], [65.7, 2.7, 67.7, 7.3, 1.5], [7.4, 7.8, 9.4, 22.6, 1.5], [11.2, 18.6, 13.2, 23.2, 1.5], [2.2, 18.1, 4.2, 22.6, 1.5], [21.3, 1.5, 23.3, 11, 1.5], [24.6, 13.1, 26.2, 19.9, 1.5],
+    [32.1, 1.5, 36.7, 3.5, 1.5], [42.2, 33.8, 49.3, 35.8, 1.5], [32.1, 40.3, 36.7, 42.3, 1.5], [27.2, 72.2, 33.9, 73.8, 1.5]);
   m.ports().chip(33, 13.6, 7, 7, { text: 'ST-LINK' }).chip(35, 55, 10, 10, { turn: 45, text: 'STM32' });
   m.box(25.6, 29.4, 6, 6, 3.4, steel()).rod(25.6, 29.4, 2.2, 1.4, plastic('#1f63c6'), { up: m.top + 3.3 }).box(43.6, 29.4, 6, 6, 3.4, steel()).rod(43.6, 29.4, 2.2, 1.4, plastic(), { up: m.top + 3.3 });
   m.lamp(52, 30, '#5fe08a', pinIs('D13')).lamp(60, 6, '#ff5a5a', always).regulator(46, 15, 5, 3.4, 1.5).grains([26, 10, 1], [26, 14, 1], [40, 18], [28, 46], [42, 46], [28, 64], [42, 64], [30, 48.4, 1]);
