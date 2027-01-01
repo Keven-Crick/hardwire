@@ -4,7 +4,7 @@ import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom }
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { isBattery } from './enclosure.js';
-import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, starter, TYPES, typeOf, typeOn, usbOf, WIRE_COLORS } from './netlist.js';
+import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, sizeNamed, starter, TYPES, typeOf, typeOn, usbOf, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
 
@@ -52,9 +52,10 @@ export function inWords(part) {
   const { kind, name } = TYPES[part.type];
   const isLoose = ['light', 'small', 'input'].includes(kind);
   const value = ['resistor', 'potentiometer'].includes(part.type) && part.value ? `${part.value.replace(/r$/i, '')} ohm` : (part.value ?? (part.volts && `${part.volts} V`));
-  const look = isLoose && (value ?? part.color ?? (part.size?.includes(' ') ? null : part.size)); // NPN ECB is no name that is printed on it
+  const size = sizeNamed(part);
+  const look = isLoose && (value ?? part.color ?? (size?.includes(' ') ? null : size)); // NPN ECB is no name that is printed on it
   const usual = name.replace(/^(?!Schottky|Zener)[A-Z](?=[a-z]+( [a-z]|$))/, (letter) => letter.toLowerCase());
-  return [look, isLoose || !part.name ? usual : part.name, isLoose && part.name, /^[A-Za-z]{1,3}\d+$/.test(part.id) && part.id].filter(Boolean).join(' ');
+  return [look, isLoose || !part.name ? usual : part.name, isLoose && ![look, name].includes(part.name) && part.name, /^[A-Za-z]{1,3}\d+$/.test(part.id) && part.id].filter(Boolean).join(' ');
 }
 
 // The ticks of a plan, by id of the step. They go through the store of the page, so one that is set in the guide or in the 3D view shows in the other at once. watch('ticks') hears of it.
@@ -294,13 +295,14 @@ class Guide {
     for (const part of plan.parts) {
       const t = typeOf(part); // its name is that of the type; a module, chip or board of the user's own has only its own
       const name = isBattery(part) ? nameOf(part) : t.name; // what a battery is called says how large it is
-      const detail = [t.kind !== 'board' && !t.name.includes(t.chip) && t.chip, !name.includes(part.size) && part.size, part.color, part.count && `${part.count} pixels`, part.value, part.volts && part.size !== `${part.volts}V` && `${part.volts} V`, isBattery(part) && this.boardFor(part) && `${typeOf(this.boardFor(part)).plug} plug`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
+      const size = sizeNamed(part);
+      const detail = [t.kind !== 'board' && !t.name.includes(t.chip) && t.chip, !name.includes(size) && size, part.color, part.count && `${part.count} pixels`, part.value, part.volts && part.size !== `${part.volts}V` && `${part.volts} V`, isBattery(part) && this.boardFor(part) && `${typeOf(this.boardFor(part)).plug} plug`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
       const value = part.type === 'zener' ? `${part.volts}V` : ['resistor', 'capacitor', 'capacitor-ceramic'].includes(part.type) && part.value;
-      const queries = isBattery(part) ? [part.name ?? `${part.size} battery`] : value ? [`${t.name} ${value}`] : t.own ? [t.name] : part.type === 'led' && part.color ? [`${t.name} ${part.color}`, t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')];
+      const queries = isBattery(part) ? [part.name ?? `${part.size} battery`] : value ? [`${t.name} ${value}`] : t.own ? [t.name] : t.kind === 'small' && size && !size.includes(' ') ? [...new Set([size, part.size, ...(t.alike?.[part.size].split(' ') ?? [])])] : part.type === 'led' && part.color ? [`${t.name} ${part.color}`, t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')];
       const kits = value && ['kit', 'assortment', 'assorted', 'set'].map((word) => `${t.name} ${word}`);
       const key = JSON.stringify([part.type, name, detail, part.item]);
       add(key, { ...lookOf(part), color: part.color, name, detail, count: 1, queries, kits, item: part.item, called: [], printed: !!part.model && !hasPins(part) }); // such as a case that an agent drew
-      if (!t.own && part.name && !isBattery(part)) lines.get(key).called.push(part.name);
+      if (!t.own && part.name && ![size, name].includes(part.name) && !isBattery(part)) lines.get(key).called.push(part.name);
     }
     for (const line of lines.values()) line.detail = [line.detail, line.called.join(', ')].filter(Boolean).join(': '); // 10k: Horizontal, Vertical
     for (const usb of plan.parts.map(usbOf).filter(Boolean)) add(usb, { glyph: 'usb', name: `USB cable, ${usb}`, detail: 'one that carries data; many only charge', count: 1, queries: usb.split(' or ').map((one) => `${one} cable`) });

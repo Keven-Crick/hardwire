@@ -511,7 +511,7 @@ def listed(things, most=6):
 
 def usual(row):
     """The same row with each setting that it leaves out"""
-    t = TYPES[row["type"]]
+    t, row = TYPES[row["type"]], wiring.alike(row)
     return {**row, **{k: v for k in t.get("settings", {}) if k not in row and (v := wiring.usual(t, k, row.get("size"))) is not None}}
 
 

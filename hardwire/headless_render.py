@@ -173,7 +173,7 @@ def in_cable(t):
 def switched(c, net):
     """The volts on a net over which a part gets its power, but only through contacts or a diode, or None. The same as switched() in netlist.js"""
     def feeds(at, been):
-        on = [c.nets.root((id, "K")) for id, pin in c.net.get(at, ()) if pin == "A" and "drops" in c.parts[id].type] + [other for _, other, ohms, lost in c.ways.get(at, ()) if ohms == wiring.CLOSED and not lost]
+        on = [c.nets.root((id, "K")) for id, pin in c.net.get(at, ()) if pin == "A" and c.parts[id].drops] + [other for _, other, ohms, lost in c.ways.get(at, ()) if ohms == wiring.CLOSED and not lost]
         return any(c.role(n) == "power" for n in c.net.get(at, ())) or any(feeds(other, been | {other}) for other in on if other not in been and other not in c.levels)
 
     def comes(at, been):

@@ -244,9 +244,9 @@ class Schematic(unittest.TestCase):
             {"id": "mcu", "type": "esp32-c3-supermini"}, {"id": "bb", "type": "breadboard"}, {"id": "q", "type": "transistor", "size": "PNP EBC", "name": "2N5401", "on": "bb"},
             {"id": "gas", "type": "module", "name": "MQ-2 \"gas\"", "pins": ["VCC power", "GND ground", "DO out", "AO analog", "NC none", "NC none"], "takes": [4.5, 5.5], "ma": 150, "mm": [32, 20, 22]},
             {"id": "io", "type": "chip", "name": "PCF8574", "pins": ["A0 in", "P0 io", "P1 io", "GND ground", "P2 io", "SCL i2c-scl", "SDA i2c-sda", "VCC power"], "address": "0x20", "on": "bb"},
-            {"id": "r", "type": "resistor", "value": "1k", "on": "bb"}, {"id": "z", "type": "zener", "volts": 3.3, "on": "bb"}],
+            {"id": "r", "type": "resistor", "value": "1k", "on": "bb"}, {"id": "z", "type": "zener", "volts": 3.3, "on": "bb"}, {"id": "d", "type": "diode", "name": "1N4448", "on": "bb"}],
             "wires": [{"from": a, "to": b} for a, b in (("mcu:5V", "gas:VCC"), ("bb:tn", "gas:GND"), ("mcu:3V3", "bb:tp"), ("bb:tp", "io:VCC"), ("bb:tn", "io:GND"), ("bb:tn", "io:A0"), ("mcu:GND", "bb:tn"), ("mcu:GPIO6", "io:SDA"),
-                                                        ("mcu:GPIO7", "io:SCL"), ("r:1", "gas:AO"), ("mcu:GPIO2", "r:2"), ("z:K", "r:2"), ("bb:tn", "z:A"), ("q:E", "bb:tp"), ("q:B", "io:P0"))]}
+                                                        ("mcu:GPIO7", "io:SCL"), ("r:1", "gas:AO"), ("mcu:GPIO2", "r:2"), ("z:K", "r:2"), ("bb:tn", "z:A"), ("gas:DO", "d:A"), ("mcu:GPIO3", "d:K"), ("q:E", "bb:tp"), ("q:B", "io:P0"))]}
         for name, raw in (("egg-watch", json.loads((ROOT / "examples/what-i-own/egg-watch/wiring.json").read_bytes())), ("custom", custom)):
             with self.subTest(name):
                 plan, found = wiring.complete(raw)
@@ -300,9 +300,10 @@ class Schematic(unittest.TestCase):
         self.assertEqual(len(items), 7, items)
         self.assertRegex(r["summary"], r"Not on it: F1, R5 and U3\.|Not on it: R5, F1 and U3\.")
 
-        r = made("R1 VCC N1 1M\nQ1 N1 B 0 BC547B\nXU1 O1:A I-:A I+:B GND:0 P5:N5 P6:N6 O2:N7 VCC:VCC LM358\nV1 VCC 0 9\n", "x.net")
+        r = made("R1 VCC N1 1M\nQ1 N1 B 0 BC547B\nD1 VCC N2 1N4148\nR2 N2 0 1k\nXU1 O1:A I-:A I+:B GND:0 P5:N5 P6:N6 O2:N7 VCC:VCC LM358\nV1 VCC 0 9\n", "x.net")
         self.assertEqual([item["part"] for item in r["review_items"]], ["R1", "U1"])
         parts = {p["id"]: p for p in r["wiring"]["parts"]}
+        self.assertTrue(r["equivalence"]["ok"])                                          # a 1N4148 is shorter than other diodes
         self.assertEqual((parts["R1"]["value"], parts["Q1"]["size"], parts["U1"]["type"], parts["V1"]["volts"]), ("1M", "BC547", "chip", 9))
 
     def test_tight(self):

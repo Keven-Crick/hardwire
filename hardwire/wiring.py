@@ -43,7 +43,7 @@ PITCH = 2.54
 PLUG = 13, 30                                                              # mm that the plug of a USB cable needs in front of its socket: across, and along with the start of the cable
 SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (1, 0, 180)}      # which way a side of a part is, and the turn that brings it to the left
 CLOSED = 0.01                                                              # ohms of a closed contact
-DROP = TYPES["diode"]["drops"]
+DROP = TYPES["diode"]["drops"]["1N5817"]                                    # of a Schottky diode
 GLOWS = 1.8                                                                # volts that a red LED takes, and any other more
 CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch", "zener"}        # they bring no voltage of their own
 STEPS = 1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10       # the resistors that one can buy, and the same times 10, 100 and so on
@@ -106,6 +106,13 @@ def real_row(hole):
 def sized(t, value, size):
     """What the type says for this size, if that makes a difference. Without a size, for the first one"""
     return value.get(size or t["settings"]["size"][0]) if isinstance(value, dict) else value
+
+
+def alike(row):
+    """The same row, with its size if only its name says that: a diode called 1N4003 is like a 1N4007"""
+    fits = lambda size, others: any(re.search(r"(?<![A-Z0-9])%s(?!\d)" % one, row.get("name", ""), re.I) for one in (size, *others.split()))
+    size = next((size for size, others in TYPES[row["type"]].get("alike", {}).items() if "size" not in row and fits(size, others)), None)
+    return {**row, "size": size} if size else row
 
 
 def size_of(t, size):
@@ -185,6 +192,7 @@ class Part:
         size = row.get("size")
         self.size, self.places, self.clash, self.screws = size_of(t, size), places(t, size), [], screws(t, size)
         self.higher, self.sockets = (sized(t, t.get(what), size) or () for what in ("higher", "usb_at"))
+        self.drops = sized(t, t.get("drops"), size)             # volts, of a diode
         self.covers, self.cables = boxes(t, *self.size, size) if self.size else ([], [])
         if self.size and "model_mm" in row:
             w, d, _ = row["model_mm"]["size"]
@@ -344,7 +352,7 @@ def complete(data, folder=None):
         if t is None:
             found.append(problem(field + "type", "is not a known part. For anything else use module, chip or board, with name and pins", accepted=list(TYPES)))
         else:
-            settings = t.get("settings", {})
+            row, settings = alike(row), t.get("settings", {})
             for key in row:
                 if key not in EVERY and key not in settings and not (t.get("own") and key in OWN):
                     found.append(problem(field + key, "%s has no such setting" % row["type"], accepted=list(settings) or None))
@@ -567,8 +575,8 @@ class Circuit:
                 self.ways[b].append((part.id, a, r, 0))
                 if r == CLOSED:
                     self.closed.join(a, b)
-            if "drops" in part.type:                            # a diode: nothing comes back to A
-                self.ways[self.nets.root((part.id, "K"))].append((part.id, self.nets.root((part.id, "A")), CLOSED, part.type["drops"]))
+            if part.drops:                                      # a diode: nothing comes back to A
+                self.ways[self.nets.root((part.id, "K"))].append((part.id, self.nets.root((part.id, "A")), CLOSED, part.drops))
             if part.row["type"] == "zener":                     # from A to K it is a diode like any other
                 a, k = (self.nets.root((part.id, pin)) for pin in "AK")
                 self.zeners[a].append((part.id, k, CLOSED, part.row["volts"]))
@@ -756,7 +764,7 @@ class Circuit:
     def rests(self, n):
         """Is there nothing but resistors, switches and diodes between pin n and the supplies and ground? Then what arrives() says is the voltage that stays there.
         A signal changes it, and so does a transistor, a chip, a light or a motor."""
-        calm = lambda id, pin: id == n[0] or self.parts[id].kind == "breadboard" or self.parts[id].row["type"] in CALM or "drops" in self.parts[id].type and pin == "K"
+        calm = lambda id, pin: id == n[0] or self.parts[id].kind == "breadboard" or self.parts[id].row["type"] in CALM or self.parts[id].drops and pin == "K"
         nets = [self.nets.root(n)]
         for net in nets:                                        # it grows on the way
             if net not in self.levels:
@@ -854,7 +862,7 @@ def supplied(c):
             level, field = c.powered(n), c.field[n]
             low, high = (takes.get(pin, (0, 99)) if isinstance(takes, dict) else takes) or (0, 99)
             if level is None:
-                turned = next((id for id, end in c.net[c.nets.root(n)] if end == "A" and "drops" in c.parts[id].type and c.powered((id, "K"))), None)
+                turned = next((id for id, end in c.net[c.nets.root(n)] if end == "A" and c.parts[id].drops and c.powered((id, "K"))), None)
                 yield problem(field, "%s isn't connected to a supply%s" % (name(n), ". %s is the wrong way round: a current goes from A to K only" % turned if turned else ""), "warning" if part.kind == "input" else "error")
             elif level[0] == 0:
                 yield problem(field, "%s is wired to ground. Power is the wrong way round" % name(n))
@@ -1066,9 +1074,9 @@ def one_way(c):
                     yield problem(part.field, "%s is the wrong way round: its %s is at B of %s and stays near %.3g V, and its %s gets %.3g V at times. %s" % (part.id, a[1] if top else b[1], id, volts, b[1] if top else a[1], far[0], part.type["harm"]))
             elif fixed(a) and least == 0 and not fixed(b):
                 yield problem(part.field, "%s is the wrong way round, unless its %s gets less than 0 V: its %s is on %s. %s" % (part.id, b[1], a[1], name(c.level(a)[1]), part.type["harm"]), "error" if "closes" in part.type else "warning")
-        if "drops" in part.type and (part.id, "A") in c.field:
+        if part.drops and (part.id, "A") in c.field:
             plus, ground = c.arrives((part.id, "A")), c.grounded(c.nets.root((part.id, "K")))
-            if plus and ground and plus[0] > part.type["drops"] and plus[3] < 1 and c.role(plus[1]) == "supply":
+            if plus and ground and plus[0] > part.drops and plus[3] < 1 and c.role(plus[1]) == "supply":
                 yield problem(part.field, "a short circuit: the current from %s goes through %s from A to K and on to %s, with nothing in between. This can destroy the board. If %s is there to protect something, turn it around: K, the end with the ring, belongs to plus"
                               % (name(plus[1]), part.id, name(ground), part.id))
 
@@ -1297,7 +1305,7 @@ def either(word):
 def named(words):
     """The types with all these words in their name or their sizes, else in what their card says. If none has a word that begins like that, any part of a name will do: oled is not AMOLED,
     but pixel is NeoPixel."""
-    names = {kind: " ".join([kind, t["name"], t.get("chip", ""), *t.get("settings", {}).get("size", ())]) for kind, t in TYPES.items()}
+    names = {kind: " ".join([kind, t["name"], t.get("chip", ""), *t.get("settings", {}).get("size", ()), *t.get("alike", {}).values()]) for kind, t in TYPES.items()}
     cards = {kind: " ".join(t.get("about", ())) for kind, t in TYPES.items()}
     fits = lambda texts, start: [kind for kind, text in texts.items() if all(re.search(start + either(w), text, re.I) for w in words.split())]
     return fits(names, r"\b") or fits(names, "") or fits(cards, r"\b")
@@ -1367,7 +1375,8 @@ def text(plan):
     rows = []
     for row in plan["parts"]:
         t = TYPES[row["type"]]
-        rows.append({k: v for k, v in row.items() if k != "model_mm" and (k not in t.get("settings", ()) or v != usual(t, k, row.get("size")))})
+        said = "alike" in t and "name" in row                   # its name could be read as another size
+        rows.append({k: v for k, v in row.items() if k != "model_mm" and (said or k not in t.get("settings", ()) or v != usual(t, k, row.get("size")))})
     head = ["  %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False)) for k, v in plan.items() if k not in ("parts", "wires")]
     lists = ["  %s: [%s]" % (json.dumps(k), ",".join("\n    " + json.dumps(x, ensure_ascii=False) for x in v) + "\n  " * bool(v)) for k, v in (("parts", rows), ("wires", plan["wires"]))]
     return "{\n%s\n}\n" % ",\n".join(head + lists)

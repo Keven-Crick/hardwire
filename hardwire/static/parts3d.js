@@ -3785,6 +3785,7 @@ function ringed(m, r, half, body, ring) {
   m.solid(lying(new CylinderGeometry(r + 0.02, r + 0.02, 0.7, 32, 1, true)), ring, x + half - 0.9, y, up);
   legsOf(m, up);
 }
+const inGlass = (m) => ringed(m, 0.9, 1.95, paint('#a8501e', 0.1, 0, { transparent: true, opacity: 0.82 }), paint('#111214', 0.4));
 
 function resistor(m) {
   const [, number, unit] = m.part.value.match(/^([\d.]+)([a-zA-Z]*)$/);
@@ -4082,8 +4083,7 @@ const ART = {
   vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1]).window({ kind: 'eye', x: m.w / 2, y: m.d * 0.58, r: 3, up: m.top + 1 })),
   hcsr04: hcsr04,
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
-  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'capacitor-ceramic': disc, diode: (m) => ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5)),
-  zener: (m) => ringed(m, 0.9, 1.95, paint('#a8501e', 0.1, 0, { transparent: true, opacity: 0.82 }), paint('#111214', 0.4)), // a tube of glass
+  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'capacitor-ceramic': disc, diode: (m) => (m.part.size === '1N4148' ? inGlass(m) : ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5))), zener: inGlass,
   transistor, mosfet, 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
   module: plain, chip: dip, ne555: dip, '74hc595': dip, board: plain,
 };

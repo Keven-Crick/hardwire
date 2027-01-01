@@ -17,6 +17,8 @@ export function typeOf(part) {
   return { ...t, ...part, order: pins.map(([name]) => name), pins: Object.fromEntries(pins) }; // an object alone would put 1 before VCC
 }
 export const nameOf = (part) => part.name ?? TYPES[part.type].name;
+// The size of a part as people should read it. Of a transistor or a diode that is what is printed on it: one that is called 1N4003 is like a 1N4007, but it isn't one
+export const sizeNamed = ({ type, name, size }) => (TYPES[type].kind === 'small' && /^\S+$/.test(size ?? '') && /^(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+$/i.test(name ?? '') ? name : size);
 // What a setting of a part is if the plan doesn't say it, or undefined
 export function usual({ type, size }, setting) {
   const { settings } = TYPES[type];
@@ -220,7 +222,8 @@ export class Circuit {
   // What is behind the contacts and the diodes on this net: [[a pin there, volts that are lost on the way], ...]. down: where a current goes from here, else where it comes from
   #behind(end, down) {
     return this.net(end).flatMap((n) => {
-      const { closes = [], drops } = this.parts.get(partOf(n)).type;
+      const { part, type: { closes = [], drops: volts } } = this.parts.get(partOf(n));
+      const drops = sized(volts, part);
       const ways = [...closes.flatMap(([a, b]) => [[a, b, 0], [b, a, 0]]), ...(drops ? [down ? ['A', 'K', drops] : ['K', 'A', drops]] : [])];
       return ways.filter(([here]) => here === pinOf(n)).map(([, there, lost]) => [`${partOf(n)}:${there}`, lost]);
     });

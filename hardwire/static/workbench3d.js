@@ -14,7 +14,7 @@ import { icon } from './js/icons.js';
 import { remember, remembered, state, watch } from './js/store.js';
 import { Case } from './case3d.js';
 import { cellsIn, fit, given, isBattery, partsInside, partsOutside, wishes } from './enclosure.js';
-import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, turned, typeOf, WIRE_COLORS } from './netlist.js';
+import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, sizeNamed, turned, typeOf, WIRE_COLORS } from './netlist.js';
 import { bareWire, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
 import { boxOf, surfaceIn } from './solid.js';
 
@@ -1612,7 +1612,7 @@ export class Desk {
 
   aboutPart(id) {
     const { part, type } = this.placed.get(id);
-    const facts = [type.chip, !nameOf(part).includes(part.size) && part.size, part.count && count(part.count, 'pixel'), part.value, part.volts && part.size !== `${part.volts}V` && volts(part.volts), part.address && `I2C ${part.address}`].filter(Boolean);
+    const facts = [type.chip, !nameOf(part).includes(sizeNamed(part)) && sizeNamed(part), part.count && count(part.count, 'pixel'), part.value, part.volts && part.size !== `${part.volts}V` && volts(part.volts), part.address && `I2C ${part.address}`].filter(Boolean);
     const mine = this.wires.filter((w) => [w.from, w.to].some((end) => partOf(end) === id));
     return [
       h('strong', nameOf(part)),

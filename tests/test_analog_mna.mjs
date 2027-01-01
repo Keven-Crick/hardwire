@@ -152,6 +152,16 @@ function current(supply, ohms, volts, amps = 0.01, thermal = 2 * 0.02585, series
   console.log(`ok   LEDs with 220 ohms, none the wrong way round, and RGB LEDs. ${says.join('; ')}`);
 }
 
+// The diodes, against what onsemi shows for a 1N4148 and, between that and what Vishay shows, for a 1N4007, at 25 degrees
+{
+  const diode = (size, supply, ohms) => new AnalogCircuit({ rails: { V: supply, GND: 0 }, parts: [r('r', 'V', 'a', `${ohms}`), { id: 'd', type: 'diode', size, pins: { A: 'a', K: 'GND' } }] }).solve();
+  for (const [size, ...points] of [['1N4148', [0.1, 0.5], [1, 0.617], [10, 0.733], [100, 0.91]], ['1N4007', [100, 0.775], [1000, 0.92]], ['1N5817', [1000, 0.39]]]) {
+    for (const [ma, volts] of points) near(diode(size, 50, Math.round(((50 - volts) / ma) * 1e3)).branches.d.v, volts, 0.01, `a ${size} with ${ma} mA`);
+  }
+  assert.deepEqual(['1N4148', '1N4007', '1N5817'].map((size) => diode(size, 50, 100).warnings.map(({ message }) => message.split('. ')[1]).join()), ['A 1N4148 carries no more than 300 mA', '', '']);
+  console.log('ok   a 1N4148, a 1N4007 and a 1N5817 lose the volts that their datasheets show');
+}
+
 // A zener diode, against the ranges that onsemi gives for a BZX84C at 1, 5 and 20 mA, and from 27 V on at 0.1, 2 and 10 mA
 {
   const zener = (id, k, a, volts) => ({ id, type: 'zener', volts, pins: { A: a, K: k } });

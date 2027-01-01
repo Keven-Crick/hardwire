@@ -45,7 +45,8 @@ const RGB = { R: LEDS.red, G: LEDS.blue, B: LEDS.blue }; // the green one in an 
 const RATED = 0.01; // amps at which an LED counts as fully on: that is 1. The light grows with the current. Data sheets give it at 20 mA, but the LEDs of today are bright long before that
 const TOO_MUCH = 0.025; // amps
 
-const SCHOTTKY = [0.39, 1, 1.05 * KELVIN, 0.1]; // of a 1N5817, for a Curve: its volts at 1 A and so on
+// What a Curve needs, which begins with the volts at so many amps, and the most amps. The one of a 1N4148 is that in the datasheet of onsemi, and a 1N4007 lies between those of onsemi and Vishay
+const DIODES = { '1N5817': [[0.39, 1, 1.05 * KELVIN, 0.1], 1], '1N4148': [[0.733, 0.01, 1.93 * KELVIN, 0.7], 0.3], '1N4007': [[0.92, 1, 1.85 * KELVIN, 0.035], 1] };
 // How many times the current into its base a transistor lets through, at a few mA, and the most mA that it carries. Typical values from the datasheets. Any other small one has those at the end.
 const GAINS = { '2N3904': [200, 200], '2N2222': [200, 600], BC547: [300, 100], BC337: [250, 800], S8050: [200, 500], '2N3906': [200, 200], BC557: [300, 100], BC327: [250, 800], S8550: [200, 500], other: [200, 100] };
 const BACK = 2; // the same with C and E swapped
@@ -173,7 +174,10 @@ const PARTS = {
   'rgb-led': ({ common }, join) => {
     for (const [pin, volts] of Object.entries(RGB)) Object.assign(common === 'anode' ? join('COM', pin) : join(pin, 'COM'), { curve: new Curve(volts), limit: TOO_MUCH });
   },
-  diode: (part, join) => void Object.assign(join('A', 'K'), { curve: new Curve(...SCHOTTKY), limit: 1 }),
+  diode: ({ size }, join) => {
+    const [curve, limit] = DIODES[size];
+    Object.assign(join('A', 'K'), { curve: new Curve(...curve), limit });
+  },
   // From K to A nothing goes through it until it gets its volts, and those are with 5 mA. Below 5 V that begins softly, and above it is sharp. With this formula all sizes from 2.4 to 75 V lie in the ranges that
   // onsemi gives for a BZX84C at 1, 5 and 20 mA. A BZX55 and a BZX79 are like it. From A to K it is a diode of silicon, as in Vishay's datasheet of the BZX55.
   zener: ({ volts }, join) => {
@@ -1016,7 +1020,7 @@ const light = (ma) => Math.min(Math.max(ma / 1e3 / RATED, 0), 1);
 const about = (ma) => `~${+ma.toPrecision(2)} mA`; // no plan says enough about a real part for more digits
 const short = (why, part) => ({ code: 'SHORT_CIRCUIT', ...(part && { part }), message: `A short circuit: ${why}. Nothing has power until that is gone` });
 const tooMuch = ({ id, type, size }, { from, to, limit }, ma) => {
-  const name = type === 'diode' ? 'A 1N5817' : type === 'zener' ? 'One of 0.5 W' : size in GAINS ? `A ${size}` : 'Many a small transistor';
+  const name = type === 'zener' ? 'One of 0.5 W' : size in DIODES || size in GAINS ? `A ${size}` : 'Many a small transistor';
   const why = isLamp({ type }) ? `More than ${TOO_MUCH * 1e3} mA ruins an LED. Put 220 to 470 ohms in series` : `${name} carries no more than ${+(limit * 1e3).toPrecision(2)} mA`;
   return { code: 'OVERCURRENT', part: id, message: `${id}${type === 'rgb-led' ? ` (${from === 'COM' ? to : from})` : ''} gets ${about(ma)} (estimated). ${why}` };
 };
