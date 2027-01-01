@@ -952,7 +952,7 @@
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO16", "GPIO17", "GPIO18"],
       "careful": {"GPIO16": "belongs to the touch panel, if your board has one", "GPIO21": "belongs to the touch panel, if your board has one"},
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO17": "If your board has a touch panel, it is on the same I2C lines", "GPIO18": "If your board has a touch panel, it is on the same I2C lines"},
-      "about": ["The display and the two buttons (GPIO0 and GPIO14) are wired on the board and need no wires here. GPIO15 has to be high, or the display stays dark on battery or 5V pin power.", "The pins are printed on the back, because the display covers the front."]
+      "about": ["The display and the two buttons (GPIO0 and GPIO14) are wired on the board and need no wires here. GPIO15 has to be high, or the display stays dark on battery or 5V pin power.", "The pins are printed on the back, because the display covers the front.", "The version with a touch panel has a larger glass, 32 x 55 mm, and is 1.4 mm higher. A printed case for this one doesn't fit it."]
     },
     "heltec-lora32-v3": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 12.7, 52.06, "near"]], "name": "Heltec WiFi LoRa 32 V3", "chip": "ESP32-S3", "mm": [25.4, 51.69], "thick": 1.1, "solder": "headers", "sideways": true,

@@ -2388,6 +2388,7 @@ function battery(m, x, y, [u, v, way], contacts = m.contacts) {
 const onBack = (m, x, y, w, d, h, material) => m.box(x, y, w, d, h, material, { up: m.floor - h });
 const SOCKET = () => plastic('#e3dcc8');
 const CHIP = () => paint(EPOXY, 0.58);
+const CLEAR = () => paint('#e6eef1', 0.08, 0, { transparent: true, opacity: 0.38 }); // plastic that one can look through
 // The room for small parts there, which are too small to draw: [x0, y0, x1, y1, how high]
 const small = (m, ...areas) => areas.forEach(([x0, y0, x1, y1, h]) => m.claim(new BoxGeometry(x1 - x0, h, y1 - y0), (x0 + x1) / 2, (y0 + y1) / 2, m.floor - h / 2));
 
@@ -2411,11 +2412,17 @@ function cyd(m) {
   backSockets(m, ['P1', 'CN1', 'P3']);
 }
 
-// Places and heights on its back are from the maker's 3D model
+// Places and heights are from the maker's 3D model. A frame of clear plastic carries the display, and the board lies 2 mm below that
 function tdisplay(m) {
   if (!m.plugged && !m.boxed) m.lift(3.8);
-  m.pcb('#121417', { radius: 1, labels: false, silk: (ink) => ink.text('LILYGO', 12.75, 2.7, 2.3, { weight: 700 }) });
-  m.box(12.75, 29.2, 25.5, 49.8, 1.5, paint('#08090b', 0.16), { round: 0.2 }).screen(12.75, 27.24, 22.7, 42.7, m.top + 1.55, { sharp: false });
+  m.pcb('#121417', { radius: 1, labels: false });
+  m.claim(new BoxGeometry(25.5, 4.8, 56.2), 12.75, 28.1, m.top + 2.75);
+  for (const [x, y, w, d, from, to] of [[12.75, 27, 25.5, 54, 2, 3.65], [12.75, 2.1, 25.5, 4.2, 0.35, 5.15], [12.75, 55.15, 25.5, 2.1, 3.2, 5.15], [4, 55.15, 8, 2.1, 0.35, 3.2], [21.5, 55.15, 8, 2.1, 0.35, 3.2], [12.75, 12, 17.5, 16, 0.35, 2]]) {
+    m.trim(new RoundedBoxGeometry(w, to - from, d, 2, 0.2), CLEAR(), x, y, m.top + (from + to) / 2);
+  }
+  m.decal(12.75, 2.1, 14.8, 3.9, m.top + 5.15, (ink) => (ink.box(0, 0, 14.8, 3.9, '#a7abb0'), ink.text('LILYGO', 7.4, 2.05, 2.9, { color: '#17191c', weight: 700 })));
+  m.box(12.75, 29.2, 25.94, 49.87, 1.53, paint('#08090b', 0.16), { up: m.top + 3.65, round: 0.2 }).screen(12.75, 27.24, 22.7, 42.7, m.top + 5.2, { sharp: false });
+  ribbon(m, 12.75, 53.1, 19, 1.8, m.top + 5.19);
   m.ports().aerial(12.75, 3.3, 15.5, 6.6).push(3.95, 58.4, '#e8e9ea', 3.4).push(21.9, 58.4, '#e8e9ea', 3.4).box(-0.2, 50.5, 1.2, 3.4, 1.2, plastic('#2a2c30'), { up: m.floor - 1.7 });
   const [high, cable] = m.plugged ? [2.4, 2.4] : [3.5, 2.8]; // a breadboard has no room for them: there it would stand on its sockets
   onBack(m, 12.85, 57.8, 7, 5.1, high, SOCKET()).claim(new BoxGeometry(4.5, high - 0.2, 2.5), 12.85, 54, m.floor - high / 2); // with a plug in it
@@ -2442,7 +2449,7 @@ function heltec(m) {
   m.ports().push(20.6, 48.26, '#2a2c30', 3.4).push(4.8, 48.26, '#2a2c30', 3.4);
   const screws = grid([5.7, 19.7], [5.71, 34.91]);
   for (const { x, y } of screws) m.trim(spun([[0.95, 0], [0.95, 3], [0, 3]]), steel(), x, y, m.top);
-  m.box(12.7, 20.31, 18.6, 33, 3.5, paint('#e6eef1', 0.08, 0, { transparent: true, opacity: 0.38 }));
+  m.box(12.7, 20.31, 18.6, 33, 3.5, CLEAR());
   pane(m, 12.4, 20.31, 18.2, 26.7, 1.5, { up: m.top + 3.5 }).screen(10.76, 20.31, 10.87, 21.74, m.top + 5);
   ribbon(m, 22.2, 20.5, 1.5, 11.6, m.top + 3.52, true);
   m.trim(new BoxGeometry(0.15, 3.5, 11.6), paint('#8a5218', 0.3), 22.95, 20.5, m.top + 1.77); // it goes down to the board there
