@@ -71,7 +71,7 @@
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 170x320, with its touch panel", "left": "the button at GPIO0", "right": "the button at GPIO14"}},
       "screen": {"driver": "ST7789", "w": 320, "h": 170, "bus": "parallel8"},
       "pins": {"screen power": "15", "backlight": "38", "screen D0 to D7": "39, 40, 41, 42, 45, 46, 47, 48", "screen WR": "8", "screen RD": "9", "screen DC": "7", "screen CS": "6", "screen reset": "5", "left button": "0", "right button": "14", "battery voltage": "4", "I2C SDA": "18", "I2C SCL": "17"},
-      "facts": ["Some versions have a touch panel on the same I2C pins, with interrupt on GPIO16 and reset on GPIO21.", "In an Arduino sketch for this board, Serial is the USB port.",
+      "facts": ["One version has a touch panel (CST816, early ones CST328) on the same I2C pins, with interrupt on GPIO16 and reset on GPIO21. The circle below its picture is a touch key. In LilyGO's example it is at x 85, y 360, outside of the picture.", "In an Arduino sketch for this board, Serial is the USB port.",
         "Its battery socket takes one LiPo cell of 3.7 V with a JST 1.25 mm plug and charges it with up to 580 mA. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in."],
       "traps": ["The T-Display-S3 AMOLED, Long and Pro are other boards: their screens are on SPI or QSPI, with other pins. lookup finds them at github.com/Xinyuan-LilyGO.",
         "Set GPIO15 high first. On battery the screen has no power without it.", "The screen has an 8-bit bus, not SPI. Most example code for ST7789 screens doesn't fit.",

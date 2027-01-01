@@ -146,11 +146,13 @@ def apart(a, b, gap):
     return abs(a[0] - b[0]) > a[2] + b[2] + gap or abs(a[1] - b[1]) > a[3] + b[3] + gap
 
 
-def boxes(t, w, d):
-    """What a part covers: its own size, and a radio module that sticks out. And the room in front of its USB sockets. A box is (x and y of its middle, half its width and depth) in mm"""
+def boxes(t, w, d, size=None):
+    """What a part covers: its own size, a radio module that sticks out, and a glass that is larger. And the room in front of its USB sockets. A box is (x and y of its middle, half its width and depth) in mm"""
     (across, along), (a, b) = PLUG, t.get("over", (0, 0))
     rooms = [((w / 2 if x is None else x), y, *SIDES[side][:2]) for _, x, y, side in t.get("usb_at", ())]
-    return ([(w / 2, d / 2, w / 2, d / 2)] + [(w / 2, -b / 2, a / 2, b / 2)] * (b > 0),
+    glass = t.get("glass")
+    glass = [glass.get(size) if isinstance(glass, dict) else glass]
+    return ([(w / 2, d / 2, w / 2, d / 2)] + [(w / 2, -b / 2, a / 2, b / 2)] * (b > 0) + [((x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2) for x0, y0, x1, y1 in filter(None, glass)],
             [(x + dx * along / 2, y + dy * along / 2, (along if dx else across) / 2, (along if dy else across) / 2) for x, y, dx, dy in rooms])
 
 
@@ -170,7 +172,7 @@ class Part:
         self.gives = {pin: row.get("volts", v[0] if isinstance(v, list) else v) for pin, v in t.get("gives", {}).items()}
         self.size, self.places, self.clash = size_of(t, row.get("size")), places(t, row.get("size")), []
         self.screws = screws(t, row.get("size"))
-        self.covers, self.cables = boxes(t, *self.size) if self.size else ([], [])
+        self.covers, self.cables = boxes(t, *self.size, row.get("size")) if self.size else ([], [])
         if self.size and "model_mm" in row:
             w, d, _ = row["model_mm"]["size"]
             self.covers.append((self.size[0] / 2, self.size[1] / 2, w / 2, d / 2))
@@ -1196,7 +1198,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "usb_at", "buttons", "starts", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if t.get(k) not in (None, {})}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if t.get(k) not in (None, {})}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}

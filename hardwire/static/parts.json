@@ -9,7 +9,7 @@
     "cable": "for pins that are not 2.54 mm apart, so that jumper wires don't fit: the cable that does, one for each row",
     "cable_colors": "the colours of its wires, counted from GND, if the maker of the board sells such a cable. One from somebody else can have them in another order",
     "plug": "the plug that a battery needs for the socket of this board, as the maker calls it. plus: which of the two contacts there is plus. Batteries are sold both ways round",
-    "by size": "mm, holes, rows and the default of a setting can be an object with one value for each size",
+    "by size": "mm, holes, rows, glass and the default of a setting can be an object with one value for each size",
     "pins": "role of each pin; the roles are in contracts/wiring.schema.json. Boards don't list them: GND is ground, gives are supplies, takes are power, other are inputs of the board itself, NC is nothing, the rest is io",
     "prefix": "what stands before the number in a pin name, so 8 and IO8 are understood as GPIO8. short: the board prints the name without it, or with this instead, such as G8",
     "also": "other names of a pin",
@@ -39,6 +39,7 @@
     "starts": "the one of those that a board needs to run from a battery. If something is wired to its battery socket, the case has an opening for it",
     "thick": "how thick its circuit board is, in mm. [least, most] if it is sold under many names and nobody knows. Without it: 1.6. A case holds the board from below, so this also says how high its USB socket lies",
     "over": "[width, how far] in mm: a radio module that sticks out over the middle of the far edge",
+    "glass": "[x0, y0, x1, y1] in mm: a display that is larger than its circuit board. No wire fits into the holes of a breadboard below it",
     "sideways": "its pins point to the side, so the wires need room beside it",
     "solder": "headers: usually comes with loose pin headers. wires: has pads for wires",
     "down": "a board that comes with its pins soldered on, pointing down. A case needs room for them",
@@ -923,7 +924,7 @@
       "about": ["The display, the SD slot and the RGB light are wired on the board and need no wires here.", "The pins are printed on the back, because the display covers the front. The screw holes are M2 threads on the back."]
     },
     "waveshare-p4-touch-lcd-4-3": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["c", 103.95, 21.4, "right"], ["c", 103.95, 38.6, "right"]], "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3", "chip": "ESP32-P4", "mm": [102.5, 60], "holes": [[5.25, 5, 2.5], [97.25, 5, 2.5], [5.25, 55, 2.5], [97.25, 55, 2.5]], "sockets": true, "sideways": true,
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 103.95, 21.4, "right"], ["c", 103.95, 38.6, "right"]], "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3", "chip": "ESP32-P4", "mm": [102.5, 60], "glass": [-8.2, -3.4, 106.2, 63.4], "holes": [[5.25, 5, 2.5], [97.25, 5, 2.5], [5.25, 55, 2.5], [97.25, 55, 2.5]], "sockets": true, "sideways": true,
       "buttons": {"POWER": [23, -0.4, "far", -0.95, 6], "BOOT": [31.35, -0.4, "far", -0.95, 6], "RESET": [39.7, -0.4, "far", -0.95, 6]}, "starts": "POWER",
       "rows": [
         [19.7, 54.5, "right", "3V3 GPIO7 GPIO8 GPIO2 GND GPIO3 GPIO4 GPIO28 3V3 GPIO29 GPIO30 GPIO31 GND GPIO34 GPIO35 GPIO49 GPIO50 GPIO51 GPIO52 GND"],
@@ -942,7 +943,7 @@
       "about": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here.", "Its 40-pin socket is on the back; the drawing shows it in front of the glass. It is not arranged like that of a Raspberry Pi.", "The screw holes are M2.5 threads on the back, 4 mm high.", "From the back of its circuit board to the front of the glass it is 7.15 mm in its maker's drawing, and 7.65 in photos of its sides. Measure yours before you print a case that is level with it."]
     },
     "waveshare-p4-touch-lcd-7b": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["a", -1, 49.9, "left"], ["c", -1, 68.3, "left"], ["c", -1, 83.5, "left"]], "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-7B", "chip": "ESP32-P4", "mm": [164, 97], "holes": [[4, 4, 2.5], [160, 4, 2.5], [4, 93, 2.5], [160, 93, 2.5]], "sideways": true,
+      "kind": "board", "usb": "USB-C", "usb_at": [["a", -1, 49.9, "left"], ["c", -1, 68.3, "left"], ["c", -1, 83.5, "left"]], "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-7B", "chip": "ESP32-P4", "mm": [164, 97], "glass": [-0.15, -0.6, 164.15, 98.6], "holes": [[4, 4, 2.5], [160, 4, 2.5], [4, 93, 2.5], [160, 93, 2.5]], "sideways": true,
       "buttons": {"ON/OFF": [-1.5, 15.1, "left", -1, 8], "RESET": [162.4, 11.3, "right", -1.65, 6], "BOOT": [162.4, 20.1, "right", -1.65, 6]}, "starts": "ON/OFF",
       "rows": [
         [164, 31.8, "down", "GPIO8 GPIO7 GND 3V3", 2],
@@ -985,6 +986,7 @@
     },
     "lilygo-t-display-s3": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 12.75, 62, "near"]], "name": "LilyGO T-Display-S3", "chip": "ESP32-S3", "mm": [25.5, 60.8], "thick": 1.2, "holes": [[2.83, 3.12, 1.9], [22.67, 3.12, 1.9]], "solder": "headers", "sideways": true,
+      "settings": {"size": ["basic", "touch"]}, "looks": ["size"], "glass": {"touch": [-3.25, 1.62, 28.75, 56.62]},
       "rows": [
         [1.32, 8.84, "down", "GND GND GPIO43 GPIO44 GPIO18 GPIO17 GPIO21 GPIO16 NC GND GND 3V3"],
         [24.18, 8.84, "down", "3V3 GPIO1 GPIO2 GPIO3 GPIO10 GPIO11 GPIO12 GPIO13 NC NC GND 5V"],
@@ -995,11 +997,11 @@
       "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "takes": {"BAT+": [3, 4.2]}, "same": {"BAT-": "GND"},
       "plug": "JST 1.25 mm", "plus": "the contact at the + on the board",
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO18", "SCL": "GPIO17", "SCK": "GPIO12", "MOSI": "GPIO11", "MISO": "GPIO13", "SS": "GPIO10", "TX": "GPIO43", "RX": "GPIO44", "3V": "3V3", "3.3V": "3V3", "VIN": "5V"},
-      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "pullups": ["GPIO17", "GPIO18"],
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO16", "GPIO17", "GPIO18"],
       "careful": {"GPIO16": "belongs to the touch panel, if your board has one", "GPIO21": "belongs to the touch panel, if your board has one"},
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO17": "If your board has a touch panel, it is on the same I2C lines", "GPIO18": "If your board has a touch panel, it is on the same I2C lines"},
-      "about": ["The display and the two buttons (GPIO0 and GPIO14) are wired on the board and need no wires here. GPIO15 has to be high, or the display stays dark on battery or 5V pin power.", "The pins are printed on the back, because the display covers the front.", "The version with a touch panel has a larger glass, 32 x 55 mm, and is 1.4 mm higher. A printed case for this one doesn't fit it."]
+      "about": ["The display and the two buttons (GPIO0 and GPIO14) are wired on the board and need no wires here. GPIO15 has to be high, or the display stays dark on battery or 5V pin power.", "The pins are printed on the back, because the display covers the front.", "It comes in two versions with the same pins. The one with a touch panel is size touch: its glass is 32 x 55 mm, larger than the board, and lies 1.4 mm higher, so it needs a printed case of its own. The circle below its picture is a touch key."]
     },
     "heltec-lora32-v3": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 12.7, 52.06, "near"]], "name": "Heltec WiFi LoRa 32 V3", "chip": "ESP32-S3", "mm": [25.4, 51.69], "thick": 1.1, "solder": "headers", "sideways": true,

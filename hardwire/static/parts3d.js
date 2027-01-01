@@ -6,7 +6,7 @@ import {
   Mesh, MeshBasicMaterial, MeshStandardMaterial, NearestFilter, Path, PlaneGeometry, RepeatWrapping, RoundedBoxGeometry, Shape, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector2,
   mergeGeometries,
 } from './vendor/three.js';
-import { base, bodyOf, nameOf, pixelsOf, places, printed, screwHoles, sizeOf, turned, typeOf } from './netlist.js';
+import { base, bodyOf, glassOf, nameOf, pixelsOf, places, printed, screwHoles, sizeOf, turned, typeOf } from './netlist.js';
 
 const THICK = 1.6; // of a circuit board, if the catalogue says nothing else
 const CHAMFER = 0.14; // of its edges
@@ -1367,9 +1367,9 @@ export class Model {
   }
 
   // A display. Shows the picture of the virtual board as soon as there is one, before that `idle` or dark glass. paper: it doesn't shine, and keeps its last picture
-  // without power. deep: how far below `up` the picture lies
-  screen(x, y, w, d, up, { idle, sharp = true, round = false, paper: printed = false, deep = 0, glass, spare = 0 } = {}) {
-    this.window({ kind: 'window', x, y, w, d, up: up + spare, ...(round && { r: w / 2 }), ...(glass && { glass }) });
+  // without power. deep: how far below `up` the picture lies. free: what of the glass a case leaves free, if that is more than the picture, such as { y, d } with a touch key below it
+  screen(x, y, w, d, up, { idle, sharp = true, round = false, paper: printed = false, deep = 0, glass, spare = 0, free } = {}) {
+    this.window({ kind: 'window', x, y, w, d, up: up + spare, ...(round && { r: w / 2 }), ...(glass && { glass }), ...free });
     const at = up - deep;
     const flat = (over) => (round ? new CircleGeometry(w / 2, 96) : new PlaneGeometry(w, d)).rotateX(-Math.PI / 2).translate(x, at + over, y);
     const still = () => this.own(picture(w, d, idle));
@@ -1635,6 +1635,12 @@ function network(m, middle, side = 'near', deep = 21.3) {
   }
 }
 
+// A glass that is larger than its circuit board. h: how thick, r: the radius of its corners
+function larger(m, h, r, up, bevel = 0) {
+  const [x0, y0, x1, y1] = glassOf(m.part);
+  m.plate((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, h, r, GLASS(), { up, bevel });
+}
+
 // Header pins that a plan doesn't use, such as those for a programmer
 function spare(m, spots) {
   m.many(STRIP_SHAPE(), plastic(), spots, m.top + 1.25, STRIP_ROOM());
@@ -1643,8 +1649,8 @@ function spare(m, spots) {
 }
 
 // A row of pins that can't be seen from above, such as those behind a display, drawn bent outwards: a strip with their names, and the pins behind it. The spots are
-// where the strip lies, way is where the pins point.
-function bent(m, spots, way) {
+// where the strip lies, way is where the pins point, and back is how much further the strip reaches towards the board.
+function bent(m, spots, way, back = 0) {
   const words = spots.map((s) => (base(s.pin) === 'NC' ? '' : printed(m.part, s.pin)));
   const longest = Math.max(...words.map((t) => t.length)) * 0.72;
   const thick = Math.max(2.6, longest + 0.6); // of the strip, in the direction of the pins. A thicker one reaches further out
@@ -1652,7 +1658,7 @@ function bent(m, spots, way) {
   const [x, y] = [(a.x + b.x) / 2 + way[0] * (thick / 2 - 1.3), (a.y + b.y) / 2 + way[1] * (thick / 2 - 1.3)];
   const long = Math.hypot(b.x - a.x, b.y - a.y) + 2.54;
   const [w, d] = way[0] ? [thick, long] : [long, thick];
-  m.box(x, y, w, d, 2.5, plastic(), { up: 0.6, round: 0.15 });
+  m.box(x - (way[0] * back) / 2, y - (way[1] * back) / 2, w + Math.abs(way[0]) * back, d + Math.abs(way[1]) * back, 2.5, plastic(), { up: 0.6, round: 0.15 });
   m.decal(x, y, w, d, 3.1, (ink) => spots.forEach((s, i) => ink.text(words[i], way[0] ? w / 2 : s.x - x + w / 2, way[0] ? s.y - y + d / 2 : d / 2, 1.2, { turn: way[1] && longest > 2.4 ? -90 : 0 })));
   for (const s of spots) {
     const at = (out) => [s.x + way[0] * (thick - 1.3 + out), s.y + way[1] * (thick - 1.3 + out)];
@@ -1666,7 +1672,8 @@ function bent(m, spots, way) {
 function besideDisplay(m) {
   m.covered = true; // in a case its wires come out below it
   if (m.plugged || m.boxed) return void m.header();
-  for (const [edge, out] of [[0, -1], [m.w, 1]]) bent(m, m.spots.filter((s) => !s.short && s.x < m.w / 2 === out < 0).map((s) => ({ ...s, x: edge + out * 1.35 })), [out, 0]);
+  const [left, , right] = glassOf(m.part) ?? [0, 0, m.w]; // beside a glass that is larger, or nobody could read the names
+  for (const [edge, out, back] of [[left, -1, -left], [right, 1, right - m.w]]) bent(m, m.spots.filter((s) => !s.short && s.x < m.w / 2 === out < 0).map((s) => ({ ...s, x: edge + out * 1.35 })), [out, 0], back);
   for (const row of Map.groupBy(m.spots.filter((s) => s.short), (s) => s.row).values()) bent(m, row.map((s) => ({ ...s, y: -1.35 })), [0, -1]);
 }
 
@@ -2477,6 +2484,8 @@ function cyd(m) {
 }
 
 // Places and heights are from the maker's 3D model. A frame of clear plastic carries the display, and the board lies 2 mm below that
+// Two versions of the same board. The one with a touch panel has a larger glass on its display, and on that, below the picture, a circle that is a touch key. The glass is from LilyGO's 3D model, the circle from
+// its pictures, and that it is a key from its example CapacitiveTouch
 function tdisplay(m) {
   if (!m.plugged && !m.boxed) m.lift(3.8);
   m.pcb('#121417', { radius: 1, labels: false });
@@ -2485,8 +2494,15 @@ function tdisplay(m) {
     m.trim(new RoundedBoxGeometry(w, to - from, d, 2, 0.2), CLEAR(), x, y, m.top + (from + to) / 2);
   }
   m.decal(12.75, 2.1, 14.8, 3.9, m.top + 5.15, (ink) => (ink.box(0, 0, 14.8, 3.9, '#a7abb0'), ink.text('LILYGO', 7.4, 2.05, 2.9, { color: '#17191c', weight: 700 })));
-  m.box(12.75, 29.2, 25.94, 49.87, 1.53, paint('#08090b', 0.16), { up: m.top + 3.65, round: 0.2 }).screen(12.75, 27.24, 22.7, 42.7, m.top + 5.2, { sharp: false });
-  ribbon(m, 12.75, 53.1, 19, 1.8, m.top + 5.19);
+  m.box(12.75, 29.2, 25.94, 49.87, 1.53, paint('#08090b', 0.16), { up: m.top + 3.65, round: 0.2 });
+  if (glassOf(m.part)) {
+    larger(m, 1.4, 7, m.top + 5.18, 0.4);
+    m.decal(12.75, 52.5, 4, 4, m.top + 6.58, (ink) => ink.line(Array.from({ length: 49 }, (_, i) => [2 + 1.65 * Math.cos((i * Math.PI) / 24), 2 + 1.65 * Math.sin((i * Math.PI) / 24)]), '#b8922f', 0.2));
+    m.screen(12.75, 27.24, 22.7, 42.7, m.top + 6.58, { sharp: false, free: { y: 30.7, d: 49.6 } });
+  } else {
+    m.screen(12.75, 27.24, 22.7, 42.7, m.top + 5.2, { sharp: false });
+    ribbon(m, 12.75, 53.1, 19, 1.8, m.top + 5.19);
+  }
   m.ports().aerial(12.75, 3.3, 15.5, 6.6).push(3.95, 58.4, '#e8e9ea', 3.4).push(21.9, 58.4, '#e8e9ea', 3.4).box(-0.2, 50.5, 1.2, 3.4, 1.2, plastic('#2a2c30'), { up: m.floor - 1.7 });
   const [high, cable] = m.plugged ? [2.4, 2.4] : [3.5, 2.8]; // a breadboard has no room for them: there it would stand on its sockets
   socketOnBack(m, 12.85, 57.8, 7, 5.1, high).claim(new BoxGeometry(4.5, high - 0.2, 2.5), 12.85, 54, m.floor - high / 2); // with a plug in it
@@ -2603,7 +2619,8 @@ function waveshareWide(m) {
   m.lift(5.7);
   m.pcb('#15467c', { radius: 1, labels: false }).ports(true);
   for (const y of [6, 54]) m.box(51.25, y, 100.7, 9.3, 2, FOAM(), { round: 0 });
-  m.box(51.7, 30, 103.4, 60.5, 3.35, steel(), { up: m.top + 2, round: 0.3 }).plate(49, 30, 114.4, 66.8, 0.7, 2.5, GLASS(), { up: m.top + 5.35 });
+  m.box(51.7, 30, 103.4, 60.5, 3.35, steel(), { up: m.top + 2, round: 0.3 });
+  larger(m, 0.7, 2.5, m.top + 5.35);
   m.screen(49, 30, 94.4, 56.96, m.top + 6.05, { sharp: false, glass: [6.05, 5.55], spare: 0.2 });
   standoffs(m, 2.75, 4);
   m.box(42.8, 29.8, 21.4, 17.4, 2.5, lid(), { up: m.floor - 2.5 }).box(52.2, 7.3, 16.1, 15, 1.9, steel(), { up: m.floor - 1.9 }).box(8.5, 15.55, 16.6, 13.2, 2.5, lid(), { up: m.floor - 2.5 }).aerial(2.9, 15.55, 5.4, 13.2);
@@ -2635,7 +2652,8 @@ function waveshareWide(m) {
 function waveshareLarge(m) {
   m.lift(7);
   m.pcb('#15467c', { radius: 1, labels: false }).ports(true);
-  m.box(82, 48.5, 162, 95, 1.5, FOAM(), { round: 0 }).box(82, 48.5, 164, 97, 3.8, steel(), { up: m.top + 1.5, round: 0.3 }).plate(82, 49, 164.3, 99.2, 1.9, 1.5, GLASS(), { up: m.top + 5.3 });
+  m.box(82, 48.5, 162, 95, 1.5, FOAM(), { round: 0 }).box(82, 48.5, 164, 97, 3.8, steel(), { up: m.top + 1.5, round: 0.3 });
+  larger(m, 1.9, 1.5, m.top + 5.3);
   m.screen(80.2, 46.65, 154.58, 86.42, m.top + 7.2, { sharp: false });
   standoffs(m, 2.6, 6);
   m.box(106.2, 50.2, 22, 19, 3, lid(), { up: m.floor - 3 }).box(79.3, 87, 16.6, 15.5, 1.9, steel(), { up: m.floor - 1.9 }).box(31, 12, 13.2, 16.6, 2.4, lid(), { up: m.floor - 2.4 }).aerial(30.7, 2.6, 13.2, 5.2);

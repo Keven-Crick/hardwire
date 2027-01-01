@@ -70,6 +70,9 @@ const sized = (value, part) => (value && !Array.isArray(value) ? value[part.size
 // Its screw holes: [[x, y, diameter], ...] in mm
 export const screwHoles = (part) => sized(typeOf(part).holes, part) ?? [];
 
+// The glass of its display, if that is larger than its circuit board: [x0, y0, x1, y1] in mm
+export const glassOf = (part) => sized(typeOf(part).glass, part);
+
 // Width, depth and, if somebody knows it, height in mm: what the part says itself, or else its type
 export const bodyOf = (part) => part.mm ?? sized(typeOf(part).mm, part);
 

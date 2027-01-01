@@ -326,7 +326,8 @@ class Checks(unittest.TestCase):
         lies = [wiring.Part(row, 0).body(wiring.Part(BREAD, 0), row["on"][3:], row.get("turn", 0)) for row in done["parts"] if "on" in row]
         for i, (x, y, w, d) in enumerate(lies):
             self.assertFalse([other for other in lies[:i] if abs(x - other[0]) < w + other[2] and abs(y - other[1]) < d + other[3]])
-        for part, words in (({**OLED, "on": "bb", "turn": 90}, "doesn't fit there. It fits for example at bb:3b.j with turn 0"), ({**UNO, "on": "bb"}, "has no free place for mcu")):
+        for part, words in (({**OLED, "on": "bb", "turn": 90}, "doesn't fit there. It fits for example at bb:3b.j with turn 0"), ({**UNO, "on": "bb"}, "has no free place for mcu"),
+                            ({"id": "mcu", "type": "lilygo-t-display-s3", "size": "touch", "on": "bb"}, "has no free place for mcu")):         # its glass covers the last hole beside each pin
             self.assertIn(words, wiring.complete(plan([BREAD, part], []))[1][0]["message"])
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
@@ -1198,6 +1199,15 @@ class Verb(unittest.TestCase):
                 self.assertAlmostEqual(level, deep + 0.2, delta=0.06)
                 self.assertGreater(behind, deep + 2.9)                                                # 2 mm of lid, and 1 mm of air
                 self.assertEqual([found for p in flush["issues"] for found in re.findall("two heights .*?: (.*? mm)", p["message"])], both)
+        # one glass is larger than its board, and below the picture it has a circle that is a touch key. The opening leaves that free, too, and the lid lies over the rest. Sizes are from LilyGO's 3D model
+        kind = "lilygo-t-display-s3"
+        about = ask(plan=plan([{"id": "mcu", "type": kind, "size": "touch"}], []), enclosure_export="case.3mf")[1]["enclosure"]
+        (right, near, up), (wide, deep), lid = about["places"]["mcu"], wiring.TYPES[kind]["mm"], dict(stl.parts(about["file"]))["lid"]
+        (left, low, _), (w, d, _) = stl.box(lid)
+        over = lambda x, y: crossings(lid, 2, left + w / 2 - (right + x - wide / 2), low + d / 2 - near - (y - deep / 2))            # what of the lid lies over a place on the board
+        self.assertEqual((about["issues"], [over(12.75, y) for y in (6, 48, 52.5, 55)]), ([], [[]] * 4))
+        self.assertTrue(all(over(x, y) for x, y in ((-3, 29), (28.5, 29), (12.75, 2), (12.75, 57.5))))
+        self.assertGreater(about["size"][2] - up, 1.2 + 6.58 + 2.9)
         for kind, why in (("lilygo-t-display-s3", "USB-C socket"), ("pico", "no board with one")):
             with self.subTest(kind):
                 usual, about = look(kind), look(kind, flush=True)
