@@ -2516,8 +2516,8 @@ function heltec4(m) {
 }
 
 const FOAM = () => paint('#131315', 1);
-// Threads on the back. In a case the board stands on them
-const standoffs = (m, r, h) => m.holes.forEach(([x, y]) => m.rod(x, y, r, h, m.w < 40 ? gold() : steel(), { up: m.floor - h }).feet.push([x, y, h, r - 0.25]));
+// Threads on the back, at its holes or elsewhere. In a case the board stands on them
+const standoffs = (m, r, h, places = m.holes, material = m.w < 40 ? gold() : steel()) => places.forEach(([x, y]) => m.rod(x, y, r, h, material, { up: m.floor - h }).feet.push([x, y, h, r - 0.25]));
 
 // Everything but the display is on the back, the USB socket too. A sheet of clear plastic carries the display 2.75 mm above the board. Places and heights are from the maker's 3D model
 function waveshareSmall(m) {
@@ -2633,7 +2633,7 @@ function largeAmoled(m) {
   m.plugs.push({ row: m.contacts[0].row, box: [32.05, 47.95, m.floor - 3.4, 34.55, 52.45, m.floor] });
   battery(m, 31.75, 50.2, [34, m.d, [0, 1]]);
   onBack(m, 39.2, 11, 3.7, 4.3, 3.05, SOCKET()); // for the coin cell of the clock
-  for (const u of [4.11, 40.61]) for (const v of [5.28, 56.28]) m.rod(u, v, 1.7, 3.5, steel(), { up: m.floor - 3.5 }); // threads for M2
+  standoffs(m, 1.7, 3.5, [4.11, 40.61].flatMap((u) => [[u, 5.28], [u, 56.28]]));
   for (const at of [13.86, 22.36, 30.86]) onBack(m, at, 57.7, 4.5, 2.1, 1.8, steel()); // its buttons
   onBack(m, 24.2, 14.9, 7, 7, 0.9, CHIP());
   onBack(m, 31.8, 19.1, 5.3, 5.3, 2, CHIP()); // its flash
@@ -2656,7 +2656,7 @@ function roundAmoled(m) {
   m.rod(r, r, 22.2, 3.9, CLEAR(), { sides: 96 }).rod(r, r, 17, 3.9, CHIP()).rod(r, r, r, 1.1, GLASS(), { up: m.top + 3.9, sides: 96 });
   m.top = 10.8;
   m.screen(r, r, 36.75, 36.75, m.top, { sharp: false, round: true });
-  for (const u of [7.25, 38.75]) for (const v of [11.4, 34.6]) m.rod(u, v, 1.75, 4, steel(), { up: m.floor - 4 }); // threads for M2
+  standoffs(m, 1.75, 4, [7.25, 38.75].flatMap((u) => [[u, 11.4], [u, 34.6]]));
   onBack(m, 32.1, 11, 7.7, 5.2, 3.6, SOCKET());
   m.plugs.push({ row: m.contacts[0].row, box: [29.85, 13.6, m.floor - 3.4, 34.35, 16.1, m.floor] });
   battery(m, 32.1, 16.4, [41.9, 10, [1, 0]]);
@@ -2670,6 +2670,10 @@ function roundAmoled(m) {
   onBack(m, 27.4, 34.7, 3, 3, 1.3, CHIP());
   onBack(m, 36.8, 16.6, 2.4, 2.4, 1, inductor());
   m.box(14.5, 4.4, 7, 2, 1, plastic('#b8282b'), { up: m.floor - 1, turn: 22 }); // its own
+  small(m, [28.4, 22.8, 33.9, 27.6, 1.1], [38.1, 13.6, 42.8, 18, 0.9], [9.8, 27.7, 14.3, 32.2, 1], [23.9, 20.7, 26.7, 24, 0.9], [16.8, 13.9, 19.1, 16.2, 0.35], [12.6, 15, 15.6, 16.6, 0.55], [14.6, 41.5, 17, 43.4, 0.5],
+    [28.9, 41.5, 31.2, 43.4, 0.5], [9.1, 16.2, 11.5, 17.6, 0.35], [18.8, 27, 22.8, 27.7, 0.35], [26.4, 32, 30.2, 32.7, 0.35], [21.4, 16.5, 24, 17.6, 0.55], [22.5, 12.9, 25.3, 13.7, 0.35], [16.8, 34.3, 18.1, 35.1, 0.35],
+    [23.5, 34.3, 24.8, 35.1, 0.35], [20.5, 37.7, 21.4, 38.7, 1.45], [24.6, 37.7, 25.4, 38.7, 1.45], [36.2, 14.1, 37.3, 14.8, 0.55], [29.7, 34.2, 30.2, 35, 0.35], [26.6, 24.9, 27, 25.7, 0.35],
+    ...[4.5, 8, 37, 40.5].map((x) => [x, 18.4, x + 1, 27.6, 0.4])); // the last ones are the legs of its pins, on both sides of their plastic
   for (const x of [6.745, 39.255]) onBack(m, x, r, 2.54, 8.89, 1.5, plastic());
   for (const s of m.spots) {
     m.box(s.x, s.y, 0.4, 0.4, 3, gold(), { up: m.floor - 4.5, round: 0 });
@@ -2686,7 +2690,7 @@ function roundAmoledLarge(m) {
   m.rod(r, r, 22.8, 4.4, CLEAR(), { sides: 96 }).rod(r, r, 17, 4.4, CHIP()).rod(r, r, r, 2.05, GLASS(), { up: m.top + 4.4, sides: 96 });
   m.top += 6.45;
   m.screen(r, r, 43.76, 43.76, m.top, { sharp: false, round: true, glass: [6.45, 5.7], spare: 0.2 });
-  for (const [u, v] of [[24.48, 3.98], [10.73, 39.18], [38.23, 39.18]]) m.rod(u, v, 1.75, 3.5, gold(), { up: m.floor - 3.5 }); // threads for M2
+  standoffs(m, 1.75, 3.5, [[24.48, 3.98], [10.73, 39.18], [38.23, 39.18]], gold());
   for (const u of [17.67, 30.97]) onBack(m, u, 6.46, 7.65, 4.2, 4.8, SOCKET()); // BAT and SPK
   m.plugs.push({ row: m.contacts[0].row, box: [15.4, 5, m.floor - 4.8 - PLUGGED, 19.95, 8, m.floor - 4.8] });
   m.loud = [28.7, 5, m.floor - 4.8 - PLUGGED, 33.25, 8, m.floor - 4.8];
@@ -2705,6 +2709,9 @@ function roundAmoledLarge(m) {
   for (const [u, v] of [[39, 28.84], [10.91, 32.04]]) onBack(m, u, v, 3, 3, 1.25, steel()); // for external antennas
   for (const [v, turn] of [[13.52, 34], [36.22, -34]]) m.box(7, v, 2.7, 3.5, 1.1, steel(), { up: m.floor - 1.1, turn }); // the microphones
   onBack(m, 45.3, 24, 2, 5.4, 0.5, plastic('#b8282b')); // its own antenna
+  small(m, [7.9, 10.5, 12.6, 18.9, 0.35], [15.7, 33.1, 21, 38.1, 0.4], [32.2, 14.1, 39.8, 17.5, 0.8], [37.3, 19.6, 40.3, 25.6, 0.55], [28.4, 36.6, 35.5, 38.8, 0.5], [20.6, 14.7, 21.6, 28.6, 0.35], [37, 6.4, 40.3, 9.9, 0.35],
+    [21.2, 10.4, 27.4, 12, 0.55], [16.3, 20.8, 25, 22, 0.85], [22.9, 14.8, 28.6, 16.5, 0.35], [3.2, 30.6, 7.9, 32.7, 0.35], [10.8, 20, 20, 20.9, 0.85], [36.6, 32.3, 39.3, 34.4, 0.35], [18.4, 30.3, 20.9, 32, 0.4],
+    [13.6, 14.7, 14.3, 20.9, 0.35], [14, 30.4, 14.9, 34.8, 0.85], [41, 18, 41.9, 22.5, 0.35], [11.2, 23.4, 12, 26.2, 0.35], [23.9, 6.8, 25, 7.4, 0.55], [33.3, 27.3, 33.7, 28, 0.35]);
 }
 
 // Places and heights on its back are from the maker's 3D model. The sound chip, the coil and the microphone aren't there in that, so they are from its photo
@@ -2720,7 +2727,7 @@ function roundLcd(m) {
   m.solid(soften(new ExtrudeGeometry(glass, { depth: 2.9, bevelEnabled: false, curveSegments: 48 }).rotateX(-Math.PI / 2)), GLASS(), 0, 0, m.top);
   m.top = 8.5;
   m.screen(x, y, 45.68, 45.68, m.top, { sharp: false, round: true });
-  for (const [u, v] of [[39.77, 9.88], [39.77, 38.88], [2.77, 23.98]]) m.rod(u, v, 2, 4, steel(), { up: 0 }); // threads for M2
+  standoffs(m, 2, 4, [[39.77, 9.88], [39.77, 38.88], [2.77, 23.98]]);
   onBack(m, 38.15, 16.96, 7.65, 5.2, 2.9, SOCKET());
   m.plugs.push({ row: m.contacts[0].row, box: [35.9, 19.56, m.floor - 3.1, 40.4, 22.06, m.floor] });
   battery(m, 38.15, 22.36, [47.3, 19, [1, 0]]);
@@ -2752,6 +2759,9 @@ function roundLcd(m) {
   onBack(m, 14.27, 5.61, 3, 3, 1.25, steel()); // for an external antenna
   m.box(7.92, 39.78, 3.5, 2.65, 1, steel(), { up: m.floor - 1, turn: 42 }); // the microphone. It hears at the back
   onBack(m, 24.12, 1.6, 6.5, 2, 1, plastic('#b8282b')); // its own
+  small(m, [26.6, 16.2, 33.2, 21.7, 0.55], [32.2, 10.7, 36.3, 19.6, 1], [17, 24.1, 18.7, 35.7, 0.85], [17, 8.5, 19.1, 15.6, 1], [27.6, 30.5, 30.7, 34.5, 1.1], [20.8, 5.9, 25.7, 8.3, 0.55], [33.5, 29, 40.7, 30.3, 1.1],
+    [22.1, 22.6, 24.8, 25.9, 0.9], [10.1, 36.9, 12.4, 39.2, 0.35], [33, 6.3, 38.5, 7.2, 0.85], [15.9, 46.9, 18.2, 49, 0.5], [30, 47, 32.3, 49, 0.5], [17.8, 41.2, 18.6, 45.4, 0.35], [32.6, 22.4, 33.2, 27.2, 0.3],
+    [25.6, 22.4, 26, 27.4, 0.35], [13.4, 24.2, 16.1, 24.9, 0.55], [6.5, 24.7, 7.3, 26, 0.35], [28.6, 11.8, 29.3, 12.2, 0.35], [29.9, 40.4, 30.6, 40.8, 0.35], [20.4, 35.3, 21.1, 35.7, 0.35]);
 }
 
 // Sold in a case, like a watch without its strap. No pin comes out of it.

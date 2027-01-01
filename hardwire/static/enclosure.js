@@ -90,6 +90,11 @@ const hull = (areas) => [0, 1, 2, 3].map((k) => Math[k < 2 ? 'min' : 'max'](...a
 const grown = ([x0, y0, x1, y1], by) => [x0 - by, y0 - by, x1 + by, y1 + by];
 const meets = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 const between = (low, high) => (n) => Math.max(low, Math.min(high, n));
+// Do posts at these places carry something alone? Only if its middle lies between them, so from there no gap between two of them is as wide as half a turn
+const isCarried = (feet, [x, y]) => {
+  const ways = feet.map(([a, b]) => Math.atan2(b - y, a - x)).sort((a, b) => a - b);
+  return ways.length > 2 && ways.every((way, i) => (ways[i + 1] ?? ways[0] + 2 * Math.PI) - way < 0.95 * Math.PI);
+};
 // Is a point inside of a line around something?
 const isWithin = (line, [x, y]) => line.filter(([a, b], i) => {
   const [c, d] = line.at(i - 1);
@@ -971,7 +976,8 @@ export function fit(parts, wants = {}) {
       if (isFree) base.add([circle(u, v, r)], FLOOR - 1, p.z - h);
       return isFree;
     });
-    const legs = perches(p, 1.4, FLOOR, p.z - 0.05, [...held, ...stood], pads.filter(([id]) => id === p.part.id).map(([, ...at]) => at));
+    const [x0, y0, x1, y1] = p.part.sheet;
+    const legs = isCarried(stood, [(x0 + x1) / 2, (y0 + y1) / 2]) ? [] : perches(p, 1.4, FLOOR, p.z - 0.05, [...held, ...stood], pads.filter(([id]) => id === p.part.id).map(([, ...at]) => at));
     for (const [x, y] of legs) base.add([circle(x, y, 1.4)], FLOOR - 1, p.z);
     const posts = held.length + stood.length + legs.length;
     if (p.over && posts < 3) lost.push({ field: p.over.bay.field, message: `${p.part.id} lies above ${p.over.part.id}, and too few posts carry it there: ${posts}. Put foam between them, or give ${p.over.part.id} a place beside it, in bays with at`, level: 'warning' });

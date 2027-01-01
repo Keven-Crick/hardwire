@@ -1245,21 +1245,23 @@ class Verb(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_a_board_stands_on_its_screws(self):
-        """Where small parts cover the back of a board, a post could stand on one of them. So in its case it stands on its threaded spacers, or as the Heltec on the heads of the four screws that hold its display. The far
-        corners of that one are cut off, and the fence at the far end is where the board has an edge. A small battery below it stays off its antenna."""
+        """Where small parts cover the back of a board, a post could stand on one of them. So in its case it stands on its threaded spacers, or as the Heltec on the heads of the four screws that hold its display. Three
+        are enough, as on the round one, if the middle of the board lies between them. The far corners of the Heltec are cut off, and the fence at the far end is where the board has an edge. A small battery below
+        it stays off its antenna."""
         spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
         stl = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stl)
         ask, board = agent(self, self.folder), {"id": "mcu", "type": "heltec-lora32-v3"}
         behind = {"bays": [{"id": "battery", "w": 34, "d": 52, "h": 6, "at": [0, -35]}]}
         top = lambda x, y: crossings(base, 2, left + w / 2 + right + x - wide / 2, low + d / 2 - near - (y - deep / 2))[-1]        # how high the base is below a place on the board, or beside it
-        for kind, case, spots, high in (("waveshare-c6-lcd-1-47", {}, [(3.52, 1.97), (16.8, 1.97), (2, 33.97), (18.32, 33.97)], 2.5), (board["type"], behind, [(x, y) for x in (5.7, 19.7) for y in (5.71, 34.91)], 1.3)):
+        for kind, case, spots, high, bare in (("waveshare-c6-lcd-1-47", {}, [(3.52, 1.97), (16.8, 1.97), (2, 33.97), (18.32, 33.97)], 2.5, [(4.1, 21.1)]),
+                                              ("waveshare-s3-lcd-1-85", {}, [(39.77, 9.88), (39.77, 38.88), (2.77, 23.98)], 4, [(12.2, 38.1)]),
+                                              (board["type"], behind, [(x, y) for x in (5.7, 19.7) for y in (5.71, 34.91)], 1.3, [(1.6, 1.6)])):
             about = ask(plan={**plan([{**board, "type": kind}], []), "enclosure": case}, enclosure_export="case.3mf")[1]["enclosure"]
             (right, near, up), (wide, deep), base = about["places"]["mcu"], wiring.TYPES[kind]["mm"], dict(stl.parts(about["file"]))["base"]
             (left, low, _), (w, d, _) = stl.box(base)
-            self.assertEqual({top(x, y) for x, y in spots}, {round(up - high, 2)}, kind)
+            self.assertEqual(({top(x, y) for x, y in spots}, {top(x, y) for x, y in bare}), ({round(up - high, 2)}, {2}), kind)        # only the floor is below a resistor, and where there is no board
         self.assertEqual(top(12.7, 46.91), round(up - 3.6, 2))                                             # the end with the USB socket stands on that for the battery, which is 3.4 mm high
-        self.assertEqual(top(1.6, 1.6), 2)                                                                 # only the floor, because there is no board above
         self.assertEqual([top(x, -1.1) > up for x in (1.6, 10, 15.4, 23.8)], [False, True, True, False])       # a fence right behind the edge
         about = ask(plan=plan([board, {**CELL, "mm": [20, 30, 4]}], IN_SOCKET), enclosure_preview=True)[1]["enclosure"]
         self.assertEqual((about["size"][1] < 62, [p for p in about["issues"] if "antenna" in p["message"]]), (True, []))
