@@ -356,6 +356,7 @@ class Guide {
         h('li', 'Unplug the USB cable first, and leave it out until the last wire is in.'),
         this.plan.parts.some(isBattery) && h('li', 'Nobody can switch a battery off, so connect it last.'),
         supplies.length > 1 && h('li', `This build has ${listed(supplies.map((v) => `${v} V`))}. Orange wires carry ${supplies[0]} V, red ones more. Keep them apart.`),
+        [...new Set(this.plan.parts.filter(({ id }) => kind(id) === 'breadboard').flatMap((part) => typeOf(part).about ?? []))].map((line) => h('li', line)),
         h('li', 'The colours only help you to find a wire. Any other colour works too.'),
       ),
       h(

@@ -1762,7 +1762,8 @@
     },
     "breadboard-mini": {"kind": "breadboard", "name": "Mini breadboard", "called": "^(?=.*(?:mini|170|tiny))(?!.*(?:power|jumper|wire)).*\\bbread ?boards?\\b", "mm": [46.5, 35], "columns": 17, "hole": [2.93, 3.53]},
     "breadboard": {"kind": "breadboard", "name": "Breadboard", "called": "^(?!.*(?:mini|170|tiny|power|supply|jumper|wire|830|full|mb-?102)).*(?:\\bbread ?boards?\\b)", "mm": [82.6, 54.6], "columns": 30, "hole": [4.47, 13.33], "rails": [5.74, 3.2, 51.4, 48.86]},
-    "breadboard-full": {"kind": "breadboard", "name": "Full-size breadboard", "called": "^(?=.*(?:830|full|mb-?102))(?!.*(?:mini|170|400|half|power|supply|jumper|wire)).*\\bbread ?boards?\\b", "mm": [165.1, 54.6], "columns": 63, "hole": [3.81, 13.33], "rails": [5.74, 3.2, 51.4, 48.86]},
+    "breadboard-full": {"kind": "breadboard", "name": "Full-size breadboard", "called": "^(?=.*(?:830|full|mb-?102))(?!.*(?:mini|170|400|half|power|supply|jumper|wire)).*\\bbread ?boards?\\b", "mm": [165.1, 54.6], "columns": 63, "hole": [3.81, 13.33], "rails": [5.74, 3.2, 51.4, 48.86],
+      "about": ["Look at the red and blue lines along the rails of the breadboard. On many of this size they have a gap in the middle. There each rail is cut, so only one half of it gets power. Bridge the gap with a short wire in each rail that you use. The plan leaves these wires out, because other boards don't need them."]},
 
     "module": {"kind": "module", "name": "Module", "own": true, "settings": {"address": {}, "sim": {}}},
     "chip": {"kind": "module", "name": "Chip", "own": true, "dip": true, "settings": {"address": {}, "sim": {}}},
