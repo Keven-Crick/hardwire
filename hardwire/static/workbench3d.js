@@ -14,7 +14,7 @@ import { icon } from './js/icons.js';
 import { remember, remembered, state, watch } from './js/store.js';
 import { Case } from './case3d.js';
 import { cellsIn, fit, given, isBattery, partsInside, partsOutside, wishes } from './enclosure.js';
-import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, holesOf, isError, nameOf, numberOf, partOf, pinOf, placeOf, plugs, sizeNamed, turned, typeOf, WIRE_COLORS } from './netlist.js';
+import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, holesAlong, holesOf, isError, nameOf, numberOf, partOf, pinOf, placeOf, plugs, sizeNamed, turned, typeOf, WIRE_COLORS } from './netlist.js';
 import { bareWire, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
 import { boxOf, surfaceIn } from './solid.js';
 
@@ -372,7 +372,15 @@ export class Desk {
     this.circuit = new Circuit(whole);
     this.case = new Case(models, made, batteries);
     this.case.spread(open);
-    for (const model of models) this.placed.set(model.part.id, this.put(model, this.case.places.get(model.part.id)));
+    for (const model of models) {
+      const place = this.case.places.get(model.part.id);
+      const board = models.find((one) => one.joins && one !== model && (made.screws ? place.on === one.part.id : isOver(place, this.case.places.get(one.part.id), one)));
+      if (board) {
+        const under = this.case.places.get(board.part.id);
+        Object.assign(place, { on: board.part.id, behind: place.up < under.up, lift: under.lift }); // it moves with its board
+      }
+      this.placed.set(model.part.id, this.put(model, place));
+    }
     this.layBeside(partsOutside(plan).map((part) => this.modelFor(part, 'beside', before)));
     for (const [model] of batteries) this.layCell(model);
   }
@@ -416,10 +424,10 @@ export class Desk {
     const up = model.boxed ? this.case.heightOf(place) - model.shape.under : place.on ? BREAD : 0;
     model.over = !!place.over;
     model.turn = (-place.turn * Math.PI) / 180;
-    model.group.rotation.set(0, model.turn, 0);
+    model.group.rotation.set(place.behind ? Math.PI : 0, model.turn, 0, 'YXZ');
     model.group.scale.setScalar(1);
     model.group.visible = true;
-    model.group.position.set(0, 0, 0).sub(new Vector3(model.w / 2, 0, model.d / 2).applyAxisAngle(UP, model.turn));
+    model.group.position.set(0, 0, 0).sub(new Vector3(model.w / 2, place.behind ? Math.max(...model.bulk.map((box) => box[5])) + model.shape.under : 0, model.d / 2).applyEuler(model.group.rotation));
     model.group.position.add(new Vector3(place.x, up, place.y));
     this.scene.add(model.group);
     model.group.updateMatrixWorld(true);
@@ -803,9 +811,54 @@ export class Desk {
   // The wires of the finished device
   solder() {
     const { plan } = this.circuit; // with the batteries that have a place in the case
-    const mine = this.case.wires(plan, this.placed);
+    const on = new Map([...this.placed].flatMap(([id, { place }]) => (place.on && this.case ? [[id, place.on]] : [])));
+    for (const model of this.placed.values()) if (model.joins) this.join(model, plan, on);
+    const mine = this.case.wires(plan, this.placed, on);
+    for (const model of this.placed.values()) {
+      const rows = mine.flat().filter(({ part }) => part === model.part.id && model.boxed).map(({ pin }) => model.at.get(pin)).filter((pin) => pin.cable).map(({ row }) => row);
+      if (rows.length) model.join({ rows: new Set(rows) });
+    }
     const told = describe({ ...plan, wires: [...plan.wires, ...mine.map(([a, b]) => ({ from: `${a.part}:${a.pin}`, to: `${b.part}:${b.pin}` }))] }).slice(plan.wires.length); // on the same nets as before
     this.layWires(told, mine);
+  }
+
+  // The parts on a board with holes are soldered to it, and what comes from elsewhere ends in the row of holes that is nearest to there, side by side as in its cable
+  join(model, plan, on) {
+    const { id } = model.part;
+    const [legs, stems, ends] = [[], [], new Map()];
+    const closed = (one) => new Vector3(0, -one.place.lift * this.case.open, 0); // an open case must not change where they are soldered on
+    const here = (other, x, up, y) => model.group.worldToLocal(other.group.localToWorld(new Vector3(x, up, y)).add(closed(other)).sub(closed(model)));
+    for (const other of this.placed.values()) {
+      if (on.get(other.part.id) !== id) continue;
+      const isHeader = other.shape.thick > 0;
+      for (const { x, y, up } of other.pins) {
+        const at = here(other, x, up, y);
+        const long = here(other, x, isHeader ? other.floor : Math.max(up, other.top), y).y - model.top; // none if it stands right on the board
+        if (!other.place.behind && long > 0.3) stems.push([at.x, at.z, long, isHeader]);
+        legs.push(other.place.behind ? [at.x, at.z, model.top, 1] : [at.x, at.z, model.floor, -1]);
+      }
+    }
+    for (const { from, to } of plan.wires) {
+      for (const [mine, other] of [[from, to], [to, from]]) {
+        const far = this.placed.get(partOf(other));
+        if (partOf(mine) !== id || !far || on.get(partOf(other)) === id) continue;
+        const pin = far.at.get(pinOf(other)) ?? far.pins.find((p) => base(p.pin) === base(pinOf(other)));
+        if (pin) ends.set(pinOf(mine), here(far, pin.x, pin.up, pin.y));
+      }
+    }
+    const middle = [...ends.values()].reduce((sum, at) => sum.add(at), new Vector3()).divideScalar(ends.size || 1);
+    const [xs, ys] = [holesAlong(model.w), holesAlong(model.d)];
+    const isSide = Math.abs(middle.x - model.w / 2) - model.w / 2 > Math.abs(middle.z - model.d / 2) - model.d / 2; // is its cable beside it, or in front of or behind it
+    const [row, edge] = isSide ? [ys, middle.x < 0 ? xs[0] : xs.at(-1)] : [xs, middle.z < 0 ? ys[0] : ys.at(-1)];
+    const order = [...ends].sort(([, a], [, b]) => (isSide ? a.z - b.z : a.x - b.x));
+    const first = Math.max(0, Math.round((row.length - order.length) / 2));
+    const pins = order.map(([pin], i) => {
+      const along = row[Math.min(row.length - 1, first + i)];
+      return { pin, x: isSide ? edge : along, y: isSide ? along : edge, up: model.floor, way: [0, 0], low: true };
+    });
+    model.join({ pins, drops: legs, stems });
+    model.at = new Map(pins.map((p) => [p.pin, p]));
+    model.narrow = 2;
   }
 
   // The settings or the slicers have changed. The case is made again only if another nozzle or filament gives it another shape.
@@ -862,12 +915,14 @@ export class Desk {
     const [outside, homeless] = [[...exits.keys()], missing].map((ids) => ids.map((id) => this.circuit.parts.get(id).part));
     const names = (parts) => parts.map(nameOf).join(', ');
     const batteries = [...new Set(homeless.map((part) => (isBattery(part) && part.name) || 'your battery'))].join(' and '); // a charger stands for its own
-    const above = screws ? [...this.case.places.values()].filter(({ over }) => over).map(({ part }) => nameOf(part)) : []; // in a case that an agent made they can be anywhere
+    const above = screws ? [...this.case.places.values()].filter(({ over, on }) => over && !on).map(({ part }) => nameOf(part)) : []; // in a case that an agent made they can be anywhere
     const covers = [...places].filter(([, { over }]) => over && this.placed.has(over.bay.cell ?? over.bay.id)).map(([id]) => this.circuit.parts.get(id).part); // what lies above a battery
     const shut = screws && !this.plan.enclosure?.sd ? [...places.keys()].map((id) => this.circuit.parts.get(id)).filter((it) => it?.type.sd).map(({ part }) => part) : []; // boards whose SD card the case covers
     const inside = [...places.keys()].map((id) => this.circuit.parts.get(id)).filter((it) => it && this.placed.has(it.part.id));
-    const loose = inside.filter(({ type }) => type.solder === 'headers').map(({ part }) => part); // what comes with pin headers that one can leave off
+    const held = ({ part }) => this.case.places.get(part.id).on; // is it soldered to a board with holes?
+    const loose = inside.filter((it) => it.type.solder === 'headers' && !held(it)).map(({ part }) => part); // what comes with pin headers that one can leave off
     const into = inside.filter(({ part }) => this.placed.get(part.id).shape.below).map(({ part }) => part); // with a socket that opens downwards
+    const holed = inside.filter(({ part }) => this.placed.get(part.id).joins).map(({ part }) => part);
     const grams = Math.ceil(this.case.grams);
     const [w, d] = this.case.onBed('both', state.settings.bench.bed_mm).size.map(Math.ceil);
     const alone = (which, label, detail) => ['3mf', 'stl'].map((format) => ({ label: `${label} as .${format}`, detail, icon: icon('download', 14), pick: () => this.export(which, format) }));
@@ -878,6 +933,7 @@ export class Desk {
       !state.slicers.length && { heading: 'Install OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, and a button here opens the case in it' },
       screws && { heading: `You also need 4 ${screws.heads === 'cap' ? 'cap head' : 'countersunk'} screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}, ${screws.wide} mm wide outside` : ''}` },
       screws && this.wires.length > 0 && { heading: `Inside is room for soldered wires, not for a breadboard or the plugs of jumper wires${loose.length ? `. Leave the pin headers of ${loose.length > 3 ? 'all its parts' : names(loose)} off` : ''}${into.length ? `. Into the socket on the back of ${names(into)} goes solid wire of 0.5 to 0.6 mm, bent right at the opening` : ''}` },
+      screws && holed.length > 0 && { heading: `${holed.map((part) => `${nameOf(part)} becomes a board with holes of ${times(part.mm.slice(0, 2))} mm`).join(', ')}. Solder its parts to it where they are on the breadboard` },
       above.length && { heading: `In the lid: ${above.length > 4 ? count(above.length, 'part') : above.join(', ')}. Fix each there with a drop of hot glue at its edge, or it falls out when you turn the lid over` },
       covers.length && { heading: `The battery lies below ${names(covers)}. Cut the wire ends there short and put tape over them, so that nothing sharp touches it` },
       shut.length && { heading: `The SD card of ${names(shut)} is inside. To change it you have to open the case, or ask your agent for a way to it from outside` },
@@ -973,8 +1029,20 @@ export class Desk {
   // Where a wire is plugged in or soldered on, where it leaves that and which way, and how the plug stands there
   plugAt(spot) {
     const model = this.placed.get(spot.part);
-    const { x, y, up, way, pad, low, below } = model.at.get(spot.pin);
+    const { x, y, up, way, pad, low, below, cable, row } = model.at.get(spot.pin);
     if (model.boxed) {
+      if (cable && (way[0] || way[1])) { // its plug is in a socket that looks to the side
+        const out = new Vector3(way[0], 0, way[1]).applyAxisAngle(UP, model.turn);
+        const point = model.group.localToWorld(new Vector3(x + 1.4 * way[0], up, y + 1.4 * way[1]));
+        return { spot, point, way: out, leaves: point.clone().addScaledVector(out, 2), tip: null, stand: standing(point, out, FRONT), socket: `${spot.part} ${row}` };
+      }
+      const board = this.placed.get(model.place.on);
+      if (board) { // soldered through a board with holes: a wire goes on at the other side of that, where the leg comes out
+        const { behind } = model.place;
+        const point = model.group.localToWorld(new Vector3(x, up, y)).setY(board.group.position.y + (behind ? board.top + 0.4 : board.floor - 0.4));
+        const out = UP.clone().multiplyScalar(behind ? 1 : -1);
+        return { spot, point, way: out, leaves: point.clone().add(out), tip: 'bare', stand: standing(point, out, FRONT) };
+      }
       const down = low || model.over || model.covered; // what hangs in the lid has its wires below, and so have a board behind its own display and what is on the back of one
       const point = model.group.localToWorld(new Vector3(x, below ? up + 1 : down && model.board ? model.floor - 0.4 : up, y)); // below: into a socket that opens downwards
       const out = UP.clone().multiplyScalar(down ? -1 : 1);
@@ -1004,11 +1072,33 @@ export class Desk {
     const dashed = (ways) => ways.filter(({ isGuide }) => isGuide).length;
     let inside = look(this.case.open ? 1 : 0.5);
     if (this.case.open && dashed(inside)) inside = [inside, look(0.5)].sort((a, b) => dashed(a) - dashed(b))[0]; // some gaps are narrower than the larger steps, such as the one between a battery and the board above it
-    return wires.map((wire, i) => {
+    return this.bundled(ends, wires.map((wire, i) => {
       if (!wire) return arch(...ends[i], 14 + 0.2 * ends[i][0].leaves.distanceTo(ends[i][1].leaves), 0); // both parts lie beside the case
       const way = inside.shift();
       return wire.beyond ? wire.beyond(way) : way;
+    }));
+  }
+
+  // The wires of one cable, from a socket to a board with holes, go side by side
+  bundled(ends, ways) {
+    const cables = Map.groupBy(ends.keys(), (i) => {
+      const [from, to] = ends[i][0].socket ? ends[i] : ends[i].toReversed();
+      return from.socket && this.placed.get(to.spot.part).joins ? `${from.socket} ${to.spot.part}` : null;
     });
+    cables.delete(null);
+    for (const all of cables.values()) {
+      const at = (i) => ends[i][0].leaves;
+      const middle = all.reduce((sum, i) => sum.add(at(i)), new Vector3()).divideScalar(all.length);
+      const lead = all.reduce((a, b) => (at(a).distanceTo(middle) <= at(b).distanceTo(middle) ? a : b));
+      if (ways[lead].isGuide) continue;
+      const points = ways[lead].getPoints(80);
+      for (const i of all) {
+        if (i === lead) continue;
+        const [from, to] = [0, 1].map((k) => ends[i][k].leaves.clone().sub(ends[lead][k].leaves));
+        ways[i] = new Way(points.map((point, k) => point.clone().add(from.clone().lerp(to, k / 80))));
+      }
+    }
+    return ways;
   }
 
   // In a case a wire keeps clear of its floor and its lid. sway: from 0 to 1, a little different for each wire, so that neighbours don't touch
@@ -1794,6 +1884,12 @@ function loaderFor(session) {
 const FRONT = new Vector3(0, 0, 1);
 const NOWHERE = new Matrix4().makeScale(0, 0, 0);
 const [HERE, AHEAD, BESIDE, ACROSS] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()]; // for sums in between, so that nothing is left for the garbage collector
+// Does the middle of a part in a case lie over or under this board?
+const isOver = (place, board, { w, d }) => {
+  const [x, y] = turned([place.x - board.x, place.y - board.y], -board.turn);
+  return Math.abs(x) < w / 2 && Math.abs(y) < d / 2;
+};
+
 const swayOf = (i) => (i * 0.618) % 1;
 
 // How a thing stands that has its foot at a place, points that way and faces there

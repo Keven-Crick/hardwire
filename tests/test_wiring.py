@@ -904,6 +904,87 @@ class Checks(unittest.TestCase):
                                                                    ["1", "'=HYPERLINK(1)", "a|b <i>", "To buy"], ["1", "Stand", "", "To print"]])
         self.assertEqual(bare, {"markdown": "# Shopping list\n\n| Qty | Part | Details |\n|---:|---|---|\n| 1 | Pico |  |\n", "csv": "Qty,Part,Details\r\n1,Pico,\r\n"})        # nobody knows yet what is there
 
+    BOARD = {"schema": "hardwire-wiring/1", "title": "Soldered", "parts": [{"id": "mcu", "type": "waveshare-s3-lcd-1-85"}, {"id": "small", "type": "breadboard-mini", "mm": [13, 29, 1.6]}, {"id": "btn", "type": "button"}, {"id": "r", "type": "resistor", "value": "220"}, {"id": "led", "type": "led"}],
+             "wires": [{"from": "mcu:GND", "to": "small:1t"}, {"from": "mcu:GPIO43", "to": "small:5t"}, {"from": "mcu:GPIO44", "to": "small:9t"}, {"from": "small:9t", "to": "btn:1"}, {"from": "small:1t", "to": "btn:2"}, {"from": "small:5t", "to": "r:1"}, {"from": "r:2", "to": "led:A"}, {"from": "small:1t", "to": "led:C"}],
+             "enclosure": {"base": "base.stl", "parts": {"mcu": [0, 0, 0], "small": [40, 0, 3], "btn": [40, 0, 5], "led": [40, 8, 5]}}}
+
+    def test_a_breadboard_becomes_a_board_with_holes(self):
+        """Its mm says how large that is, and needs all three. Without it, a breadboard stays one in a case too."""
+        self.assertEqual(wiring.complete(self.BOARD)[1], [])
+        for mm, wrong in ((None, []), ([13, 29], ["parts.1.mm"])):
+            part = {key: value for key, value in {**self.BOARD["parts"][1], "mm": mm}.items() if value}
+            with self.subTest(mm=mm):
+                self.assertEqual(wrong, [one["field"] for one in wiring.complete({**self.BOARD, "parts": [self.BOARD["parts"][0], part, *self.BOARD["parts"][2:]]})[1]])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_what_is_soldered_to_a_board_needs_no_wire(self):
+        """Only the cable of the board is left: one wire for each pin, also for the light behind its resistor. All come from one socket, though another ground is nearer."""
+        script = """const [at, plan] = process.argv.slice(1);
+            const { soldered } = await import(`${at}/enclosure.js`);
+            const pin = (part, pin, x) => ({ part, pin, x, y: 0, z: 0 });
+            const socket = (row, ...rest) => ({ ...pin('mcu', ...rest), row });
+            const pins = [socket(1, 'GND', 30), socket(2, 'GND.2', 0), socket(2, 'GPIO43', 1), socket(2, 'GPIO44', 2), pin('small', '1t', 40), pin('small', '5t', 41), pin('small', '9t', 42), pin('btn', '1', 39), pin('btn', '2', 39), pin('led', 'A', 38), pin('led', 'C', 38)];
+            const names = (wires) => wires.map((ends) => ends.map(({ part, pin }) => `${part}:${pin}`).join(' ')).sort();
+            console.log(JSON.stringify(names(soldered(JSON.parse(plan), pins, new Map([['btn', 'small'], ['led', 'small']])))));"""
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static").as_uri(), json.dumps(self.BOARD)], capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertEqual(json.loads(ran.stdout), ["mcu:GND.2 small:1t", "mcu:GPIO43 small:5t", "mcu:GPIO44 small:9t"])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_board_with_holes_goes_into_the_case_with_all_that_is_on_it(self):
+        """As one piece: its parts lie as they do on the breadboard, each that somebody sees or presses below an opening, and the USB socket of a board at a wall. Without mm, a breadboard stays out of the case."""
+        on = lambda bread, *parts: [{**part, "on": "bb"} for part in parts] + [{"id": "bb", **bread}]
+        btn, led, r = {"id": "btn", "type": "button", "size": "12mm"}, {"id": "led", "type": "led"}, {"id": "r", "type": "resistor", "value": "220"}
+        oled, pico = {"id": "oled", "type": "ssd1306"}, {"id": "mcu", "type": "pico"}
+        small, light = {"type": "breadboard-mini", "mm": [36, 30, 1.6]}, ["mcu:GP3 btn:1", "mcu:GND btn:2", "mcu:GP4 r:1", "r:2 led:A", "mcu:GND led:C"]
+        screen = ["mcu:GND oled:GND", "mcu:3V3 oled:VCC", "mcu:GP4 oled:SDA", "mcu:GP5 oled:SCL"]
+        plans = {
+            "small": plan([pico, *on(small, btn, led, r)], light),
+            "bare": plan([pico, *on({"type": "breadboard-mini"}, btn, led, r)], light),
+            "tiny": plan([pico, *on({**small, "mm": [10, 10, 1.6]}, btn, led, r)], light),
+            "whole": plan(on({"type": "breadboard", "mm": [74, 44, 1.6]}, pico, oled, {"id": "btn", "type": "button"}), [*screen, "mcu:GP9 btn:1", "mcu:GND btn:2"]),
+        }
+        plans = {name: wiring.complete(data)[0] for name, data in plans.items()}
+        script = """const [at, plans] = process.argv.slice(1);
+            const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
+            globalThis.document = { createElement: () => ({ getContext: () => ink }) };
+            const [{ Model }, { checked, fit, partsInside, wishes }, { arrange }] = await Promise.all(['parts3d', 'enclosure', 'netlist'].map((name) => import(`${at}/${name}.js`)));
+            // how many surfaces of a mesh are above or below a place
+            const walls = (mesh, x, y) => {
+              let n = 0;
+              for (let i = 0; i < mesh.length; i += 9) {
+                const side = [0, 3, 6].map((a) => [mesh[i + a] - x, mesh[i + a + 1] - y, mesh[i + ((a + 3) % 9)] - x, mesh[i + ((a + 3) % 9) + 1] - y]).map(([a, b, c, d]) => Math.sign(a * d - b * c));
+                n += Math.abs(side[0] + side[1] + side[2]) === 3;
+              }
+              return n;
+            };
+            const out = {};
+            for (const [name, plan] of Object.entries(JSON.parse(plans))) {
+              const made = fit(partsInside(plan).map((part) => new Model(part, false, true).shape), wishes(plan));
+              const [places, desk, { checks, issues }] = [made.places, arrange(plan), checked(made)];
+              const apart = (where, a, b) => Math.hypot(where.get(a).x - where.get(b).x, where.get(a).y - where.get(b).y);
+              const open = [...places.values()].filter(({ part }) => part.front.length).filter((p) => !walls(made.lid, ...p.at(p.part.front[0].x + 0.03, p.part.front[0].y + 0.02))).map(({ part }) => part.id);
+              const pairs = plan.parts.filter(({ on }) => on).map(({ id }) => id).flatMap((a, i, all) => all.slice(i + 1).map((b) => [a, b]));
+              out[name] = { inside: [...places.keys()].sort(), open: open.sort(), checks, issues: issues.map(({ message }) => message), moved: places.has('bb') ? Math.max(...pairs.map(([a, b]) => Math.abs(apart(places, a, b) - apart(desk, a, b)))) : null,
+                above: places.has('bb') ? plan.parts.filter(({ on }) => on).every(({ id }) => places.get(id).z > places.get('bb').z + 1.59) : null, usb: made.gates.filter(({ kind }) => kind).map(({ away, most }) => away <= most) };
+            }
+            console.log(JSON.stringify(out));"""
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static").as_uri(), json.dumps(plans)], capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        made = json.loads(ran.stdout)
+        for name in ("small", "whole"):
+            with self.subTest(name):
+                self.assertEqual(sorted(part["id"] for part in plans[name]["parts"]), made[name]["inside"])
+                self.assertEqual(["btn", "led"] if name == "small" else ["btn", "oled"], made[name]["open"])
+                self.assertLess(made[name]["moved"], 0.01)
+                self.assertTrue(made[name]["above"])
+                self.assertEqual([True], made[name]["usb"])
+                self.assertEqual("ok", made[name]["checks"]["interference"], made[name]["issues"])
+        self.assertEqual([], made["small"]["issues"])
+        self.assertTrue(any("btn ends" in said for said in made["whole"]["issues"]), made["whole"]["issues"])                     # the display is higher
+        self.assertEqual(["btn", "led", "mcu", "r"], made["bare"]["inside"])
+        self.assertTrue(any("needs a board of at least" in said for said in made["tiny"]["issues"]), made["tiny"]["issues"])
+
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_is_yours(self):
         """A search for an LED also finds a ring of 16 LEDs. The build guide doesn't take that for the LED, unless somebody has chosen it. Nor does it look for a 1N4001 if the plan needs a 1N4007, which withstands 1000 V and not 50.

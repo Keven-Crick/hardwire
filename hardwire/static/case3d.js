@@ -27,9 +27,10 @@ export class Case {
     const [board, front] = [down + Math.max(far, seam), down + seam + 2.4 * far];
     const above = beside ? 0 : front + far + (inside - seam);
     for (const [{ part }, place] of [...models.map((model) => [model, places.get(model.part.id)]), ...cells]) {
-      const over = place.part.front.length > 0 && place.part.kind !== 'board';
+      const { carrier = place } = place; // the board with holes that it is soldered to
+      const over = carrier.part.front.length > 0 && carrier.part.kind !== 'board';
       const [x, y] = this.#onDesk(place.x, place.y);
-      this.places.set(part.id, { part, x, y, up: place.z, turn: (place.turn + turn) % 360, over, lift: over ? front : board });
+      this.places.set(part.id, { part, x, y, up: place.z, turn: (place.turn + turn) % 360, over, lift: over ? front : board, ...(carrier.part.id !== part.id && { on: carrier.part.id }) });
     }
     this.halves = [this.#half(base, '#737983', down)];
     if (lid) this.halves.push(this.#half(lid, '#b2b6bf', above));
@@ -108,9 +109,9 @@ export class Case {
   }
 
   // The wires, as pairs of pins: [[{ part, pin }, { part, pin }], ...]. placed: part id -> its Model
-  wires(plan, placed) {
+  wires(plan, placed, on) {
     const at = new Vector3();
-    return soldered(plan, [...placed].flatMap(([part, { pins, group, boxed }]) => pins.map(({ pin, x, y, up, pad }) => ({ part, pin, pad, outside: !boxed, ...group.localToWorld(at.set(x, up, y)) }))));
+    return soldered(plan, [...placed].flatMap(([part, { pins, group, boxed }]) => pins.map(({ pin, x, y, up, pad, cable, row }) => ({ part, pin, pad, row: cable && row, outside: !boxed, ...group.localToWorld(at.set(x, up, y)) }))), on);
   }
 
   // How far a wire may go up or down from a height above a part before it meets the case
