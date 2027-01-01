@@ -475,7 +475,7 @@ const [demo] = BENCHES.uno.demos;
   };
   for (const [size, name, says] of [['1N4007', undefined, 'A 1N4007 carries no more than 1000 mA'], ['1N4007', '1N4003', 'A 1N4003 carries no more than 1000 mA'], ['1N4007', '1N5408 at the pump', ''],
     ['1N5817', 'BAT85', 'A BAT85 carries no more than 200 mA'], ['1N5817', 'SS34', 'Many a small diode carries no more than 1000 mA']]) assert.equal(burns({ size, name }), says);
-  // A transistor switches a motor and a buzzer, and both get what is there from the circuit. A strip gets its power through one. For a display that isn't calculated yet, and the plan says so.
+  // A transistor switches a motor and a buzzer, and both get what is there from the circuit. A strip and a display get their power through one.
   const drives = (type, ...ends) => {
     const some = planOf(demo);
     some.parts.push({ id: 'm', type: 'mosfet' }, { id: 'load', type });
@@ -487,9 +487,10 @@ const [demo] = BENCHES.uno.demos;
     const [{ pins, dead }, missing] = drives(type, 'load:+ mcu:5V', 'load:- m:D');
     assert.deepEqual([pins, dead, missing], [{ '+': 'VCC', '-': '@m:D' }, false, []], type);
   }
-  const [{ behind, dead }, missing] = drives('neopixel-strip', 'load:VCC mcu:5V', 'load:GND m:D', 'load:DIN mcu:D8');
-  assert.deepEqual([behind, dead, missing], [{ plus: 5, minus: '@m:D', least: 3.3 }, false, []]);
-  assert.deepEqual(drives('lcd1602-i2c', 'load:VCC mcu:5V', 'load:GND m:D', 'load:SDA mcu:A4', 'load:SCL mcu:A5')[1], ['N-channel MOSFET (m)']);
+  for (const [type, least, ...more] of [['neopixel-strip', 3.3, 'load:DIN mcu:D8'], ['lcd1602-i2c', 4.5, 'load:SDA mcu:A4', 'load:SCL mcu:A5']]) {
+    const [{ behind, dead }, missing] = drives(type, 'load:VCC mcu:5V', 'load:GND m:D', ...more);
+    assert.deepEqual([behind, dead, missing], [{ plus: 5, minus: '@m:D', least }, false, []], type);
+  }
   // A wire from 5V to GND.
   plan.wires.push(...wires('mcu:5V mcu:GND'));
   assert.deepEqual(circuitOf(plan, 'uno').shorts, [['mcu:5V', 'mcu:GND']]);
@@ -685,6 +686,44 @@ const registers = file(BENCHES.uno.engine.registers);
   const other = { schema, parts: [{ id: 'mcu', type: 'uno' }, { id: 's', type: 'switch' }, { id: 'strip', type: 'neopixel-strip', count: 8 }], wires: wires('s:COM mcu:5V', 's:1 strip:VCC', 'strip:GND mcu:GND', 'strip:DIN mcu:D6') };
   assert.deepEqual(partsOf(other, 'uno').parts.find(({ id }) => id === 'strip').behind, { plus: '@strip:VCC', minus: 0, least: 3.3 });
   console.log(`ok   a ring of NeoPixels behind a transistor is lit while that lets its power through, and a motor on a follower runs at ${Math.round(high[1] * 100)} %`);
+}
+
+// Both demos with a slide switch in the ground wire of everything that has a chip in it. Without power all of that is dark or stands still. When it is back, what the program sets up only once stays dark.
+{
+  const seen = ([demo, grounds, more, extra = []]) => {
+    const plan = planOf(demo);
+    plan.wires = plan.wires.filter(({ from, to }) => ![from, to].some((end) => grounds.includes(end)));
+    plan.parts.push({ id: 's', type: 'switch' }, ...extra);
+    plan.wires.push(...wires('s:2 mcu:GND', ...grounds.map((end) => `s:COM ${end}`), ...more));
+    const board = new Avr(BENCHES.uno, readImage(demo.name, file(demo.url), BENCHES.uno), { registers: JSON.parse(registers) });
+    board.circuit = new LiveCircuit(circuitOf(plan, 'uno'), board);
+    const { parts: specs, missing } = partsOf(plan, 'uno');
+    assert.deepEqual(missing, []);
+    const parts = Object.fromEntries(specs.map((spec) => [spec.id, connect(board, spec)]));
+    parts.knob?.set(70);
+    const looks = {};
+    return [true, false, true].map((isOn) => {
+      parts.s.set(isOn);
+      for (let i = 0; i < 30; i++) {
+        board.run(board.nanos / 1e9 + 0.02, Infinity);
+        board.circuit.look(board.nanos);
+        for (const [id, part] of Object.entries(parts)) looks[id] = part.look?.(board.nanos) ?? looks[id];
+      }
+      return { ...looks };
+    });
+  };
+  const moving = [{ id: 'arm', type: 'sg90' }, { id: 'k', type: 'relay', active: 'high' }, { id: 'h', type: 'drv8833' }, { id: 'fan', type: 'dc-motor' }];
+  const first = seen([demo, ['oled:GND', 'arm:GND', 'k:GND', 'h:GND'], ['arm:VCC mcu:5V', 'arm:SIG mcu:D9', 'k:VCC mcu:5V', 'k:IN mcu:5V', 'h:VM mcu:5V', 'h:AIN1 mcu:D9', 'h:AIN2 mcu:GND', 'fan:+ h:AOUT1', 'fan:- h:AOUT2'], moving]);
+  assert.deepEqual(first.map(({ oled }) => oled.image.some((v, i) => i % 4 < 3 && v > 0)), [true, false, false], 'an OLED');
+  assert.deepEqual(first.map(({ k }) => k.level), [1, 0, 1], 'a relay');
+  assert.ok(first[0].arm.angle > 60 && first.every(({ arm }) => arm.angle === first[0].arm.angle), 'a servo stays where it is');
+  const [turns, stands, again] = first.map(({ fan }) => fan.speed);
+  assert.ok(turns > 0.4 && stands === 0 && again > 0.4, 'a motor behind its driver');
+  const second = seen([BENCHES.uno.demos[1], ['lcd:VSS', 'clock:GND'], []]);
+  assert.deepEqual(second.map(({ lcd, clock }) => [lcd.text[0].includes('12:34'), lcd.light, clock.text]), [[true, true, '1234'], [false, false, '    '], [false, true, '1234']], 'an LCD and a clock');
+  const light = seen([BENCHES.uno.demos[1], ['lcd:K'], []]);
+  assert.deepEqual(light.map(({ lcd }) => [lcd.text[0].includes('12:34'), lcd.light]), [[true, true], [true, false], [true, true]], 'only the light of an LCD');
+  console.log('ok   displays, a servo, a relay and a motor driver behind a switch lose their power, and a display has to be set up again');
 }
 
 // The PWM unit of an ESP32 only tells of its edges when somebody looks, long after they have happened. An LED on it, a motor and a buzzer behind a MOSFET and a filter that makes a voltage

@@ -455,10 +455,11 @@ of the BZX84C, so below 5 V it is as soft as a real one: one of 3.3 V holds 2.6 
 takes a current there like a resistor of 60 or 167 ohms. For a motor that is a guess, because no plan says what it takes. Its start and the spike when it is switched off are not part of that.
 With fewer volts it turns slower: behind an NPN transistor as a follower it gets 3.5 of 5 V, and runs at 70 %.
 
-A sensor, a strip of NeoPixels or a `module` can get its power through a transistor, a switch or a button. There it takes its `ma`, and it works while at least the volts are left for it that it
-`takes`. Without power a strip is dark, a sensor doesn't answer, and both forget what the program has told them. Gaps of up to 0.1 ms don't count, because the capacitor beside each chip bridges
-them. So a strip whose power comes in slow PWM stays dark, as a real one does. It counts with 1 mA for each pixel, what it takes when it is dark: what its light takes isn't part of that. A
-display, a servo, a relay or a driver behind a transistor isn't calculated yet. Then `pins` lists the transistor under `not_emulated`.
+A sensor, a display, a strip of NeoPixels, a servo, a relay, a driver or a `module` can get its power through a transistor, a switch or a button. There it takes its `ma`, and it works while at
+least the volts are left for it that it `takes`. Without power a strip and a display are dark, a sensor doesn't answer, and all of them forget what the program has told them. So a display that
+the program sets up only at the start stays dark when its power is back, as a real one does. Electronic paper keeps its picture, a servo stays where it is, and a relay opens. The light of a
+character display has pins of its own, A and K, so it can also be switched alone. Power and gaps of less than 0.1 ms don't count, because the capacitor beside each chip bridges them. So a strip
+whose power comes in slow PWM stays dark. It counts with 1 mA for each pixel, what it takes when it is dark: what its light takes isn't part of that.
 
 The supplies in that circuit keep their voltage. How far a real one sags when a motor starts is only estimated, to the first order: beyond what it is rated for in `parts.json`, a supply gives
 no more current but less voltage. The page shows that beside the calculated values and calls it an estimate. If less than three quarters are left for the chip, the virtual board restarts

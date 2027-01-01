@@ -72,6 +72,7 @@ const BITS = { 1: 3, 3: 12, 5: 16, 6: 18, 7: 24 }; // what COLMOD says
 export class Panel {
   used = false; // has the program talked to it yet
   dirty = false;
+  isOn = true;
   onpicture = () => {}; // a whole picture has come in, or the last piece of one
   held = null; // since when a picture is only half there
 
@@ -83,12 +84,23 @@ export class Panel {
     this.reset();
   }
 
+  // Without power it is dark, and it forgets its picture and all that the program has set. Its touch panel feels nothing then and doesn't answer.
+  power(isOn) {
+    if (isOn === this.isOn) return;
+    this.isOn = isOn;
+    this.memory.fill(0);
+    this.reset();
+    if (!this.fingers) return;
+    if (!isOn) this.fingers.set(null);
+    [this.fingers.address, this.lent] = [this.lent ?? null, this.fingers.address];
+  }
+
   // Without a wire the light of most modules is on.
   attach(board, pins) {
     if (!this.glows) this.backlight = new Backlight(board, pins.BL ?? 'VCC');
     for (const wire of [pins.RST, pins.PWR]) board.watch(wire, (level) => level || this.reset());
     const [dc, rst, power, { CS }] = [board.end(pins.DC), board.end(pins.RST), board.end(pins.PWR), pins];
-    const isOff = () => rst.line === false || power.line === false;
+    const isOff = () => !this.isOn || rst.line === false || power.line === false;
     const panel = this;
     const link = {
       write: (byte) => isOff() || (dc.line ? this.data(byte) : this.command(byte)),
@@ -328,7 +340,7 @@ export class Panel {
     const pixels = new Uint32Array(w * h);
     const rim = this.corner && edges(w, h, this.corner);
     if (rim) pixels.fill(0xff000000);
-    const light = this.backlight ? this.backlight.level : seen(this.level / 255);
+    const light = !this.isOn ? 0 : this.backlight ? this.backlight.level : seen(this.level / 255);
     const isDark = !this.on || this.asleep || !light;
     // Inversion and brightness apply to each colour alike, so there is one table for all.
     const isInverted = this.invert !== !!this.inverted;

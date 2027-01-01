@@ -73,6 +73,7 @@ function pull(way, to, ms, slowness) {
 export class Paper {
   dirty = true;
   onpicture = () => {}; // a new picture is complete
+  isOn = true;
   isOld = true; // what it shows was there before the program started
   job = null; // what it is busy with. It takes nothing meanwhile
   running = null; // the pulses that are still to come
@@ -100,14 +101,24 @@ export class Paper {
     this.busy = BUSY;
     board.drive(BUSY, false);
     const [dc, rst] = [board.end(DC), board.end(RST)];
-    board.spi({ SCK, MOSI, CS }, { write: (byte) => rst.line === false || (dc.line ? this.data(byte) : this.command(byte)) });
-    board.watch(RST, (level) => {
-      if (level) return;
-      this.advance(board.nanos);
-      this.running = this.job = null;
-      board.drive(BUSY, false);
-      this.defaults();
-    });
+    board.spi({ SCK, MOSI, CS }, { write: (byte) => !this.isOn || rst.line === false || (dc.line ? this.data(byte) : this.command(byte)) });
+    board.watch(RST, (level) => level || this.stop());
+  }
+
+  // Whatever it is doing ends here, also in the middle of a new picture.
+  stop() {
+    this.advance(this.board.nanos);
+    this.running = this.job = null;
+    this.board.drive(this.busy, false);
+    this.defaults();
+  }
+
+  // Without power it forgets what the program has sent, but what is on the glass stays there.
+  power(isOn) {
+    if (isOn === this.isOn) return;
+    this.isOn = isOn;
+    this.stop();
+    for (const plane of this.planes) plane.fill(0);
   }
 
   // The one that was here before the program started over has kept its picture.

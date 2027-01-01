@@ -44,12 +44,18 @@ export class Amplifier {
   #rate = 0;
   #until = Infinity; // when it is silent, if nothing more comes
   #isNew = true;
+  isOn = true;
+
+  power(isOn) {
+    this.isOn = isOn;
+    if (!isOn && this.#until < Infinity) this.#until = 0;
+  }
 
   attach(board, { LRC, BCLK, DIN, GAIN, SD, OFF }) {
     const [gain, mode, off] = [GAIN, SD, OFF].map((name) => board.end(name));
     board.pull(OFF, true);
     const play = (samples, rate) => {
-      if (mode.line === false || off.line === true || !(rate < FASTEST)) return;
+      if (!this.isOn || mode.line === false || off.line === true || !(rate < FASTEST)) return;
       const louder = (gain.line === false ? 1.41 : gain.line === true ? 0.71 : 1) / full(samples);
       const sound = Float32Array.from({ length: samples.length >> 1 }, (_, i) => {
         const value = (mode.line ? samples[2 * i] : (samples[2 * i] + samples[2 * i + 1]) / 2) * louder;

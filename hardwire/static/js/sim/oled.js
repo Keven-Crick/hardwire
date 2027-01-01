@@ -16,6 +16,7 @@ const [WHITE, BLUE, YELLOW, GREEN] = [[214, 232, 255], [84, 170, 255], [255, 214
 export class Oled {
   used = false; // has the firmware talked to it yet
   dirty = false;
+  isOn = true;
   onpicture = () => {}; // a whole picture has come in
 
   constructor({ type, size, address, color }) {
@@ -29,15 +30,24 @@ export class Oled {
 
   // Without power it doesn't answer.
   get address() {
-    return this.isOff?.() ? null : this.itsAddress;
+    return this.isOn ? this.itsAddress : null;
+  }
+
+  // And then it forgets its picture and all that the firmware has set.
+  power(isOn) {
+    if (isOn === this.isOn) return;
+    this.isOn = isOn;
+    this.ram.fill(0);
+    this.reset();
   }
 
   // OFF: a transistor gives it power only while this pin is low.
   attach(board, { SDA, SCL, SCK, MOSI, CS, DC, RST, OFF }) {
     board.watch(RST, (level) => level || this.reset());
     if (OFF) {
-      this.isOff = () => board.strong(OFF) !== false; // a pin that nobody drives leaves it off
-      board.watchDrive(OFF, () => this.isOff() && this.reset());
+      const tell = () => this.power(board.strong(OFF) === false); // a pin that nobody drives leaves it off
+      board.watchDrive(OFF, tell);
+      tell();
     }
     if (SDA) {
       board.pull(SDA, true);
@@ -46,7 +56,7 @@ export class Oled {
       return;
     }
     const dc = board.end(DC);
-    board.spi({ SCK, MOSI, CS }, { write: (byte) => (dc.line ? this.pixels(byte) : this.command(byte)) });
+    board.spi({ SCK, MOSI, CS }, { write: (byte) => this.isOn && (dc.line ? this.pixels(byte) : this.command(byte)) });
   }
 
   reset() {

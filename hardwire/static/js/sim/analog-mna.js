@@ -281,7 +281,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
   const isOther = (end) => {
     const { part, type, roles } = partOf(end);
     if (part.type in PARTS || part.id === board || type.kind === 'breadboard' || isOut(end)) return false;
-    if (fed.has(part.id) && ['power', 'ground'].includes(circuit.role(end))) return false;
+    if (isFed(part) && ['power', 'ground'].includes(circuit.role(end))) return false;
     const hasPower = [...roles.values()].includes('power'); // without that it lives from its signal, like a buzzer
     return !hasPower || !LISTENS.has(circuit.role(end)) || !!type.pullups?.includes(end.slice(end.indexOf(':') + 1));
   };
@@ -311,19 +311,24 @@ export function netlistOf(circuit, { board, pins, volts }) {
     return [...mine, ...behind].map(netOf).find((net) => rails[net] > 0);
   };
 
-  // Any other part whose power comes through a transistor or a switch. There it counts as a resistor that takes what it takes, and it has power while enough volts are left for it. Only for
-  // those that parts.js can switch off. Of a strip of LEDs that is what it takes when it is dark, 1 mA each: what its light takes isn't known here.
+  // Any other part whose power comes through a transistor or a switch. There it counts as a resistor that takes what it takes, and it has power while enough volts are left for it.
+  // parts.js can switch off each that has a pin for power. Of a strip of LEDs that is what it takes when it is dark, 1 mA each: what its light takes isn't known here. The light of a character
+  // display has two pins of its own, A and K. It takes nearly all of the current, and it can be switched alone.
   const fed = new Map();
+  const lightOf = ({ id }) => `${id}:light`;
+  const isFed = (part) => fed.has(part.id) || fed.has(lightOf(part));
   for (const one of circuit.parts.values()) {
     const { part, type, roles } = one;
-    if (part.type in PARTS || part.id === board || !(type.own || type.kind === 'sensor' || type.ma_each)) continue;
-    const ends = ['power', 'ground'].map((role) => [...roles].find(([, is]) => is === role)?.[0]).map((pin) => pin && `${part.id}:${pin}`);
+    if (part.type in PARTS || part.id === board || isLogic(part) || type.kind === 'power') continue;
+    const [plus, minus] = ['power', 'ground'].map((role) => [...roles].filter(([, is]) => is === role).map(([pin]) => `${part.id}:${pin}`));
+    const hasLight = type.kind === 'display' && plus[1] && minus[1];
     const isSwitched = (end) => !circuit.reach(end).some(isRail) && circuit.net(end).some((other) => partOf(other).part.type in PARTS && partOf(other).type.closes?.flat().includes(other.slice(other.indexOf(':') + 1)));
-    const full = ends.every(Boolean) && ends.some(isSwitched) && rails[feedOf(one)];
-    if (!full) continue;
     const pixels = part.count ?? part.size?.split('x').reduce((w, h) => w * h);
-    const ma = type.ma_each ? pixels : (part.ma ?? type.ma ?? 20);
-    fed.set(part.id, { id: part.id, type: 'load', ohms: (1e3 * full) / ma, full, pins: { '+': netOf(ends[0]), '-': netOf(ends[1]) } });
+    const most = type.ma_each ? pixels : (part.ma ?? type.ma ?? 20);
+    for (const [id, ma, ...ends] of [[part.id, hasLight ? 2 : most, plus[0], minus[0]], ...(hasLight ? [[lightOf(part), most, plus[1], minus[1]]] : [])]) {
+      const full = ends.every(Boolean) && ends.some(isSwitched) && rails[feedOf(one)];
+      if (full) fed.set(id, { id, type: 'load', ohms: (1e3 * full) / ma, full, pins: { '+': netOf(ends[0]), '-': netOf(ends[1]) } });
+    }
   }
 
   const unknown = [];
@@ -361,7 +366,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
       outs[`@${end}`] = circuit.logic(end) ?? volts; // without a supply it gives nothing anyway
     }
     const [knob, by, other] = [(end) => circuit.role(end) === 'analog', (end) => isActive(partOf(end).part), isHeard].map((fits) => nets[net].find(fits));
-    const hasLoad = nets[net].some((end) => isLoad(partOf(end).part) || fed.has(partOf(end).part.id)); // it has to hear what a transistor does, also where a pin of the chip listens
+    const hasLoad = nets[net].some((end) => isLoad(partOf(end).part) || isFed(partOf(end).part)); // it has to hear what a transistor does, also where a pin of the chip listens
     const isNeeded = switched.has(net) ? hasLoad || (!mine.length && (knob || other)) : !mine.length && knob;
     return [...mine, ...(isNeeded ? [`@${knob ?? by ?? other}`] : [])].map((name) => [name, net]);
   });

@@ -21,27 +21,23 @@ import { Amplifier, I2sMicrophone, PdmMicrophone } from './sound.js';
 // Wired directly (RS, E, D4-D7, perhaps D0-D3 and RW), or through the usual PCF8574 backpack on I2C.
 class CharLcd {
   used = false;
-  dirty = true;
-  text = new Uint8Array(128).fill(0x20);
-  custom = new Uint8Array(64); // eight characters the firmware can draw itself
-  at = 0;
-  inCustom = false;
-  step = 1;
-  shifts = false;
-  on = false;
-  cursor = false;
-  blink = false;
-  shift = 0;
-  isFourBit = false;
-  isSetUp = false;
-  high = null; // the first half of a byte in 4-bit mode
-  port = 0;
-  light = false;
   phase = 0;
 
   constructor({ size, address }) {
     [this.cols, this.rows] = numbers(size);
-    this.address = Number(address);
+    this.itsAddress = Number(address);
+    this.power(true);
+  }
+
+  // Without power it is dark and doesn't answer. When it is back, it knows nothing of what it was told before.
+  power(isOn) {
+    Object.assign(this, {
+      isOn, address: isOn ? this.itsAddress : null, dirty: true,
+      text: new Uint8Array(128).fill(0x20), custom: new Uint8Array(64), // and eight characters that the firmware can draw itself
+      at: 0, inCustom: false, step: 1, shifts: false, on: false, cursor: false, blink: false, shift: 0, isFourBit: false, isSetUp: false,
+      high: null, // the first half of a byte in 4-bit mode
+      port: 0, light: false,
+    });
   }
 
   attach(board, pins) {
@@ -51,11 +47,16 @@ class CharLcd {
       board.i2c(pins.SDA, pins.SCL, this);
       return;
     }
-    this.backlight = board.current(pins.A, pins.K);
+    // Its light is on with some volts from A to K. Behind a resistor and a transistor that can be much less than the supply has.
+    const voltsAt = (end) => (end?.startsWith('@') ? board.wire(end).volts : { true: board.bench.volts, false: 0 }[board.strong(end)]);
+    const check = (at = board.nanos) => this.backlight.set(voltsAt(pins.A) - voltsAt(pins.K) > 0.5, at);
+    this.backlight = new Meter();
+    for (const end of [pins.A, pins.K]) board.watchDrive(end, check);
+    check();
     // It reads its pins at the moment E falls.
     const data = ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7'];
     board.watch(pins.E, (level) => {
-      if (level || board.level(pins.RW)) return;
+      if (level || !this.isOn || board.level(pins.RW)) return;
       this.used = true;
       this.latch(board.level(pins.RS), data.reduce((byte, name, bit) => byte | (board.level(pins[name]) << bit), 0));
     });
@@ -128,7 +129,7 @@ class CharLcd {
   // One byte per row of dots and character, the leftmost dot in bit 4.
   look(ns) {
     const phase = this.on && this.blink ? Math.floor(ns / 409.6e6) & 1 : 0;
-    const light = this.backlight ? this.backlight.take(ns) > 0.02 : this.light;
+    const light = this.isOn && (this.backlight ? this.backlight.take(ns) > 0.02 : this.light);
     if (!this.dirty && phase === this.phase && light === this.light) return undefined;
     this.light = light;
     this.dirty = false;
@@ -140,7 +141,7 @@ class CharLcd {
       for (let col = 0; col < cols; col++) {
         const cell = (row * cols + col) * 8;
         // Power without set-up shows a row of blocks, as on the real one.
-        if (!this.isSetUp && row % 2 === 0) dots.fill(31, cell, cell + 8);
+        if (this.isOn && !this.isSetUp && row % 2 === 0) dots.fill(31, cell, cell + 8);
         if (!this.on) continue;
         // Rows 1 and 3 show the first line of memory, rows 2 and 4 the second.
         const along = (row >> 1) * cols + col + this.shift;
@@ -226,13 +227,17 @@ class Digits {
 // TM1637: four digits and a colon behind two wires.
 class Tm1637 {
   used = false;
-  dirty = true;
   ram = new Uint8Array(6);
-  on = false;
-  bright = 0;
-  at = 0;
-  steps = true;
-  first = true;
+
+  constructor() {
+    this.power(true);
+  }
+
+  // Without power it is dark, and it forgets everything.
+  power(isOn) {
+    this.ram.fill(0);
+    Object.assign(this, { isOn, dirty: true, on: false, bright: 0, at: 0, steps: true, first: true });
+  }
 
   attach(board, { CLK, DIO }) {
     board.pull(CLK, true);
@@ -241,6 +246,7 @@ class Tm1637 {
   }
 
   take(byte) {
+    if (!this.isOn) return false;
     this.used = this.dirty = true;
     if (!this.first) {
       if (this.at < 6) this.ram[this.at] = byte;
@@ -350,11 +356,17 @@ const AWHILE = 20e6; // ns: many periods of PWM, and less than a small motor nee
 // Measure one complete driven cycle in chip time, never the interval between pictures.
 class Servo {
   pull = 0;
+  isOn = true;
+
+  // Without power it stays where it is.
+  power(isOn) {
+    this.isOn = isOn;
+  }
 
   attach(board, { SIG }) {
     let rise, high;
     board.watchDrive(SIG, (at) => {
-      const drive = board.strong(SIG);
+      const drive = this.isOn ? board.strong(SIG) : null;
       if (drive === null) rise = high = undefined;
       else if (!drive) high = (at - rise) / 1000;
       else {
@@ -378,18 +390,18 @@ class Servo {
 }
 
 class Relay {
-  dirty = true;
+  isOn = true;
 
   constructor({ active }) {
     this.active = active === 'high';
   }
 
   attach(board, { IN }) {
-    this.closed = board.strong(IN) === this.active;
-    board.watchDrive(IN, () => {
-      this.closed = board.strong(IN) === this.active;
-      this.dirty = true;
-    });
+    // Without power a spring opens it.
+    const tell = () => Object.assign(this, { closed: this.isOn && board.strong(IN) === this.active, dirty: true });
+    this.power = (isOn) => ((this.isOn = isOn), tell());
+    board.watchDrive(IN, tell);
+    tell();
   }
 
   look() {
@@ -429,6 +441,7 @@ class BridgeMeter {
 class Drv8833 {
   a = new BridgeMeter();
   b = new BridgeMeter();
+  isOn = true;
   awake = true;
   shown = '';
 
@@ -437,8 +450,9 @@ class Drv8833 {
     this.a.take(now);
     this.b.take(now);
     if (pins.nFAULT && !pins.nFAULT.startsWith('@')) board.pull(pins.nFAULT, true); // active-low open-drain, idle high
+    const isAwake = () => this.isOn && (!pins.nSLEEP || board.level(pins.nSLEEP) === true);
     const drive = (meter, in1Pin, in2Pin, out1Pin, out2Pin, at) => {
-      const awake = !pins.nSLEEP || board.level(pins.nSLEEP) === true;
+      const awake = isAwake();
       const in1 = !!board.level(in1Pin);
       const in2 = !!board.level(in2Pin);
       let state = 'coast';
@@ -454,17 +468,18 @@ class Drv8833 {
       board.feed(out2Pin, out2);
     };
     const updateA = (at = board.nanos) => {
-      this.awake = !pins.nSLEEP || board.level(pins.nSLEEP) === true;
+      this.awake = isAwake();
       drive(this.a, pins.AIN1, pins.AIN2, pins.AOUT1, pins.AOUT2, at);
     };
     const updateB = (at = board.nanos) => {
-      this.awake = !pins.nSLEEP || board.level(pins.nSLEEP) === true;
+      this.awake = isAwake();
       drive(this.b, pins.BIN1, pins.BIN2, pins.BOUT1, pins.BOUT2, at);
     };
     const updateAll = (at = board.nanos) => (updateA(at), updateB(at));
     for (const pin of new Set([pins.AIN1, pins.AIN2])) if (pin) board.watch(pin, (_, at) => updateA(at));
     for (const pin of new Set([pins.BIN1, pins.BIN2])) if (pin) board.watch(pin, (_, at) => updateB(at));
     if (pins.nSLEEP) board.watch(pins.nSLEEP, (_, at) => updateAll(at));
+    this.power = (isOn) => ((this.isOn = isOn), updateAll()); // without power both motors coast
     updateAll(now);
   }
 
@@ -750,23 +765,21 @@ function fedBy(board, part, pin) {
   tell();
 }
 
-const BRIDGED = 1e5; // ns without power that the capacitor beside a chip bridges: 100 nF, and about 1 mA
+const BRIDGED = 1e5; // ns without power that the capacitor beside a chip bridges: 100 nF, and about 1 mA. And a chip needs about as long to wake up
 
-// A part behind a transistor or a switch has power while at least so many volts are left for it. PWM at 0 % still has a short spike in each period, and no chip notices that.
+// A part behind a transistor or a switch has power while at least so many volts are left for it. PWM at 0 % still has a short spike in each period, and at 100 % sometimes a short gap. No chip
+// notices either.
 function fedThrough(board, part, { plus, minus, least }) {
   const voltsAt = (end) => (typeof end === 'string' ? (board.wire(end).volts ?? 0) : end);
   const isOn = () => voltsAt(plus) - voltsAt(minus) > least - 0.05;
-  let [was, gone] = [isOn(), null]; // gone: when its power went away
-  part.power(was);
+  let [is, since, knows] = [isOn(), 0, null]; // is it on, since when, and what does the part know of it
+  const settle = () => knows === is || part.power((knows = is));
+  settle();
   const tell = (at = board.nanos) => {
-    if (isOn()) {
-      if (was && gone !== null && at - gone > BRIDGED) part.power((was = false)); // an ESP32 tells of its PWM long after
-      gone = null;
-      if (!was) part.power((was = true));
-    } else if (was && gone === null) {
-      gone = at;
-      board.later(at + BRIDGED - board.nanos, () => gone === at && part.power((was = false)));
-    }
+    if (isOn() === is) return;
+    if (at - since > BRIDGED) settle(); // an ESP32 tells of its PWM long after
+    [is, since] = [!is, at];
+    board.later(at + BRIDGED - board.nanos, () => since === at && settle());
   };
   for (const end of [plus, minus]) if (typeof end === 'string') board.watchDrive(end, tell);
 }
