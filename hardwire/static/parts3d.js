@@ -2534,13 +2534,13 @@ function waveshareSmall(m) {
 }
 
 // The glass is larger than the board. The double row of sockets on the back is drawn in front of the glass, opening towards you. Places on the back are from the maker's photo with dimensions, and heights
-// from the 3D models of its boards with the same parts. How high the display lies, on two strips of foam, is from two photos of its sides
+// from the 3D models of its boards with the same parts. Its display lies on two strips of foam. They are 2 mm thick in the maker's photos of its sides, and 1.5 in its 3D model
 function waveshareWide(m) {
   m.lift(9);
   m.pcb('#15467c', { radius: 1, labels: false }).ports(true);
   for (const y of [6, 54]) m.box(51.25, y, 100.7, 9.3, 2, FOAM(), { round: 0 });
   m.box(48.96, 30, 106, 61, 3.35, steel(), { up: m.top + 2, round: 0.3 }).plate(48.96, 30, 114.4, 66.8, 0.7, 3.4, GLASS(), { up: m.top + 5.35 });
-  m.screen(48.96, 30, 94.4, 56.96, m.top + 6.05, { sharp: false });
+  m.screen(48.96, 30, 94.4, 56.96, m.top + 6.05, { sharp: false, glass: [6.05, 5.55], spare: 0.2 });
   standoffs(m, 2.6, 6);
   m.box(42.4, 30, 21.4, 17, 3, lid(), { up: m.floor - 3 }).box(51.6, 7.4, 15.3, 14, 1.9, steel(), { up: m.floor - 1.9 }).box(8.3, 15.5, 16.6, 13.2, 2.4, lid(), { up: m.floor - 2.4 }).aerial(2.6, 15.5, 5.4, 13.2);
   for (const [x, y, w, d, h] of [[80.4, 3.8, 6.1, 5, 3.3], [74.3, 55.9, 7, 6, 3.6], [11.8, 55.4, 5.4, 5.3, 3.3], [60, 29.9, 6.1, 19, 2], [25.5, 29.8, 6.2, 11.6, 2]]) onBack(m, x, y, w, d, h, SOCKET()); // SPK, BAT, RTC, the display and a camera
@@ -2673,15 +2673,15 @@ function roundAmoled(m) {
   }
 }
 
-// Its display lies on clear plastic. Places and heights are from the maker's 3D model, and only its power chip is from a photo. Its sockets for a battery and a loudspeaker open downwards
+// Its display lies on clear plastic. Places and heights are from the maker's 3D model of 2026. In that of 2025 the plastic is 0.75 mm thinner, so there are two versions. Only its power chip is from a photo. Its sockets for a battery and a loudspeaker open downwards
 function roundAmoledLarge(m) {
   const r = m.round = m.w / 2;
   m.covered = true;
   m.lift(6);
   m.pcb('#18406a', { outline: new Shape().absarc(r, -r, 23, 0, 2 * Math.PI), labels: false }).ports(true).aerial(45.3, 24, 2.4, 6);
-  m.rod(r, r, 22.8, 3.65, CLEAR(), { sides: 96 }).rod(r, r, 17, 3.65, CHIP()).rod(r, r, r, 2.05, GLASS(), { up: m.top + 3.65, sides: 96 });
-  m.top += 5.7;
-  m.screen(r, r, 43.76, 43.76, m.top, { sharp: false, round: true });
+  m.rod(r, r, 22.8, 4.4, CLEAR(), { sides: 96 }).rod(r, r, 17, 4.4, CHIP()).rod(r, r, r, 2.05, GLASS(), { up: m.top + 4.4, sides: 96 });
+  m.top += 6.45;
+  m.screen(r, r, 43.76, 43.76, m.top, { sharp: false, round: true, glass: [6.45, 5.7], spare: 0.2 });
   for (const [u, v] of [[24.48, 3.98], [10.73, 39.18], [38.23, 39.18]]) m.rod(u, v, 1.75, 3.5, gold(), { up: m.floor - 3.5 }); // threads for M2
   for (const u of [17.67, 30.97]) onBack(m, u, 6.46, 7.65, 4.2, 4.8, SOCKET()); // BAT and SPK
   m.plugs.push({ row: m.contacts[0].row, box: [15.4, 5, m.floor - 4.8 - PLUGGED, 19.95, 8, m.floor - 4.8] });

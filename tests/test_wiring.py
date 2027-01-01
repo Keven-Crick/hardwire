@@ -1172,12 +1172,15 @@ class Verb(unittest.TestCase):
             (left, low, _), (w, d, _) = stl.box(lid)
             beside = [x - left - w / 2 + right for x in crossings(lid, 0, low + d / 2 - near - (row - deep / 2), 3.5)]
             self.assertTrue(all(0.2 < min(side * x for x in beside if side * x > 0) - across / 2 < 0.7 for side in (-1, 1)), (kind, beside))
-        # from the back of the circuit board to the front of the glass, in the maker's 3D models and drawings, and for the 4.3 inch board in photos of its sides. A lid that reaches into a display can't be closed
-        for kind, deep in (("c6-lcd-1-47", 5.1), ("p4-touch-lcd-4-3", 7.65), ("p4-touch-lcd-7b", 8.8), ("s3-amoled-1-43", 6.2), ("s3-amoled-1-75", 6.9), ("s3-amoled-2-41", 6), ("s3-lcd-1-85", 4.5)):
+        # from the back of the circuit board to the front of the glass, in the maker's 3D models, drawings and photos. A lid that reaches into a display can't be closed. So where they have two heights, it is made
+        # for the higher one, and with flush the agent hears about both, as above the front of the circuit board and to 0.1 mm
+        for kind, deep, *both in (("c6-lcd-1-47", 5.1), ("p4-touch-lcd-4-3", 7.65, "6 and 5.5 mm"), ("p4-touch-lcd-7b", 8.8), ("s3-amoled-1-43", 6.2), ("s3-amoled-1-75", 7.65, "6.5 and 5.7 mm"), ("s3-amoled-2-41", 6), ("s3-lcd-1-85", 4.5)):
             with self.subTest(kind):
-                behind, level = ((lambda about: about["size"][2] - about["places"]["mcu"][2])(look("waveshare-" + kind, flush=given)) for given in (False, True))
+                usual, flush = (look("waveshare-" + kind, flush=given) for given in (False, True))
+                behind, level = (about["size"][2] - about["places"]["mcu"][2] for about in (usual, flush))
                 self.assertAlmostEqual(level, deep + 0.2, delta=0.06)
                 self.assertGreater(behind, deep + 2.9)                                                # 2 mm of lid, and 1 mm of air
+                self.assertEqual([found for p in flush["issues"] for found in re.findall("two heights .*?: (.*? mm)", p["message"])], both)
         for kind, why in (("lilygo-t-display-s3", "USB-C socket"), ("pico", "no board with one")):
             with self.subTest(kind):
                 usual, about = look(kind), look(kind, flush=True)
