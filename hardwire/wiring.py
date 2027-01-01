@@ -13,6 +13,7 @@ import collections
 import contextlib
 import functools
 import heapq
+import itertools
 import json
 import math
 import pathlib
@@ -48,6 +49,9 @@ GLOWS = 1.8                                                                # vol
 CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch", "zener"}        # they bring no voltage of their own
 STARTS = 400                                                               # mA that a small motor takes at least, until it turns
 STEPS = 1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10       # the resistors that one can buy, and the same times 10, 100 and so on
+# What follows is as in static/js/sim/analog-mna.js, so that the virtual board says the same about an LED
+GLOW = {"orange": 2, "yellow": 2, "green": 2.2, "blue": 3.1, "white": 3.1}  # volts at 10 mA
+INSIDE, PIN, TOO_MUCH = 15, 35, 0.025                                      # ohms in an LED, and of a pin that is high or low; amperes that ruin an LED
 COLUMN = "jihgf  edcba"                                                    # one column of a breadboard from above, with its gap. Where column 1 is on the left, row a is at the bottom
 MODELS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "model/stl", ".bin": "application/octet-stream",
           ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
@@ -1143,6 +1147,21 @@ def lamps(c):
             yield problem(part.field, "%s has no resistor from %s to %s, so it can draw excessive current. Put 220 to 470 ohms in series" % (part.id, bare["anode"][1], bare["cathode"][1]), "warning")
         if wrong:
             yield problem(c.field[wrong], "%s is the wrong way round: its %s goes to %s" % (part.id, wrong[1], "plus" if c.role(wrong) == "anode" else "ground"))
+        elif glare := too_bright(c, part):
+            yield problem(part.field, glare, "warning")
+
+
+def too_bright(c, part):
+    """An LED whose resistor is too small: what is wrong and what fits, or None. A pin of a board or a chip counts as high at the anode and as low at the cathode, because then the most comes through."""
+    ends = {side: [(pin, got) for pin, role in part.roles.items() if role == side and (part.id, pin) in c.field and (got := c.arrives((part.id, pin)))] for side in ("anode", "cathode")}
+    for (plus, high), (minus, low) in itertools.product(ends["anode"], ends["cathode"]):
+        there, pins = high[3] + low[3], sum(c.role(got[1]) not in ("supply", "ground") for got in (high, low))
+        color = "blue" if part.row["type"] == "rgb-led" and {plus, minus} & {"G", "B"} else part.row.get("color")          # the green one in an RGB LED is made like the blue one
+        volts = high[0] - 1.4 * (c.parts[high[1][0]].row["type"] == "ne555") - low[0] * (c.role(low[1]) == "supply") - GLOW.get(color, GLOWS) + INSIDE * 0.01
+        if there >= 1 and volts > TOO_MUCH * (there + INSIDE + PIN * pins):            # without any resistor that is said already
+            return "%s gets about %d mA, and more than %d ruins a usual LED. Put %s in series instead of %.3g ohms" % (
+                part.id, float("%.2g" % (1e3 * volts / (there + INSIDE + PIN * pins))), TOO_MUCH * 1e3, resistor(volts / 0.02 - INSIDE - PIN * pins), there)
+    return None
 
 
 def crowded(c):

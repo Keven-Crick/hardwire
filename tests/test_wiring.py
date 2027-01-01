@@ -169,6 +169,8 @@ WARNINGS = {
     "I2C without pull-ups": ([PICO, {"id": "x", "type": "module", "name": "Bare sensor", "takes": [1.8, 3.6], "pins": ["VCC power", "GND ground", "SDA i2c-sda", "SCL i2c-scl"]}],
                              [w.replace("oled", "x") for w in I2C], "wires.2", "no pull-up"),
     "LED without a resistor": ([PICO, LED, {**LED, "id": "good"}, R], ["mcu:GP6 led:A", "led:C mcu:GND", "mcu:GP7 good:A", "good:C r:1", "r:2 mcu:GND"], "parts.1", "no resistor"),
+    "LED with a resistor that is far too small": ([BLINK[0], LED, {**R, "value": "33"}], ["psu:+ r:1", "r:2 led:A", "led:C psu:-"], "parts.1", "led gets about 150 mA, and more than 25 ruins a usual LED. Put 390 ohms in series instead of 33"),
+    "LED at a pin that pulls it low, with a resistor that is too small": ([UNO, LED, {**R, "value": "47"}], ["mcu:5V r:1", "r:2 led:A", "led:C mcu:D2"], "parts.1", "led gets about 35 mA"),
     "LED behind a button without a resistor": ([PICO, BUTTON, LED], ["mcu:3V3 b:1", "b:2 led:A", "led:C mcu:GND"], "parts.2", "no resistor"),
     "LED at a transistor without a resistor": ([PICO, NPN, R, LED], [*DRIVEN[:3], "mcu:3V3 led:A", "led:C q:C"], "parts.3", "led has no resistor"),
     "a transistor that is too small for a pump": ([PICO, {**NPN, "size": "2N3904"}, TANK[1], PUMP, R], ["psu:- mcu:GND", *DRIVEN[:2], "q:E psu:-", "pump:- q:C", "pump:+ psu:+"], "parts.1", "q carries 200 mA at most, but pump takes up to 300. Take 2N2222, BC337, S8050 or a MOSFET such as an IRLZ44N instead"),
@@ -265,6 +267,9 @@ class Checks(unittest.TestCase):
                              ([PICO], ["mcu:VBUS mcu:VSYS"]),                                                                              # a board that gives itself power
                              ([UNO, STRIP, SWITCH], ["mcu:5V s:COM", "s:1 strip:VCC", "mcu:GND strip:GND", "mcu:D6 strip:DIN"]),            # a switch in the power line
                              ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line
+                             ([UNO, LED, {**R, "value": "100"}], ["mcu:D2 r:1", "r:2 led:A", "led:C mcu:GND"]),                             # the pin takes a part of the 5 V
+                             ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "150"}, {**R2, "value": "100"}], ["mcu:5V r:1", "r:2 rgb:R", "mcu:5V r2:1", "r2:2 rgb:B", "rgb:COM mcu:GND"]),           # blue takes more of it than red
+                             ([{**part, "value": "220"} if part["id"] == "r3" else part for part in BLINK], BLINKS),                         # an NE555 loses 1.4 V
                              ([PICO, LED, BUTTON, R], ["mcu:3V3 r:1", "r:2 b:1", "b:2 led:A", "led:C mcu:GND"]),                            # an LED that a button switches
                              ([PICO, {**SENSOR, "takes": [3, 5.5]}, R], ["mcu:3V3 r:1", "r:2 far:VCC", "mcu:GND far:GND", "mcu:GP3 far:TRIG", "far:ECHO mcu:GP2"]),      # power through a resistor
                              ([PICO, R, {**R, "id": "r1"}, {**R2, "value": "3.3k"}], ["mcu:VBUS r:1", "r:2 r1:1", "r1:2 mcu:GP4", "mcu:GP4 r2:1", "r2:2 mcu:GND"])):     # 3.1 V from a divider of three
