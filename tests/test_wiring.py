@@ -1124,7 +1124,7 @@ class Verb(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_a_display_is_level_with_the_front(self):
         """With flush all of its glass goes through the lid, which ends 0.2 mm above that. The inserts are so short that 0.8 mm of plastic stay in front of them. If its maker isn't sure how high it is, the agent hears that it has to be
-        measured. The opening has the shape of the glass. If a plug is in the way, or no board has a display, the case is the usual one, and the agent hears why."""
+        measured. The opening has the shape of the glass. If a plug is in the way, or no board has a display, the case is the usual one, and the agent hears why. Without flush the lid goes around the glass where the base ends below it."""
         spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
         stl = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stl)
@@ -1149,6 +1149,15 @@ class Verb(unittest.TestCase):
             x, y = math.cos(math.radians(angle)), math.sin(math.radians(angle))
             through = [crossings(lid, 2, left + w / 2 - (right + 24.04 + r * x - wide / 2), low + d / 2 - near - (23.98 + r * y - deep / 2)) for r in (reach + 0.1, reach + 0.8)]
             self.assertEqual([line[:1] for line in through], [[], [0]], angle)
+        # without flush: [how wide the glass is, how far from the far side of the board] where the lid holds it, a round one in its middle and the other beside a corner
+        for kind, across, row, deep in (("waveshare-s3-amoled-1-43", 46, 23, 46), (kind, 48.08, 23.98, deep), ("waveshare-s3-amoled-2-41", 61.56, 2, 44.72)):
+            about = look(kind)
+            (right, near, _), lid = about["places"]["mcu"], dict(stl.parts(about["file"]))["lid"]
+            if "turned" in about:                                     # its USB socket is at a long side, so it lies turned in the file
+                right, near = -near, right
+            (left, low, _), (w, d, _) = stl.box(lid)
+            beside = [x - left - w / 2 + right for x in crossings(lid, 0, low + d / 2 - near - (row - deep / 2), 3.5)]
+            self.assertTrue(all(0.2 < min(side * x for x in beside if side * x > 0) - across / 2 < 0.7 for side in (-1, 1)), (kind, beside))
         for kind, why in (("lilygo-t-display-s3", "USB-C socket"), ("pico", "no board with one")):
             with self.subTest(kind):
                 usual, about = look(kind), look(kind, flush=True)

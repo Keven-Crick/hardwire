@@ -74,6 +74,16 @@ class Place {
   room() {
     return hull(this.part.boxes.map(([x0, y0, , x1, y1]) => this.area([x0, y0, x1, y1])));
   }
+
+  // A line around its display, if that has no corners, as far away from it as `by` says
+  around(by) {
+    const { rim, round, w } = this.part;
+    if (!rim) return round ? circle(...this.at(w / 2, round), round + by, 96) : null;
+    const points = rim.map((at) => this.at(...at));
+    const [x0, y0, x1, y1] = hull(points.map(([x, y]) => [x, y, x, y]));
+    const middle = [(x0 + x1) / 2, (y0 + y1) / 2];
+    return points.map((at) => at.map((n, k) => n + (by * (n - middle[k])) / Math.hypot(at[0] - middle[0], at[1] - middle[1])));
+  }
 }
 
 const hull = (areas) => [0, 1, 2, 3].map((k) => Math[k < 2 ? 'min' : 'max'](...areas.map((a) => a[k])));
@@ -548,8 +558,7 @@ export function fit(parts, wants = {}) {
         const box = grown(p.area(glass), air);
         const round = p.part.round && Math.abs(glass[2] - glass[0] - 2 * p.part.round) < 0.1 ? p.part.round + air : 0;
         const middle = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
-        const outwards = (at) => at.map((n, k) => n + (air * (n - middle[k])) / Math.hypot(at[0] - middle[0], at[1] - middle[1]));
-        const whole = p.part.rim ? p.part.rim.map((at) => outwards(p.at(...at))) : round ? circle(...middle, round, 96) : rect(...box, air);
+        const whole = p.part.rim ? p.around(air) : round ? circle(...middle, round, 96) : rect(...box, air);
         return { ...view, x: middle[0], y: middle[1], round, box, whole };
       }
       const pane = p.z + Math.max(f.z, p.part.modelHeight ?? 0) + 0.1;
@@ -815,6 +824,10 @@ export function fit(parts, wants = {}) {
     for (const [x, y] of legs) base.add([circle(x, y, 1.4)], FLOOR - 1, p.z);
     if (p.over && held.length + legs.length < 3) lost.push({ field: p.over.bay.field, message: `${p.part.id} lies above ${p.over.part.id}, and too few posts carry it there: ${held.length + legs.length}. Put foam between them, or give ${p.over.part.id} a place beside it, in bays with at`, level: 'warning' });
     if (held.length < 2) fences(base, p, FLOOR - 1, Math.min(p.z + thick + 1, seam));
+    if (p === board && held.length < 2 && !level && seam < p.z) { // the base ends below it, because its USB socket is on its back. So the lid goes around its display
+      if (p.around(0)) lid.add([p.around(air + fence), p.around(air)], inside - 3, joined);
+      else fences(lid, p, inside - 3, joined);
+    }
     if (p === board && ((above && !level) || bolted)) continue;
     // from above, posts of the lid keep it down
     const stops = perches(p, 1.4, p.z + thick + 0.05, inside);

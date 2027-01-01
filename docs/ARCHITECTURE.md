@@ -294,7 +294,8 @@ The 3D view shows the battery in that place, with its two wires.
 `mounting` in the enclosure of the plan says where the four screws are:
 
 - `board-holes`: they go through the holes at the corners of the board and hold it, so the case is hardly larger than the board.
-- `corners`: each has a post in a corner of the case, and the board lies between them. This leaves room for plugs at the edges of the board.
+- `corners`: each has a post in a corner of the case, and the board lies between them. This leaves room for plugs at the edges of the board. Pegs go through its holes, or short walls stand around its corners.
+  If no peg fits and its USB socket is on its back, the base ends below it. Then the lid goes around its display and holds it.
 - `auto`, the default: the case is made with `board-holes` and checked. If the board doesn't have four such holes, or something is wrong with the screws, such as a display in their way, it is
   made again with `corners`, and `mounting_reason` in the answer says why. Whoever asks for `board-holes` hears about the same problems as issues, with what to change.
 
