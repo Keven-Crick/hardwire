@@ -323,7 +323,7 @@ class Schematic(unittest.TestCase):
             ("a name without a plus", sheet("Wobbler", gnd, (1, "IN", "V3V3")), {"GND": 0, "IN": 3.3}, ("doesn't know whether J1 can take 3.3 V",), []),
             ("a second GND", sheet("Arduino_Uno", gnd, (7, "GND", "+5V")), {"GND_6": 0, "GND_7": 5}, ("GND, which is one pin there, leads to different nets here", unknown), []),
             ("a second GND in a netlist", ("* t\nXJ1 GND:0 GND:+5V uno\nR1 +5V 0 1k\n", "x.cir"), {"GND": 0}, ("Its pins called GND are on two nets",), ["J1.GND"]),
-            ("a plug with two voltages", sheet("Conn_01x03", (1, "Pin_1", "+5V"), (2, "Pin_2", "GND"), (3, "Pin_3", "+12V"), lib="Connector:Conn_01x03", load=True), {"+": 5, "-": 0}, (), ["J1.Pin_3"]),
+            ("a plug with two voltages", sheet("Conn_01x03", (1, "Pin_1", "+5V"), (2, "Pin_2", "GND"), (3, "Pin_3", "+12V"), lib="Connector:Conn_01x03", load=True), {"Pin_1": 5, "Pin_2": 0, "Pin_3": 12}, (), []),
         ):
             with self.subTest(what):
                 r = made(text, name)
@@ -350,7 +350,7 @@ class Schematic(unittest.TestCase):
             s.power("GND", (109.22, 101.6), (216.19, 100))
             return made(s.text())
         for live, how in ((True, dict(wires=("LINE", "NEUT"), strong=True)), (True, dict(wires=("L", "N"))), (True, dict(wires=("a", "b"), pins=("AC/L", "AC/N"))), (True, dict(wires=("a", "b"), plug="230V AC")), (True, dict(wires=("+170V", "b"))),
-                          (False, dict(wires=("LINE", "NEUTRAL_LED"), plug="300V 16A")), (False, dict(wires=("a", "b"), pins=("ACP", "ACN"), plug="12V AC"))):
+                          (False, dict(wires=("LINE", "NEUTRAL_LED"), plug="300V 16A")), (False, dict(wires=("in", "GND"), plug="AC")), (True, dict(wires=("in", "b"), plug="AC")), (False, dict(wires=("a", "b"), pins=("ACP", "ACN"), plug="12V AC"))):
             with self.subTest(**how):
                 r = sheet(**how)
                 there = {p["id"]: p["type"] for p in r["wiring"]["parts"] if p["type"] != "breadboard"}
@@ -363,6 +363,12 @@ class Schematic(unittest.TestCase):
             return {p["id"] for p in r["wiring"]["parts"]} - {"bb"}, str(r["review_items"])
         for source in ("170", "DC -170", "DC=170", "AC 230", ".17k", "SINE(0 325 50)", "DC 0 AC 1 SIN(0,325,50)", "SINE(100 -80 1k)", "PULSE(-170 0)", "EXP(0 170 1u)", "SFFM(40 40 1k)", "PWL(0 0 +1m -170)", "PWL REPEAT FOREVER (0 0 1m 170) ENDREPEAT", "PWL VALUE_SCALE_FACTOR=170 (0 0 1 1)"):
             self.assertGreater(schematic.source(source, "SPICE")[2], 60, source)
+        for value, says in (("V=5", (5, None, 5)), ("V=325*sin(2*pi*50*time)", (None, "sine(0 325)", 325)), ("V=100*V(in)", None)):          # the last one is an amplifier
+            part = {"value": value, "fields": {}}
+            self.assertEqual(schematic.source(schematic.written(part), "LTspice") if schematic.FORMULA.fullmatch(value) else None, says, value)
+        for net, source, given in (("Vin", "5 SINE(0 1 1k)", {}), ("Vin", "12m", {}), ("Vin", "AC 1", {}), ("Vin", "PULSE(0 5 0 1n 1n 1m 2m)", {}), ("VCC", "PWL(0 0 10m 12)", {"V1": 12})):             # a signal, and so little, get no power supply beside them
+            r = made("* t\nV1 %s 0 %s\nR1 %s A 1k\nV2 5V 0 5\nR2 5V A 1k\nD1 A 0 LED red\n" % (net, source, net), "x.cir")              # but a VCC that begins at 0 is one that somebody switches on
+            self.assertEqual({p["id"]: p["volts"] for p in r["wiring"]["parts"] if p["type"] == "supply"}, {**given, "V2": 5}, source)
         for source, most in (("5", 5), ("PWL(0 0 200 5)", 5), ("SINE(0 5 1k)", 5), ("PULSE(0 5 0 1n 1n 1m 2m)", 5), ("SINE(0 {Vp} 50)", None)):            # 200 is a time, and what nobody can read isn't safe
             self.assertEqual(schematic.source(source, "SPICE")[2], most, source)
         for source, extra, live, words in (("170", "", True, "'X can kill you: that is mains"), ("PWL(0 0 1m 170)", "", True, "'X can kill you: that is mains"), ("SINE(0 {Vp} 50)", ".param Vp=325\n", True, "'X can kill you: that is mains"),
@@ -412,6 +418,9 @@ class Schematic(unittest.TestCase):
                 self.assertIs(schematic.is_rail(name), isRail, name)
         r = made("* camera\nXMCU GND:0 3V3:V33 GPIO4:VSYNC esp32-devkitc\nXCAM 3V3:V33 GND:0 VSYNC:VSYNC module name=OV7670\n", "x.cir")
         self.assertEqual(({p["id"] for p in r["wiring"]["parts"]} - {"bb"}, r["problems"]), ({"MCU", "CAM"}, []))
+        for name, level in (("VBAT", 3.7), ("VMOT", 5)):              # of which nobody says how many volts it has
+            r = made("* lamp\nR1 %s A 330\nD1 A 0 LED red\n" % name, "x.cir")
+            self.assertEqual(([p["volts"] for p in r["wiring"]["parts"] if p["type"] == "supply"], "Taken as %g V" % level in str(r["review_items"])), ([level], True))
 
     def test_a_board_joins_its_own_pins(self):
         """An Uno has SDA and A4 in two places, and inside they are one. So what a shield leads to both of them is one net, and it is still an Uno. Sockets on one pin are no mistake, because nobody knows what is in them"""

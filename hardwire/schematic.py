@@ -534,9 +534,12 @@ def is_rail(name):
     return bool(POWER.fullmatch(name)) and not any(map(CONTROL.fullmatch, [name, *words])) and not any(map(SENDS.fullmatch, words[:first]))
 
 
+FORMULA = re.compile(r"\s*V\s*=\s*([-+]?\.?\d[\d.]*[a-z]*)\s*(\*\s*sin\(.*\))?\s*", re.I)            # the only ones that say how many volts: V=5 and V=325*sin(2*pi*50*time)
+
+
 def written(part):
     """The value of a source as SPICE writes it. KiCad has fields of its own for that: dc=0 ampl=325 f=50 is sine(0 325)"""
-    own, value = part["fields"], re.sub(r"(?i)^\s*V\s*=", "", part["value"])
+    own, value = part["fields"], FORMULA.sub(lambda m: "sine(0 %s)" % m[1] if m[2] else m[1], part["value"])
     given = {key.lower(): word.strip('"') for key, word in re.findall(r'(\w+)=("[^"]*"|\S+)', own.get("Sim.Params", "").replace('\\"', '"'))}
     forms = (("model", "{model}"), ("pwl", "pwl({pwl})"), ("y1", "pulse({y1} {y2})"), ("ampl", "sine({dc} {ampl})"), ("dc", "{dc}"))
     form = next((form for key, form in forms if key in given), "").format_map({"dc": "0", "y2": "0", **given})
@@ -564,7 +567,8 @@ def source(text, by):
         tops.append(top)
     most = max((v for v in tops if v is not None), default=None)
     isOpen = wave and tops[-1] is None and (most or 0) <= MOST_VOLTS
-    return -level if level and steady[1].startswith("-") else level, wave and wave[0].strip(), None if isOpen else most
+    signal = wave[0].strip() if wave else small[0].strip() if small and level is None else None                # only AC 1 is what somebody sends into an amplifier
+    return -level if level and steady[1].startswith("-") else level, signal, None if isOpen else most
 
 
 def battery_volts(text):
@@ -671,8 +675,8 @@ class Bill:
         found = next((kind for kind, names in KINDS if names.fullmatch(name)), None)
         kind, pins = LETTERS.get(letter, (None, 0))
         kind = found or (kind if not pins or len(part["pins"]) == pins else None)
-        if re.match(r"V\s*=", part["value"], re.I) and len(part["pins"]) == 2:
-            kind = "voltage"                        # a source whose volts are a formula
+        if FORMULA.fullmatch(part["value"]) and len(part["pins"]) == 2:
+            kind = "voltage"                        # any other formula exists only in a simulation
         size = amount(part["value"], self.by)        # less than a milliohm is a wire, and with a source of 0 V LTspice measures a current
         return "wire" if kind == "resistor" and size is not None and size < 1e-3 or kind == "voltage" and self.by != "KiCad" and source(written(part), self.by) == (0, None, 0) else kind
 
@@ -706,9 +710,9 @@ class Bill:
 
     def inside(self, parts):
         """Two pins in the symbol of a board can be one inside of it, such as SDA and A4 of an Uno, or all GND of a Pico. Then the board joins what the schematic leads to each of them. But never two
-        different voltages: that is a mistake, and known() says so"""
+        supplies, if they aren't the same for sure: that can be a mistake, and known() says so"""
         users = collections.Counter(self.net(pin) for part in parts for pin in part["pins"])
-        level = lambda net: next((0 if GROUND.fullmatch(name) else volts(name) or "?" for name in self.names.get(net, ()) if GROUND.fullmatch(name) or is_rail(name)), None)
+        level = lambda net: next((0 if GROUND.fullmatch(name) else volts(name) or name for name in self.names.get(net, ()) if GROUND.fullmatch(name) or is_rail(name)), None)
         for part in parts:
             used = [pin for pin in part["pins"] if pin["type"] != "no_connect" and (users[self.net(pin)] > 1 or level(self.net(pin)) is not None)]
             for kind in boards_of(part) if len(used) > 1 and part["kind"] is None else ():
@@ -755,7 +759,7 @@ class Bill:
 
     def rises(self, parts):
         """The volts of the nets that batteries and steady sources join, added up along them -> [{net: volts}, ...]. In the first one ground has 0 V, and in each other one the lowest net"""
-        steps = [(*map(self.net, ends), level) for part in parts if part["kind"] in ("battery", "voltage") for ends in [self.sides(part, ("+", "1"), ("-", "2"))] for level in [self.says(part)[0]] if ends and level]
+        steps = [(*map(self.net, ends), level) for part in parts if part["kind"] in ("battery", "voltage") for ends in [self.sides(part, ("+", "1"), ("-", "2"))] for level, wave, _ in [self.says(part)] if ends and level and not wave]
         islands, island = [], {net: 0 for net, some in self.names.items() if any(map(GROUND.fullmatch, some))}
         while True:
             while near := [step for step in steps if step[0] in island or step[1] in island]:
@@ -784,14 +788,13 @@ class Bill:
             isBridge = all(re.fullmatch(r"AC\d?|~|[+-]?", name, re.I) for name, _ in pins)                # of diodes, and that is mostly for a few volts
             for name, net in look(pins) + [(name, net) for name, net in pins if name.upper() == "AC" and not isBridge]:
                 found.setdefault(net, "%s of %s" % (name, part["ref"]))
-            level = 0
+            level, hot = 0, dict.fromkeys(net for _, net in pins if not any(map(GROUND.fullmatch, self.names.get(net, ()))))              # not the earth of a plug
             if part["kind"] == "voltage":            # also a signal. What steady ones give together comes below
                 level = self.says(part)[2] or 0
-            elif part["kind"] == "connector" and (says := OUTLET.fullmatch(value.strip())):                 # 300V 16A is only what it could take
+            elif part["kind"] == "connector" and (says := OUTLET.fullmatch(value.strip())) and (len(hot) > 1 or value.strip().upper() != "AC"):              # 300V 16A is only what it could take. And AC with one side on ground is a sound without its DC
                 level = float(says[1] or 230)
-            for _, net in pins if level > MOST_VOLTS else ():
-                if not any(map(GROUND.fullmatch, self.names.get(net, ()))):                                # such as the earth of a plug
-                    found.setdefault(net, self.names.get(net, [part["ref"]])[0])
+            for net in hot if level > MOST_VOLTS else ():
+                found.setdefault(net, self.names.get(net, [part["ref"]])[0])
         for island in self.rises(parts):
             low, high = min([0, *island.values()]), max([0, *island.values()])
             for net, level in island.items():
@@ -800,15 +803,27 @@ class Bill:
         return found
 
     def says(self, part):
-        """What a battery or a source says about its volts, as source() gives it"""
-        return (battery_volts(part["value"]), None, None) if part["kind"] == "battery" else source(written(part), self.by)
+        """What a battery or a source says about its volts, as source() gives it. If VCC begins with PWL(0 0 10m 12), somebody switches a supply on, and it gives what it reaches"""
+        if part["kind"] == "battery":
+            return battery_volts(part["value"]), None, None
+        level, wave, most = source(written(part), self.by)
+        if not wave and self.by == "KiCad" and part["lib"].rpartition(":")[2].upper() not in ("VDC", "V"):
+            wave = part["value"] or part["lib"]
+        if wave and (most or 0) >= 1 and re.match("pwl|pulse|exp", wave, re.I) and any(is_rail(name) and not re.match("V(?:IN|S(?!YS)|M)", name, re.I) for name in self.names.get(self.net(part["pins"][0]), ())):
+            return most, None, most                 # but Vin is also what people call a signal
+        return level, wave, most
 
     def levels(self, parts, strong):
         """Which nets are ground, and which of them carry power with how many volts, as far as their names say it"""
         names, strong = self.names, {self.same.root(net) for net in strong}
         self.ground = {net: True for net, some in names.items() if any(map(GROUND.fullmatch, some))}            # not a set: the same file has to give the same plan each time
+        feeds = [(part, *map(self.net, ends)) for part in parts if part["kind"] in ("battery", "voltage") for ends in [self.sides(part, ("+", "1"), ("-", "2"))] if ends]
+        if not self.ground:                         # then it is the lower end of what feeds the circuit
+            self.ground = {minus: True for _, _, minus in feeds[:1]}
+        self.above = {net: level for island in self.rises(parts) if any(net in self.ground for net in island) for net, level in island.items()}
+        weak = {minus if plus in self.ground else plus for part, plus, minus in feeds if self.says(part)[1]} | {net for net, level in self.above.items() if level < 1}              # a signal, or a few mV: no supply, also if the net is called Vin
         self.power = {net: next((v for name in some if (v := volts(name))), None) for net, some in names.items()
-                      if net not in self.ground and not any(map(NEGATIVE.fullmatch, some)) and (net in strong or any(map(is_rail, some)))}
+                      if net not in self.ground and net not in weak and not any(map(NEGATIVE.fullmatch, some)) and (net in strong or any(map(is_rail, some)))}
         self.minus = {net: some[0] for net, some in names.items() if net not in self.ground and any(map(NEGATIVE.fullmatch, some))}
         self.called = {net: some[0] for net, some in names.items()}
         self.shorts = []
@@ -817,12 +832,8 @@ class Bill:
             plus = [name for name in some if name not in zero and is_rail(name)]
             if zero and plus or len({*map(volts, plus)} - {None}) > 1:
                 self.shorts.append("a short circuit in the schematic: %s are one net there" % listed(zero + plus))
-        feeds = [(part, *map(self.net, ends)) for part in parts if part["kind"] in ("battery", "voltage") for ends in [self.sides(part, ("+", "1"), ("-", "2"))] if ends]
-        if not self.ground:                         # then it is the lower end of what feeds the circuit
-            self.ground = {minus: True for _, _, minus in feeds[:1]}
-        self.above = {net: level for island in self.rises(parts) if any(net in self.ground for net in island) for net, level in island.items()}
         for part, plus, _ in feeds:
-            if plus not in self.ground and not self.power.get(plus) and self.above.get(plus, 0) > 0:
+            if plus not in self.ground and not self.power.get(plus) and self.above.get(plus, 0) >= 1:
                 self.power[plus] = self.above[plus]
                 self.called.setdefault(plus, part["ref"])
 
@@ -1112,12 +1123,13 @@ class Bill:
         if not ends:
             return False
         level, wave, most = self.says(part)
-        if wave or part["lib"].rpartition(":")[2].upper() not in ("VDC", "V") and self.by == "KiCad":
-            said = wave or said or part["lib"]
-            self.tell(part["ref"], "It is a signal: %s. %sHere it is two contacts, for a pin of your board or a signal generator" % (said, "" if most is not None else "Nothing says how many volts it reaches, and with more than %d V it can kill you. " % MOST_VOLTS))
+        if wave:
+            self.tell(part["ref"], "It is a signal: %s. %sHere it is two contacts, for a pin of your board or a signal generator" % (wave, "" if most is not None else "Nothing says how many volts it reaches, and with more than %d V it can kill you. " % MOST_VOLTS))
             grounded, high = self.net(ends[1]) in self.ground, most or 0
-            return self.add(part, {"type": "module", "name": ("Signal %s" % said)[:120], "pins": ["OUT out" if high >= 0.8 else "OUT contact", "GND ground" if grounded else "REF contact"], **({"logic": min(high, 24)} if high >= 0.8 else {})},
+            return self.add(part, {"type": "module", "name": ("Signal %s" % wave)[:120], "pins": ["OUT out" if high >= 0.8 else "OUT contact", "GND ground" if grounded else "REF contact"], **({"logic": min(high, 24)} if high >= 0.8 else {})},
                             zip(("OUT", "GND" if grounded else "REF"), ends), False)
+        if begins := source(written(part), self.by)[1]:
+            self.tell(part["ref"], "The simulation switches it on: %s. Here it is a supply of %g V" % (begins, level))
         if level is None:
             self.tell(part["ref"], "It doesn't say how many volts it gives%s. Taken as 5 V. Correct it before you build this" % (": " + said if said else ""))
             level = 5
@@ -1142,15 +1154,16 @@ class Bill:
         """A socket with nothing but power is where the power comes from"""
         nets = {self.net(pin) for pin in part["pins"] if self.users[self.net(pin)] > 1}
         plus, minus = nets & self.power.keys(), nets & self.ground.keys()
-        if len(nets) != 2 or not plus or not minus or plus & self.fed:          # one after a regulator is where power goes out
+        others = {self.net(pin) for pin in part["pins"]} - nets
+        if len(nets) != 2 or not plus or not minus or plus & self.fed or others & self.names.keys():          # one after a regulator is where power goes out, and with signals or other voltages it is a bus
             return False
         self.fed |= plus
         if not PLUG.fullmatch(part["lib"].rpartition(":")[2].rpartition("\\")[2]):
             self.tell(part["ref"], "Nothing but power and ground goes to it, so it is here as the power supply of the circuit. Correct that if it is something that needs power")
         level = self.power[min(plus)] if len(plus) == 1 and len(minus) == 1 else None
         if level is None or not 1 <= level <= MOST_VOLTS:
-            self.tell(part["ref"], "Power comes in here, but the schematic doesn't say how many volts. Taken as 5 V. Correct it before you build this")
-            level = 5
+            level = self.usual(plus)
+            self.tell(part["ref"], "Power comes in here, but the schematic doesn't say how many volts. Taken as %g V. Correct it before you build this" % level)
         return self.add(part, {"type": "supply", "name": self.title(part), "volts": level}, [("+" if self.net(pin) in plus else "-", pin) for pin in part["pins"] if self.net(pin) in nets], False)
 
     def generic(self, part, row=None, isTold=False):
@@ -1276,6 +1289,10 @@ class Bill:
             return "i2c-" + name.lower()
         return ROLES.get(kind, "contact")
 
+    def usual(self, nets):
+        """How many volts such a net mostly has if nothing says it: one cell of a LiPo at VBAT, else 5"""
+        return 3.7 if any(re.search(r"BATT?(?:ERY)?(?![a-z]{2})|LIPO|LI-?ION", name, re.I) for net in nets for name in self.names.get(net, ())) else 5
+
     def supplies(self):
         """Power that the schematic only names, such as +5V, has to come from somewhere"""
         roles, total = {row["id"]: Part(usual(row), 0).roles for row in self.rows}, collections.Counter(self.at.values())
@@ -1286,8 +1303,8 @@ class Bill:
                 continue
             name = self.called[net]
             if level is None or not 1 <= level <= MOST_VOLTS:
-                self.tell(None, "%s has no source in the schematic, and its name doesn't say how many volts it is. Taken as 5 V. Correct it before you build this" % name)
-                level = 5
+                level = self.usual([net])
+                self.tell(None, "%s has no source in the schematic, and its name doesn't say how many volts it is. Taken as %g V. Correct it before you build this" % (name, level))
             self.add({"ref": "PSU", "key": name}, {"type": "supply", "name": ("Power supply for %s" % name)[:120], "volts": level}, [("+", {"net": net, "number": "+"}), ("-", {"net": grounds[0], "number": "-"})], False)
         for net in (net for net in self.minus if total[net]):
             self.tell(None, "%s is below ground. Hardwire can't check a negative supply, so wire yours to it with care" % self.minus[net])
