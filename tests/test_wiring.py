@@ -890,6 +890,39 @@ class Checks(unittest.TestCase):
                          "a charger": [["battery", [34, 10, 56], ["battery:+ chg:BAT+", "battery:- chg:BAT-"]]]}
                 self.assertEqual(one, {"through": [], "guides": guides, "said": guides, "stems": True, "wires": many.get(name.split(",")[0], 4), "cells": cells.get(name.split(",")[0], [])})
 
+    def test_pieces_of_a_case(self):
+        """More pieces than base and lid: each file stays in the project folder, none takes the name of another, and what a cap presses is there."""
+        case = {"base": "base.stl", "parts": {"mcu": [0, 0, 3]}, "pieces": {"cap": {"file": "cap.stl", "press": "mcu", "over": True}, "speaker": {"file": "speaker.stl", "inside": True}}}
+        self.assertEqual(wiring.complete({**plan([OWN], []), "enclosure": case})[1], [])
+        for pieces, field in (({"cap": {"file": "../cap.stl"}}, "enclosure.pieces.cap.file"), ({"cap": {"file": "cap.stl", "press": "btn"}}, "enclosure.pieces.cap.press"), ({"lid": {"file": "cap.stl"}}, "enclosure.pieces.lid")):
+            with self.subTest(field):
+                self.assertEqual([one["field"] for one in wiring.complete({**plan([OWN], []), "enclosure": {**case, "pieces": pieces}})[1]], [field])
+        self.assertIn("enclosure.pieces", [one["field"] for one in wiring.complete({**plan([OWN], []), "enclosure": {"pieces": case["pieces"]}})[1]])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_pieces_are_printed_and_follow_their_parts(self):
+        """Each printed piece lies on the bed beside the others. A cap goes down with its button and lets its lamp through. A foot makes the device higher, and what isn't printed doesn't count."""
+        script = """const [at] = process.argv.slice(1);
+            const [{ Case }, { given, gramsOf, onBed, printFile }, { Body, rect }] = await Promise.all(['case3d', 'enclosure', 'solid'].map((name) => import(`${at}/${name}.js`)));
+            const block = (from, to, wide = 20) => new Body().add([rect(0, 0, wide, 20)], from, to).mesh();
+            const wish = { parts: {}, pieces: { cap: { press: 'btn', light: 'led', over: true }, foot: {}, speaker: { inside: true } } };
+            const fit = given([], wish, { base: block(0, 10), lid: block(10, 12), more: { cap: block(12, 15), foot: block(-2, 0), speaker: block(2, 5) } });
+            const places = ({ bodies, size, fits }) => ({ names: bodies.map(({ name }) => name), at: new Set(bodies.map(({ x, y }) => `${x} ${y}`)).size, size, fits });
+            const desk = new Case([], fit);
+            const cap = desk.bodies[2];
+            const now = (state) => [desk.update((id) => state[id]), cap.position.y, cap.material.emissiveIntensity];
+            const on = { btn: { pressed: true }, led: { level: 0.5, color: '#ff0000' } };
+            console.log(JSON.stringify({ size: fit.size, all: places(onBed(fit, 'both', [60, 60, 50])), one: places(onBed(fit, 'cap', [60, 60, 50])), small: onBed(fit, 'both', [30, 30, 50]).fits,
+              grams: +(gramsOf(fit) / gramsOf({ base: block(0, 17) })).toFixed(3), title: Buffer.from(printFile(fit, 'X')).toString('latin1', 0, 50), steps: [now({}), now(on), now(on), now({})], id: cap.userData.part }));"""
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static").as_uri()], capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        said = json.loads(ran.stdout)
+        self.assertEqual(said["steps"][0][1:], [0, 0])
+        self.assertEqual(said["steps"][1:], [[True, -0.5, 0.5], [False, -0.5, 0.5], [True, 0, 0]])
+        self.assertEqual((said["size"], said["id"], said["small"], said["grams"]), ([20, 20, 17], "btn", False, 1))
+        self.assertEqual((said["all"]["names"], said["all"]["at"], said["all"]["fits"], said["one"]["names"]), (["base", "lid", "cap", "foot"], 4, True, ["cap"]))
+        self.assertTrue(said["title"].startswith("Hardwire case, base and lid and cap and foot"), said["title"])
+
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_shopping_list(self):
         """What you need, to paste into a chat or a spreadsheet. A name can't break the table, and none is run as a formula."""

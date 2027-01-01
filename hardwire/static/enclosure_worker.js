@@ -10,7 +10,7 @@ onmessage = async ({ data: { id, session, plan, bench, files, format } }) => {
       if (!got.ok) throw new Error((await got.json()).error.message);
       return got.arrayBuffer();
     };
-    const { file, about } = caseFor({ plan, bench, base: await read(files.base), lid: await read(files.lid), format });
+    const { file, about } = caseFor({ plan, bench, base: await read(files.base), lid: await read(files.lid), more: Object.fromEntries(await Promise.all(Object.entries(files.more ?? {}).map(async ([name, path]) => [name, await read(path)]))), format });
     answer = [JSON.stringify({ about }), '\n', file];
   } catch (error) {
     answer = [JSON.stringify({ error: error.message }), '\n'];

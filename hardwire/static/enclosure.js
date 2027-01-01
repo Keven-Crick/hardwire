@@ -1299,8 +1299,8 @@ export function fit(parts, wants = {}) {
   return { ...made, base: base.mesh(), lid: lid.mesh() };
 }
 
-// A case that an agent made, with the same facts as from fit(), but without screws. files: what surfaceIn() found in base and lid. parts, high: as in wiring.schema.json
-export function given(shapes, { parts, high }, { base, lid }) {
+// A case that an agent made, with the same facts as from fit(), but without screws. files: what surfaceIn() found in base and lid. Those of its other pieces are in more, by name. parts, high, pieces: as in wiring.schema.json
+export function given(shapes, { parts, high, pieces = {} }, { base, lid, more = {} }) {
   const [x0, y0, z0, x1, y1, z1] = boxOf(base);
   const moved = (mesh, way) => Array.from({ length: mesh.length / 3 }, (_, i) => way(mesh[3 * i], mesh[3 * i + 1], mesh[3 * i + 2])).flat();
   // The middle of all that lies between two heights. Where base and lid meet, an eye for a key ring or a foot is not in the way.
@@ -1315,14 +1315,16 @@ export function given(shapes, { parts, high }, { base, lid }) {
     lid = moved(lid, (x, y, z) => (beside ? [x - box[0] + x1 + 10, y - by + ay, z - box[2] + z0] : [ax + bx - x, y - by + ay, box[2] - z + z0 + high]));
   }
   const top = lid && !beside ? boxOf(lid)[5] : z1;
-  const home = (mesh) => mesh && moved(mesh, (x, y, z) => [x - x0, y - y0, z - z0]);
+  const printed = Object.keys(pieces).filter((name) => !pieces[name].inside).map((name) => boxOf(more[name]));
+  const [floor, highest] = [Math.min(z0, ...printed.map((box) => box[2])), Math.max(top, ...printed.map((box) => box[5]))]; // with its feet and the caps of its buttons
+  const home = (mesh) => mesh && moved(mesh, (x, y, z) => [x - x0, y - y0, z - floor]);
   const places = shapes.map((shape) => {
     const [x, y, z, turn = 0] = parts[shape.id];
-    return [shape.id, Object.assign(new Place(shape, turn), { x: x - x0, y: -y - y0, z: z - z0 })];
+    return [shape.id, Object.assign(new Place(shape, turn), { x: x - x0, y: -y - y0, z: z - floor })];
   });
   const room = [x1 - x0, y1 - y0];
   const rooms = places.flatMap(([name, of]) => of.boxes().map((box) => ({ of, name, field: `enclosure.parts.${name}`, box })));
-  return { base: home(base), lid: home(lid), beside, places: new Map(places), seam: z1 - z0, inside: top - z0 - 1, size: [...room, top - z0], room, exits: new Map(), turn: 0, rooms };
+  return { base: home(base), lid: home(lid), beside, pieces: Object.entries(pieces).map(([name, does]) => ({ ...does, name, mesh: home(more[name]) })), places: new Map(places), seam: z1 - floor, inside: top - floor - 1, size: [...room, highest - floor], room, exits: new Map(), turn: 0, rooms };
 }
 
 // Does everything in a case have a place, and can it be put together and printed? This only compares boxes and circles. A post for a screw counts from the floor to the lid, so what stays clear of it also
@@ -1330,7 +1332,7 @@ export function given(shapes, { parts, high }, { base, lid }) {
 // -> { mounting: board-holes or corners, mounting_reason: why it isn't board-holes, if the plan didn't say so, checks: { name of a check: ok, warning, error or unknown },
 // issues: [{ check, field, message, level, accepted }, ...], errors first }
 export function checked(made, bed = null) {
-  const { rooms, lost = [], gates = [], screws, size, turn, lid, beside, mounting, why } = made;
+  const { rooms, lost = [], gates = [], screws, size, turn, lid, beside, pieces = [], mounting, why } = made;
   const issues = lost.map((it) => ({ check: 'interference', level: 'error', ...it }));
   const wrong = (check, field, message, level = 'error', accepted = []) => issues.push({ check, field, message: message.replace(/^the /, 'The '), level, ...(accepted.length ? { accepted } : {}) });
 
@@ -1355,8 +1357,9 @@ export function checked(made, bed = null) {
     if (to > 0.05) note(`${a.name}, height`, to, { a, check: 'height', message: `${a.name} is ${mm(to)} mm too high. There is room up to ${mm(a.within[5])} mm above the table` });
   }
   // Where the walls of a case are that an agent made, only its surface says
-  for (const half of screws ? [] : lid && !beside ? ['base', 'lid'] : ['base']) {
-    for (const a of rooms.filter(({ box }) => pierced(made[half], box.map((n, k) => n + ([0, 1, 4].includes(k) ? 0.1 : -0.1))))) {
+  const walls = [['base', made.base], ...(lid && !beside ? [['lid', lid]] : []), ...pieces.filter(({ inside }) => !inside).map(({ name, mesh, press }) => [name, mesh, press])];
+  for (const [half, mesh, press] of screws ? [] : walls) {
+    for (const a of rooms.filter(({ name, box }) => name !== press && pierced(mesh, box.map((n, k) => n + ([0, 1, 4].includes(k) ? 0.1 : -0.1))))) {
       note(`${a.name}, ${half}`, 1, { a, check: 'interference', message: `${half} goes through ${a.name}. That is right only for a peg in one of its holes`, level: 'warning' });
     }
   }
@@ -1383,8 +1386,9 @@ export function checked(made, bed = null) {
   }
 
   if (bed && !onBed(made, 'both', bed).fits) {
-    const alone = lid && ['base', 'lid'].every((which) => onBed(made, which, bed).fits);
-    wrong('bed', 'enclosure', `The printer has no room for ${alone ? 'base and lid together. Print one after the other' : 'this case'}: it prints up to ${bed.join(' x ')} mm`, alone ? 'warning' : 'error');
+    const all = onBed(made).bodies.map(({ name }) => name);
+    const alone = all.length > 1 && all.every((which) => onBed(made, which, bed).fits);
+    wrong('bed', 'enclosure', `The printer has no room for ${alone ? `${all.length > 2 ? 'all pieces' : all.join(' and ')} together. Print one after the other` : 'this case'}: it prints up to ${bed.join(' x ')} mm`, alone ? 'warning' : 'error');
   }
 
   const state = (name) => ['error', 'warning'].find((level) => issues.some((it) => it.check === name && it.level === level)) ?? 'ok';
@@ -1436,8 +1440,10 @@ export function soldered(plan, pins, on = new Map()) {
 // How a case lies on the printer's bed: the base on its floor and the lid on its face, beside each other. If there is no room for that, behind each other or turned by 90 degrees, so that nobody has to
 // move them in the slicer. which: both, base or lid. bed: width, depth and height in mm of what the printer can print, if that is known.
 // -> { bodies: as for stl(), size: width, depth and height of all of it, fits: is there room for it? null if nobody knows }
-export function onBed({ base, lid, beside }, which = 'both', bed = null) {
-  const bodies = [{ name: 'base', mesh: base }, { name: 'lid', mesh: lid, over: !beside }].filter(({ name, mesh }) => mesh && (which === 'both' || which === name));
+export function onBed({ base, lid, beside, pieces = [] }, which = 'both', bed = null) {
+  const more = pieces.filter(({ inside }) => !inside).map(({ name, mesh, over }) => ({ name, mesh, over }));
+  const bodies = [{ name: 'base', mesh: base }, { name: 'lid', mesh: lid, over: !beside }, ...more].filter(({ name, mesh }) => mesh && (which === 'both' || which === name));
+  if (bodies.length > 2) return onShelves(bodies, bed);
   const boxes = bodies.map(({ mesh }) => boxOf(mesh)).map(([x0, y0, z0, x1, y1, z1]) => [x1 - x0, y1 - y0, z1 - z0]);
   const high = Math.max(...boxes.map(([, , h]) => h));
   // along: do they follow each other from left to right (0), or away from you (1)
@@ -1456,12 +1462,36 @@ export function onBed({ base, lid, beside }, which = 'both', bed = null) {
   return { bodies, size: [...size, high], fits: bed && !!good };
 }
 
-// A file for the printer or its slicer: format stl, or 3mf with base and lid as two objects, in the middle of the bed or, if nobody knows how large that is, near its corner
+// The same for more than two: the deepest first, in rows from left to right
+function onShelves(bodies, bed) {
+  const boxes = new Map(bodies.map((body) => [body, boxOf(body.mesh)]));
+  const [wide, deep, high] = [0, 1, 2].map((k) => (body) => boxes.get(body)[k + 3] - boxes.get(body)[k]);
+  const tries = [false, true].map((turn) => {
+    const [w, d] = turn ? [deep, wide] : [wide, deep];
+    const most = Math.max(bed?.[0] ?? 200, ...(bed ? [] : bodies.map(w)));
+    const at = new Map();
+    let [x, y, row, right] = [0, 0, 0, 0];
+    for (const body of bodies.toSorted((a, b) => d(b) - d(a))) {
+      if (x > 0 && x + w(body) > most) [x, y, row] = [0, y + row + BESIDE, 0];
+      at.set(body, { turn, x, y: -y });
+      right = Math.max(right, x + w(body));
+      x += w(body) + BESIDE;
+      row = Math.max(row, d(body));
+    }
+    return { at, size: [right, y + row, Math.max(...bodies.map(high))] };
+  });
+  const good = bed && tries.find(({ size }) => size.every((n, k) => n <= bed[k]));
+  const { at, size } = good || tries[0];
+  for (const body of bodies) Object.assign(body, at.get(body));
+  return { bodies, size, fits: bed && !!good };
+}
+
+// A file for the printer or its slicer: format stl, or 3mf with each piece as an object of its own, in the middle of the bed or, if nobody knows how large that is, near its corner
 export function printFile(fit, title, which = 'both', format = 'stl', bed = null) {
   const { bodies, size: [w, d], fits } = onBed(fit, which, bed);
   if (format === '3mf') return fits ? threeMf(bodies, title, (bed[0] - w) / 2, (bed[1] + d) / 2) : threeMf(bodies, title, CORNER, CORNER + d);
-  return stl(bodies, `Hardwire case, ${which === 'both' ? 'base and lid' : which}, in mm: ${title}`);
+  return stl(bodies, `Hardwire case, ${which === 'both' ? bodies.map(({ name }) => name).join(' and ') : which}, in mm: ${title}`);
 }
 
 // Grams of plastic. Walls this thin are printed solid.
-export const gramsOf = ({ base, lid }, filament = 'PLA') => ((volumeOf(base) + (lid ? volumeOf(lid) : 0)) * DENSITY[filament]) / 1000;
+export const gramsOf = (fit, filament = 'PLA') => (onBed(fit).bodies.reduce((sum, { mesh }) => sum + volumeOf(mesh), 0) * DENSITY[filament]) / 1000;

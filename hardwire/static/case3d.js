@@ -1,23 +1,28 @@
 // The finished device in 3D: the printed case with its screws, where each part sits in it, and the wires that join them. The shape comes from enclosure.js.
 // The case can be opened: then its lid, the parts and the base hang above each other, in the order in which they are put together.
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, Vector3 } from './vendor/three.js';
+import { boxOf } from './solid.js';
 import { gramsOf, onBed, printFile, soldered } from './enclosure.js';
 import { turned } from './netlist.js';
 import { spun, Surface } from './parts3d.js';
 
 const SHARP = Math.cos((32 * Math.PI) / 180); // where two faces meet at more than that, there is an edge
 
+const PRESSED = 0.5; // mm that a button gives way
+export const PIECE = 'piece '; // how the id of a piece begins that is no part of the plan
+
 export class Case {
   group = new Group();
   places = new Map(); // part id -> { part, x, y, up, turn, over }. up: height of its underside, over: does it hang in the lid
   open = 0; // from 0 to 1
   #own = [];
+  #live = []; // what follows a virtual board
   #layers = []; // [thing, how far it moves up when the case opens]
 
   // models: a boxed Model for each part. fit: from fit() or given() in enclosure.js. cells: the batteries, as [[Model, place], ...]
   constructor(models, fit, cells = []) {
     this.fit = fit;
-    const { places, size: [w, d, h], room, base, lid, beside, screws, seam, inside, turn } = fit;
+    const { places, size: [w, d, h], room, base, lid, beside, pieces = [], screws, seam, inside, turn } = fit;
     this.size = [w, d, h];
     this.turn = turn;
     this.middle = [room[0] / 2, room[1] / 2];
@@ -34,6 +39,12 @@ export class Case {
     }
     this.halves = [this.#half(base, '#737983', down)];
     if (lid) this.halves.push(this.#half(lid, '#b2b6bf', above));
+    for (const piece of pieces) {
+      const { press, inside: isInside, mesh } = piece;
+      const [, , low, , , top] = boxOf(mesh);
+      // The cap of a button hangs above the lid, where one sees it, and what is in the case at the height of the boards. What is on top goes up with the lid, and a foot stays below
+      this.halves.push(this.#piece(piece, press ? Math.max(above, front) + far : isInside ? board : low + top > 2 * seam ? above : down));
+    }
     if (screws) {
       const [metal, bolt] = [this.#keep(new Surface({ color: '#d3d5d8', roughness: 0.26, metalness: 1 })), this.#keep(boltOf(screws))];
       for (const [x, y] of screws.at) {
@@ -60,7 +71,7 @@ export class Case {
     return turned([x - this.middle[0], y - this.middle[1]], this.turn);
   }
 
-  #half(mesh, color, lift) {
+  #half(mesh, color, lift, inside = false) {
     const { surface, edges } = surfaceOf(mesh);
     const half = new Group();
     const body = new Mesh(this.#keep(surface), this.#keep(new Surface({ color, roughness: 0.62, kind: 'PRINTED' })));
@@ -69,12 +80,38 @@ export class Case {
     body.receiveShadow = true;
     half.add(body, lines);
     this.#layers.push([half, lift]);
-    return { body, lines, color };
+    return { mesh, body, lines, color, inside };
+  }
+
+  // One more piece of a case that an agent made. While a virtual board runs, a cap goes down with its button, and the lamp behind a piece shines through it
+  #piece({ name, mesh, color = '#8a8f99', inside, press, light }, lift) {
+    const half = this.#half(mesh, color, lift, inside);
+    const { body } = half;
+    body.userData.part = press ?? PIECE + name;
+    body.castShadow = true;
+    half.lines.visible = false;
+    if (press) this.#live.push((of) => changed(body.position, 'y', of(press)?.pressed ? -PRESSED : 0));
+    if (light) {
+      body.material.emissiveIntensity = 0;
+      this.#live.push((of) => {
+        const { level = 0, color: shade = '#ffffff' } = of(light) ?? {};
+        const isNew = changed(body.userData, 'shade', shade);
+        if (isNew) body.material.emissive.set(shade);
+        return changed(body.material, 'emissiveIntensity', level) || isNew;
+      });
+    }
+    return half;
+  }
+
+  // Shows what the virtual board does right now. of(id): its state of that part. True if anything looks different
+  update(of) {
+    return this.#live.reduce((isNew, show) => show(of) || isNew, false);
   }
 
   // Can one look through it?
   clear(yes) {
-    for (const { body, lines, color } of this.halves) {
+    for (const { body, lines, color, inside } of this.halves) {
+      if (inside) continue; // one looks for it there
       const { material } = body;
       Object.assign(material, yes ? { kind: 'CLEAR', transparent: true, opacity: 0.1, depthWrite: false, side: DoubleSide, roughness: 0.2 } : { kind: 'PRINTED', transparent: false, opacity: 1, depthWrite: true, side: 0, roughness: 0.62 });
       material.color.set(yes ? '#dfe6f5' : color);
@@ -137,6 +174,12 @@ export class Case {
     this.group.removeFromParent();
     for (const thing of this.#own) thing.dispose();
   }
+}
+
+function changed(thing, key, to) {
+  const isNew = thing[key] !== to;
+  thing[key] = to;
+  return isNew;
 }
 
 // A screw that stands on its head, with a socket in it for a hex key. Its length begins at 0. shaft, head: radius
