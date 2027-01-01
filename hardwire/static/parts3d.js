@@ -6,7 +6,7 @@ import {
   Mesh, MeshBasicMaterial, MeshStandardMaterial, NearestFilter, Path, PlaneGeometry, RepeatWrapping, RoundedBoxGeometry, Shape, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector2,
   mergeGeometries,
 } from './vendor/three.js';
-import { base, bodyOf, glassOf, nameOf, pixelsOf, places, printed, screwHoles, sizeOf, socketsOf, turned, typeOf } from './netlist.js';
+import { base, bodyOf, glassOf, holesAlong, isHoled, nameOf, pixelsOf, places, printed, screwHoles, sizeOf, socketsOf, turned, typeOf } from './netlist.js';
 
 const THICK = 1.6; // of a circuit board, if the catalogue says nothing else
 const CHAMFER = 0.14; // of its edges
@@ -525,6 +525,7 @@ export class Model {
   proud = []; // [x0, y0, from, x1, y1, to] of what sticks out of a case, such as the cap of a knob. Wires and names on the desk keep clear of it too
   #pieces = []; // what is in `bulk`, or an object to measure
   #solids = [];
+  #joints = []; // see join()
   #own = []; // what only this model uses, to be freed with it
   #live = [];
   #feet = []; // what stands on the circuit board: { x, y, w, d, turn, high }. It shades the board around it
@@ -540,16 +541,17 @@ export class Model {
     this.type = typeOf(part);
     this.plugged = plugged;
     this.boxed = boxed;
-    [this.w, this.d] = sizeOf(part);
+    this.joins = boxed && isHoled(part); // the board with holes that a breadboard becomes: the parts on it are soldered to it
+    [this.w, this.d, this.sheet] = this.joins ? part.mm : sizeOf(part);
     this.holes = screwHoles(part);
     const all = places(part).filter((s) => s.x !== undefined);
     this.spots = all.filter((s) => !s.pad);
     this.contacts = all.filter((s) => s.pad); // of its socket for a battery
-    const thick = [this.type.thick ?? THICK].flat();
+    const thick = [this.sheet ?? this.type.thick ?? THICK].flat();
     this.thick = Math.max(...thick); // of its circuit board
     this.unsure = this.thick - Math.min(...thick); // how much thinner it can be
     this.lift(plugged ? 2.5 : 1.8);
-    (ART[part.type] ?? ART.module)(this);
+    (this.joins ? holed : (ART[part.type] ?? ART.module))(this);
     this.bulk = this.#pieces.map((piece) => (Array.isArray(piece) ? piece : this.#measured(piece))); // [x0, y0, from, x1, y1, to] of everything solid
     if (boxed) this.shape = this.#facts();
     this.#solder();
@@ -573,6 +575,45 @@ export class Model {
       if (o.isInstancedMesh) o.dispose();
     });
     for (const thing of this.#own) thing.dispose();
+  }
+
+  // What the wires and parts of the plan make of it in a case. pins: where wires are soldered on, if it is a board with holes. drops: [x, y, up, way], where a leg is, way: 1 or -1, where that looks.
+  // stems: [x, y, how far up, is it a pin header], what of a leg is between the board and its part. rows: the sockets that hold the plug of a cable
+  join({ pins, drops = [], stems = [], rows = [] }) {
+    if (pins) this.pins = pins;
+    for (const mesh of this.#joints) {
+      mesh.removeFromParent();
+      (mesh.isInstancedMesh ? mesh : mesh.geometry).dispose();
+    }
+    this.#joints = [];
+    if (drops.length) {
+      const mesh = new InstancedMesh(...bareWire()[0], drops.length);
+      drops.forEach(([x, y, up, way], i) => mesh.setMatrixAt(i, new Matrix4().makeScale(1, way, way).setPosition(x, up, y)));
+      this.#joints.push(mesh);
+    }
+    for (const isHeader of [true, false]) {
+      const some = stems.filter((stem) => stem[3] === isHeader);
+      const shapes = isHeader ? [[STRIP_SHAPE(), plastic(), 2.5]] : [[form('stem', () => new CylinderGeometry(0.28, 0.28, 1, 10)), tin(), 1]];
+      for (const [shape, material, high] of some.length ? shapes : []) {
+        const mesh = new InstancedMesh(shape, forMany(material), some.length);
+        some.forEach(([x, y, long], i) => mesh.setMatrixAt(i, new Matrix4().makeScale(1, long / high, 1).setPosition(x, this.top + long / 2, y)));
+        this.#joints.push(mesh);
+      }
+    }
+    for (const row of rows) {
+      const [first, ...more] = this.pins.filter((p) => p.row === row);
+      const [u, v] = first.way;
+      const [x, y] = ['x', 'y'].map((k) => [first, ...more].reduce((sum, p) => sum + p[k], 0) / (1 + more.length));
+      const room = this.plugs.find((plug) => plug.row === row)?.box;
+      if (!u && !v && !room) continue;
+      const shape = u || v ? new RoundedBoxGeometry(1.5 * (1 + more.length) - 0.6, 2.5, 3.4, 2, 0.25).rotateY(Math.atan2(u, v)).translate(x + 0.7 * u, first.up, y + 0.7 * v) : new RoundedBoxGeometry(room[3] - room[0] - 0.4, room[5] - room[2] - 0.2, room[4] - room[1] - 0.4, 2, 0.25).translate((room[0] + room[3]) / 2, (room[2] + room[5]) / 2, (room[1] + room[4]) / 2);
+      this.#joints.push(new Mesh(shape, plastic('#f4f1e6')));
+    }
+    for (const mesh of this.#joints) {
+      mesh.userData.part = this.part.id;
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.group.add(mesh);
+    }
   }
 
   // How high the underside of its circuit board lies
@@ -4017,6 +4058,17 @@ function cell(m) {
 }
 
 // Its holes are real ones, with the springs in them that hold a wire
+// What a breadboard becomes when everything is soldered: a board with a hole every 2.54 mm
+function holed(m) {
+  m.pcb('#1f6b45', { labels: false, radius: 0.4 });
+  const [xs, ys] = [m.w, m.d].map((long) => holesAlong(long));
+  const all = ys.flatMap((y) => xs.map((x) => ({ x, y })));
+  const ring = form('hole', () => new CylinderGeometry(0.95, 0.95, 0.03, 20));
+  for (const up of [m.top, m.floor]) m.many(ring, gold(), all, up, null);
+  m.many(form('drill', () => new CylinderGeometry(0.5, 0.5, 0.05, 14)), paint('#15171a', 0.9), all, m.top, null);
+  m.many(form('drill', () => new CylinderGeometry(0.5, 0.5, 0.05, 14)), paint('#15171a', 0.9), all, m.floor, null);
+}
+
 function breadboard(m) {
   const { columns, hole, rails } = m.type;
   m.top = 8.5;

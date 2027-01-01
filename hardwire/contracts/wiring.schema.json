@@ -102,7 +102,7 @@
         "logic": {"type": "number", "minimum": 0.8, "maximum": 24, "description": "module, chip and board only: voltage of a high signal. Default: that of its power pin"},
         "max": {"type": "number", "minimum": 0.8, "maximum": 60, "description": "module, chip and board only: the most volts a signal pin can take. Default: logic + 0.3, if logic is given"},
         "pullups": {"type": "array", "items": {"$ref": "#/$defs/pin"}, "description": "module, chip and board only: pins that it pulls up to its supply. Most I2C modules do that with SDA and SCL"},
-        "mm": {"type": "array", "minItems": 2, "maxItems": 3, "items": {"type": "number", "minimum": 0, "maximum": 500}, "description": "module, chip, board and battery only: width, depth and height, such as [43, 21, 14]. The height counts from the underside of its circuit board to its highest point. Without it a case has room for a flat board only, and none for a battery"}
+        "mm": {"type": "array", "minItems": 2, "maxItems": 3, "items": {"type": "number", "minimum": 0, "maximum": 500}, "description": "module, chip, board, battery and breadboard only: width, depth and height, such as [43, 21, 14]. The height counts from the underside of its circuit board to its highest point. Without it a case has room for a flat board only, and none for a battery. For a breadboard it is the board with holes that it becomes in the case: width, depth and thickness, such as [13, 29, 1.6]. Everything with on goes into the case soldered to it. In a case of your own, give each a place in enclosure.parts"}
       }
     },
     "range": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 500}},

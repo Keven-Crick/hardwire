@@ -371,7 +371,7 @@ def complete(data, folder=None):
         else:
             row, settings = alike(row), t.get("settings", {})
             for key in row:
-                if key not in EVERY and key not in settings and not (t.get("own") and key in OWN):
+                if key not in EVERY and key not in settings and not (t.get("own") and key in OWN) and not (key == "mm" and "columns" in t):
                     found.append(problem(field + key, "%s has no such setting" % row["type"], accepted=list(settings) or None))
                 elif isinstance(settings.get(key), list) and row[key] not in settings[key]:
                     found.append(problem(field + key, "is not a value for %s" % row["type"], accepted=settings[key]))
@@ -409,6 +409,8 @@ def complete(data, folder=None):
             row = {**row, **{k: v for k in settings if k not in row and (v := usual(t, k, row.get("size"))) is not None}}
             if row["type"] == "resistor" and not ohms(row["value"]):
                 found.append(problem(field + "value", "must be a resistance, such as 220 or 4.7k. One of 0 ohms is a wire: leave it out and join its two ends"))
+            if "columns" in t and "mm" in row and (len(row["mm"]) < 3 or min(row["mm"]) < 0.5):
+                found.append(problem(field + "mm", "needs all three: width, depth and thickness of the board with holes that it becomes, such as [13, 29, 1.6]"))
             if row["type"] in ("battery", "zener") and "volts" not in row and len(found) == before:
                 found.append(problem(field + "volts", "is missing. A %s has no usual voltage" % row.get("size", "zener diode")))
             if row["type"] == "battery" and "mm" in row:

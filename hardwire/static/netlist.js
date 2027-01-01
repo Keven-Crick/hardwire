@@ -3,7 +3,7 @@
 // wiring.py reads pins and breadboards by the same rules. It also completes a plan and finds its mistakes.
 import PARTS from './parts.json.js';
 
-const PITCH = 2.54;
+export const PITCH = 2.54;
 const COLUMN = 'jihgf  edcba'; // one column of a breadboard from above, with its gap. Where column 1 is on the left, row a is at the bottom
 const RAILS = { tp: 'top + rail', tn: 'top − rail', bp: 'bottom + rail', bn: 'bottom − rail' };
 
@@ -101,7 +101,7 @@ export const socketsOf = (part) => sized(typeOf(part).usb_at, part) ?? [];
 export const usbOf = (part) => sized(typeOf(part).usb, part);
 
 // Width, depth and, if somebody knows it, height in mm: what the part says itself, or else its type
-export const bodyOf = (part) => part.mm ?? sized(typeOf(part).mm, part);
+export const bodyOf = (part) => (typeOf(part).columns ? null : part.mm) ?? sized(typeOf(part).mm, part); // mm of a breadboard is what it becomes in the finished device
 
 // Width and depth in mm
 export function sizeOf(part) {
@@ -159,6 +159,15 @@ export function places(part) {
 export function turned([dx, dy], degrees) {
   for (let i = 0; i < (degrees ?? 0) / 90; i++) [dx, dy] = [-dy, dx];
   return [dx, dy];
+}
+
+// Is it a breadboard that becomes a board with holes in the finished device? Then mm says how large that is
+export const isHoled = (part) => !!typeOf(part).columns && !!part.mm;
+
+// Where the holes of a board with holes are, along one of its sides
+export function holesAlong(long) {
+  const n = Math.max(1, Math.floor((long - 1.9) / PITCH) + 1);
+  return Array.from({ length: n }, (_, i) => long / 2 + (i - (n - 1) / 2) * PITCH);
 }
 
 // Map(pin -> hole) for a part that is plugged into a breadboard. Screw terminals, pads and a row across its end stay out of it.
