@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT))
 from hardwire import bench, contract, drawings, facts, headless_render, schema, skills, tool_router, wiring  # noqa: E402
 from hardwire.contract import Refused  # noqa: E402
 
-PICO, UNO = {"id": "mcu", "type": "pico"}, {"id": "mcu", "type": "uno"}
+PICO, UNO, PI = {"id": "mcu", "type": "pico"}, {"id": "mcu", "type": "uno"}, {"id": "mcu", "type": "raspberry-pi-4"}
 OLED, AIR = {"id": "oled", "type": "ssd1306"}, {"id": "air", "type": "bme280"}
 I2C = ["mcu:3V3 oled:VCC", "mcu:GND oled:GND", "mcu:GP4 oled:SDA", "mcu:GP5 oled:SCL"]
 BUS = ["mcu:3V3 bb:tp", "mcu:GND bb:tn", "bb:tp oled:VCC", "bb:tn oled:GND", "mcu:GP4 oled:SDA", "mcu:GP5 oled:SCL", "bb:tp air:VIN", "bb:tn air:GND", "oled:SDA air:SDA", "oled:SCL air:SCL"]
@@ -83,6 +83,8 @@ swapped = lambda wires, a, b: [" ".join({a: b, b: a}.get(end, end) for end in wi
 TURNED = swapped(swapped(TWIN, "c:+", "c:-"), "e:+", "e:-")
 PNP_TWINS = [{**part, "size": "2N3906"} if part["type"] == "transistor" else part for part in TWINS]                                  # with these everything is the other way round
 HELD = [PICO, {"id": "psu", "type": "supply", "volts": 12}, {**R, "value": "2.4k"}, {"id": "z", "type": "zener", "volts": 3.3}]             # a zener diode keeps what is left of 12 V away from a pin
+ON_PI = ["mcu:PIN2 far:VCC", "mcu:PIN6 far:GND", "mcu:PIN16 far:TRIG"]                                    # by the numbers of its header
+PI_EAR = ["mcu:3V3 mic:VDD", "mcu:GND mic:GND", "mcu:GPIO18 mic:SCK", "mcu:GPIO19 mic:WS", "mcu:GPIO20 mic:SD", "mcu:GND mic:LR"]
 HOLDS = ["psu:- mcu:GND", "psu:+ r:1", "r:2 mcu:GP26", "z:K mcu:GP26", "z:A mcu:GND"]
 
 # what is wrong: (parts, wires, field, words of the message), and the same done right: (parts, wires)
@@ -160,6 +162,11 @@ FAULTS = {
     "a timer that joins plus and ground": ((BLINK, [*BLINKS, "t:DISCH psu:+"], "parts.1", "t joins + of psu and - of psu when it closes"), (BLINK, BLINKS)),
     "knob on a digital pin": (([PICO, {"id": "k", "type": "potentiometer"}], ["mcu:3V3 k:VCC", "mcu:GND k:GND", "mcu:GP3 k:OUT"], "wires.2", "can't measure"),
                               ([PICO, {"id": "k", "type": "potentiometer"}], ["mcu:3V3 k:VCC", "mcu:GND k:GND", "mcu:GP26 k:OUT"])),
+    "5 V from a sensor on a Raspberry Pi": (([PI, SENSOR], [*ON_PI, "far:ECHO mcu:PIN18"], "wires.3", "5 V reaches GPIO24 of mcu, which can take 3.6 V"), ([PI, SENSOR, R, R2], [*ON_PI, "far:ECHO r:1", "r:2 mcu:PIN18", "mcu:PIN18 r2:1", "r2:2 mcu:PIN9"])),
+    "a number that could be two pins of a Raspberry Pi": (([PI, BUTTON], ["mcu:17 b:1", "mcu:GND b:2"], "wires.0.from", "Write GPIO17 or PIN17 for the one with that number in its header, which is 3V3"), ([PI, BUTTON], ["mcu:PIN11 b:1", "mcu:GND b:2"])),
+    "a knob on a Raspberry Pi, which measures no voltage": (([PI, {"id": "k", "type": "potentiometer"}], ["mcu:3V3 k:VCC", "mcu:GND k:GND", "mcu:GPIO17 k:OUT"], "wires.2", "and no other pin there can. Put an ADS1115 in between"),
+                                                             ([PI, {"id": "k", "type": "potentiometer"}, {"id": "adc", "type": "ads1115"}], ["mcu:PIN1 k:VCC", "mcu:PIN6 k:GND", "adc:A0 k:OUT", "mcu:PIN17 adc:VDD", "mcu:PIN9 adc:GND", "mcu:SDA adc:SDA", "mcu:SCL adc:SCL"])),
+    "the two clocks of a microphone swapped on a Raspberry Pi": (([PI, MIC], swapped(PI_EAR, "mcu:GPIO18", "mcu:GPIO19"), "wires.2", "SCK and WS of mic are swapped: mcu has SCK on GPIO18 and WS on GPIO19"), ([PI, MIC], PI_EAR)),
 }
 WARNINGS = {
     "a battery at a pin for 5 V, beside a socket for it": ([{**MKR, "type": "waveshare-s3-amoled-1-43"}, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "needs at least 4.5 V. Wire + of cell to BAT+ of mcu instead"),
@@ -511,6 +518,9 @@ class Checks(unittest.TestCase):
             self.assertEqual([p["field"] for p in wiring.complete(plan([{**CELL, **row}], []))[1]], ["parts.0." + field])
 
     def test_catalogue(self):
+        header = "3V3 5V GPIO2 5V GPIO3 GND GPIO4 GPIO14 GND GPIO15 GPIO17 GPIO18 GPIO27 GND GPIO22 GPIO23 3V3 GPIO24 GPIO10 GND GPIO9 GPIO25 GPIO11 GPIO8 GND GPIO7 GPIO0 GPIO1 GPIO5 GND GPIO6 GPIO12 GPIO13 GND GPIO19 GPIO16 GPIO26 GPIO20 GND GPIO21"
+        counted = {kind: " ".join(wiring.split(pin)[0] for pin in wiring.Part({"id": "x", "type": kind}, 0).numbers.values()) for kind, t in wiring.TYPES.items() if "numbers" in t}
+        self.assertEqual(counted, dict.fromkeys(("raspberry-pi-3", "raspberry-pi-4", "raspberry-pi-5", "raspberry-pi-zero-2-w"), header))        # from pin 1 to 40, as in the symbol of KiCad
         for kind, t in wiring.TYPES.items():
             with self.subTest(kind):
                 self.assertTrue(wiring.card(kind))
@@ -567,7 +577,7 @@ class Checks(unittest.TestCase):
                  wiring.complete(plan([BREAD, {"id": "mcu", "type": "waveshare-rp2040-zero", "on": "bb"}, BUTTON], ["mcu:GP9 b:1", "mcu:GND b:2"]))[0],        # and a row across the end of a board
                  wiring.complete(plan([BREAD, {**MKR, "type": "lilygo-t-display-s3", "on": "bb"}, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]))[0],         # and the socket for a battery
                  wiring.complete(plan([PICO, CELL, SWITCH, DIODE], GUARDED))[0]]
-        script = """import { Circuit, describe, places, plugs, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
+        script = """import { Circuit, describe, numberOf, places, plugs, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
             globalThis.document = { createElement: () => ({ getContext: () => ink }) };
             const { Model } = await import(%s), { BENCHES } = await import(%s);
@@ -579,7 +589,7 @@ class Checks(unittest.TestCase):
               return pins.flatMap((a, i) => pins.slice(i + 1).filter((b) => there.has(a.pin) && there.has(b.pin) && long(a, b) < Math.min(2.54, long(there.get(a.pin), there.get(b.pin))) - 0.05).map((b) => `${a.pin} and ${b.pin} of ${r.type}`));
             });
             console.log(JSON.stringify({ close, dead: Object.fromEntries(dead.filter(([, pins]) => pins)), colors: plans.map((plan) => describe(plan, plugs(plan)).map(({ color }) => color)),
-              cables: rows.flatMap((r) => places(r).filter((p) => p.color).map((p) => `${p.pin.split('.')[0]} ${p.color}`)), sizes: rows.map((r) => sizeOf(r)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(rolesOf(r))),
+              cables: rows.flatMap((r) => places(r).filter((p) => p.color).map((p) => `${p.pin.split('.')[0]} ${p.color}`)), sizes: rows.map((r) => sizeOf(r)), numbers: rows.map((r) => places(r).map((p) => numberOf(r, p.pin) ?? 0)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(rolesOf(r))),
               nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % tuple(json.dumps((ROOT / "hardwire" / "static" / name).as_uri()) for name in ("netlist.js", "parts3d.js", "js/sim/bench.js"))
         page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "whole": whole, "plans": plans})], capture_output=True, text=True, check=True).stdout)
         self.assertEqual((page["close"], page["colors"][-1]), ([], ["red", "red", "red", "black"]))            # plus of a battery stays red behind a switch and a diode
@@ -588,8 +598,9 @@ class Checks(unittest.TestCase):
         self.assertEqual(set(page["cables"]), {"GND black", "5V red", "GPIO2 yellow", "GPIO1 white", "GPIO9 yellow", "GPIO8 white", "GPIO17 yellow", "GPIO18 white", "GPIO10 white"})       # from the maker's pin tables
         flash = "GPIO9 GPIO10 GPIO11 GPIO8 GPIO7 GPIO6"                                            # a virtual board has its pins from the catalogue, too. Its chip knows all but these
         self.assertEqual(page["dead"], {"nano": "A6 A7", "esp32": flash, "esp32-devkitc": flash, "waveshare-s3-amoled-2-41": "EXIO7 EXIO6 EXIO5"})
-        for row, size, places, roles in zip(rows, page["sizes"], page["places"], page["roles"]):
+        for row, size, places, roles, numbers in zip(rows, page["sizes"], page["places"], page["roles"], page["numbers"]):
             part = wiring.Part(row, 0)
+            self.assertEqual({str(number): pin for number, (pin, _, _) in zip(numbers, places) if number}, part.numbers)
             self.assertEqual(part.size or size, size, row)
             self.assertEqual([pin for pin, _, _ in places], list(part.places), row)
             self.assertEqual([x is not None and (round(x, 4), round(y, 4)) for _, x, y in places], [bool(spot) and (round(spot[0], 4), round(spot[1], 4)) for spot in part.places.values()], row)

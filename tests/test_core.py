@@ -1271,7 +1271,8 @@ os.execv(sys.argv[2], sys.argv[2:])"""
                              ("Arduino Uno air quality, how long does the battery last", "board:uno  Arduino Uno"), ("LilyGO T-Display-S3 long pins", "board:lilygo-t-display-s3  LilyGO T-Display-S3, not the long")):
             said = self.tool(id, "find", {"query": query})[1][0]["text"].splitlines()
             self.assertEqual((said[1], ["verb:lookup" in line for line in said]), (first, [False] * (len(said) - 1) + [True]))         # else agents take this for all there is, and make up the rest
-        for query, wanted in (("boards", "m5stack-cores3 (virtual, display 320x240 with touch)"), ("which boards are there", "uno (virtual)"), ("parts", "- display: ssd1306 (OLED display)"), ("part:soil,warp", '"unknown":"warp: '),
+        for query, wanted in (("boards", "part:raspberry-pi-4"), ("raspberry pi 4", "part:raspberry-pi-4  Raspberry Pi 4 Model B"), ("board:Raspberry Pi 5", '{"raspberry-pi-5":'),         # only to wire, so it has no board file
+                              ("boards", "m5stack-cores3 (virtual, display 320x240 with touch)"), ("which boards are there", "uno (virtual)"), ("parts", "- display: ssd1306 (OLED display)"), ("part:soil,warp", '"unknown":"warp: '),
                               ("board:m5stack-cardputer", "- keyboard: 56-key 74HC138 matrix"), ("board:m5stack-cardputer", "Cardputer-Adv is another board: its keyboard chip (TCA8418)"),
                               ("board:m5stack-cardputer-adv", "- keyboard: 56-key TCA8418 I2C keyboard (0x34"), ("board:cardputer-adv", "ES8311 audio codec, BMI270 IMU")):
             self.assertIn(wanted, self.tool(id, "find", {"query": query})[1][0]["text"])

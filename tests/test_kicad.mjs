@@ -99,7 +99,8 @@ function verify(plan, sch, net, native = false) {
       const num = val(pin,'number'), name = val(pin,'name'), addr = ref+':'+num;
       const half = Math.ceil(spots.length/2);
       const reverse = type.dip || ['pico','pico-w','pico2','pico2-w'].includes(part.type);
-      assert.equal(+num,reverse && i>=half ? spots.length+half-i : i+1);
+      const across = part.type.startsWith('raspberry-pi-'); // 1 and 2 are beside each other
+      assert.equal(+num,across ? 2*(i%half)+1+(i>=half) : reverse && i>=half ? spots.length+half-i : i+1);
       assert.equal(name,base(spots[i].pin));
       const role = roles.get(name), node = `${id}:${name}`;
       if (role==='supply' && sources.has(name)) assert.equal(pin[1],'passive');

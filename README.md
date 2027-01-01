@@ -274,6 +274,7 @@ You also need a USB cable that carries data (not a charge-only cable). For a pla
 | STM32F4 Discovery | yes | processor and serial output, with [Renode](https://renode.io) |
 | ESP32-S2, S31, C2, H4, ESP8266, Leonardo, Nano Every, SAMD21, Uno R4, STM32F1, F4, G4, L4, H7 and WB07, micro:bit V2, nRF52840, nRF5340, nRF54L15, Teensy 3 and 4, CH32V | yes | no |
 | ATtiny85 (Digispark) | to build for; it is flashed from a terminal | no |
+| Raspberry Pi 3, 4, 5 and Zero 2 W | to wire: plan, checks, 3D view, build guide and printed case. They are computers of their own, so Hardwire puts no programs on them | no |
 
 More than 80 boards have entries of their own, with their pins and their traps: the Nano, XIAO, Feather and Nucleo families, NodeMCU and D1 mini, and
 boards with a built-in screen such as M5Stack CoreS3, StickS3, Cardputer and Cardputer-Adv, LilyGO T-Display-S3, Heltec LoRa 32, the Cheap Yellow Display and six from

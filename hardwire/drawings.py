@@ -15,12 +15,12 @@ from .wiring import TYPES
 def drawing(name):
     """-> the address of the picture, or None. A wrong picture is worse than none, so the category and the microcontroller have to be the same."""
     said, category, chip = re.sub(r"(?<=\d)\s*×\s*(?=\d)", "x", unicodedata.normalize("NFKC", facts.head(name)).lower()), facts.category(name), facts.chip(name)
-    if category == "board" and not re.search(r"\b(?:shield|hat|expansion|carrier|adapter)\b", said):
+    if category == "board" and not re.search(r"\b(?:shield|hat|expansion|carrier|adapter|cooler|fan|heat ?sink|power supply)\b", re.split(r"\bwith\b", said)[0]):
         known = [(len(n), id) for id, b in boards.all().items() if b["chip"] == chip for n in (id, b["name"], *b["aliases"])
                  if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % r"[\W_]*".join(re.findall(r"[a-z]+|\d+", n.lower())), said)]
-        kind = max(known, default=(0, None))[1]
+        kind = max(known, default=(0, None))[1] or next((kind for kind, t in TYPES.items() if t["kind"] == "board" and "called" in t and re.search(t["called"], said)), None)
     else:
-        kind = next((kind for kind, t in TYPES.items() if "called" in t and re.search(t["called"], said) and facts.category(t["name"]) in (category, "other")), None)
+        kind = next((kind for kind, t in TYPES.items() if "called" in t and t["kind"] != "board" and re.search(t["called"], said) and facts.category(t["name"]) in (category, "other")), None)
     if kind not in TYPES:                               # nothing fits, or a board that has no 3D model
         return None
     options = [[str(o) for o in TYPES[kind]["settings"][setting]] for setting in TYPES[kind].get("looks", ())]

@@ -38,6 +38,8 @@ SYMBOLS = {
     "MCU_Module:Seeed_XIAO_ESP32C3": [(1, "D0", "bidirectional", -7.62, 2.54), (2, "GND", "power_in", 0, -5.08), (3, "3V3", "power_out", 0, 5.08)],
     "Sensor:XY7": [(1, "VDD", "power_in", -5.08, 2.54), (2, "OUT", "output", 5.08, 2.54), (3, "GND", "power_in", -5.08, -2.54), (4, "NC", "no_connect", 5.08, -2.54)],
     "Logic:HIDDEN": [(1, "A", "input", -5.08, 0), (2, "Y", "output", 5.08, 0), (7, "GND", "power_in hidden", 0, -5.08), (14, "VCC", "power_in hidden", 0, 5.08)],
+    "Connector:Raspberry_Pi_4": [(1, "3V3", "power_out", -7.62, 10.16), (6, "GND", "power_out", -7.62, -10.16), (9, "GND", "passive", -5.08, -10.16), (11, "GPIO17/SPI1_~{CE1}", "bidirectional", 10.16, 0)],
+    "Connector_Generic:Conn_02x20_Odd_Even": [(i, "Pin_%d" % i, "passive", 7.62 - 12.7 * (i % 2), 22.86 - 2.54 * ((i - 1) // 2)) for i in range(1, 41)],
     "power:VCC": [(1, "VCC", "power_in", 0, 0)],
     "power:GND": [(1, "GND", "power_in", 0, 0)],
 }
@@ -176,6 +178,11 @@ def nets(plan):
     return sorted(net for net in some if net[1:])
 
 
+def exported(plan):
+    script = "import { exportKiCad } from './hardwire/static/kicad.js'; let t = ''; process.stdin.on('data', (d) => (t += d)).on('end', () => process.stdout.write(exportKiCad(JSON.parse(t)).schematic));"
+    return subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(plan), text=True, encoding="utf-8", capture_output=True, check=True, cwd=ROOT).stdout
+
+
 BLINKER = [["C1.+", "R2", "U1.THRES", "U1.TRIG"], ["C1.-", "C2", "D1.C", "U1.GND"], ["C2", "U1.CONT"], ["D1.A", "R3"], ["R1", "R2", "U1.DISCH"], ["R1", "U1.RESET", "U1.VCC"], ["R3", "U1.OUT"]]
 
 
@@ -251,15 +258,44 @@ class Schematic(unittest.TestCase):
             with self.subTest(name):
                 plan, found = wiring.complete(raw)
                 self.assertEqual(found, [])
-                script = "import { exportKiCad } from './hardwire/static/kicad.js'; let t = ''; process.stdin.on('data', (d) => (t += d)).on('end', () => process.stdout.write(exportKiCad(JSON.parse(t)).schematic));"
-                text = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(plan), text=True, encoding="utf-8", capture_output=True, check=True, cwd=ROOT).stdout
-                r = made(text)
+                r = made(exported(plan))
                 back, _ = wiring.complete(r["wiring"])
                 plain = lambda some: {p["id"]: {k: v for k, v in p.items() if k not in ("on", "turn", "at")} for p in some["parts"] if "columns" not in wiring.TYPES[p["type"]]}
                 self.assertEqual(plain(back), plain(plan))
                 self.assertEqual(nets(r["wiring"]), nets(raw))
                 self.assertEqual(sorted(p["message"] for p in r["problems"]), sorted(p["message"] for p in wiring.check(plan)))
                 self.assertEqual((r["equivalence"]["ok"], r["review_items"]), (True, []))
+
+    def test_a_raspberry_pi(self):
+        """Its header is known by its name, or by where a plain connector with 40 pins has ground and power. A number alone could also be that of a GPIO, so that is a question. Saved for KiCad, each pin has its number in the header"""
+        def sheet(lib, value, used):
+            s = Drawing()
+            s.part(lib, "J1", value, 101.6, 101.6)
+            for number, _, _, x, y in SYMBOLS[lib]:
+                if number in used:
+                    (s.label if used[number] == "LAMP" else s.power)(used[number], (101.6 + x, 101.6 - y))
+            s.part("Device:R", "R1", "330", 200, 100)
+            s.label("LAMP", (200, 96.19))
+            s.label("A", (200, 103.81), (223.81, 100))
+            s.part("Device:LED", "D1", "Red", 220, 100)
+            s.power("GND", (216.19, 100))
+            return made(s.text())
+        plain = "Connector_Generic:Conn_02x20_Odd_Even"
+        for lib, value, used, type, pin in (("Connector:Raspberry_Pi_4", "Raspberry_Pi_4", {1: "+3V3", 9: "GND", 11: "LAMP"}, "raspberry-pi-4", "GPIO17"), (plain, "RPi 5 GPIO", {6: "GND", 11: "LAMP"}, "raspberry-pi-5", "GPIO17"),
+                                            (plain, "GPIO", {1: "+3V3", 2: "+5V", 6: "GND", 11: "LAMP"}, "raspberry-pi-4", "GPIO17"), (plain, "GPIO", {1: "+5V", 2: "+3V3", 6: "GND", 11: "LAMP"}, "chip", "Pin_11")):
+            with self.subTest(value, used=used):
+                r = sheet(lib, value, used)
+                self.assertEqual(next(p["type"] for p in r["wiring"]["parts"] if p["id"] == "J1"), type)
+                self.assertIn(["J1." + pin, "R1"], nets(r["wiring"]))
+                self.assertEqual((r["equivalence"]["ok"], [p for p in r["problems"] if p["level"] == "error"]), (True, []))
+        lamp = "* lamp\n%s\nR1 LAMP A 330\nD1 A 0 LED red\n"
+        r = made(lamp % "XPI PIN6:0 PIN11:LAMP raspberry-pi-4", "x.cir")
+        self.assertIn(["PI.GPIO17", "R1"], nets(r["wiring"]))
+        with self.assertRaisesRegex(Refused, "11 isn't clear for PI. Write GPIO11 or PIN11 for the one with that number in its header, which is GPIO17"):
+            made(lamp % "XPI GND:0 11:LAMP raspberry-pi-4", "x.cir")
+        plan, _ = wiring.complete(r["wiring"])
+        part = next(part for part in schematic.kicad("x", {"x": exported(plan)}.get)["parts"] if part["fields"].get("Hardwire") == "PI")
+        self.assertEqual({pin["number"]: pin["name"] for pin in part["pins"]}, {number: wiring.split(pin)[0] for number, pin in wiring.Part({"id": "x", "type": "raspberry-pi-4"}, 0).numbers.items()})
 
     def test_broken_circuits(self):
         """A mistake in the drawing is still there on the breadboard, and Hardwire says so"""

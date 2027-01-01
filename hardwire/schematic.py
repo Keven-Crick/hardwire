@@ -680,7 +680,8 @@ class Bill:
             if pin["type"] != "no_connect":
                 own = there.pin(pin["name"]) if pin["name"] else there.pin(pin["number"]) or next(iter(order[i:]), None)
                 if own is None:
-                    raise wrong(part["ref"], "%s has no pin %s. It has %s" % (kind, pin["name"] or pin["number"], listed(there.pins(), 40)))
+                    words, some = there.unknown(pin["name"] or pin["number"])
+                    raise wrong(part["ref"], words if len(some) < 3 else "%s has no pin %s. It has %s" % (kind, pin["name"] or pin["number"], listed(some, 40)))
                 own = split(own)[0]
                 if nets.setdefault(own, self.net(pin)) == self.net(pin):
                     legs.append((own, pin))
@@ -698,23 +699,34 @@ class Bill:
         there = Part(usual({"id": "x", **row}), 0)
         return "dip" in there.type or there.kind in ("small", "light", "input", "output", "sensor") and not there.type.get("outside") and bool(there.size) and max(there.size) <= 13 and all(there.places.values())
 
+    def is_header(self, part):
+        """Has a connector its grounds and supplies just where a Raspberry Pi has them? Then it is that one, also if the schematic only calls it GPIO or J1."""
+        there = next(Part({"id": "x", "type": kind}, 0) for kind, t in TYPES.items() if "numbers" in t)
+        own = lambda pin: split(there.numbers.get(pin["number"], ""))[0]
+        fits = [own(pin) == "GND" if net in self.ground else there.gives.get(own(pin), 0) in (self.power[net], self.power[net] or 5) for pin in part["pins"] for net in [self.net(pin)] if net in self.ground or net in self.power]
+        return len(part["pins"]) == len(there.numbers) and len(fits) > 2 and all(fits)
+
     def known(self, part):
         """A board or module that Hardwire has in 3D, if each of its pins that the schematic uses is there"""
         if part["kind"] and part["kind"] != "connector" or len(part["pins"]) < 3:
             return False
         name = part["lib"].rpartition(":")[2].rpartition("\\")[2].replace("_", " ")
         said = re.sub(r"\bv\d+(?:\.[\dx]+)*\b", "", "%s %s" % (part["value"].replace("_", " "), "" if name == part["value"].replace("_", " ") else name), flags=re.I)
+        if part["kind"] == "connector" and self.is_header(part) and not re.search(r"raspberry|\br?pi(?![a-z])", said, re.I):
+            said = "Raspberry Pi"
         boards = [b["id"] for text in (said, re.sub(r"(?<=[a-z])(?=[A-Z]|\d{4})", " ", said)) for known in [enricher.known_boards(text)] if len(known) == 1 and not known[0][1] for b in [known[0][0]] if b["id"] in TYPES]
         fed = self.ground.keys() | self.power.keys()            # a power supply may still come to these
         used, missing = [pin for pin in part["pins"] if (self.users[self.net(pin)] > 1 or self.net(pin) in fed) and pin["type"] != "no_connect"], []
         smd = SMD.search(part["fields"].get("Footprint", ""))
-        for kind in [*dict.fromkeys(boards), *(kind for kind, t in TYPES.items() if t["kind"] in ("display", "sensor", "output", "power", "light", "small", "module") and "called" in t and re.search(t["called"], said.lower()))]:
+        for kind in [*dict.fromkeys(boards), *(kind for kind, t in TYPES.items() if t["kind"] in ("board", "display", "sensor", "output", "power", "light", "small", "module") and "called" in t and re.search(t["called"], said.lower()))]:
             there, legs, nets = Part(usual({"id": "x", "type": kind}), 0), [], {}
             chip = "dip" in there.type
             if chip and len(part["pins"]) != len(there.roles):
                 continue
             for pin in used:
                 names = [found for word in called(pin["name"]) if (found := there.pin(word))]
+                if not names and len(part["pins"]) in (26, 40) and pin["number"] in there.numbers:         # a plain connector says no more. The first models had only 26 pins, and these are the same
+                    names = [split(there.numbers[pin["number"]])[0]]
                 own = there.pin(pin["number"]) if chip else next((found for found in names if nets.get(found, self.net(pin)) == self.net(pin)), None)
                 if own is None and self.users[self.net(pin)] < 2:
                     continue
@@ -728,6 +740,8 @@ class Bill:
                     self.tell(part["ref"], "%s is drawn as %s. Take it in its DIP case, which has the same legs and goes into a breadboard" % (self.title(part), smd.string.rpartition(":")[2]))
                 elif self.by == "KiCad" and there.kind not in ("board", "breadboard") and len(part["pins"]) != len(there.roles):
                     self.tell(part["ref"], "Taken as the module %s. Check that yours has the same pins" % there.type["name"])
+                if there.numbers and not re.search(r"pi[ -]?(?:\d(?!\d)|zero)", said, re.I):
+                    self.tell(part["ref"], "Taken as a %s. The header of all others is the same. Only the 3D view and a printed case need the right one" % there.type["name"])
                 return self.add(part, {"type": kind}, legs, self.fits({"type": kind}))
         if missing and boards:
             self.tell(part["ref"], "%s is in Hardwire, but without the pin %s. So it is here as its symbol shows it" % missing[0])

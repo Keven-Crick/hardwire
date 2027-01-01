@@ -357,10 +357,12 @@ def diagram(plan, problems):
         sketch(canvas, middle, x0 + 40, y0 + 12, MIDDLE - 80, 66)
         canvas.text(x0 + MIDDLE / 2, y0 + 88, cut(middle.row.get("name") or middle.type["name"], 23), share=0.5)
         canvas.text(x0 + MIDDLE / 2, y0 + 110, cut(middle.id, 23), "soft", share=0.5)
+        numbers = {pin: "pin " + number for number, pin in middle.numbers.items()}
         for pin in used[middle.id]:
             n, note = (middle.id, pin), middle.type.get("notes", {}).get(pin, "")
+            other = numbers.get(pin) or (note if re.fullmatch(r"[A-Z]+\d+", note) else "")
             canvas.box(x0 + 14, spot[n] + ROW / 2 - 1, x0 + MIDDLE - 14, spot[n] + ROW / 2, "head")
-            canvas.text(x0 + MIDDLE / 2, spot[n] - 7, cut(pin + (" = %s" % note if re.fullmatch(r"[A-Z]+\d+", note) else ""), 20), share=0.5)
+            canvas.text(x0 + MIDDLE / 2, spot[n] - 7, cut(pin + " = " * bool(other) + other, 20), share=0.5)
             for side in sides:
                 if any(of.get(m[0]) == side for m in peers[n]):
                     canvas.disc(edge[side], spot[n], 6, "rim")

@@ -12,6 +12,7 @@
     "by size": "mm, holes, rows, glass, higher, usb, usb_at and the default of a setting can be an object with one value for each size",
     "pins": "role of each pin; the roles are in contracts/wiring.schema.json. Boards don't list them: GND is ground, gives are supplies, takes are power, other are inputs of the board itself, NC is nothing, the rest is io",
     "prefix": "what stands before the number in a pin name, so 8 and IO8 are understood as GPIO8. short: the board prints the name without it, or with this instead, such as G8",
+    "numbers": "a header of two rows whose pins are counted across, as on a Raspberry Pi: 1 is the first pin of the first row, 2 that of the second. Nothing is printed beside them, so the build guide says the number, and this is how to find pin 1",
     "also": "other names of a pin",
     "logic": "voltage of a high signal. Parts without it use the voltage at their power pin",
     "max": "most volts a signal pin can take. Without it: logic + 0.3. tolerant: pins that can take 5.5",
@@ -23,7 +24,7 @@
     "ma": "most current it draws. ma_each: per pixel",
     "pullups": "pins that the part pulls up to its supply",
     "needs": "pins that must be wired. Default: power, ground and I2C",
-    "i2c, spi, uart": "pins of the chip's own controllers. Without the list, any io pin will do. Pins in one entry can be mixed. Pins that the chip can only move together need one entry for each set",
+    "i2c, spi, uart, i2s": "pins of the chip's own controllers. Without the list, any io pin will do. Pins in one entry can be mixed. Pins that the chip can only move together need one entry for each set",
     "analog": "pins that can measure a voltage",
     "careful": "a pin that works, but with a catch. The check warns about it",
     "closes": "contacts that a press or a flip joins, or a transistor while it is switched on, or the protection of a battery",
@@ -38,7 +39,8 @@
     "looks": "the settings that change how it looks. Each has a picture of its own in static/parts/, made by scripts/pictures.mjs",
     "called": "a pattern for what people call such a part, so that the Hardware Explorer can show one that somebody owns. A board goes by its names in the board files",
     "usb": "the plug of the cable that a board needs",
-    "usb_at": "[kind, x, y, side]: its USB sockets. x and y are the middle of the mouth in mm, side is the edge that it points away from. x is null for the middle of a board of any size. a-up is USB-A standing on its edge. The drawing puts the sockets there, and on a breadboard the room for the plug is kept clear",
+    "supply": "the power supply that a board needs instead, because it is a computer of its own. Before somebody unplugs it, it has to be shut down",
+    "usb_at": "[kind, x, y, side]: its USB sockets. x and y are the middle of the mouth in mm, side is the edge that it points away from. x is null for the middle of a board of any size. a-up is USB-A standing on its edge, and a2 two of them, one above the other. The drawing puts the sockets there, and on a breadboard the room for the plug is kept clear",
     "buttons": "{name: [x, y, side, height, width]}: what one presses or pushes at the edge of a board. x and y are the middle of its face, side is where that looks to, height counts from the underside of the board, all in mm, and width is that of the opening which a case needs for it. cutouts can make one",
     "starts": "the one of those that a board needs to run from a battery. If something is wired to its battery socket, the case has an opening for it",
     "sd": "[x, y, side, height] in mm: where the SD card of a board goes in. x and y are the middle of the mouth of its slot, side is the edge that this looks to, and height is that of the card above the underside of the board, so below 0 on its back",
@@ -330,6 +332,49 @@
     "pico2": {"like": "pico", "name": "Raspberry Pi Pico 2", "chip": "RP2350"},
     "pico-w": {"like": "pico", "name": "Raspberry Pi Pico W"},
     "pico2-w": {"like": "pico", "name": "Raspberry Pi Pico 2 W", "chip": "RP2350"},
+    "raspberry-pi-3": {
+      "kind": "board", "supply": "Micro-USB power supply, 5 V and 2.5 A", "usb_at": [["micro", 10.6, 56.9, "near"], ["a2", 87, 27, "right"], ["a2", 87, 9, "right"]], "name": "Raspberry Pi 3 Model B+", "chip": "BCM2837B0", "mm": [85, 56], "thick": [1.4, 1.6],
+      "holes": [[3.5, 3.5, 2.7], [61.5, 3.5, 2.7], [3.5, 52.5, 2.7], [61.5, 52.5, 2.7]], "sd": [1.2, 28, "left", -0.8], "called": "(?:raspberry[ -]?pi|\\brpi)[ -]?[1-3](?!\\d)",
+      "rows": [
+        [8.37, 4.77, "right", "3V3 GPIO2 GPIO3 GPIO4 GND GPIO17 GPIO27 GPIO22 3V3 GPIO10 GPIO9 GPIO11 GND GPIO0 GPIO5 GPIO6 GPIO13 GPIO19 GPIO26 GND"],
+        [8.37, 2.23, "right", "5V 5V GND GPIO14 GPIO15 GPIO18 GND GPIO23 GPIO24 GND GPIO25 GPIO8 GPIO7 GPIO1 GND GPIO12 GND GPIO16 GPIO20 GPIO21"]
+      ],
+      "numbers": "Pin 1 is at the end where the SD card goes in, in the row away from the edge. Pin 2 is beside it, at the edge",
+      "prefix": "GPIO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO2", "GPIO3"],
+      "gives": {"3V3": [3.3, 500], "5V": [5, 1000]},
+      "also": {"SDA": "GPIO2", "SCL": "GPIO3", "SDA1": "GPIO2", "SCL1": "GPIO3", "TX": "GPIO14", "RX": "GPIO15", "TXD": "GPIO14", "RXD": "GPIO15", "SCK": "GPIO11", "SCLK": "GPIO11", "MOSI": "GPIO10", "MISO": "GPIO9", "SS": "GPIO8", "CE0": "GPIO8", "CE1": "GPIO7", "ID_SD": "GPIO0", "ID_SC": "GPIO1", "3.3V": "3V3"},
+      "i2c": [{"sda": ["GPIO2"], "scl": ["GPIO3"]}, {"sda": ["GPIO0"], "scl": ["GPIO1"]}],
+      "spi": [{"sck": ["GPIO11"], "mosi": ["GPIO10"], "miso": ["GPIO9"]}, {"sck": ["GPIO21"], "mosi": ["GPIO20"], "miso": ["GPIO19"]}],
+      "uart": [{"tx": ["GPIO14"], "rx": ["GPIO15"]}],
+      "i2s": [{"sck": ["GPIO18"], "ws": ["GPIO19"]}],
+      "analog": [],
+      "careful": {"GPIO0": "is only for the chip that tells a Raspberry Pi which board is on top of it", "GPIO1": "is only for the chip that tells a Raspberry Pi which board is on top of it"},
+      "about": [
+        "A computer with Linux. Programs run on it, such as Python with gpiozero. Hardwire can't put one onto it over USB, and there is no virtual one.",
+        "GPIO17 is pin 11 of its header, so 17 alone could be either. Write GPIO17 or PIN11.",
+        "More than 3.3 V at a GPIO pin can destroy it. One gives 16 mA at most, and all of them together 50. No pin can measure a voltage: put an ADS1115 in between.",
+        "I2C, SPI and the serial port stay off until somebody switches them on with raspi-config. Sound over I2S comes in on GPIO20 and goes out on GPIO21. A servo holds still only on GPIO12, 13, 18 or 19, which have PWM of their own.",
+        "In a closed case it gets hot, and from 80 °C on it slows down. For air, make a cutout with vent in the lid above its chip."
+      ]
+    },
+    "raspberry-pi-4": {
+      "like": "raspberry-pi-3", "supply": "USB-C power supply, 5 V and 3 A", "usb_at": [["c", 11.2, 57.3, "near"], ["a2", 88, 29, "right"], ["a2", 88, 47, "right"]], "name": "Raspberry Pi 4 Model B", "chip": "BCM2711",
+      "called": "(?:raspberry[ -]?pi|\\brpi)(?:[ -]?4(?!\\d)|\\s*(?:$|gpio|header|conn|40(?!\\d)|sbc|board|model|expansion|j8))", "gives": {"3V3": [3.3, 500], "5V": [5, 1500]},
+      "i2c": [{"sda": ["GPIO2"], "scl": ["GPIO3"]}, {"sda": ["GPIO4"], "scl": ["GPIO5"]}, {"sda": ["GPIO6", "GPIO8"], "scl": ["GPIO7", "GPIO9"]}, {"sda": ["GPIO10", "GPIO12"], "scl": ["GPIO11", "GPIO13"]}, {"sda": ["GPIO22"], "scl": ["GPIO23"]}, {"sda": ["GPIO0"], "scl": ["GPIO1"]}],
+      "spi": [{"sck": ["GPIO11"], "mosi": ["GPIO10"], "miso": ["GPIO9"]}, {"sck": ["GPIO21"], "mosi": ["GPIO20"], "miso": ["GPIO19"]}, {"sck": ["GPIO7"], "mosi": ["GPIO6"], "miso": ["GPIO5"]}, {"sck": ["GPIO15"], "mosi": ["GPIO14"], "miso": ["GPIO13"]}],
+      "uart": [{"tx": ["GPIO14"], "rx": ["GPIO15"]}, {"tx": ["GPIO4"], "rx": ["GPIO5"]}, {"tx": ["GPIO8"], "rx": ["GPIO9"]}, {"tx": ["GPIO12"], "rx": ["GPIO13"]}]
+    },
+    "raspberry-pi-5": {
+      "like": "raspberry-pi-3", "supply": "USB-C power supply, 5 V and 5 A", "usb_at": [["c", 11.2, 57.3, "near"], ["a2", 87.9, 26.9, "right"], ["a2", 87.9, 9, "right"]], "name": "Raspberry Pi 5", "chip": "BCM2712", "thick": 1.4,
+      "sd": [1.2, 27.9, "left", -0.8], "buttons": {"POWER": [-0.4, 37.6, "left", 3, 5]}, "called": "(?:raspberry[ -]?pi|\\brpi)[ -]?5(?!\\d)", "gives": {"3V3": [3.3, 500], "5V": [5, 1500]},
+      "i2c": [{"sda": ["GPIO2", "GPIO10"], "scl": ["GPIO3", "GPIO11"]}, {"sda": ["GPIO8"], "scl": ["GPIO9"]}, {"sda": ["GPIO4", "GPIO12"], "scl": ["GPIO5", "GPIO13"]}, {"sda": ["GPIO6", "GPIO14", "GPIO22"], "scl": ["GPIO7", "GPIO15", "GPIO23"]}, {"sda": ["GPIO0"], "scl": ["GPIO1"]}],
+      "spi": [{"sck": ["GPIO11"], "mosi": ["GPIO10"], "miso": ["GPIO9"]}, {"sck": ["GPIO21"], "mosi": ["GPIO20"], "miso": ["GPIO19"]}, {"sck": ["GPIO7"], "mosi": ["GPIO6"], "miso": ["GPIO5"]}, {"sck": ["GPIO15"], "mosi": ["GPIO14"], "miso": ["GPIO13"]}],
+      "uart": [{"tx": ["GPIO14"], "rx": ["GPIO15"]}, {"tx": ["GPIO4"], "rx": ["GPIO5"]}, {"tx": ["GPIO8"], "rx": ["GPIO9"]}, {"tx": ["GPIO12"], "rx": ["GPIO13"]}]
+    },
+    "raspberry-pi-zero-2-w": {
+      "like": "raspberry-pi-3", "supply": "Micro-USB power supply, 5 V and 2.5 A", "usb_at": [["micro", 54, 31, "near"], ["micro", 41.4, 31, "near"]], "name": "Raspberry Pi Zero 2 W", "chip": "RP3A0", "mm": [65, 30], "thick": [1, 1.6],
+      "holes": [[3.5, 3.5, 2.7], [61.5, 3.5, 2.7], [3.5, 26.5, 2.7], [61.5, 26.5, 2.7]], "solder": "headers", "sd": [1.7, 13.1, "left", 2.2], "called": "(?:raspberry[ -]?pi|\\brpi|\\bpi)[ -]?zero"
+    },
     "esp32-devkitc": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 13.95, 49.3, "near"]], "over": [18, 6.35], "down": true, "name": "ESP32 DevKitC", "chip": "ESP32", "mm": [27.9, 48.3],
       "rows": [

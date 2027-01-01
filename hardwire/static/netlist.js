@@ -403,21 +403,29 @@ export function printed(part, pin) {
   return label ?? (t.short && t.prefix ? base(pin).replace(new RegExp(`^${t.prefix}(?=.*\\d)`), t.short === true ? '' : t.short) : base(pin));
 }
 
+// The number of a pin on a header whose pins are counted across, such as 11 for GPIO17 of a Raspberry Pi, or undefined. A pin that is there more than once needs its place, such as GND.5
+export function numberOf(part, pin) {
+  const all = typeOf(part).numbers ? places(part).map((s) => s.pin) : [];
+  const [i, half] = [all.indexOf(pin), all.length / 2];
+  return i < 0 ? undefined : 2 * (i % half) + (i < half ? 1 : 2);
+}
+
 // bb:12t.c -> c12, bb:tp.3 -> top + rail: how a breadboard names its holes
 export function holeName(pin) {
   const [, column, letter] = pin.match(/^(\d+)[tb]\.([a-j])$/) ?? [];
   return column ? letter + column : (RAILS[base(pin)] ?? `column ${parseInt(pin, 10)}`);
 }
 
-// How to say where a wire goes: { part, pin, print, hole }. print is there if the part has another word next to that pin, hole if
+// How to say where a wire goes: { part, pin, print, number, hole }. print is there if the part has another word next to that pin, number if there is none and people have to count, hole if
 // the wire goes into a breadboard. spot is from plugs().
 export function ending(parts, end, spot) {
   const part = parts.get(partOf(end));
   const pin = base(pinOf(end));
   if (TYPES[part.type].columns) return { part: nameOf(part), pin: holeName(spot.pin), hole: holeName(spot.pin) };
-  const print = printed(part, spot.part === part.id ? spot.pin : pin);
+  const number = spot.part === part.id ? numberOf(part, spot.pin) : undefined;
+  const print = number ? pin : printed(part, spot.part === part.id ? spot.pin : pin);
   const plain = pin.replace(/^[A-Z]+(?=\d)/, ''); // 8 for GPIO8 needs no mention
-  return { part: nameOf(part), pin, print: print === pin || print === plain ? undefined : print, hole: spot.part === part.id ? undefined : holeName(spot.pin) };
+  return { part: nameOf(part), pin, print: print === pin || print === plain ? undefined : print, number, hole: spot.part === part.id ? undefined : holeName(spot.pin) };
 }
 
 // ---- The desk ------------------------------------------------------------------------------

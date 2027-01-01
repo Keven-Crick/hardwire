@@ -61,6 +61,8 @@ XRV1 GND:0 OUT:POT VCC:3V3 potentiometer value=10k
 XBAT +:VCC -:0 battery size=9V
 ```
 
+**A Raspberry Pi** is one of these parts, too: raspberry-pi-3, raspberry-pi-4, raspberry-pi-5 or raspberry-pi-zero-2-w. Their headers are all the same, so if the drawing doesn't say which one it is, take the 4 and say so. Each pin has two numbers: PIN11 is the eleventh of the header, and programs call the same pin GPIO17. A number alone can mean either. The other lines mostly tell which: in the header 2 and 4 are 5 V, 6 and 9 are GND. If they don't, ask. One line of such a netlist: `XPI PIN1:3V3 PIN6:0 PIN11:BTN raspberry-pi-4`
+
 For a part that Hardwire doesn't know, the last word says where it goes:
 
 - its own name, in one word: into the breadboard, with its legs in one row. That is for a phototransistor, a trimmer or a voltage regulator
@@ -70,7 +72,7 @@ For a part that Hardwire doesn't know, the last word says where it goes:
 Behind that goes what else you know: name, logic (volts of its signals), takes (volts at its supply pin) and ma. With logic the check finds 5 V at a pin for 3.3 V:
 
 ```
-XPI 3V3:3V3 GPIO17:SOIL GPIO27:LIGHT GND:0 board name="Raspberry Pi" logic=3.3
+XMB 3V:3V3 P0:SOIL P1:LIGHT GND:0 board name="micro:bit V2" logic=3.3
 XQ1 C:3V3 E:LIGHT phototransistor
 XS2 VCC:3V3 GND:0 DO:SOIL module name="Soil sensor" takes=3-5.5 ma=20
 XK1 COIL1:+9V COIL2:SW COM:NC1 NO:NC2 NC:NC3 module name="Relay 9V"

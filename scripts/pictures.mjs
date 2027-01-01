@@ -37,7 +37,8 @@ async function draw() {
   const ink = picture.getContext('2d');
 
   async function shoot(part) {
-    const model = new Model(part, !TYPES[part.type].solder && !TYPES[part.type].own_wires); // what goes into a breadboard stands, the rest lies on the desk
+    const { solder, own_wires: hasWires, numbers } = TYPES[part.type];
+    const model = new Model(part, !solder && !hasWires && !numbers); // what goes into a breadboard stands, the rest lies on the desk
     scene.add(model.group);
     model.group.updateMatrixWorld(true);
     const box = new Box3();

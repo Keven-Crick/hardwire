@@ -1,6 +1,6 @@
 // Embedded, single-sheet KiCad 8 (also read by 9). No external symbol libraries or CAD runtime.
 // Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT
-import { base, Circuit, holesOf, nameOf, partOf, pinOf, places, sizeNamed, TYPES, usual } from './netlist.js';
+import { base, Circuit, holesOf, nameOf, numberOf, partOf, pinOf, places, sizeNamed, TYPES, usual } from './netlist.js';
 
 const electrical = {
   ground: 'power_in', power: 'power_in', supply: 'power_out', io: 'bidirectional',
@@ -67,6 +67,11 @@ function resolve(input) {
     const id = partOf(s), raw = pinOf(s), key = base(raw), entry = bare.parts.get(id);
     requireThat(entry, `unknown part: ${id}`);
     const { part, type, roles } = entry;
+    if (type.numbers && /^(PIN)?\d+$/i.test(key)) { // PIN11 is the eleventh of a Raspberry Pi. 11 alone could also be GPIO11
+      const counted = places(part).find(({pin}) => key.toUpperCase() === `PIN${numberOf(part, pin)}`);
+      requireThat(counted, `${s} isn\'t clear: write GPIO or PIN before the number`);
+      return `${id}:${counted.pin}`;
+    }
     const number = key.toUpperCase().replace(/^(GPIO|GP|IO|G|D)(?=\d)/, '');
     for (const alias of [key, key.toUpperCase(), key.toLowerCase(), (type.prefix ?? '') + number]) {
       const pin = Object.hasOwn(type.also ?? {}, alias) ? type.also[alias] : alias;
@@ -121,7 +126,7 @@ function extract(circuit, uuid) {
     const pins = spots.map(({pin}, i) => {
       const name = base(pin), role = roles.get(name), node = `${id}:${name}`;
       requireThat(Object.hasOwn(electrical, role), `missing role: ${node}`);
-      const num = String(around && i >= half ? half + spots.length - i : i + 1);
+      const num = String(numberOf(part, pin) ?? (around && i >= half ? half + spots.length - i : i + 1));
       const pad = {ref, num, name, type: electrical[role], side: i < half ? -1 : 1, row: i < half ? i : i-half};
       // Multiple pads on one regulator output are not multiple independent drivers.
       if (role === 'supply') {

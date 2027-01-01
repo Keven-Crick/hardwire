@@ -302,14 +302,18 @@ class Jobs:
         kind, _, rest = query.partition(":")
         kind, rest = kind.strip().lower(), rest.strip()
         said = set() if rest else set(re.findall(r"\w+", kind))
+        wired = {k: t for k, t in wiring.TYPES.items() if k not in boards.all() and k != "board"}           # what has no card, because nobody programs it with Hardwire: all parts, and a Raspberry Pi
         if kind == "board" and not rest or "boards" in said <= EMPTY:           # which boards are there? But not: which board is this?
-            return boards.listing(self.app)
+            return "%s\n- only to wire, because Hardwire can't program them: %s" % (boards.listing(self.app), ", ".join("part:" + k for k, t in wired.items() if t["kind"] == "board"))
         if kind == "part" and not rest or "parts" in said <= EMPTY:
             return wiring.listing()
         if kind == "board":
             try:
                 board = boards.find(rest)
             except Refused as e:                    # agents took the similar one for it, and told the user the pins of another board
+                only = next((k for k, t in wired.items() if t["kind"] == "board" and re.search(t["called"], rest.lower())), None)
+                if only:
+                    return self.find(chat, "part:" + only)
                 known = enricher.known_boards(re.sub(r"[()\[\],;|]| [-\u2013] ", " ", rest))            # each word counts here, also one in brackets
                 if len(known) != 1 or known[0][1]:
                     others = "".join(" %s is not the %s." % (b["id"], " ".join(more)) for b, more, _ in known if more)
@@ -341,7 +345,7 @@ class Jobs:
         rows += [("verb:" + n, v.get("hint", ""), v["does"]) for n, v in self.contract["verbs"].items()]
         rows += [("skill:" + n, s["title"], s["when"]) for n, s in skills.skills().items()]
         rows += [("skill:%s/%s" % (n, id), part["title"], "") for n, s in skills.skills().items() for id, part in s["sections"].items()]
-        parts = [("part:" + kind, t["name"], " ".join([t.get("chip", ""), *t.get("about", ())])) for kind, t in wiring.TYPES.items() if t["kind"] != "board"]
+        parts = [("part:" + k, t["name"], " ".join([t.get("chip", ""), *t.get("about", ())])) for k, t in wired.items()]
         others = {"board:" + b["id"]: variant for b, _, variant in enricher.known_boards(query)}
         best, note = ["%s  %s" % (ref, name) + (", not the " + others[ref] if others.get(ref) else "") for ref, name in rank(query, rows, 12) + rank(query, parts, 8)], []
         for program in self.app.outside.values():

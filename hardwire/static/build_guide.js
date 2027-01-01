@@ -32,7 +32,9 @@ export function buildSteps({ parts }, wires) {
 
 // What one has to know before the first wire goes in
 export const beforeWires = ({ parts }) => [
-  'Unplug the USB cable first, and leave it out until the last wire is in.',
+  ...parts.filter((part) => typeOf(part).supply).map((part) => `Shut ${nameOf(part)} down and then unplug its power supply. Leave it out until the last wire is in.`),
+  ...(parts.some((part) => typeOf(part).supply) && !parts.some(usbOf) ? [] : ['Unplug the USB cable first, and leave it out until the last wire is in.']),
+  ...parts.filter((part) => typeOf(part).numbers).map((part) => `Nothing is printed beside the pins of ${nameOf(part)}, so count them. ${typeOf(part).numbers}. Then it goes on from side to side.`),
   ...new Set(parts.filter(({ type }) => TYPES[type].kind === 'breadboard').flatMap((part) => typeOf(part).about ?? [])),
   ...parts.filter(({ type, note }) => note && TYPES[type].kind === 'board').map((part) => `${nameOf(part)}: ${part.note}`),
 ];
@@ -306,6 +308,7 @@ class Guide {
       if (!t.own && part.name && ![size, name].includes(part.name) && !isBattery(part)) lines.get(key).called.push(part.name);
     }
     for (const line of lines.values()) line.detail = [line.detail, line.called.join(', ')].filter(Boolean).join(': '); // 10k: Horizontal, Vertical
+    for (const part of plan.parts) if (typeOf(part).supply) add(typeOf(part).supply, { glyph: 'usb', name: typeOf(part).supply, detail: `for ${nameOf(part)}`, count: 1, queries: [typeOf(part).supply.split(',')[0]] });
     for (const usb of plan.parts.map(usbOf).filter(Boolean)) add(usb, { glyph: 'usb', name: `USB cable, ${usb}`, detail: 'one that carries data; many only charge', count: 1, queries: usb.split(' or ').map((one) => `${one} cable`) });
     if (this.wires.length) {
       const cables = new Map(this.spots.flat().filter((s) => s.cable && !(s.pad && fed.some((it) => it?.part === s.part && it.row === s.row))).map((s) => [`${s.part} ${s.row}`, s])); // for sockets that take no jumper wires
@@ -464,7 +467,7 @@ class Guide {
     const sides = [wire.from, wire.to].map((end, i) => ending(this.parts, end, wire.spots[i]));
     const [from, to] = wire.flip ? sides.toReversed() : sides;
     const cell = (end) =>
-      h('td', h('b.mono', end.hole ? `${/^\w\d+$/.test(end.hole) ? 'hole ' : ''}${end.hole}` : end.pin), end.print && !end.hole && h('i', `printed ${end.print}`), h('small', end.hole && end.hole !== end.pin ? `${end.pin} of ${end.part}` : end.part));
+      h('td', h('b.mono', end.hole ? `${/^\w\d+$/.test(end.hole) ? 'hole ' : ''}${end.hole}` : end.pin), end.print && !end.hole && h('i', `printed ${end.print}`), end.number && h('i', `pin ${end.number}`), h('small', end.hole && end.hole !== end.pin ? `${end.pin} of ${end.part}` : end.part));
     const what = `${wire.carries}${wire.volts && wire.carries !== 'ground' ? `, ${wire.carries === 'analog voltage' ? '0 to ' : ''}${wire.volts} V` : ''}`;
     return h(
       'tr.guide-wire',
@@ -493,7 +496,7 @@ class Guide {
       }),
       ...plan.parts.filter((p) => TYPES[p.type].drops || p.type === 'zener').map((p) => [`check ${p.id}`, `Look at the ring on the diode ${p.id}`, `It is at the end called K. ${p.type === 'zener' ? 'The other way round it holds only 0.7 V' : 'The other way round no current comes through'}.`]),
       ...plan.parts.filter((p) => p.type === 'relay' && c.net(`${p.id}:COM`).length > 1).map((p) => [`check ${p.id}`, `Keep mains voltage away from ${p.id}`, 'This guide is for low voltage only.']),
-      ['check on', boards.length ? `Plug in the USB cable of ${nameOf(boards[0])}` : 'Switch it on', 'If anything gets hot or smells, pull the plug at once and look for a mistake.'],
+      ['check on', boards.length ? `Plug in the ${typeOf(boards[0]).supply ? 'power supply' : 'USB cable'} of ${nameOf(boards[0])}` : 'Switch it on', 'If anything gets hot or smells, pull the plug at once and look for a mistake.'],
       ...boards.filter((p) => starter(c, p)).map((p) => [`start ${p.id}`, `To run it from the battery, switch ${nameOf(p)} on with ${starter(c, p)[0]}`, 'It doesn’t start by itself then. A printed case has an opening there, for the tip of a pencil.']),
     ];
     return this.section('Switch it on', h('ul.guide-steps', steps.map(([id, title, detail]) => this.step(id, title, detail))));

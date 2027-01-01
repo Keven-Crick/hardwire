@@ -40,10 +40,12 @@ const AERIAL = 10; // between the aerial of a board and metal beside the board, 
 const SLOT = 1.7; // width of the slots for sound and air, and of what stays between them
 const DENSITY = { PLA: 1.24, PETG: 1.27, ABS: 1.04, ASA: 1.07, TPU: 1.21 }; // grams in a cubic cm
 
-// The sleeve of a plug: the widest and highest that the standard allows, with some air, and the radius of its corners
-const SLEEVES = { c: [12.9, 7.2, 2.6], micro: [11.4, 9, 2.4], mini: [12.2, 9.6, 2.4], a: [16.8, 8.8, 1.6], 'a-up': [8.8, 16.8, 1.6], b: [13.2, 12.2, 1.2], jack: [11.4, 11.4, 5.7], audio: [10.4, 10.4, 5.2] };
-const isUsb = ({ kind }) => ['c', 'micro', 'mini', 'a', 'a-up', 'b'].includes(kind);
-const NAMES = { c: 'USB-C', micro: 'Micro-USB', mini: 'Mini-USB', a: 'USB-A', 'a-up': 'USB-A', b: 'USB-B', jack: 'power', audio: 'audio', net: 'network' };
+// The sleeve of a plug: the widest and highest that the standard allows, with some air, and the radius of its corners. a2 is two USB-A sockets, one above the other. For HDMI we have found no such limit, so those
+// have room for more than usual plugs. Between two micro HDMI sockets side by side there isn't any for larger ones
+const SLEEVES = { c: [12.9, 7.2, 2.6], micro: [11.4, 9, 2.4], mini: [12.2, 9.6, 2.4], a: [16.8, 8.8, 1.6], 'a-up': [8.8, 16.8, 1.6], b: [13.2, 12.2, 1.2], jack: [11.4, 11.4, 5.7], audio: [10.4, 10.4, 5.2],
+  a2: [16.8, 16.7, 1.6], hdmi: [21.5, 12.5, 2], 'mini-hdmi': [16.8, 10, 2], 'micro-hdmi': [12, 8.5, 2] };
+const isUsb = ({ kind }) => ['c', 'micro', 'mini', 'a', 'a-up', 'a2', 'b'].includes(kind);
+const NAMES = { c: 'USB-C', micro: 'Micro-USB', mini: 'Mini-USB', a: 'USB-A', 'a-up': 'USB-A', a2: 'USB-A', b: 'USB-B', jack: 'power', audio: 'audio', net: 'network', hdmi: 'HDMI', 'mini-hdmi': 'mini HDMI', 'micro-hdmi': 'micro HDMI' };
 
 const SIDES = { far: [0, -1], near: [0, 1], left: [-1, 0], right: [1, 0] };
 const TO_NEAR = { near: 0, right: 90, far: 180, left: 270 }; // degrees clockwise that bring a side to the near wall
@@ -377,10 +379,14 @@ export function fit(parts, wants = {}) {
   };
 
   // The board: its first socket goes to the near wall. What else has one lies at the far wall
-  let [deep, gap, sockets, pocket, recess] = [0, 0, [], 0, 0];
+  let [deep, gap, sockets, pocket, recess, rear] = [0, 0, [], 0, 0, 0];
   if (board) {
     const it = dock(board, 1);
-    [gap, pocket] = [it.gap, it.pocket];
+    // A plug at its left or right side, or a card, has to get past the screw in that corner of the case. So the board stays as far away from the near wall, and from the far one (rear), as that takes
+    const cards = switches.filter(({ card, part }) => card && part === board.part.id).map(({ at, face }) => ({ out: turned(SIDES[face], board.turn), at: board.at(...at), half: 6.75 + air }));
+    const beside = [...sockets.map((s) => ({ ...s, half: (SLEEVES[s.kind]?.[0] ?? s.w) / 2 })), ...cards].filter(({ out }) => out[0] && mounting === 'corners');
+    const past = (away) => Math.max(0, ...beside.map(({ at, half }) => post + half - away(at[1])));
+    [gap, pocket, rear] = [Math.max(it.gap, past((y) => it.pcb - y)), it.pocket, past((y) => y - board.room()[1])];
     deep = it.pcb - board.room()[1] + gap;
   }
   for (const p of ported) {
@@ -546,7 +552,7 @@ export function fit(parts, wants = {}) {
     let best = null;
     for (let wide = least; wide <= least + (isBeside ? 80 : 40); wide += 2) {
       const rows = [inRows(shown, wide - strip, air, apart, corner, Math.max(far, recess && recess + air), ahead ? null : pocket + air), inRows(some, wide - strip, air, apart, corner, far, board && !isBeside ? null : air)];
-      const long = Math.ceil(2 * Math.max(l, shown.length ? rows[0].end + ahead : 0, some.length ? rows[1].end + (board && !isBeside ? apart + deep : 0) : 0, board ? deep + far : 0, 2 * stand + 6, ...depths)) / 2;
+      const long = Math.ceil(2 * Math.max(l, shown.length ? rows[0].end + ahead : 0, some.length ? rows[1].end + (board && !isBeside ? apart + deep : 0) : 0, board ? deep + Math.max(far, rear) : 0, 2 * stand + 6, ...depths)) / 2;
       const cost = (wide + 2 * wall) * (long + 2 * wall) * slim(wide, long) + (rows[0].loss + rows[1].loss) * wide + (isBeside && long > aside.most ? 1e6 : 0);
       if (!best || cost < best.cost) best = { cost, wide, long, rows };
     }

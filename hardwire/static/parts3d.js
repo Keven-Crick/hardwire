@@ -896,6 +896,26 @@ export class Model {
 
   // ---- Pins
 
+  // Nothing is printed beside pins that people count. So on the desk a card with their numbers and names lies around them, like those that people print for it
+  card() {
+    const [half, long] = [this.spots.length / 2, 7.4]; // how far it reaches away from them
+    const colors = { '5V': '#b3261e', '3V3': '#a85a00', GND: '#16181b' };
+    for (const [row, way] of [[this.spots.slice(half), -1], [this.spots.slice(0, half), 1]]) {
+      const [x0, w] = [row[0].x - 1.9, row.at(-1).x - row[0].x + 3.8];
+      const edge = row[0].y + 1.35 * way;
+      const mesh = this.decal(x0 + w / 2, edge + (way * long) / 2, w, long, this.top + 2.4, (ink) => {
+        ink.box(0, 0, w, long, '#dcdfdb', 0.5);
+        row.forEach((s, i) => {
+          const [name, x, near, far] = [base(s.pin), s.x - x0, ...(way < 0 ? [long - 0.5, long - 2.1] : [0.5, 2.1])];
+          if (i % 2) ink.box(x - 1.27, 0, 2.54, long, '#cfd3ce');
+          ink.text(String(2 * i + (way < 0 ? 2 : 1)), x, near, 1, { color: '#5f656c', turn: -90, align: way < 0 ? 'left' : 'right', weight: 500 });
+          ink.text(name, x, far, 1.3, { color: colors[name] ?? '#1f4e8c', turn: -90, align: way < 0 ? 'left' : 'right', weight: 700 });
+        });
+      });
+      mesh.userData.part = this.part.id;
+    }
+  }
+
   // Header pins at every place of the part: up from the desk, or down into a breadboard. fixed: they come soldered on, so they stay in a case
   header(spots = this.spots, fixed = this.type.kind === 'board' && !this.type.own && this.type.solder !== 'headers') {
     if (this.boxed && !fixed) {
@@ -1189,11 +1209,13 @@ export class Model {
     return this;
   }
 
-  // A socket at the edge of the board. (x, y) is the middle of its mouth, side is where that points. back: it is on the other side of the board. Nobody knows how
-  // high the front of some boards lies. There it is drawn in the middle of what can be, and a plug gets in either way
-  usb(kind, x, y, side, back = false) {
-    const [w, h, long, r, tongue] = { c: [8.94, 3.2, 7.3, 1.5, [6.6, 0.7, 5.4]], micro: [7.5, 2.7, 5.4, 0.7, [4, 0.6, 3.4]], mini: [7.7, 3.9, 8.6, 0.8, [4.6, 1, 6]], b: [12, 10.9, 16, 0.4, [5.6, 5.4, 9]], a: [13.1, 5.8, 14, 0.3, [11, 1.9, 9]], 'a-up': [5.8, 13.1, 14, 0.3, [1.9, 11, 9]] }[kind];
-    const tall = ['a', 'a-up', 'b'].includes(kind);
+  // A socket for USB or HDMI at the edge of the board. (x, y) is the middle of its mouth, side is where that points. back: it is on the other side of the board. tint: the colour inside, such as blue for
+  // USB 3. Nobody knows how high the front of some boards lies. There it is drawn in the middle of what can be, and a plug gets in either way
+  usb(kind, x, y, side, back = false, tint) {
+    const [w, h, long, r, tongue] = { c: [8.94, 3.2, 7.3, 1.5, [6.6, 0.7, 5.4]], micro: [7.5, 2.7, 5.4, 0.7, [4, 0.6, 3.4]], mini: [7.7, 3.9, 8.6, 0.8, [4.6, 1, 6]], b: [12, 10.9, 16, 0.4, [5.6, 5.4, 9]], a: [13.1, 5.8, 14, 0.3, [11, 1.9, 9]], 'a-up': [5.8, 13.1, 14, 0.3, [1.9, 11, 9]],
+      a2: [14.6, 16, 17, 0.3, [11, 1.9, 9]], hdmi: [14.5, 6.2, 11.8, 0.5, [10.4, 1.3, 7.5]], 'mini-hdmi': [10.9, 3.3, 7.5, 0.4, [8, 0.7, 5]], 'micro-hdmi': [7.2, 3.3, 8, 0.4, [4.4, 0.6, 5.2]] }[kind];
+    const tall = ['a', 'a-up', 'a2', 'b'].includes(kind);
+    const floors = kind === 'a2' ? [-3.9, 3.9] : [0]; // the middle of each, if there is one above the other
     const turn = { near: 0, right: -90, far: 180, left: 90 }[side];
     const middle = back ? this.floor - h / 2 : this.top + h / 2 - this.unsure / 2;
     this.claim(new BoxGeometry(w, h, long).translate(0, 0, -long / 2), x, y, middle, turn);
@@ -1201,7 +1223,7 @@ export class Model {
     const [x0, y0, z0, x1, y1, z1] = this.#pieces.pop();
     this.#pieces.push([Math.max(0, x0), Math.max(0, y0), z0, Math.min(this.w, x1), Math.min(this.d, y1), z1]);
     // where the tabs and pins of the larger ones are soldered: how far behind the mouth, and how far to each side
-    const legs = !back && { a: [8.7, 15, 8.3], 'a-up': [10, 20.3, 4.9], b: [8.2, 15.7, 7.8] }[kind];
+    const legs = !back && { a: [8.7, 15, 8.3], a2: [8.7, 15, 8.3], 'a-up': [10, 20.3, 4.9], b: [8.2, 15.7, 7.8] }[kind];
     if (legs) {
       const [from, to, half] = legs;
       const [dx, dy] = { near: [0, 1], right: [1, 0], far: [0, -1], left: [-1, 0] }[side];
@@ -1212,24 +1234,25 @@ export class Model {
     const add = (geometry, material, share = 0.25) => this.trim(geometry, material, x, y, middle, turn, share);
     const mouth = (hole, by) => {
       const [a, b, c] = [w / 2 - by, h / 2 - by, Math.max(0.1, r - by)];
-      if (kind !== 'micro') return roundRect(hole, -a, -b, 2 * a, 2 * b, c);
+      if (!/^micro|hdmi/.test(kind)) return roundRect(hole, -a, -b, 2 * a, 2 * b, c);
       const low = back ? -1 : 1; // the side towards the board is narrower
       return hole.setFromPoints([[1.2 - a, -b], [a - 1.2, -b], [a - 0.25, 0.75 - b], [a, 1.1 - b], [a, b - 0.4], [a - 0.4, b], [0.4 - a, b], [-a, b - 0.4], [-a, 1.1 - b], [0.25 - a, 0.75 - b]].map(([u, v]) => new Vector2(low * u, low * v)));
     };
     const [sheet, lip] = [tall ? 0.4 : 0.3, 0.09];
     const shell = mouth(new Shape(), 0);
-    shell.holes.push(mouth(new Path(), sheet));
+    shell.holes.push(...(floors[1] ? floors.map((up) => roundRect(new Path(), -6.4, up - 2.75, 12.8, 5.5, 0.2)) : [mouth(new Path(), sheet)]));
     add(soften(new ExtrudeGeometry(shell, { depth: long - 2 * lip, bevelThickness: lip, bevelSize: lip, bevelOffset: -lip, bevelSegments: 2, curveSegments: 12 }).translate(0, 0, lip - long)), steel(), 0.3);
     add(new BoxGeometry(w - 0.5, h - 0.5, 0.3).translate(0, 0, -long + 0.3), hollow());
+    if (floors[1]) add(new BoxGeometry(w - 0.2, h - 0.2, 0.3).translate(0, 0, 0.13 - long), steel(), 0.3); // in the maker's drawing its back is closed
     const [tw, th, tl] = tongue;
-    const [tx, ty] = [kind === 'a-up' ? 1 : 0, { a: 1, b: -0.6 }[kind] ?? 0];
-    add(new RoundedBoxGeometry(tw, th, tl, 1, 0.12).translate(tx, ty, -tl / 2 - 1), plastic(tall ? '#e3e4e2' : '#0c0d0e'), 0);
-    // the contacts on it
-    const n = { c: 12, micro: 5, mini: 5 }[kind] ?? 4;
-    const pitch = kind === 'c' ? 0.5 : tall ? 2.2 : 0.65;
-    for (let i = 0; i < n; i++) {
-      const at = (i - (n - 1) / 2) * pitch;
-      for (const over of kind === 'c' ? [1, -1] : [1]) {
+    const tx = kind === 'a-up' ? 1 : 0;
+    for (const ty of floors.map((up) => up + ({ a: 1, a2: 1, b: -0.6 }[kind] ?? 0))) {
+      add(new RoundedBoxGeometry(tw, th, tl, 1, 0.12).translate(tx, ty, -tl / 2 - 1), plastic(tint ?? (tall ? '#e3e4e2' : '#0c0d0e')), 0);
+      // the contacts on it
+      const n = { c: 12, micro: 5, mini: 5, hdmi: 10, 'mini-hdmi': 19, 'micro-hdmi': 10 }[kind] ?? 4;
+      const pitch = { c: 0.5, hdmi: 1, 'mini-hdmi': 0.4, 'micro-hdmi': 0.4 }[kind] ?? (tall ? 2.2 : 0.65);
+      for (let i = 0; i < n; i++) for (const over of kind === 'c' ? [1, -1] : [1]) {
+        const at = (i - (n - 1) / 2) * pitch;
         if (kind === 'a-up') add(new BoxGeometry(0.06, 1, tl - 1.4).translate(tx - tw / 2 - 0.02, at, -tl / 2 - 1), gold(), 0);
         else add(new BoxGeometry(pitch * 0.5, 0.05, tl - 0.9).translate(tx + at, ty + over * (th / 2 + 0.01), -tl / 2 - 1.1), gold(), 0);
       }
@@ -1237,13 +1260,13 @@ export class Model {
     if (kind === 'c') add(new BoxGeometry(tw - 0.5, 0.16, 0.12).translate(0, 0, -1), steel(), 0); // the plate in the middle of its tongue
     // stamped into the sheet: what grips the plug
     const sink = paint('#54565a', 0.5, 1);
-    const [gx, gz, gl] = { c: [2.2, 2.4, 1.5], micro: [1.5, 1.7, 1.2], mini: [1.7, 2.6, 2], a: [2.9, 5.4, 4.2] }[kind] ?? [];
+    const [gx, gz, gl] = { c: [2.2, 2.4, 1.5], micro: [1.5, 1.7, 1.2], mini: [1.7, 2.6, 2], a: [2.9, 5.4, 4.2], a2: [2.9, 5.4, 4.2], hdmi: [3.4, 2.4, 5], 'mini-hdmi': [2.8, 1.6, 3], 'micro-hdmi': [1.7, 1.8, 3] }[kind] ?? [];
     if (gx) for (const way of [-1, 1]) add(new BoxGeometry(0.8, 0.03, gl).translate(way * gx, (back ? -1 : 1) * (h / 2 - 0.005), -gz - gl / 2), sink, 0);
     // tabs that are soldered into the board
     if (!back) {
       for (const way of [-1, 1]) for (const along of tall ? [long * 0.55] : [long * 0.25, long * 0.78]) {
         if (kind !== 'c' && !tall && along > long / 2) continue;
-        const [px, py] = turned([way * (kind === 'c' ? 4.37 : w / 2 + 0.1), -along], turn);
+        const [px, py] = turned([way * (kind === 'c' ? 4.37 : w / 2 + 0.1), -along], (turn + 360) % 360);
         const wide = kind === 'c' ? 0.6 : 1; // these are narrow
         this.trim(hewn([[1.5 * wide, 1.3, 0], [0.9 * wide, 0.9, 0.22], [0.5 * wide, 0.6, 0.55]], 0.2), tin(), x + px, y + py, this.top, turn, 0.3).#lands.push({ x: x + px, y: y + py, w: 1.9 * wide, d: 1.9, turn });
       }
@@ -1609,17 +1632,17 @@ function slider(m, x, y, w, d, color = '#17181a') {
   m.box(x + (w > d ? w * 0.16 : 0), y + (w > d ? 0 : d * 0.16), w > d ? w * 0.28 : w * 0.5, w > d ? d * 0.5 : d * 0.28, 1.8, plastic(color), { up: m.top + 2.7 });
 }
 
-// A network socket at the near or the right edge. middle: how far along that edge
-function network(m, middle, side = 'near', deep = 21.3) {
+// A network socket at the near or the right edge. middle: how far along that edge, lip: how far it sticks out there
+function network(m, middle, side = 'near', deep = 21.3, lip = 2.25) {
   const near = side === 'near';
   const at = (along, out) => (near ? [middle + along, m.d + out] : [m.w + out, middle + along]); // out: beyond the edge
   const size = (w, d) => (near ? [w, d] : [d, w]);
   const room = (along, out, w, d, h, up) => m.claim(new BoxGeometry(size(w, d)[0], h, size(w, d)[1]), ...at(along, out), up + h / 2);
-  room(0, 2.25 - deep / 2, 16, deep, 13.4, m.top);
-  const [[u, v], [a, b]] = [at(0, 1.5 - deep / 2), size(9.6, deep / 2 + 0.75)]; // its tabs are at its sides, and the pins for its lights behind it
+  room(0, lip - deep / 2, 16, deep, 13.4, m.top);
+  const [[u, v], [a, b]] = [at(0, lip - 0.75 - deep / 2), size(9.6, deep / 2 + 0.75)]; // its tabs are at its sides, and the pins for its lights behind it
   m.through(TABS, [u - a, v - b, u + a, v + b]);
-  room(0, 2.22, 11.8, 0.2, 8, m.top + 3.4);
-  const [x, y] = at(0, 2.25);
+  room(0, lip - 0.03, 11.8, 0.2, 8, m.top + 3.4);
+  const [x, y] = at(0, lip);
   m.socket({ kind: 'net', x, y, side, up: m.top + 6.7, w: 16, h: 13.4, r: 0.3 });
   // here z points out of the socket, and its mouth is at 0
   const add = (geometry, material, share = 0.25) => m.trim(geometry, material, x, y, m.top, near ? 0 : -90, share);
@@ -1630,7 +1653,7 @@ function network(m, middle, side = 'near', deep = 21.3) {
   add(new BoxGeometry(12.4, 8, 0.2).translate(0, 7.1, -9), hollow(), 0);
   for (let i = 0; i < 8; i++) add(new BoxGeometry(0.45, 0.2, 7).rotateX(0.5).translate((i - 3.5) * 1.02, 5.6, -5.4), gold(), 0);
   for (const [along, color] of [[-6.95, '#7fe0a0'], [6.95, '#f0c860']]) {
-    room(along < 0 ? -6.3 : 6.3, 2.26, 2.6, 0.2, 1.8, m.top + 1);
+    room(along < 0 ? -6.3 : 6.3, lip + 0.01, 2.6, 0.2, 1.8, m.top + 1);
     add(new RoundedBoxGeometry(1.8, 1.8, 0.2, 1, 0.08).translate(along * 0.93, 1.9, 0.02), paint(color, 0.25), 0);
   }
 }
@@ -2193,6 +2216,108 @@ function functionBoard(m) {
   small(m, [18.9, 19.7, 32.4, 46.3, 0.9], [59.7, 36.9, 63.7, 40.7, 1.1], [57.7, 37.7, 59.6, 39.8, 0.5], [65.1, 32.2, 72, 45.6, 1.7], [65.6, 50.7, 75.2, 59.7, 1.7], [78, 58.2, 79, 60.4, 0.9], [41.5, 37.2, 43.6, 38.3, 0.5],
     [5.7, 31.5, 8.9, 39.8, 1.7], [30, 51.8, 33.1, 54.5, 1.7], [45.3, 61.6, 53.2, 66.2, 1.2], [33.8, 60.5, 42.2, 65.7, 1.2], [20.3, 59.6, 28.6, 65.7, 1.2], [8.2, 59.2, 11.9, 60.3, 1.1]);
   m.grains(...[21, 23, 25, 27, 29].flatMap((x) => [[x, 21, 1], [x, 23.6, 1]]), ...[34, 36, 38, 40].flatMap((y) => [[36.4, y], [38.8, y]]), [22, 41.6, 1], [24, 41.6, 1], [26, 41.6, 1], [61.6, 23, 1], [70, 22, 1], [72, 22, 1], [62, 29, 1], [64, 29, 1], [66, 46, 1], [66, 49, 1], [71, 44, 1], [73, 44, 1], [84, 60.6, 1]);
+}
+
+// ---- Raspberry Pi: computers whose header has pins that people count. Places are from the maker's drawing of each board and, where that leaves something out, from its photos. Heights are from the drawings of
+// the 3 B and the 5. What is on the back of the larger ones isn't drawn there, so a case leaves as much room below all of it as the slot for the card needs.
+
+// What they all have: the lid over the radio, a large chip, and a card in its slot, because none of them starts without one
+function raspberry(m, { soc: [x, y, size, h], radio, aerial, blue, silk, words = [m.type.name, 40, 9.1] }) {
+  m.lift(2.4);
+  m.pcb('#0d6a3e', { radius: 3, labels: false, chip: [x, y, size / 2], silk: (ink) => (ink.text(words[0], words[1], words[2], 1.7), silk(ink)) }).header();
+  socketsOf(m.part).forEach((socket, i) => m.usb(...socket, false, socket[0] !== 'a2' ? undefined : blue && i === 1 ? '#2b63c9' : '#17181b'));
+  const mark = (ink) => (ink.text(m.type.chip, size / 2 - 0.4, size * 0.42, size * 0.1, { color: '#5b5e64', font: SANS }), ink.disc(1.2, 1.2, 0.35, '#5b5e64'));
+  if (h) m.can(x, y, size, size, h, m.top, 0, mark);
+  else m.chip(x, y, size, size, { h: 1.3, legs: 0, text: m.type.chip });
+  m.can(...radio, 1.6, m.top).aerial(...aerial);
+  if (m.d < 50) return m.box(7.4, 13.1, 11.4, 12, 1.4, steel()).box(-0.3, 13.1, 4, 11, 0.8, plastic('#17181b'), { up: m.top + 0.3, round: 0.1 });
+  small(m, [7.5, 7.5, 64, 48.5, 1.6]);
+  return onBack(m, 7.4, 28, 12.4, 14, 1.6, steel()).box(-0.2, 28, 3, 11, 0.8, plastic('#17181b'), { up: m.floor - 1.3, round: 0.1 });
+}
+
+// A socket for the flat cable of a camera or a display, with the bar at its left edge that holds the cable
+const flatCable = (m, x, y, w, d, h, bar = '#26282c') => m.box(x + 0.5, y, w - 1, d - 1.2, h - 0.5, plastic('#dcd6c6')).box(x - w / 2 + 0.7, y, 1.4, d, h, plastic(bar));
+
+// A socket for headphones at the near edge
+function headphones(m, x) {
+  const end = m.d + 2.5;
+  m.box(x, m.d - 6.25, 7, 12.5, 6, plastic(), { round: 0.3 }).trim(new CylinderGeometry(3, 3, 2.5, 32).rotateX(Math.PI / 2), plastic(), x, m.d + 1.25, m.top + 3, 0, 0.3);
+  return m.trim(new CylinderGeometry(1.75, 1.75, 0.04, 32).rotateX(Math.PI / 2), hollow(), x, end, m.top + 3, 0, 0).socket({ kind: 'audio', x, y: end, side: 'near', up: m.top + 3, w: 6, h: 6, r: 3 });
+}
+
+const overNetwork = (m, y) => spare(m, grid([60.23, 62.77], [y - 1.27, y + 1.27])); // four pins for a board that takes its power from the network cable
+
+function pi3(m) {
+  raspberry(m, {
+    soc: [27, 24.5, 14, 1.6], radio: [11.9, 13.2, 10.5, 13.2], aerial: [1.4, 8.1, 2.8, 3.8],
+    silk(ink) {
+      for (const [word, x, y, turn] of [['PWR IN', 10.6, 49.6], ['HDMI', 32, 43.4], ['DISPLAY', 7.2, 29, -90], ['CAMERA', 42.2, 43.5, -90], ['A/V', 48.4, 52.4, -90], ['USB', 75, 17.9], ['USB', 75, 35.9], ['ETHERNET', 77, 55]]) ink.text(word, x, y, 1.2, { turn });
+      rings(ink, [{ x: 60.2, y: 16 }, { x: 62.8, y: 16 }]);
+    },
+  }).usb('hdmi', 32, 57.4, 'near');
+  network(m, 45.7, 'right', 21.4, 2);
+  headphones(m, 53.5);
+  overNetwork(m, 9.6);
+  flatCable(m, 3.5, 28, 4, 22.4, 5.5);
+  flatCable(m, 45.5, 44.5, 4, 22.4, 5.5);
+  m.chip(62.1, 28.4, 9, 9, { legs: 0, text: 'LAN7515' }).chip(12.9, 41.2, 5, 5, { legs: 0, text: 'MXL7704' }).box(8.3, 41, 2.6, 3, 1.4, inductor()).box(17.6, 41, 2.6, 3, 1.4, inductor()).diode(18.6, 52.2, 3.6, 5.4, 2.3).ceramic(51.4, 20, 4, 1.9, 1.6);
+  m.lamp(1, 44.6, '#5fe08a', never).lamp(1, 48, '#ff5a5a', always);
+  m.grains([40, 17], [42.6, 17], [40, 20, 1], [45.6, 15], [47.6, 22, 1], [44, 26], [41, 29], [56.6, 9.6, 1], [54, 9.6, 1], [8.6, 36.8], [13, 36.8], [17.4, 36.8], [8.6, 46.2], [17.4, 46.2], [54.6, 37, 1], [57, 37, 1], [59.4, 37, 1], [30, 36.6, 1], [33, 36.6, 1], [36, 36.6, 1]);
+}
+
+function pi4(m) {
+  raspberry(m, {
+    soc: [29.3, 23.5, 15, 1.6], radio: [12, 13.4, 10.4, 12.6], aerial: [2.7, 12.5, 5.4, 11], blue: true,
+    silk(ink) {
+      for (const [word, x, y, turn] of [['POWER IN', 17.2, 52, -90], ['HDMI0', 21, 52.4, -90], ['HDMI1', 34.2, 52.4, -90], ['DISPLAY', 7.4, 26.4, -90], ['CAMERA', 43.2, 43.6, -90], ['A/V', 49.7, 52.4, -90], ['RUN', 9.5, 33.7], ['GLOBAL_EN', 15, 33.7], ['ETHERNET', 76, 1.3], ['USB 3', 75, 37.9], ['USB 2', 75, 55]]) ink.text(word, x, y, 1.1, { turn });
+      rings(ink, [9.47, 12.01, 14.55].map((x) => ({ x, y: 35.5 })));
+    },
+  }).usb('micro-hdmi', 26, 57.5, 'near').usb('micro-hdmi', 39.5, 57.5, 'near');
+  network(m, 10.26, 'right', 21.3, 3);
+  headphones(m, 54);
+  overNetwork(m, 9.65);
+  flatCable(m, 3.5, 28, 4, 22.4, 5.5);
+  flatCable(m, 47, 44.5, 4, 22.4, 5.5);
+  m.chip(44.8, 23.5, 11.5, 15, { legs: 0, text: 'LPDDR4' }).chip(58.5, 18, 6, 6, { legs: 0, text: 'BCM54213' }).chip(59.5, 32, 8, 8, { legs: 0, text: 'VL805' }).chip(9.9, 43.8, 5, 5, { legs: 0, text: 'MXL7704' });
+  m.box(67.7, 22.6, 4.3, 7.3, 2.8, plastic('#1d1e21')).box(14.9, 39.9, 4, 4, 1.8, inductor()).box(5.5, 46.8, 2, 2.5, 1.4, inductor()).box(14.1, 46.8, 2, 2.5, 1.4, inductor()).diode(20, 47.5, 3.6, 4.4, 2.3).quartz(61.5, 38.8, 3, 2.2, 0.8);
+  m.lamp(1, 44.4, '#5fe08a', never).lamp(1, 48.6, '#ff5a5a', always);
+  m.grains([50.5, 13.6], [54, 13.6], [52.4, 23.6, 1], [52.4, 26.4, 1], [57, 24.4, 1], [59.4, 24.4, 1], [36.6, 33.6], [30, 33.6], [33, 33.6], [8.6, 39.4], [19, 41, 1], [21.4, 41, 1], [56.6, 39.6, 1], [54.2, 39.6, 1], [58.6, 42.6], [62, 42.6], [66, 42.7, 1], [32.6, 49, 1], [32.6, 52, 1], [18.6, 9], [20.6, 12, 1]);
+}
+
+function pi5(m) {
+  raspberry(m, {
+    soc: [33.1, 33.2, 17, 1.8], radio: [12.4, 13.7, 10.5, 13.1], aerial: [2.7, 13, 5.4, 11], blue: true, words: [m.type.name, 33, 9.2],
+    silk(ink) {
+      for (const [word, x, y, turn] of [['HDMI0', 24.6, 47.6], ['HDMI1', 38.8, 47.6], ['BAT', 19, 48.6], ['UART', 32.3, 49.4], ['PCIe', 5.6, 26, -90], ['CAM/DISP 1', 46, 46, -90], ['CAM/DISP 0', 52.4, 46, -90], ['PoE', 61.5, 42.7], ['FAN', 64, 4, -90], ['USB 2', 75, 17.9], ['USB 3', 75, 35.7], ['ETHERNET', 77, 55]]) ink.text(word, x, y, 1.1, { turn });
+      for (const [x, y] of [[3.5, 46.5], [61.5, 9.5]]) ink.disc(x, y, 1.5, '#07080a'); // two holes for a cooler
+    },
+  }).usb('micro-hdmi', 25.8, 57.7, 'near').usb('micro-hdmi', 39.2, 57.7, 'near');
+  network(m, 45.8, 'right', 21.2, 3);
+  overNetwork(m, 46.5);
+  const brown = '#7a5c42';
+  flatCable(m, 48.7, 47.5, 3, 15.5, 4.1, brown);
+  flatCable(m, 55, 47.5, 3, 15.5, 4.1, brown);
+  flatCable(m, 2.7, 26, 3, 10.5, 4.1, brown);
+  for (const [x, y, w, d] of [[19, 51.2, 4, 2.9], [32.3, 52.1, 5.3, 3.2], [66.7, 4, 3, 6]]) m.box(x, y, w, d, 4.3, plastic('#ece7da')).box(x, y, w - 0.9, d - 0.9, 0.05, hollow(), { up: m.top + 4.3, round: 0 }); // for the battery of its clock, its serial port and a fan
+  m.box(1.6, 37.6, 2.6, 4.5, 3.2, steel()).box(0, 37.6, 0.8, 2, 1.9, plastic(), { up: m.top + 0.7 }); // POWER
+  m.chip(33.15, 16.95, 14.5, 10.1, { legs: 0, text: 'LPDDR4X' }).chip(58.4, 21, 12, 12, { legs: 0, text: 'RP1' }).chip(64, 32.5, 6, 6, { turn: 45, legs: 0, text: 'BCM54213' }).chip(11.2, 40.8, 6, 6, { legs: 0, text: 'DA9091' });
+  m.box(67.5, 12, 4.3, 7.3, 2.8, plastic('#1d1e21')).ceramic(6.6, 34, 2, 2.8, 1.4).ceramic(9.1, 34, 2, 2.8, 1.4).ceramic(13.3, 34, 2, 2.8, 1.4).ceramic(15.8, 34, 2, 2.8, 1.4).quartz(61, 38.6, 2, 2.6, 0.8);
+  for (const [x, y] of [[5.4, 38.7], [5.4, 42.1], [17, 38.7], [17, 42.1], [8.3, 46.6], [11.8, 46.6], [14.3, 46.6]]) m.box(x, y, 1.9, 1.3, 1, inductor());
+  m.lamp(1, 42.7, '#5fe08a', always);
+  m.grains([20.6, 24, 1], [20.6, 28, 1], [45, 24, 1], [45, 28, 1], [45, 33, 1], [49, 31], [52, 34], [43, 44.6, 1], [54, 29.6], [57.4, 29.6], [47.6, 13, 1], [49.6, 13, 1], [57.6, 8, 1], [21, 43, 1]);
+}
+
+function piZero(m) {
+  raspberry(m, {
+    soc: [27.35, 15.95, 15], radio: [43.8, 16.4, 12.2, 12.2], aerial: [29.3, 27.3, 10, 5.4], words: ['GPIO', 38.7, 7.3],
+    silk(ink) {
+      for (const [word, x, y, turn] of [['HDMI', 19.6, 26.6, -90], ['USB', 36.6, 24.4], ['PWR IN', 49, 26.2, -90], ['CAMERA', 60.4, 15, -90]]) ink.text(word, x, y, 1.1, { turn });
+    },
+  }).usb('mini-hdmi', 12.4, 30.6, 'near');
+  m.box(63.2, 15, 3.4, 16.2, 2, plastic('#ecebe6')).box(65.6, 15, 1.4, 15.8, 1.2, plastic('#1b1c1f'), { up: m.top + 0.3 }); // for a camera
+  m.chip(55.5, 16.5, 3, 4, { legs: 2, h: 0.8 }).box(52.9, 22.1, 4, 4, 1.8, inductor()).box(57.1, 12.8, 2.5, 2, 1, inductor()).quartz(15, 13.8, 2.4, 3.3, 0.8).diode(21.7, 26.8, 1.8, 2.8, 1.1);
+  m.lamp(60.2, 22.1, '#5fe08a', never);
+  m.grains([14.6, 9, 1], [16.6, 9, 1], [18, 12, 1], [18, 15, 1], [18, 18, 1], [51.6, 9], [54.6, 9], [52, 12.6, 1], [52, 16.6, 1], [57.6, 20.4, 1], [59.4, 17.6, 1], [47.6, 26.8, 1], [30.6, 25.2], [34, 25.2], [4.6, 21.4], [7.6, 21.4]);
 }
 
 // All XIAO boards have the same outline, lid and USB socket. Their names are on the back only, so the lid is drawn narrower to leave room for them here.
@@ -4068,6 +4193,7 @@ const ART = {
   'esp32-s2-saola-1': (m) =>
     devkitm(m, { module: 'ESP32-S2-WROVER', wide: 18, long: 30, size: 1.05, keys: [['BOOT', 7.4, 50.6], ['RST', 20.4, 50.6]], rgb: [8, 40.4], print: ['RGB@IO18', 8.9, 43.7], ldo: [13.6, 31], bridge: [14.6, 39] })
       .chip(20.6, 36, 1.4, 2.8, { legs: 2 }).chip(20.6, 42.4, 1.4, 2.8, { legs: 2 }).lamp(7.6, 30.4, '#ff5a5a', always).grains([7.4, 33.4], [7.4, 35.4], [19.4, 29, 1], [19.4, 32, 1], [11.6, 36.4, 1], [18.2, 39, 1], [13, 43.6], [16, 43.6]),
+  'raspberry-pi-3': pi3, 'raspberry-pi-4': pi4, 'raspberry-pi-5': pi5, 'raspberry-pi-zero-2-w': piZero,
   'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'feather-rp2040': featherC, 'feather-esp32-s3': featherC, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic,
   'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, 'm5stack-atoms3': atoms3, 'm5stack-cardputer': cardputer, 'm5stack-cardputer-adv': cardputer, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec, 'heltec-lora32-v4': heltec4,
   'waveshare-rp2040-zero': zeroRp2040, 'waveshare-s3-zero': zeroS3, 'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,

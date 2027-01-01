@@ -230,6 +230,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 | STM32F4 Discovery | 支持 | 处理器与串口输出，通过 [Renode](https://renode.io) 运行 |
 | ESP32-S2、S31、C2、H4、ESP8266、Leonardo、Nano Every、SAMD21、Uno R4、STM32F1/F4/G4/L4/H7 与 WB07、micro:bit V2、nRF52840、nRF5340、nRF54L15、Teensy 3 与 4、CH32V | 支持 | 暂不支持 |
 | ATtiny85（Digispark） | 支持编译，需在终端手动烧录 | 暂不支持 |
+| Raspberry Pi 3、4、5 与 Zero 2 W | 支持接线：连线方案、接线检查、3D 视图、组装指南与可打印外壳。它们本身就是电脑，Hardwire 不会往里面写入程序 | 暂不支持 |
 
 目前已有超过 80 款开发板拥有独立的配置文件，详细记录了各自引脚定义与常见坑点：涵盖 Nano、XIAO、Feather 和 Nucleo 系列，NodeMCU 与 D1 mini，以及多款带板载屏幕的开发板，如 M5Stack CoreS3、StickS3、Cardputer 与 Cardputer-Adv、LilyGO T-Display-S3、Heltec LoRa 32、Cheap Yellow Display，以及六款 Waveshare 屏幕板。
 

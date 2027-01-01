@@ -14,7 +14,7 @@ import { icon } from './js/icons.js';
 import { remember, remembered, state, watch } from './js/store.js';
 import { Case } from './case3d.js';
 import { cellsIn, fit, given, isBattery, partsInside, partsOutside, wishes } from './enclosure.js';
-import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, holesOf, isError, nameOf, partOf, pinOf, placeOf, plugs, sizeNamed, turned, typeOf, WIRE_COLORS } from './netlist.js';
+import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, holesOf, isError, nameOf, numberOf, partOf, pinOf, placeOf, plugs, sizeNamed, turned, typeOf, WIRE_COLORS } from './netlist.js';
 import { bareWire, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
 import { boxOf, surfaceIn } from './solid.js';
 
@@ -400,6 +400,7 @@ export class Desk {
       model.at = new Map(model.pins.map((p) => [p.pin, p]));
       model.narrow = 0.44 * Math.min(...model.pins.slice(1).map((p, i) => Math.hypot(p.x - model.pins[i].x, p.y - model.pins[i].y, p.up - model.pins[i].up)), 2); // half as thick as a wire can be, so that those side by side don't touch
       if (!state) model.group.add((model.name = nameOnDesk([nameOf(part), model.type.kind !== 'board' && model.type.chip], model.w)));
+      if (!state && model.type.numbers) model.card();
       if (part.model && (part.model_mm || state !== 'boxed')) this.loadOwn(model);
     }
     this.models.set(key, model);
@@ -1542,8 +1543,8 @@ export class Desk {
     }
     const sides = [wire.from, wire.to].map((end, i) => ({ ...ending(this.partsById, end, wire.ends[i].spot), owner: inWords(this.partsById.get(partOf(end))), bread: wire.ends[i].spot.part }));
     const [from, to] = wire.flip ? sides.toReversed() : sides;
-    const say = ({ pin, print, hole, owner, bread }, known) =>
-      hole ? [/^\w\d+$/.test(hole) ? 'hole ' : 'the ', mark(hole), bread !== known && on(bread), hole !== pin && [' (', /^\d+$/.test(pin) && 'pin ', `${pin} of the ${owner})`]] : [named(pin), print && ` (printed ${print})`, ` of the ${owner}`];
+    const say = ({ pin, print, number, hole, owner, bread }, known) =>
+      hole ? [/^\w\d+$/.test(hole) ? 'hole ' : 'the ', mark(hole), bread !== known && on(bread), hole !== pin && [' (', /^\d+$/.test(pin) && 'pin ', `${pin} of the ${owner})`]] : [named(pin), print && ` (printed ${print})`, number && [' (', mark(`pin ${number}`), ')'], ` of the ${owner}`];
     this.sentence = h('span', wire.color === 'orange' ? 'Plug an ' : 'Plug a ', h('b', `${wire.color} wire`), ' from ', say(from), to.hole ? ' into ' : ' to ', say(to, from.bread), '.');
     return [
       h('p', h('i', { style: { background: WIRE_COLORS[wire.color] } }), this.sentence, ' ', h('span.pill', this.carriedBy(wire))),
@@ -1576,7 +1577,7 @@ export class Desk {
   aboutWire(wire) {
     const sides = [wire.from, wire.to].map((end, i) => ending(this.partsById, end, wire.ends[i].spot));
     const [from, to] = wire.flip ? sides.toReversed() : sides;
-    const side = (end) => h('span', h('span', h('b.mono', end.pin), end.print && ` printed ${end.print}`), h('span', end.part), end.hole && end.hole !== end.pin && h('small', `hole ${end.hole}`));
+    const side = (end) => h('span', h('span', h('b.mono', end.pin), end.print && ` printed ${end.print}`, end.number && ` pin ${end.number}`), h('span', end.part), end.hole && end.hole !== end.pin && h('small', `hole ${end.hole}`));
     this.moment = { wire, element: h('span.pill', { hidden: true }) };
     return [
       h('div.wiring3d-ends', side(from), icon('arrow', 16), side(to)),
@@ -1638,7 +1639,7 @@ export class Desk {
     const strip = type.columns && (/^\d/.test(pin) ? `Its strip: column ${parseInt(pin, 10)}, ${pin.includes('t') ? 'f to j' : 'a to e'}` : 'The whole rail is one strip');
     return [
       h('strong.mono', type.columns ? holeName(pin) : base(pin)),
-      h('p', nameOf(part), names.length > 0 && `, also called ${names.join(', ')}`),
+      h('p', numberOf(part, pin) && `Pin ${numberOf(part, pin)} of `, nameOf(part), names.length > 0 && `, also called ${names.join(', ')}`),
       strip && h('p', strip),
       (level || ['power', 'supply'].includes(role)) && h('p', level?.volts === 0 ? 'Ground' : role === 'supply' ? `Gives ${volts(level.volts)}` : level ? `Gets ${volts(level.volts)}` : 'Power'),
       type.careful?.[base(pin)] && h('p', capital(type.careful[base(pin)])),

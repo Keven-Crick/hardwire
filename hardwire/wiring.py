@@ -196,6 +196,8 @@ class Part:
         self.gives = {pin: row.get("volts", v[0] if isinstance(v, list) else v) for pin, v in t.get("gives", {}).items()}
         size = row.get("size")
         self.size, self.places, self.clash, self.screws = size_of(t, size), places(t, size), [], screws(t, size)
+        pins = [*self.places] if "numbers" in t else []
+        self.numbers = {str(i): pin for i, pin in enumerate(itertools.chain(*zip(pins[:len(pins) // 2], pins[len(pins) // 2:])), 1)}              # of a header whose pins are counted across: {"11": "GPIO17"}
         self.higher, self.sockets = (sized(t, t.get(what), size) or () for what in ("higher", "usb_at"))
         self.drops, self.carries = (sized(t, t.get(what), size) for what in ("drops", "carries"))        # volts, of a diode. mA, of a transistor
         self.covers, self.cables = boxes(t, *self.size, size) if self.size else ([], [])
@@ -220,15 +222,25 @@ class Part:
                                                             "in" if pin in t.get("other", ()) else "io")
 
     def pin(self, text):
-        """The pin's own name for what people call it: 8, IO8 and SDA are GPIO8. None if there is no such pin."""
+        """The pin's own name for what people call it: 8, IO8 and SDA are GPIO8. None if there is no such pin. If the pins are counted, PIN11 is the eleventh, and 11 alone is none, because it could be GPIO11 as well."""
         base, place = split(real_row(text) if self.kind == "breadboard" else text)
-        also, number = self.type.get("also", {}), re.sub(r"^(GPIO|GP|IO|G|D)(?=\d)", "", base.upper())
+        if self.numbers and re.fullmatch(r"(PIN)?\d+", base.upper()):
+            return self.numbers.get(base.upper().partition("PIN")[2])
+        also, number = self.type.get("also", {}), re.sub(r"^(GPIO|GP|IO|G|D)0*(?=\d)", "", base.upper())
         for name in (base, base.upper(), base.lower(), self.type.get("prefix", "") + number):
             name = also.get(name, name)
             if name in self.roles and self.roles[name] != "none":
                 full = "%s.%s" % (name, place) if place else name
                 return full if not place or full in self.places else None
         return None
+
+    def unknown(self, text):
+        """What to say about a pin that isn't there, and what to choose from"""
+        both = [name for name in (self.type.get("prefix", "") + text, "PIN" + text) if self.numbers and text.isdigit() and self.pin(name)]
+        if not both:
+            return "%s has no pin %s" % (self.id, text), self.pins()
+        ways = [name + " for the one with that number in its header, which is %s" % split(self.pin(name))[0] * name.startswith("PIN") for name in both]
+        return "%s isn't clear for %s. Write %s" % (text, self.id, " or ".join(ways)), both
 
     def pins(self):
         """What to choose from, for an error."""
@@ -470,7 +482,8 @@ def complete(data, folder=None):
                 if own:
                     ends[key] = "%s:%s" % (id, own)
                 else:
-                    found.append(problem("wires.%d.%s" % (i, key), "%s has no pin %s" % (id, pin), accepted=parts[id].pins()))
+                    words, some = parts[id].unknown(pin)
+                    found.append(problem("wires.%d.%s" % (i, key), words, accepted=some))
             elif id not in broken:
                 found.append(problem("wires.%d.%s" % (i, key), "there is no part called %s" % id, accepted=list(parts)))
         if len(ends) == 2:
@@ -791,7 +804,7 @@ class Circuit:
 # ---- Rules. Each takes a circuit and yields problems ---------------------------------------
 
 BUSES = {"i2c": {"i2c-sda": "sda", "i2c-scl": "scl"}, "spi": {"spi-sck": "sck", "spi-mosi": "mosi", "spi-miso": "miso"},
-         "uart": {"uart-rx": "tx", "uart-tx": "rx"}}       # what a part receives, the board sends
+         "uart": {"uart-rx": "tx", "uart-tx": "rx"}, "i2s": {"i2s-sck": "sck", "i2s-ws": "ws"}}       # what a part receives, the board sends
 SHARED = ("i2c-sda", "i2c-scl", "spi-sck", "spi-mosi", "spi-miso", "i2s-sck", "i2s-ws")
 HEARS = ("in", "i2c-sda", "i2c-scl", "spi-sck", "spi-mosi", "spi-cs", "uart-rx", "i2s-sck", "i2s-ws")         # takes a signal
 
@@ -1003,7 +1016,7 @@ def sharing(c):
 def free(c, board, among=None):
     part = c.parts[board]
     skip = set(part.type.get("careful", ())) | set(part.type.get("input_only", ()))
-    return [pin for pin in among or part.roles if part.roles[pin] == "io" and (board, pin) not in c.field and pin not in skip][:16]
+    return [pin for pin in (part.roles if among is None else among) if part.roles[pin] == "io" and (board, pin) not in c.field and pin not in skip][:16]
 
 
 def buses(c):
@@ -1035,7 +1048,7 @@ def buses(c):
             if not options or any(all(pin in o[key] for key, pin in pins.items()) for o in options) or (first[0], str(pins)) in told:
                 continue
             told.add((first[0], str(pins)))
-            other = {"sda": "scl", "scl": "sda", "tx": "rx", "rx": "tx"}
+            other = {"sda": "scl", "scl": "sda", "tx": "rx", "rx": "tx", "sck": "ws", "ws": "sck"}
             mine = [(part.id, pin) for pin, role in part.roles.items() if role in keys and (part.id, pin) in c.field]
             field = c.field[mine[0]]
             right = "; ".join(" and ".join("%s on %s" % (key.upper(), " or ".join(o[key])) for key in pins) for o in options)
@@ -1053,7 +1066,7 @@ def choice(c):
             for n in users:
                 role = c.role(n)
                 if role == "analog" and pin[1] not in t.get("analog", [pin[1]]):
-                    yield problem(c.field[n], "%s gives a voltage, but %s can't measure one" % (name(n), name(pin)), accepted=free(c, pin[0], t["analog"]))
+                    yield problem(c.field[n], "%s gives a voltage, but %s can't measure one%s" % (name(n), name(pin), "" if t["analog"] else ", and no other pin there can. Put an ADS1115 in between"), accepted=free(c, pin[0], t["analog"]))
                 elif pin[1] in t.get("input_only", ()) and role not in ("analog", "out", "uart-tx", "spi-miso", "contact"):
                     yield problem(c.field[n], "%s can only be an input, but %s needs a signal from it" % (name(pin), name(n)), accepted=free(c, pin[0]))
                 elif "driver" in c.parts[n[0]].type:
@@ -1398,7 +1411,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "sd", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if t.get(k) not in (None, {})}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "sd", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "max", "needs", "i2c", "spi", "i2s", "analog", "input_only", "careful", "supply", "about") if t.get(k) not in (None, {})}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}
@@ -1406,7 +1419,10 @@ def card(kind):
         out["pins"] = "%d columns. 1t is the upper half of column 1 with the holes 1t.j to 1t.f, and 1b the lower one with 1b.e to 1b.a. 1b.c is the hole that is called c1 on the board. bb:1t is any free hole there" % t["columns"]
         out["pins"] += ". tp and tn are the upper rails, bp and bn the lower ones" * ("rails" in t)
         return out
-    roles = Part({"id": "x", "type": kind, **{k: v[0] for k, v in t.get("settings", {}).items() if isinstance(v, list)}}, 0).roles
+    part = Part({"id": "x", "type": kind, **{k: v[0] for k, v in t.get("settings", {}).items() if isinstance(v, list)}}, 0)
+    roles = part.roles
+    if part.numbers:
+        out["numbers"] = "%s. %s" % (t["numbers"], ", ".join("%s %s" % (number, split(pin)[0]) for number, pin in part.numbers.items()))
     if t["kind"] == "board":
         by_role = collections.defaultdict(list)
         for pin, role in roles.items():
