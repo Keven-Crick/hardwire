@@ -46,7 +46,7 @@ SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (
 CLOSED = 0.01                                                              # ohms of a closed contact
 DROP = TYPES["diode"]["drops"]["1N5817"]                                    # of a Schottky diode
 GLOWS = 1.8                                                                # volts that a red LED takes, and any other more
-CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch", "zener"}        # they bring no voltage of their own
+CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch", "zener", "fuse"}        # they bring no voltage of their own
 STARTS = 400                                                               # mA that a small motor takes at least, until it turns
 STEPS = 1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10       # the resistors that one can buy, and the same times 10, 100 and so on
 # What follows is as in static/js/sim/analog-mna.js, so that the virtual board says the same about an LED
@@ -409,6 +409,8 @@ def complete(data, folder=None):
             row = {**row, **{k: v for k in settings if k not in row and (v := usual(t, k, row.get("size"))) is not None}}
             if row["type"] == "resistor" and not ohms(row["value"]):
                 found.append(problem(field + "value", "must be a resistance, such as 220 or 4.7k. One of 0 ohms is a wire: leave it out and join its two ends"))
+            if row["type"] == "fuse" and not re.fullmatch(r"[\d.]+m?A", row["value"], re.I):
+                found.append(problem(field + "value", "must be a current, such as 500mA or 2A"))
             if "columns" in t and "mm" in row and (len(row["mm"]) < 3 or min(row["mm"]) < 0.5):
                 found.append(problem(field + "mm", "needs all three: width, depth and thickness of the board with holes that it becomes, such as [13, 29, 1.6]"))
             if row["type"] in ("battery", "zener") and "volts" not in row and len(found) == before:
@@ -586,9 +588,14 @@ class Circuit:
             for pin, other in part.type.get("same", {}).items():
                 if (part.id, pin) in self.field:
                     self.join((part.id, pin), (part.id, other), self.field[part.id, pin])
+        fuses = [(part, *((part.id, pin) for pin in "12")) for part in self.parts.values() if part.row["type"] == "fuse"]
+        for _, a, b in fuses * len(fuses):          # until it blows, what is on one side of a fuse is on the other one, too, also through several in a row. But they stay two nets
+            self.levels.update({self.nets.root(n): level for n, level in ((a, self.level(b)), (b, self.level(a))) if level and not self.level(n)})
+        for part, a, b in fuses:
+            self.meet(a, b, part.field, part.id)
 
         for part in self.parts.values():
-            for a, b in part.type.get("links", []) + [["1", "2"]] * (part.row["type"] == "resistor"):
+            for a, b in part.type.get("links", []) + [["1", "2"]] * (part.row["type"] in ("resistor", "fuse")):
                 a, b = (part.id, a), (part.id, b)
                 if "links" in part.type or not self.level(a) and not self.level(b):
                     self.signals.join(self.nets.root(a), self.nets.root(b))
@@ -621,17 +628,23 @@ class Circuit:
     def join(self, a, b, field):
         self.field.setdefault(a, field)
         self.field.setdefault(b, field)
+        level = self.level(a) or self.level(b)
+        if self.meet(a, b, field):
+            self.nets.join(a, b)
+            if level:
+                self.levels[self.nets.root(a)] = level
+
+    def meet(self, a, b, field, fuse=""):
+        """May something join the nets of these two pins? If that is wrong, shorts gets to know it. fuse: the one that does it"""
         la, lb = self.level(a), self.level(b)
         if la and lb and la[0] != lb[0]:
             low, high = sorted((la, lb))
-            self.shorts.append(problem(field, ("a short circuit: %s (%g V) meets %s, which is ground. This can destroy the board" % (name(high[1]), high[0], name(low[1])))
-                                       if low[0] == 0 else "joins two different voltages: %s (%g V) and %s (%g V)%s" % (name(high[1]), high[0], name(low[1]), low[0], self.way_out(low, high))))
-            return
+            self.shorts.append(problem(field, ("a short circuit%s: %s (%g V) meets %s, which is ground. This can destroy the board" % (fuse and " through " + fuse, name(high[1]), high[0], name(low[1])))
+                                       if low[0] == 0 else "%s two different voltages: %s (%g V) and %s (%g V)%s" % ((fuse + " joins").strip(), name(high[1]), high[0], name(low[1]), low[0], self.way_out(low, high))))
+            return False
         if la and lb and la[0] and la[1][0] != lb[1][0]:
-            self.shorts.append(problem(field, "joins two supplies: %s and %s. Never have both switched on%s" % (name(la[1]), name(lb[1]), self.way_out(la, lb)), "warning"))
-        self.nets.join(a, b)
-        if la or lb:
-            self.levels[self.nets.root(a)] = la or lb
+            self.shorts.append(problem(field, "%s two supplies: %s and %s. Never have both switched on%s" % ((fuse + " joins").strip(), name(la[1]), name(lb[1]), self.way_out(la, lb)), "warning"))
+        return True
 
     def place_for(self, id, volts, source):
         """The pin of this board that takes what a source gives, behind a diode if USB feeds it with more: a sentence, or nothing"""
@@ -998,7 +1011,7 @@ def voltages(c):
     for part in c.parts.values():
         for a, b in part.type.get("closes", ()):
             la, lb = c.level((part.id, a)), c.level((part.id, b))
-            if la and lb and la[0] != lb[0]:
+            if la and lb and la[0] != lb[0] and part.row["type"] != "fuse":
                 yield problem(part.field, "%s joins %s and %s when it closes: a short circuit" % (part.id, name(la[1]), name(lb[1])))
 
 
@@ -1178,7 +1191,7 @@ def lamps(c):
             got, role = n in c.field and c.arrives(n), c.role(n)
             if got and got[3] < 1:                  # a closed contact is no resistor
                 bare.setdefault(role, n)
-            if got and (not got[0] if role == "anode" else got[0] and c.role(got[1]) == "supply" and not c.grounded(c.nets.root(n)) and c.rests(n)):        # a pull-up at a pin that pulls low is fine
+            if got and c.rests(n) and (not got[0] if role == "anode" else got[0] and c.role(got[1]) == "supply" and not c.grounded(c.nets.root(n))):        # a pull-up at a pin that pulls low is fine, and so is a part that nobody knows at the other side
                 wrong = wrong or n
         if len(bare) == 2:
             yield problem(part.field, "%s has no resistor from %s to %s, so it can draw excessive current. Put 220 to 470 ohms in series" % (part.id, bare["anode"][1], bare["cathode"][1]), "warning")

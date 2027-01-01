@@ -47,7 +47,8 @@ D1 A 0 LED red
 | R, C | either way round. Of an electrolytic C plus comes first, and the word electrolytic stands behind the value |
 | D | A, K. With LED and a colour as its value, or the name of the diode. A zener diode needs its volts in it, such as BZX55C3V3 or Zener-5V1 |
 | Q | C, B, E, and what is printed on it, such as 2N2222. Else NPN or PNP |
-| M | D, G, S, and what is printed on it, such as IRLZ44N |
+| M | D, G, S, and what is printed on it, such as IRLZ44N. If the drawing has a line to its body, that net comes fourth |
+| F | a fuse, either way round, and its current, such as 500mA. Polyfuse-500mA for one that works again once it is cold |
 | V | plus, minus, and the volts: a power supply |
 | X | all legs of a chip **from leg 1 on**, each as name:net. A leg that isn't used gets a net of its own, such as NC1. Or only the legs that are used, each by its number and in any order, such as 8:VCC 1:0 3:OUT. Then write the last leg of the chip, too, so that it gets all of them |
 
@@ -86,12 +87,12 @@ Then `run("wiring", {"import_file": "circuit.cir"})`. Where each part sits is Ha
 
 ## check: Before anybody builds it
 
-- **problems** is what is wrong with the circuit: an LED the wrong way round, one without a resistor, 5 V at a 3.3 V pin. Look at the picture again first. If you misread it, correct the file and import it again. Is the drawing itself wrong, and would that destroy something, such as an electrolytic capacitor the wrong way round? Then correct it, import it again, and begin your answer with what you changed and why. Anything else stays as it is drawn, and you say how you would change it. Work out the current of each LED, too: a resistor can be there and still be far too small.
-- **equivalence** compares the breadboard with your netlist, hole by hole. ok means that Hardwire has built what you wrote. It doesn't mean that you have read the picture correctly, so never say that the picture is verified.
+- **problems** is what is wrong with the circuit: an LED the wrong way round, one without a resistor, 5 V at a 3.3 V pin. Look at the picture again first. If you misread it, correct the file and import it again. If the drawing itself is wrong, **the plan stays as it is drawn**: it is the user's circuit, and perhaps it is meant that way. Keep three things apart in your answer: what is drawn, what happens then, and what you would change, with the line of the netlist before and after. If it can hurt somebody or destroy something, such as an electrolytic capacitor the wrong way round, begin with that and say: don't connect the power until this is settled. Change it only after a yes, and import it again. Work out the current of each LED, too: a resistor can be there and still be far too small.
+- **equivalence** compares the breadboard with your netlist, hole by hole. ok means that Hardwire has built what you wrote. Otherwise differences says what it has changed or left out, such as a bead that is only a wire, and you pass that on. ok doesn't mean that you have read the picture correctly, so never say that the picture is verified.
 - **review_items** is what nobody can know from a drawing. Look up in the datasheets what you can, such as how many volts a part takes, and tell the user what you found. Give them all others as they are.
 - Compare your table with the plan once more: as many parts as symbols, and every value.
 - Small changes afterwards go with add and remove of wiring. An import replaces the whole plan, and with it such changes.
-- Unless it is a draft, tell the user what to do first: open the Build Guide, put the parts in and then the wires, and connect the power at the very end.
+- Unless it is a draft or waits for a yes, tell the user what to do first: open the Build Guide, put the parts in and then the wires, and connect the power at the very end.
 
 ## photo: Look over a real breadboard in a photo (advice only)
 

@@ -5,10 +5,13 @@ import { BENCHES, PART_TYPES } from './sim/bench.js';
 import { OWN } from './sim/own-parts.js';
 import { takesTouch } from './sim/panels.js';
 
-const isTransistor = ({ type }) => TYPES[type].kind === 'small' && !!TYPES[type].closes;
+const isTransistor = ({ type }) => !!TYPES[type].closes && !!TYPES[type].higher;
 // They only pass on what others do. A transistor is small, too, but it switches
 const isPassive = (part) => ['breadboard', 'small', 'power'].includes(TYPES[part.type].kind) && !isTransistor(part);
 const SILENT = ['power', 'ground', 'supply', 'contact', 'none']; // pins without a signal
+
+// On a virtual board no fuse blows, so it is a wire there.
+const bridged = (plan) => ({ ...plan, wires: [...plan.wires, ...plan.parts.filter(({ type }) => type === 'fuse').map(({ id }) => ({ from: `${id}:1`, to: `${id}:2` }))] });
 
 // The board that a plan is made for: this one if it is in there, else the first.
 export const boardOf = (plan, id) => plan.parts.find((part) => part.type === id) ?? plan.parts.find((part) => TYPES[part.type].kind === 'board');
@@ -19,7 +22,8 @@ export const boardOf = (plan, id) => plan.parts.find((part) => part.type === id)
 // missing are the names of those that nobody emulates yet.
 // A module or chip that only the user knows also gets `gives`, its outputs: { pin: volts of a high signal, or [0, volts] if it can be anything in between }. Somebody
 // sets them by hand.
-export function partsOf(plan, id) {
+export function partsOf(drawn, id) {
+  const plan = bridged(drawn);
   const board = boardOf(plan, id);
   const chip = new Set(BENCHES[id].pins);
   const circuit = new Circuit(plan);
@@ -121,7 +125,7 @@ export function partsOf(plan, id) {
 }
 
 // The analog side of a plan, for LiveCircuit.
-export const circuitOf = (plan, id) => netlistOf(new Circuit(plan), { board: boardOf(plan, id).id, pins: BENCHES[id].pins, volts: BENCHES[id].volts });
+export const circuitOf = (plan, id) => netlistOf(new Circuit(bridged(plan)), { board: boardOf(plan, id).id, pins: BENCHES[id].pins, volts: BENCHES[id].volts });
 
 // One line about a part, for people and for agents. One that is soldered to its board isn't in parts.json, so it brings its chip along.
 export function describe(spec) {

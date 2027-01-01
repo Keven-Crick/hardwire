@@ -212,6 +212,13 @@ export class Circuit {
     for (const part of plan.parts) if (part.on) for (const [pin, hole] of holesOf(part)) this.#join(`${part.id}:${base(pin)}`, `${partOf(part.on)}:${base(hole)}`);
     for (const wire of plan.wires) this.#join(node(wire.from), node(wire.to));
     for (const [id, { type }] of this.parts) for (const [pin, other] of Object.entries(type.same ?? {})) if (this.#up.has(`${id}:${pin}`)) this.#join(`${id}:${pin}`, `${id}:${other}`);
+    const fuses = plan.parts.filter(({ type }) => type === 'fuse').map(({ id }) => [`${id}:1`, `${id}:2`]);
+    for (const _ of fuses) { // until it blows, what is on one side of a fuse is on the other one, too, also through several in a row. But they stay two nets, as in wiring.py
+      for (const ends of fuses) {
+        const level = this.level(ends[0]) ?? this.level(ends[1]);
+        if (level) for (const net of ends.map((end) => this.#root(end))) if (!this.#levels.has(net)) this.#levels.set(net, level);
+      }
+    }
     this.#nets = Map.groupBy(this.#up.keys(), (n) => this.#root(n));
   }
 
@@ -278,14 +285,13 @@ export class Circuit {
     return feeds(end, here) ? comes(end, here) : undefined;
   }
 
-  // The same as net(), and on through resistors, diodes and level shifters up to the next supply or ground
+  // The same as net(), and on through resistors, diodes and level shifters up to the next supply or ground. A fuse is no end
   reach(end) {
     const seen = new Set(this.net(end));
-    if (this.level(end)) return [...seen];
     for (const n of seen) {
-      if (this.level(n)) continue;
       const { part, type } = this.parts.get(partOf(n));
-      for (const pair of part.type === 'resistor' ? [['1', '2']] : type.drops ? [['A', 'K']] : (type.links ?? [])) {
+      if (part.type !== 'fuse' && this.level(n)) continue;
+      for (const pair of ['resistor', 'fuse'].includes(part.type) ? [['1', '2']] : type.drops ? [['A', 'K']] : (type.links ?? [])) {
         if (pair.includes(pinOf(n))) for (const m of this.net(`${part.id}:${pair[+(pair[0] === pinOf(n))]}`)) seen.add(m);
       }
     }

@@ -87,11 +87,18 @@ ON_PI = ["mcu:PIN2 far:VCC", "mcu:PIN6 far:GND", "mcu:PIN16 far:TRIG"]          
 PI_EAR = ["mcu:3V3 mic:VDD", "mcu:GND mic:GND", "mcu:GPIO18 mic:SCK", "mcu:GPIO19 mic:WS", "mcu:GPIO20 mic:SD", "mcu:GND mic:LR"]
 CHIPS = [{"id": id, "type": "module", "name": id, "ma": 20, "pins": ["VCC power", "GND ground", *pins]} for id, *pins in (("lan", "SCLK in", "MOSI in", "MISO out", "CS in"), ("radio", "SCK in", "SDI in", "SDO out", "CSN in"), ("wet", "DO out"), ("hot", "DO out"))]
 FED = lambda *ids: ["mcu:%s %s:%s" % (own, id, pin) for id in ids for own, pin in (("3V3", "VCC"), ("GND", "GND"))]
+FUSED = [UNO, {"id": "psu", "type": "supply", "volts": 12}, {"id": "f", "type": "fuse", "value": "1A"}, {"id": "f2", "type": "fuse", "size": "polyfuse"}]           # for every check a fuse is a wire, also two in a row
+BEHIND = [{"id": "psu", "type": "supply", "volts": 9}, {"id": "reg", "type": "module", "name": "LM317", "pins": ["ADJ contact", "OUT contact", "IN contact"]}, R, R2, LED]             # nobody here knows what its OUT gives
 HOLDS = ["psu:- mcu:GND", "psu:+ r:1", "r:2 mcu:GP26", "z:K mcu:GP26", "z:A mcu:GND"]
 
 # what is wrong: (parts, wires, field, words of the message), and the same done right: (parts, wires)
 FAULTS = {
     "5 V on a 3.3 V pin": (([PICO], ["mcu:VBUS mcu:GP4"], "wires.0", "5 V reaches GP4"), ([UNO, BUTTON], ["mcu:D2 b:1", "mcu:5V b:2"])),
+    "12 V through a fuse": ((FUSED, ["psu:+ f:1", "f:2 f2:1", "f2:2 mcu:D2", "psu:- mcu:GND"], "wires.2", "12 V reaches D2 of mcu"), (FUSED, ["psu:+ f:1", "f:2 f2:1", "f2:2 mcu:VIN", "psu:- mcu:GND"])),
+    "a fuse between two voltages": ((FUSED[:3], ["psu:+ f:1", "f:2 mcu:5V", "psu:- mcu:GND"], "parts.2", "f joins two different voltages: + of psu (12 V) and 5V of mcu (5 V). Wire + of psu to VIN of mcu instead"), (FUSED[:3], ["psu:+ mcu:VIN", "psu:- f:1", "f:2 mcu:GND"])),
+    "a fuse from plus to ground": ((FUSED[:3], ["psu:+ f:1", "f:2 mcu:GND", "psu:- mcu:GND"], "parts.2", "a short circuit through f: + of psu (12 V) meets"), (FUSED[:3], ["psu:+ f:1", "f:2 mcu:VIN", "psu:- mcu:GND"])),
+    "an LED the wrong way round behind a part that nobody knows": ((BEHIND, ["psu:+ reg:IN", "reg:OUT r:1", "r:2 led:C", "led:A psu:-", "reg:OUT r2:1", "r2:2 psu:-"], "wires.3", "led is the wrong way round: its A goes to plus"),
+                                                                   (BEHIND, ["psu:+ reg:IN", "reg:OUT r:1", "r:2 led:A", "led:C psu:-", "reg:OUT r2:1", "r2:2 psu:-"])),
     "5 V through a button": (([PICO, BUTTON], ["mcu:GP4 b:1", "mcu:VBUS b:2"], "wires.0", "comes through b"), ([PICO, BUTTON], ["mcu:GP4 b:1", "mcu:3V3 b:2"])),
     "5 V pull-up at a button": (([PICO, BUTTON, R], ["mcu:VBUS r:1", "r:2 mcu:GP4", "mcu:GP4 b:1", "b:2 mcu:GND"], "wires.1", "5 V reaches GP4"), ([PICO, BUTTON, R], ["mcu:3V3 r:1", "r:2 mcu:GP4", "mcu:GP4 b:1", "b:2 mcu:GND"])),
     "5 V from a sensor": (([PICO, SENSOR], FAR + ["far:ECHO mcu:GP2"], "wires.3", "5 V reaches GP2"),
@@ -521,7 +528,7 @@ class Checks(unittest.TestCase):
         for part in ({"id": "psu", "type": "supply"}, {"id": "sun", "type": "supply", "name": "Solar cell"}):
             self.assertEqual(wiring.complete(plan([part], []))[0]["parts"][0]["type"], "supply")
         self.assertEqual(wiring.complete(plan([{**CELL, "mm": [62, 34, 5]}], []))[0]["parts"][0]["mm"], [34, 62, 5])                      # its wires are at a short side
-        for row, field in (({"mm": [34, 62]}, "mm"), ({"size": "pack"}, "volts"), ({"type": "zener"}, "volts"), ({"size": "lipo"}, "size")):
+        for row, field in (({"mm": [34, 62]}, "mm"), ({"size": "pack"}, "volts"), ({"type": "zener"}, "volts"), ({"type": "fuse", "value": "500"}, "value"), ({"size": "lipo"}, "size")):
             self.assertEqual([p["field"] for p in wiring.complete(plan([{**CELL, **row}], []))[1]], ["parts.0." + field])
 
     def test_catalogue(self):
@@ -583,6 +590,7 @@ class Checks(unittest.TestCase):
                  wiring.complete(plan([BREAD, XIAO, CELL], IN_SOCKET))[0],                                  # and so do pads. One of them is GND
                  wiring.complete(plan([BREAD, {"id": "mcu", "type": "waveshare-rp2040-zero", "on": "bb"}, BUTTON], ["mcu:GP9 b:1", "mcu:GND b:2"]))[0],        # and a row across the end of a board
                  wiring.complete(plan([BREAD, {**MKR, "type": "lilygo-t-display-s3", "on": "bb"}, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]))[0],         # and the socket for a battery
+                 wiring.complete(plan(FUSED, ["psu:+ f:1", "f:2 f2:1", "f2:2 mcu:VIN", "psu:- mcu:GND"]))[0],
                  wiring.complete(plan([PICO, CELL, SWITCH, DIODE], GUARDED))[0]]
         script = """import { Circuit, describe, numberOf, places, plugs, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });

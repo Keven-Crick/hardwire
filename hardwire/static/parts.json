@@ -27,7 +27,7 @@
     "i2c, spi, uart, i2s": "pins of the chip's own controllers. Without the list, any io pin will do. Pins in one entry can be mixed. Pins that the chip can only move together need one entry for each set",
     "analog": "pins that can measure a voltage",
     "careful": "a pin that works, but with a catch. The check warns about it",
-    "closes": "contacts that a press or a flip joins, or a transistor while it is switched on, or the protection of a battery",
+    "closes": "contacts that a press or a flip joins, or a transistor while it is switched on, or the protection of a battery, or a fuse until it blows",
     "isolates": "its contacts share no ground with the rest of it, as in a relay. What they switch can be a circuit of its own",
     "higher": "[a, b]: pin a must never get fewer volts than pin b, or the part is the wrong way round. harm: what happens then",
     "drops": "the volts that are lost in a diode, for each size. A current goes through it from A to K only",
@@ -1756,6 +1756,18 @@
         "It can't power a board. For that take a regulator.",
         "It looks like a 1N4148. Only what is printed on it tells them apart.",
         "Those below 5 V are soft: one of 3.3 V holds 2.6 V with 1 mA and 3.9 V with 20 mA, and already takes a little from 2 V on. So at a pin that measures a voltage the result gets too low."
+      ]
+    },
+    "fuse": {
+      "kind": "small", "name": "Fuse", "called": "^(?!.*(?:holder|\\bbox\\b|block|clip|blade|automotive|thermal|sm[dt]|\\b(?:0603|0805|1206|1812)\\b|tester|puller)).*\\b(?:poly|pico)?fuses?\\b", "looks": ["size"],
+      "mm": {"glass": [15.24, 3.6], "polyfuse": [7.4, 3]},
+      "rows": {"glass": [[0, 1.8, "right", "1 2", 15.24]], "polyfuse": [[1.16, 1.5, "right", "1 2", 5.08]]},
+      "settings": {"size": ["glass", "polyfuse"], "value": {"default": "500mA"}}, "alike": {"glass": "", "polyfuse": "PTC resettable PolySwitch"},
+      "pins": {"1": "contact", "2": "contact"}, "needs": ["1", "2"], "closes": [["1", "2"]],
+      "about": [
+        "It opens when more than its value flows for a while, before the wires or the battery get hot. So it belongs into the plus line, right behind the battery or the power supply. It works either way round.",
+        "A wire in its place protects nothing. And it is too slow to save a chip or a pin.",
+        "size glass: it blows once, and then a new one goes in. size polyfuse: it gets hot, lets next to nothing through, and works again when it has cooled down. One of 500mA carries 500 mA for good, and opens at about twice as much."
       ]
     },
     "transistor": {

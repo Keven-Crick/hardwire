@@ -839,6 +839,25 @@ for (const [id, out, [adc, channel]] of [['esp32-c3-devkitm-1', 8, [2, 2]], ['es
   console.log('ok   the light and the current of an LED and the speed of two motors on PWM stand still, whenever somebody looks');
 }
 
+// No fuse blows on a virtual board. With one in each wire of the demo, every part and the currents are the same as without
+{
+  const plan = planOf(demo);
+  const fused = { ...plan, parts: [...plan.parts], wires: [] };
+  plan.wires.forEach(({ from, to }, i) => {
+    fused.parts.push({ id: `f${i}`, type: 'fuse' });
+    fused.wires.push({ from, to: `f${i}:1` }, { from: `f${i}:2`, to });
+  });
+  assert.deepEqual(partsOf(fused, 'uno'), partsOf(plan, 'uno'));
+  const [bare, same] = [plan, fused].map((one) => {
+    const circuit = new AnalogCircuit(circuitOf(one, 'uno'));
+    circuit.drive('D9', true);
+    return JSON.parse(JSON.stringify(circuit.solve().branches, (_, value) => (typeof value === 'number' ? +value.toFixed(6) : value)));
+  });
+  assert.deepEqual(same, bare);
+  assert.ok(bare.led.i_ma > 5);
+  console.log(`ok   a fuse in each of ${plan.wires.length} wires: the same parts and currents as without`);
+}
+
 // worker.js as the page starts it, with the program of the demo: the knob sets the light of the LED with PWM, and the program prints where the knob is.
 globalThis.onmessage = null;
 const seen = {};

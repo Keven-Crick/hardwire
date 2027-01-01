@@ -38,6 +38,11 @@ SYMBOLS = {
     "MCU_Module:Seeed_XIAO_ESP32C3": [(1, "D0", "bidirectional", -7.62, 2.54), (2, "GND", "power_in", 0, -5.08), (3, "3V3", "power_out", 0, 5.08)],
     "Sensor:XY7": [(1, "VDD", "power_in", -5.08, 2.54), (2, "OUT", "output", 5.08, 2.54), (3, "GND", "power_in", -5.08, -2.54), (4, "NC", "no_connect", 5.08, -2.54)],
     "Logic:HIDDEN": [(1, "A", "input", -5.08, 0), (2, "Y", "output", 5.08, 0), (7, "GND", "power_in hidden", 0, -5.08), (14, "VCC", "power_in hidden", 0, 5.08)],
+    "Logic:NC": [(1, "DNC", "no_connect", -5.08, 0), (2, "DNC", "no_connect", -5.08, 0), (3, "A", "input", 5.08, 0)],
+    "Connector:Conn_01x02": [(1, "Pin_1", "passive", -5.08, 2.54), (2, "Pin_2", "passive", -5.08, 0)],
+    "Jumper:SolderJumper_2_Bridged": [(1, "A", "passive", 0, 3.81), (2, "B", "passive", 0, -3.81)],
+    "Device:FerriteBead": [(1, "~", "passive", 0, 3.81), (2, "~", "passive", 0, -3.81)],
+    "Device:D_TVS": [(1, "A1", "passive", 0, 3.81), (2, "A2", "passive", 0, -3.81)],
     "Connector:Raspberry_Pi_4": [(1, "3V3", "power_out", -7.62, 10.16), (6, "GND", "power_out", -7.62, -10.16), (9, "GND", "passive", -5.08, -10.16), (11, "GPIO17/SPI1_~{CE1}", "bidirectional", 10.16, 0)],
     "Connector_Generic:Conn_02x20_Odd_Even": [(i, "Pin_%d" % i, "passive", 7.62 - 12.7 * (i % 2), 22.86 - 2.54 * ((i - 1) // 2)) for i in range(1, 41)],
     "power:VCC": [(1, "VCC", "power_in", 0, 0)],
@@ -193,7 +198,7 @@ class Schematic(unittest.TestCase):
             with self.subTest(name):
                 r = made(text, name)
                 self.assertEqual((r["problems"], r["review_items"]), ([], []))
-                self.assertEqual(r["equivalence"], {"ok": True, "missing_connections": [], "unintended_joins": [], "shorts": [], "pin_mismatches": []})
+                self.assertEqual(r["equivalence"], {"ok": True, "missing_connections": [], "unintended_joins": [], "shorts": [], "pin_mismatches": [], "differences": []})
                 self.assertEqual(nets(r["wiring"]), BLINKER)
                 plan, _ = wiring.complete(r["wiring"])
                 parts = {row["id"]: wiring.Part(row, i) for i, row in enumerate(plan["parts"])}
@@ -230,6 +235,7 @@ class Schematic(unittest.TestCase):
             ("a pin in the middle of a line", lambda s: s.wire((50.8, 50.8), (101.6, 50.8)), [["R1.1", "R3.1"]], [("R2", "1")]),
             ("a name in the middle of a line", lambda s: (bridge(s), s.label("x", (76.2, 38.1), (127, 50.8))), [["R1.1", "R3.1", "R4.1"]], 0),
             ("power by its name", lambda s: (s.power("+5V", (50.8, 50.8), (76.2, 50.8)), s.label("+5V", (101.6, 50.8)), s.power("VCC", (127, 50.8))), [["R1.1", "R2.1", "R3.1"]], 0),
+            ("a line to a pin that isn't to be connected, and two such pins at one place", lambda s: (s.part("Logic:NC", "U1", "X", 50.8, 101.6), s.wire((50.8, 50.8), (40.64, 50.8), (40.64, 101.6), (45.72, 101.6))), [], 0),
             ("hidden pins for power", lambda s: (s.part("Logic:HIDDEN", "U1", "X", 50.8, 101.6), s.power("VCC", (50.8, 50.8)), s.power("GND", (76.2, 50.8))), [["R1.1", "U1.14"], ["R2.1", "U1.7"]], 0),
         ):
             with self.subTest(name):
@@ -337,7 +343,6 @@ class Schematic(unittest.TestCase):
         """No part with a pin at mains or at more than 60 V gets into a plan. The names of the wires say it, or the pins of a part, a plug or a source. The rest of the circuit is there, and what only sounds like that, too"""
         def sheet(wires, pins=("1", "2"), plug="Conn_01x02", strong=False):
             SYMBOLS["My:Converter"] = [(1, pins[0], "power_in", -7.62, 2.54), (2, pins[1], "power_in", -7.62, 0), (3, "-Vo", "power_out", 7.62, 0), (4, "+Vo", "power_out", 7.62, 2.54)]
-            SYMBOLS["Connector:Conn_01x02"] = [(1, "Pin_1", "passive", -5.08, 2.54), (2, "Pin_2", "passive", -5.08, 0)]
             s = Drawing()
             s.part("My:Converter", "PS1", "PM01", 101.6, 101.6)
             s.part("Connector:Conn_01x02", "J1", plug, 50.8, 101.6)
@@ -357,7 +362,7 @@ class Schematic(unittest.TestCase):
                 self.assertEqual({"PS1", "J1"} & there.keys(), set() if live else {"PS1", "J1"})
                 self.assertEqual(there.get("PSU"), "supply" if live else None)              # without its converter the rest gets another one
                 self.assertEqual("can kill you" in str(r["review_items"]), live)
-                self.assertTrue({"R1", "D1"} <= there.keys() and r["equivalence"]["ok"])
+                self.assertEqual(({"R1", "D1"} <= there.keys(), r["equivalence"]["ok"], r["equivalence"]["differences"]), (True, not live, ["PS1 and J1 are left out"] * live))
         def fed(source, extra=""):
             r = made("* t\nV1 X 0 %s\nR1 X A 47k\nV2 VCC 0 5\nR2 VCC A 1k\nD1 A 0 LED red\n%s" % (source, extra), "x.cir")
             return {p["id"] for p in r["wiring"]["parts"]} - {"bb"}, str(r["review_items"])
@@ -409,6 +414,8 @@ class Schematic(unittest.TestCase):
             r = made(timer % (volts, volts), "x.cir")
             self.assertEqual({p["id"]: p.get("volts") or p.get("gives") for p in r["wiring"]["parts"] if p["id"][:1] in "VP"}, given)
             self.assertIn(said, str(r["problems"] + r["review_items"]))
+        r = made("* by their type\nXB1 +:A -:M battery size=9V\nXB2 -:0 +:M battery volts=6\nR1 A L 1k\nD1 L 0 LED red\n", "x.cir")
+        self.assertEqual(({p["id"]: p.get("volts") or p.get("gives") for p in r["wiring"]["parts"] if p["id"][0] == "B"}, r["problems"]), ({"B1": {"+": 15}, "B2": 6}, []))
 
     def test_a_signal_is_no_power_supply(self):
         """A name with a voltage in it can also be a signal. That gets no power supply, and no false mistake because of one"""
@@ -421,6 +428,57 @@ class Schematic(unittest.TestCase):
         for name, level in (("VBAT", 3.7), ("VMOT", 5)):              # of which nobody says how many volts it has
             r = made("* lamp\nR1 %s A 330\nD1 A 0 LED red\n" % name, "x.cir")
             self.assertEqual(([p["volts"] for p in r["wiring"]["parts"] if p["type"] == "supply"], "Taken as %g V" % level in str(r["review_items"])), ([level], True))
+
+    def test_a_fuse_stays_a_part(self):
+        """A wire in its place would protect nothing. So it keeps its two nets, and both have the same voltage: no second power supply comes behind it, and mains is on both of its sides"""
+        lit = "R1 VCC A 1k\nD1 A 0 LED red\n"
+        for value, size, amps, name, note in (("500mA", "glass", "500mA", None, None), ("Polyfuse-1.1A", "polyfuse", "1.1A", "Polyfuse-1.1A", None), ("T2A", "glass", "2A", "T2A", None), ("RXEF050", "polyfuse", "500mA", "RXEF050", "at how many amps it blows: RXEF050")):
+            r = made("* t\nV1 VIN 0 12\nF1 VIN VCC %s\n%s" % (value, lit), "x.cir")
+            parts, c = {p["id"]: p for p in r["wiring"]["parts"]}, wiring.Circuit(wiring.complete(r["wiring"])[0])
+            self.assertEqual([parts["F1"].get(key) for key in ("type", "size", "value", "name")], ["fuse", size, amps, name], value)
+            self.assertEqual((r["problems"], r["equivalence"]["ok"], note or "[]"), ([], True, note if note and note in str(r["review_items"]) else str(r["review_items"])), value)
+            self.assertEqual((c.nets.root(("F1", "1")) == c.nets.root(("F1", "2")), c.level(("R1", "1")), {id for id, p in parts.items() if p["type"] == "supply"}), (False, (12, ("V1", "+")), {"V1"}), value)
+
+        def sheet(lib, value, plug="Conn_01x02", net="+12V"):
+            s = Drawing()                           # a plug, this part, and behind it an LED
+            s.part("Connector:Conn_01x02", "J1", plug, 50.8, 101.6)
+            s.part(lib, "F1" if "Fuse" in lib else "X1", value, 45.72, 95.25)
+            s.part("Device:R", "R1", "1k", 200, 100)
+            s.part("Device:LED", "D1", "Red", 220, 100)
+            s.label("A", (200, 103.81), (223.81, 100))
+            s.power(net, (45.72, 91.44), (200, 96.19))
+            s.power("GND", (45.72, 101.6), (216.19, 100))
+            r = made(s.text())
+            return r, {p["id"]: (p["type"], p.get("volts")) for p in r["wiring"]["parts"] if p["type"] != "breadboard"}
+        rest = {"R1": ("resistor", None), "D1": ("led", None)}
+        for lib, value, there, ok in (("Device:Fuse", "2A", {"F1": ("fuse", None)}, True), ("Device:R", "Fuse 2A", {"X1": ("fuse", None)}, True), ("Jumper:SolderJumper_2_Bridged", "", {}, True), ("Device:FerriteBead", "600R", {}, False)):
+            r, parts = sheet(lib, value)
+            self.assertEqual((parts, r["equivalence"]["ok"], r["problems"]), ({**rest, **there, "J1": ("supply", 12)}, ok, []), lib)
+            self.assertEqual("Not everything is as in the schematic: X1 is only a wire." in r["summary"], not ok, lib)          # nobody says "exactly" then
+        for net, plug in (("LINE", "Conn_01x02"), ("+12V", "230V AC")):
+            r, parts = sheet("Device:Fuse", "2A", plug, net)
+            self.assertFalse({"J1", "F1"} & parts.keys(), (net, plug))
+            self.assertIn("can kill you", str(r["review_items"]))
+        r, parts = sheet("Device:D_TVS", "SMAJ12CA")          # no plain diode, and it lets a current through both ways
+        self.assertEqual(next(p["pins"] for p in r["wiring"]["parts"] if p["id"] == "X1"), ["A1 contact", "A2 contact"])
+        r = made(ASC.replace("SYMBOL res 184 248 R0\nSYMATTR InstName R3\nSYMATTR Value 330", "SYMBOL f 200 248 R0\nSYMATTR InstName F1\nSYMATTR Value V1 2"), "x.asc")
+        self.assertEqual((next(p["type"] for p in r["wiring"]["parts"] if p["id"] == "F1"), r["equivalence"]["differences"]), ("module", ["F1 exists only in a simulation"]))           # in LTspice F is a source that follows a current
+
+    def test_the_body_of_a_mosfet(self):
+        """With a fourth net its body has one. At the source it is a part with three legs, and anywhere else it isn't"""
+        drawn = lambda *nets, name="IRLZ44N": made("* t\nV1 VCC 0 5\nR1 VCC D 1k\nR2 G 0 10k\nM1 %s %s\n" % (" ".join(nets), name), "x.cir")
+        part = lambda r: next(p for p in r["wiring"]["parts"] if p["id"] == "M1")
+        three, other = drawn("D", "G", "0"), drawn("D", "G", "0", "VCC")
+        for body in ("0", "GND", "gnd"):
+            self.assertEqual(drawn("D", "G", "0", body), three)
+        self.assertEqual((part(three)["type"], three["equivalence"]["ok"], three["review_items"]), ("mosfet", True, []))
+        self.assertEqual((part(other)["type"], part(other)["pins"]), ("module", ["G contact", "D contact", "S contact", "B contact"]))
+        self.assertIn(["M1.B", "R1"], nets(other["wiring"]))
+        self.assertIn("Its body B is on VCC, not at its source S", str(other["review_items"]))
+        symbol = "SYMBOL nmos4 1000 0 R0\nSYMATTR InstName M1\nFLAG 1048 0 DIS\nFLAG 1000 80 TC\nFLAG 1048 96 0\nFLAG 1048 48 %s\n"
+        self.assertEqual([part(made(ASC + symbol % body, "x.asc"))["type"] for body in ("0", "TC")], ["mosfet", "module"])         # LTspice draws it with four pins, too
+        r = drawn("D", "G", "VCC", "VCC", name="IRF9540")     # a P-channel one, whose source is at plus
+        self.assertEqual((part(r)["pins"], r["problems"]), (["G contact", "D contact", "S contact"], []))
 
     def test_a_board_joins_its_own_pins(self):
         """An Uno has SDA and A4 in two places, and inside they are one. So what a shield leads to both of them is one net, and it is still an Uno. Sockets on one pin are no mistake, because nobody knows what is in them"""
@@ -487,13 +545,13 @@ class Schematic(unittest.TestCase):
         s.power("GND", (194.92, 104.14), (230, 99.06))
         s.label("D[0..7]", (260, 50), kind="global_label")
         r = made(s.text())
-        self.assertEqual(r["equivalence"]["ok"], True)
+        self.assertEqual((r["equivalence"]["ok"], r["equivalence"]["differences"]), (False, ["what a bus joins is missing (D[0..7])", "U3 is left out"]))
         items = {item.get("part", "") + " " + item["message"] for item in r["review_items"]}
-        for wanted in ("U2 .*SOT-23-5, which doesn't go into a breadboard", "U3 .*left out.*Nowhere:GONE", "R4 Its value can't be read: RSET", "C3 Its symbol has no plus", "F1 .*plain wire", r" VIN has no source", r" .*bus.*D\[0\.\.7\]",
+        for wanted in ("U2 .*SOT-23-5, which doesn't go into a breadboard", "U3 .*left out.*Nowhere:GONE", "R4 Its value can't be read: RSET", "C3 Its symbol has no plus", r" VIN has no source", r" .*bus.*D\[0\.\.7\]",
                        r" Hardwire doesn't know whether U2 can take 5 V\. Look it up"):
             self.assertTrue(any(re.match(wanted, item) for item in items), (wanted, items))
-        self.assertEqual(len(items), 8, items)
-        self.assertRegex(r["summary"], r"Not on it: F1, R5 and U3\.|Not on it: R5, F1 and U3\.")
+        self.assertEqual(len(items), 7, items)
+        self.assertIn("Not on it: R5.", r["summary"])
 
         r = made("R1 VCC N1 1M\nQ1 N1 B 0 BC547B\nD1 VCC N2 1N4148\nR2 N2 0 1k\nXU1 O1:A I-:A I+:B GND:0 P5:N5 P6:N6 O2:N7 VCC:VCC LM358\nV1 VCC 0 9\n", "x.net")
         self.assertEqual([item.get("part") for item in r["review_items"]], ["R1", "U1", None])

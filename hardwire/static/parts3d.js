@@ -3933,9 +3933,10 @@ function relay(m) {
 const BANDS = ['#111214', '#6d3f1e', '#c3272f', '#dd7a22', '#e0c02a', '#2f8f4a', '#2b62b8', '#7a4aa3', '#7e8288', '#eceded'];
 
 // The wires at both ends of a small round part. up: how high its middle lies
-function legsOf(m, up) {
+function legsOf(m, up, gap = 0) {
   const [a, b] = m.spots;
-  m.solid(new CylinderGeometry(0.28, 0.28, b.x - a.x, 10).rotateZ(-Math.PI / 2), tin(), (a.x + b.x) / 2, a.y, up);
+  const long = b.x - a.x - gap;
+  for (const x of gap ? [a.x + long / 4, b.x - long / 4] : [(a.x + b.x) / 2]) m.solid(new CylinderGeometry(0.28, 0.28, gap ? long / 2 : long, 10).rotateZ(-Math.PI / 2), tin(), x, a.y, up);
   for (const s of [a, b]) {
     m.rod(s.x, s.y, 0.28, m.plugged ? up + 4 : up + 1.6, tin(), { up: m.plugged ? -4 : 0.2, sides: 10 });
     m.pins.push({ ...s, up: m.plugged ? 0.4 : 0.8, way: [0, 0] });
@@ -3952,6 +3953,17 @@ function ringed(m, r, half, body, ring) {
   legsOf(m, up);
 }
 const inGlass = (m) => ringed(m, 0.9, 1.95, paint('#a8501e', 0.1, 0, { transparent: true, opacity: 0.82 }), paint('#111214', 0.4));
+
+// A tube of glass with a cap of metal at each end. In between is the thin wire that melts
+function fuse(m) {
+  if (m.part.size === 'polyfuse') return disc(m, m.part.value, '#e0a526', 3.7);
+  const up = 1.8 + (m.plugged ? 1.35 : 0.35);
+  const [x, y] = [(m.spots[0].x + m.spots[1].x) / 2, m.spots[0].y];
+  const lying = (r, long, ...more) => new CylinderGeometry(r, r, long, 32, ...more).rotateZ(-Math.PI / 2);
+  for (const side of [-1, 1]) m.solid(lying(1.8, 2.6), tin(), x + 3.7 * side, y, up);
+  m.solid(lying(0.09, 5), paint('#8d9299', 0.4, 1), x, y, up).solid(lying(1.62, 5, 1, true), paint('#dce8ee', 0.05, 0, { transparent: true, opacity: 0.3 }), x, y, up);
+  legsOf(m, up, 10);
+}
 
 function resistor(m) {
   const [, number, unit] = m.part.value.match(/^([\d.]+)([a-zA-Z]*)$/);
@@ -3987,19 +3999,24 @@ function capacitor(m) {
   m.mesh(new CylinderGeometry(4.015, 4.015, high, 64, 1, true, -Math.PI, 2 * Math.PI).translate(4, m.top + 6.5, 4), label, false).receiveShadow = true;
 }
 
-// A disc of ceramics, upright, in brown resin that has run down its legs a little. The number on it counts picofarads: two digits, and how many zeros follow
-function disc(m) {
-  const up = (m.top = m.plugged ? 1.7 : 1.2);
-  const [x, y, r] = [m.w / 2, m.d / 2, 3.2];
-  const [, number, unit] = m.part.value.match(/^([\d.]+)([a-zA-Z]*)$/);
+// What is printed on a ceramic capacitor counts picofarads: two digits, and how many zeros follow
+function picofarads(value) {
+  const [, number, unit] = value.match(/^([\d.]+)([a-zA-Z]*)$/);
   const pico = +number * ({ n: 1e3, u: 1e6, m: 1e9 }[unit[0]?.toLowerCase()] ?? 1);
   const zeros = Math.max(0, Math.floor(Math.log10(pico || 1)) - 1);
-  const resin = paint('#b9783a', 0.42);
+  return pico < 100 ? `${pico}` : `${Math.round(pico / 10 ** zeros)}${zeros}`;
+}
+
+// A disc, upright, in resin that has run down its legs a little: a ceramic capacitor, or a polyfuse
+function disc(m, print, color, r = 3.2) {
+  const up = (m.top = m.plugged ? 1.7 : 1.2);
+  const [x, y, more] = [m.w / 2, m.d / 2, r - 3.2];
+  const resin = paint(color, 0.42);
   m.legs();
   for (const s of m.spots) m.trim(new CylinderGeometry(0.28, 0.28, up + 1.4, 10), tin(), s.x, s.y, 0.2 + (up + 1.4) / 2).trim(soften(spun([[0.3, 0], [0.5, 0.7], [0.75, 1.5], [0, 1.7]], 20)), resin, s.x, s.y, up, 0, 0);
   m.claim(new BoxGeometry(2 * r, 2 * r, 2.6), x, y, up + r);
-  m.trim(soften(spun([[0, -1.3], [1.9, -1.25], [2.6, -1], [3.05, -0.55], [r, 0], [3.05, 0.55], [2.6, 1], [1.9, 1.25], [0, 1.3]], 48)).rotateX(Math.PI / 2), resin, x, y, up + r, 0, 0.3);
-  front(m, 4, 2, [x, y + 1.32, up + r], (ink) => ink.text(pico < 100 ? `${pico}` : `${Math.round(pico / 10 ** zeros)}${zeros}`, 2, 1, 1.7, { color: '#2a180b', font: SANS, weight: 600 }));
+  m.trim(soften(spun([[0, -1.3], [1.9 + more, -1.25], [2.6 + more, -1], [3.05 + more, -0.55], [r, 0], [3.05 + more, 0.55], [2.6 + more, 1], [1.9 + more, 1.25], [0, 1.3]], 48)).rotateX(Math.PI / 2), resin, x, y, up + r, 0, 0.3);
+  front(m, 4, 2, [x, y + 1.32, up + r], (ink) => ink.text(print, 2, 1, Math.min(1.7, 6.2 / print.length), { color: '#2a180b', font: SANS, weight: 600 }));
 }
 
 function shifter(m) {
@@ -4261,7 +4278,7 @@ const ART = {
   vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1]).window({ kind: 'eye', x: m.w / 2, y: m.d * 0.58, r: 3, up: m.top + 1 })),
   hcsr04: hcsr04,
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
-  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, capacitor, 'capacitor-ceramic': disc, diode: (m) => (m.part.size === '1N4148' ? inGlass(m) : ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5))), zener: inGlass,
+  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, fuse, capacitor, 'capacitor-ceramic': (m) => disc(m, picofarads(m.part.value), '#b9783a'), diode: (m) => (m.part.size === '1N4148' ? inGlass(m) : ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5))), zener: inGlass,
   transistor, mosfet, 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
   module: plain, chip: dip, ne555: dip, '74hc595': dip, board: plain,
 };

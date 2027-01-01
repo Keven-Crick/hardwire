@@ -8,7 +8,7 @@ import re
 import unicodedata
 
 from . import boards, facts
-from .wiring import TYPES
+from .wiring import TYPES, alike
 
 
 @functools.cache
@@ -23,5 +23,6 @@ def drawing(name):
         kind = next((kind for kind, t in TYPES.items() if "called" in t and t["kind"] != "board" and re.search(t["called"], said) and facts.category(t["name"]) in (category, "other")), None)
     if kind not in TYPES:                               # nothing fits, or a board that has no 3D model
         return None
+    like = alike({"type": kind, "name": said}).get("size")              # a resettable fuse is a polyfuse
     options = [[str(o) for o in TYPES[kind]["settings"][setting]] for setting in TYPES[kind].get("looks", ())]
-    return "/static/parts/%s.webp" % "-".join([kind, *(next((o for o in some if re.search(r"(?<!\w)(?<!non[ -])(?<!no )(?<!without )%s(?!\w)" % o.lower(), said)), some[0]) for some in options)])
+    return "/static/parts/%s.webp" % "-".join([kind, *(next((o for o in some if re.search(r"(?<!\w)(?<!non[ -])(?<!no )(?<!without )%s(?!\w)" % o.lower(), said)), like if like in some else some[0]) for some in options)])

@@ -218,7 +218,8 @@ def kicad(name, read):
                     continue
                 part = twin or row
                 n = ("pin", part["key"], number, id, at)
-                on.put(at, n)
+                if kind != "no_connect":            # for KiCad such a pin is in no net, whatever touches it, be it a wire or another one at the same place
+                    on.put(at, n)
                 part["pins"].append({"number": number, "name": pin, "type": kind, "unit": u, "spot": spot, "node": n, "at": (id, at)})
                 if hidden and kind == "power_in" and pin:       # a hidden pin for power belongs to the net of its name, though nobody draws a wire to it
                     named(at, pin, True, True)
@@ -303,6 +304,8 @@ DRAWN = {name: (lib, [[(number, "" if pin == "~" else pin, kind, (int(x), int(y)
     ("pnp pnp2", "Device:Q_PNP", "C:C:passive:64:0 B:B:passive:0:48 E:E:passive:64:96"),
     ("nmos", "Device:Q_NMOS", "D:D:passive:48:0 G:G:passive:0:80 S:S:passive:48:96"),
     ("pmos", "Device:Q_PMOS", "D:D:passive:48:0 G:G:passive:0:80 S:S:passive:48:96"),
+    ("nmos4", "Device:Q_NMOS", "D:D:passive:48:0 G:G:passive:0:80 S:S:passive:48:96 B:B:passive:48:48"),
+    ("pmos4", "Device:Q_PMOS", "D:D:passive:48:0 G:G:passive:0:80 S:S:passive:48:96 B:B:passive:48:48"),
     ("ne555", "Timer:NE555P", "1:GND:power_in:-112:-96 2:TRIG:input:-112:-32 3:OUT:output:-112:32 4:RESET:input:-112:96 5:CTRL:passive:112:96 6:THRES:input:112:32 7:DISCH:open_collector:112:-32 "
                                  "8:VCC:power_in:112:-96"),
 ) for name in names.split()}
@@ -403,7 +406,7 @@ def spice(name, read):
     nets, parts, names, inside, text = Groups(), [], [], False, re.sub(r"\r?\n\+", " ", read(name))
     models = {model.lower(): kind for model, kind in re.findall(r"(?im)^\s*\.model\s+(\S+)\s+([^\s(]+)", text)}          # mostly they stand at the end
     title, *lines = filled(text, parameters(text)).splitlines() or [""]
-    if re.match(r"\s*(?:[RCLDQMVX]\d+\s|X\w+\s+\S+:\S)", title, re.I):        # the first line is the title, but people forget that
+    if re.match(r"\s*(?:[RCLDQMVXF]\d+\s|X\w+\s+\S+:\S)", title, re.I):        # the first line is the title, but people forget that
         title, lines = "", [title, *lines]
     for line in lines:
         said = re.sub(r'("[^"]*")|;.*', r"\1", line)                                       # a comment begins with ; but not inside of quotes
@@ -422,8 +425,8 @@ def spice(name, read):
         letter, ref = found[0][0].upper(), found[0]
         lib, pins = ELEMENTS.get(letter, (None, ""))
         ends, said = (found[1:1 + len(pins.split())], found[1 + len(pins.split()):]) if lib else (found[1:-1], found[-1:])
-        if letter == "M" and said[1:]:
-            said = said[1:]                         # the body of a MOSFET, which is at its source
+        if letter == "M" and said[1:]:              # a fourth net is that of its body
+            pins, ends, said = pins + " B", [*ends, said[0]], said[1:]
         if len(ends) < max(len(pins.split()), 2) or not ends or not said and letter != "V":
             raise wrong(name, "this line needs the nets at all pins and then a value: %s" % line.strip()[:80])
         if letter == "X" and ":" in "".join(ends) and ":" not in ends[-1]:       # else a word of a longer name would pass as the part, and the others as its pins
@@ -470,7 +473,8 @@ ALSO = {"VDD": "VCC", "VDDIO": "VCC", "VIN": "VCC", "V+": "VCC", "+": "VCC", "VS
 LONGER = [(re.compile(long, re.I), short) for long, short in ((r"((?:GPIO|GP|IO|[AD]|P[A-K])\d+)_.+", r"\1"), (r"BCM(\d+)(?:_.+)?", r"GPIO\1"), (r"(?:[ADPS]|USB_)?GND[-_@.]?\d*", "GND"), (r"\+?(\d+V\d*|V(?:CC|IN|BUS|SYS))(?:_OUT|[_@.]\d+)", r"\1"))]
 # And to the name of a board: how its symbol is soldered or how many pins it shows, and a version with the same pins
 SAME_BOARD = re.compile(r"\bv\d+(?:\.[\dx]+)*\b|[- ](?:SM[DT]|DIP|THT|debug|extensive|R2)\b", re.I)
-NOT_FITTED = re.compile(r"\b(?:DNP|DNF|DNI|DNM|no[- ]?pop|not fitted|do not (?:populate|fit|place))\b", re.I)
+NOT_FITTED = re.compile(r"(?<![a-z])(?:DNP|DNF|DNI|DNM|no[- _]?pop|not[ _]fitted|do[ _]not[ _](?:populate|fit|place|mount|install|stuff))(?![a-z])", re.I)
+FUSED = re.compile(r".*(?:FUSED?|[_\dV]F|OUT|PROT(?:ECTED)?)", re.I)       # what the far side of a fuse is called
 MOST_VOLTS = 60                                     # more is dangerous to touch, and no breadboard is made for it
 # Mains, as people write it at a wire and as the pins of parts are called that are made for it. L and N mean that only together, and LINE alone is also what an audio device has
 MAINS = re.compile(r"(?:V?AC(?:_IN)?[/(_ -]|MAINS[_ -]?)(?:L|N|LINE|LIVE|NEUT(?:RAL)?)\)?\d?|MAINS|PRI_(?:HI|LO|MID)|[+-]V\(CAP\)", re.I)
@@ -479,6 +483,7 @@ OUTLET = re.compile(r"(?=.*(?:mains|ac|\d\s*V))(?:mains|ac)?[\W_]*(?:(?:\d+\s*(?
 # What is printed on other common transistors, and their legs as in the sizes of parts.json: from left to right, seen from the flat side, which is the one with the print
 LEGS = (("NPN CBE", r"bc(?:5(?:4[6-9]|50|17)|33[78])|p2n2222"), ("PNP CBE", r"bc(?:5(?:5[6-9]|60|16)|32[78])|p2n2907"), ("NPN EBC", r"pn2222|2n(?:3903|4401|5551)|s?s90(?:13|14|18)|ss8050|mpsa(?:06|13|14|18|42)"),
         ("PNP EBC", r"(?:pn|2n)2907|2n(?:3905|4403|5401)|s?s901[25]|ss8550|mpsa(?:56|92)"), ("NPN ECB", r"(?:2s)?c(?:945|1815)|bc63[579]|bd13[579]"), ("PNP ECB", r"(?:2s)?a(?:733|1015)|bc6(?:36|38|40)|bd1(?:36|38|40)"))
+PCH = re.compile(r"irf[a-z]{0,2}9\w+|irf(?:4905|5305|5210|6215)\w*|(?:fqp|ndp|ntd|spp|ipp|stp|mtp|rfp|fdn|fds)\w*\dp(?:\d\w*)?|ao(?:34(?:01|07|15)|44(?:03|07)|d4(?:03|09))\w*|si23(?:01|05|23)\w*|bss84\w*|bs250\w*|tp0610\w*|zvp\w+", re.I)       # MOSFETs that are P-channel, though only their number says so
 ZENERS = (3.3, 3.6, 3.9, 4.3, 4.7, 5.1, 5.6, 6.2, 6.8, 7.5, 8.2, 9.1, 10, 11, 12, 13, 15, 16, 18, 20, 22, 24, 27, 30, 33, 36, 39, 43, 47, 51, 56, 62)            # volts of a 1N4728, a 1N4729 and so on
 WORDS = {"L": "Inductor", "R": "Resistor", "C": "Capacitor", "D": "Diode", "Q": "Transistor", "R Potentiometer": "Potentiometer"}           # short names of symbols
 
@@ -486,7 +491,9 @@ WORDS = {"L": "Inductor", "R": "Resistor", "C": "Capacitor", "D": "Diode", "Q": 
 KINDS = [(kind, re.compile(r"(?:%s)(?:_.*)?" % names, re.I)) for kind, names in (
     ("nothing", r"mountinghole|fiducial|testpoint|logo|sym|heatsink|housing|graphic"),
     ("gap", r"(?:solder)?jumper_\d_open"),
-    ("wire", r"(?:poly)?fuse|ferrite_?bead|net-?tie|(?:solder)?jumper_\d_(?:bridged|closed)\d*"),
+    ("wire", r"net-?tie|(?:solder)?jumper_\d_(?:bridged|closed)\d*"),
+    ("bead", r"ferrite_?bead"),
+    ("fuse", r"(?:poly|pico)?fuse(?:_?holder)?"),
     ("potentiometer", r"r_(?:potentiometer|pot|trim|variable)|pot(?:entiometer)?|trimpot"),
     ("led", r"led"),
     ("resistor", r"r(?:_(?:small|us|shunt))?|res(?:istor)?|thermistor|ntc|ptc"),
@@ -502,8 +509,13 @@ KINDS = [(kind, re.compile(r"(?:%s)(?:_.*)?" % names, re.I)) for kind, names in 
     ("connector", r"conn|barrel_?jack|screw_?terminal|usb\w*|jack|pin_?header\w*|header\w*|terminal\w*"),
 )]
 PLUG = dict(KINDS)["connector"]
+POLAR = {"led", "diode", "transistor", "potentiometer", "battery", "voltage", "buzzer", "motor", "switch"}       # whoever doesn't know their pins turns them around
+# What protects others from too many volts. It is no plain diode, and many let a current through both ways
+TVS = re.compile(r"(?<![a-z])tvs|trans(?:il|z?orb)|(?<![a-z])(?:SM[ABCDF]J|P[46](?:KE|SM[AB])|1\.5KE|TPD)\d|(?<![a-z])[A-Z]{0,3}ESDA?(?:\d|(?![a-z]))", re.I)
+AMPS = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?) ?(m?)A(?![b-eg-su-z])", re.I)       # 500mA, and also T500mA and 2AT: letters for slow and fast
+BLOWS = "Nothing says at how many amps it blows%s. The plan says 500mA until somebody corrects it"
 LETTERS = {"R": ("resistor", 2), "C": ("capacitor", 2), "D": ("diode", 2), "LED": ("led", 2), "Q": ("transistor", 3), "T": ("transistor", 3), "BT": ("battery", 2), "BAT": ("battery", 2), "SW": ("button", 2), "S": ("button", 2), "BTN": ("button", 2),
-           "F": ("wire", 2), "FB": ("wire", 2), "RV": ("potentiometer", 3), "POT": ("potentiometer", 3), "BZ": ("buzzer", 2), "M": ("motor", 2), "J": ("connector", 0), "P": ("connector", 0), "CN": ("connector", 0), "X": ("connector", 0), "TP": ("nothing", 0)}
+           "F": ("fuse", 2), "FB": ("bead", 2), "RV": ("potentiometer", 3), "POT": ("potentiometer", 3), "BZ": ("buzzer", 2), "M": ("motor", 2), "J": ("connector", 0), "P": ("connector", 0), "CN": ("connector", 0), "X": ("connector", 0), "TP": ("nothing", 0)}
 
 
 def amount(text, by="KiCad"):
@@ -632,16 +644,24 @@ def usual(row):
     return {**row, **{k: v for k in t.get("settings", {}) if k not in row and (v := wiring.usual(t, k, row.get("size"))) is not None}}
 
 
+# In how far a breadboard isn't the schematic, for one part and for several
+DIFFERS = {"wire": ("%s is only a wire", "%s are only wires"), "diode": ("%s is only a plain diode", "%s are only plain diodes"), "open": ("%s stays open", "%s stay open"), "gone": ("%s is left out", "%s are left out"), "guess": ("the pins of %s are a guess",),
+           "ideal": ("%s exists only in a simulation", "%s exist only in a simulation"), "contacts": ("the contacts of %s are left out",), "sheet": ("the sheet %s is missing", "the sheets %s are missing"), "bus": ("what a bus joins is missing (%s)",)}
+
+
 class Bill:
-    """The parts of a netlist as parts of a wiring plan. rows: as in the plan. at: {(id, pin): net}. legs: {(key of the part in the schematic, number of its pin): (id, pin)}. review: what somebody has to look at. out: what stays out of the plan. plugged: ids of the
-    parts that go into the breadboard. strange: those of parts that Hardwire only knows from the schematic"""
+    """The parts of a netlist as parts of a wiring plan. rows: as in the plan. at: {(id, pin): net}. made: {key of the part in the schematic: id}. legs: {(that key, number of its pin): (id, pin)}. review: what somebody has to look at. plugged: ids of the parts that go into the
+    breadboard. strange: those of parts that Hardwire only knows from the schematic. out: {key: name} of what a breadboard doesn't need, such as a logo or a closed jumper. differs: {key: (a word of DIFFERS, name)} of what isn't as in the schematic. across: {net: [it, and those that only a fuse
+    keeps apart from it]}"""
 
     def __init__(self, drawn, folder=None):
         self.by, self.names, self.folder, self.same = drawn["by"], {net: [*some] for net, some in drawn["names"].items()}, folder, Groups()
-        self.rows, self.at, self.legs, self.review, self.out, self.plugged, self.strange, self.ids = [], {}, {}, [], [], [], [], {"bb", "bb2", "bb3", "bb4"}
+        self.rows, self.at, self.legs, self.made, self.review, self.out, self.differs, self.plugged, self.strange, self.ids = [], {}, {}, {}, [], {}, {}, [], [], {"bb", "bb2", "bb3", "bb4"}
         for file in drawn["missing"]:
             self.tell(None, "The sheet %s isn't here, so its parts are missing. Import the schematic together with all its sheets" % file)
+            self.differs["sheet", file] = "sheet", file
         if drawn["buses"]:
+            self.differs.update({("bus", name): ("bus", name) for name in drawn["buses"]})
             self.tell(None, "Hardwire doesn't follow a bus from sheet to sheet or from pin to pin, so what these join is missing: %s. Join those lines yourself" % listed(drawn["buses"]))
         for ref, number in drawn["double"]:
             self.tell(ref, "Its symbol has pin %s twice, on two nets. Only the first is here. Correct the symbol" % number)
@@ -653,15 +673,17 @@ class Bill:
         for part in drawn["parts"]:
             part["kind"] = self.kind(part)
             if not part["fitted"] or part["kind"] in ("nothing", "gap") or NOT_FITTED.search(part["value"]):
-                self.out.append(part["ref"])
-            elif part["kind"] != "wire" or not self.wire(part):
+                self.out[part["key"]] = part["ref"]
+            elif part["kind"] not in ("wire", "bead") or not self.wire(part):
                 parts.append(part)
         self.inside(parts)
-        parts = self.safe(parts, {self.same.root(net) for net in drawn["power"]})
+        self.join_voltages(parts)
+        strong = self.beyond(self.same.root(net) for net in drawn["power"])
+        parts = self.safe(parts, strong)
         self.users = collections.Counter(self.same.root(pin["net"]) for part in parts for pin in part["pins"])
-        self.levels(parts, drawn["power"])
+        self.levels(parts, strong)
         self.boards = {self.net(pin) for part in parts if TYPES.get(part["fields"].get("Type"), {}).get("kind") == "board" for pin in part["pins"]}          # the nets that go to one
-        self.fed = {self.net(pin) for part in parts for pin in part["pins"] if pin["type"] == "power_out" and part["kind"] != "connector" or part["kind"] in ("battery", "voltage") and pin["number"] == "1"}
+        self.fed = self.beyond(self.net(pin) for part in parts for pin in part["pins"] if pin["type"] == "power_out" and part["kind"] != "connector" or part["kind"] in ("battery", "voltage") and pin["number"] == "1" and pin["name"] != "-")
         for part in parts:
             own = part["fields"].get("Type") in TYPES and re.fullmatch(r"[A-Za-z][\w-]{0,31}", part["fields"].get("Hardwire", ""))
             if not (self.own(part) if own else self.known(part) or part["kind"] and getattr(self, part["kind"])(part)):
@@ -671,10 +693,16 @@ class Bill:
     # ---- What is what
 
     def kind(self, part):
-        name, letter = part["lib"].rpartition(":")[2].rpartition("\\")[2], re.match(r"[A-Za-z]*", part["ref"])[0].upper()
+        name, letter, own = part["lib"].rpartition(":")[2].rpartition("\\")[2], re.match(r"[A-Za-z]*", part["ref"])[0].upper(), part["fields"].get("Type")
         found = next((kind for kind, names in KINDS if names.fullmatch(name)), None)
-        kind, pins = LETTERS.get(letter, (None, 0))
+        kind, pins = LETTERS.get(letter, (None, 0)) if self.by != "LTspice" or part["symbol"].lower() not in IDEAL else (None, 0)          # its F1 is a source that only a computer has
         kind = found or (kind if not pins or len(part["pins"]) == pins else None)
+        if own in TYPES:                            # then the letter says nothing
+            kind = {"fuse": "fuse", "battery": "battery", "supply": "battery"}[own] if own in ("fuse", "battery", "supply") else None if kind in ("wire", "bead", "fuse", "gap", "nothing") else kind
+        elif len(part["pins"]) == 2 and kind in (None, "resistor") and re.search(r"(?<![a-z])(?:poly|pico)?fuse(?![a-z])" + r"|\bptc\b.*\d ?m?A\b" * (kind == "resistor"), "%s %s" % (name.replace("_", " "), part["value"]), re.I):
+            return "fuse"                           # also one that somebody has drawn as a resistor
+        if kind == "fuse" and len(part["pins"]) != 2 or kind in POLAR and any(pin["type"] == "guessed" for pin in part["pins"]):
+            return None
         if FORMULA.fullmatch(part["value"]) and len(part["pins"]) == 2:
             kind = "voltage"                        # any other formula exists only in a simulation
         size = amount(part["value"], self.by)        # less than a milliohm is a wire, and with a source of 0 V LTspice measures a current
@@ -687,19 +715,23 @@ class Bill:
         return self.same.root(pin["net"])
 
     def wire(self, part):
-        """A part that only joins what is at its ends: a fuse, a bead, a closed jumper"""
+        """A part that only joins what is at its ends: a closed jumper, 0 ohms, or a bead, which on a breadboard does no more than that"""
         bridged = re.search(r"bridged(\d+)", part["lib"], re.I)
         ends = [pin for pin in part["pins"] if not bridged or pin["number"] in bridged[1]]
         if len(ends) < 2:
             return False
-        self.out.append(part["ref"])
         says = {("ground" if GROUND.fullmatch(name) else volts(name) or "power") for pin in ends for name in self.names.get(self.net(pin), ()) if GROUND.fullmatch(name) or is_rail(name)}
         if len(says) > 1:                           # two such bridges are a choice, and only one of them gets soldered
             self.tell(part["ref"], "%s would join %s. It stays open here. Look up whether it belongs there" % (self.title(part), listed([self.names[self.net(pin)][0] for pin in ends])))
+            self.differs[part["key"]] = "open", part["ref"]
             return True
         for pin in ends[1:]:
             self.join(self.net(pin), self.net(ends[0]))
         self.tell(part["ref"], "%s is a plain wire on the breadboard" % self.title(part))
+        if part["kind"] == "bead":
+            self.differs[part["key"]] = "wire", part["ref"]
+        else:
+            self.out[part["key"]] = part["ref"]
         return True
 
     def join(self, a, b):
@@ -707,6 +739,24 @@ class Bill:
         self.same.join(a, b)
         if a != b and a in self.names:
             self.names.setdefault(b, []).extend(self.names.pop(a))
+
+    def join_voltages(self, parts):
+        """A fuse keeps its two nets apart, but both have the same voltage until it blows. So for each question about that, a net also has the names of those behind its fuses. Unless one of them is
+        ground and another one power: that stays as it is drawn, and the check finds the short circuit"""
+        ends, groups, self.across, self.drawn = [[*map(self.net, part["pins"])] for part in parts if part["kind"] == "fuse" and len(part["pins"]) == 2], Groups(), {}, dict(self.names)
+        for a, b in ends:
+            groups.join(a, b)
+        for net in dict.fromkeys(itertools.chain(*ends)):
+            self.across.setdefault(groups.root(net), []).append(net)
+        self.across = {net: some for some in self.across.values() for net in some}
+        for net, some in self.across.items():
+            names = [*dict.fromkeys(name for other in (net, *some) for name in self.drawn.get(other, ()))]
+            if names and not (any(map(GROUND.fullmatch, names)) and any(map(is_rail, names))):
+                self.names[net] = names
+
+    def beyond(self, nets):
+        """These nets, and those behind their fuses"""
+        return {other for net in nets for other in self.across.get(net, (net,))}
 
     def inside(self, parts):
         """Two pins in the symbol of a board can be one inside of it, such as SDA and A4 of an Uno, or all GND of a Pico. Then the board joins what the schematic leads to each of them. But never two
@@ -733,7 +783,7 @@ class Bill:
         """What people call it: its value, or else the name of its symbol"""
         name = part["lib"].rpartition(":")[2].rpartition("\\")[2].replace("_", " ")
         name, said = WORDS.get(name, name), re.sub(r"[\x00-\x1f]+", " ", part["value"]).strip()
-        if re.fullmatch(r"[\d.,]+ ?[^\W\d]{0,3}\d?", said):        # 10k alone says nothing
+        if said != name and re.fullmatch(r"[\d.,]+ ?[^\W\d]{0,3}\d?", said):        # 10k alone says nothing
             said = "%s %s" % (name, said)
         return (said if re.search(r"[A-Za-z]{2}|\d", said) and said.lower() != name.lower() else name)[:120] or part["ref"]
 
@@ -747,9 +797,9 @@ class Bill:
             if hot and (part["fields"].get("Type") == "relay" or re.search(relay.type["called"], "%s %s" % (part["value"], part["lib"].replace("_", " ")), re.I)):
                 part["pins"] = [pin for pin in part["pins"] if self.net(pin) not in live and relay.roles.get(relay.pin(pin["name"])) != "contact"]
                 out.append("the contacts of %s" % part["ref"])
+                self.differs[part["key"]] = "contacts", part["ref"]
             elif hot:
                 out.append(part["ref"])
-                self.out.append(part["ref"])
                 continue
             rest.append(part)
         if out:
@@ -760,6 +810,7 @@ class Bill:
     def rises(self, parts):
         """The volts of the nets that batteries and steady sources join, added up along them -> [{net: volts}, ...]. In the first one ground has 0 V, and in each other one the lowest net"""
         steps = [(*map(self.net, ends), level) for part in parts if part["kind"] in ("battery", "voltage") for ends in [self.sides(part, ("+", "1"), ("-", "2"))] for level, wave, _ in [self.says(part)] if ends and level and not wave]
+        steps += [(*map(self.net, part["pins"]), 0) for part in parts if part["kind"] == "fuse" and len(part["pins"]) == 2]
         islands, island = [], {net: 0 for net, some in self.names.items() if any(map(GROUND.fullmatch, some))}
         while True:
             while near := [step for step in steps if step[0] in island or step[1] in island]:
@@ -800,10 +851,14 @@ class Bill:
             for net, level in island.items():
                 if max(level - low if level > 0 else 0, high - level if level < 0 else 0) > MOST_VOLTS:            # from ground, or from a supply on the other side of it
                     found.setdefault(net, self.names.get(net, ["The plus of several batteries in a row"])[0])
-        return found
+        return {**{other: name for net, name in found.items() for other in self.across.get(net, ())}, **found}          # a fuse doesn't make it less dangerous
 
     def says(self, part):
         """What a battery or a source says about its volts, as source() gives it. If VCC begins with PWL(0 0 10m 12), somebody switches a supply on, and it gives what it reaches"""
+        own = part["fields"].get("Type")
+        if own in ("battery", "supply"):
+            with contextlib.suppress(ValueError):
+                return float(part["fields"].get("volts") or usual({"type": own, "name": "", **{key: part["fields"][key] for key in ("size", "name") if part["fields"].get(key)}}).get("volts") or 0) or None, None, None
         if part["kind"] == "battery":
             return battery_volts(part["value"]), None, None
         level, wave, most = source(written(part), self.by)
@@ -815,7 +870,7 @@ class Bill:
 
     def levels(self, parts, strong):
         """Which nets are ground, and which of them carry power with how many volts, as far as their names say it"""
-        names, strong = self.names, {self.same.root(net) for net in strong}
+        names = self.names
         self.ground = {net: True for net, some in names.items() if any(map(GROUND.fullmatch, some))}            # not a set: the same file has to give the same plan each time
         feeds = [(part, *map(self.net, ends)) for part in parts if part["kind"] in ("battery", "voltage") for ends in [self.sides(part, ("+", "1"), ("-", "2"))] if ends]
         if not self.ground:                         # then it is the lower end of what feeds the circuit
@@ -827,15 +882,16 @@ class Bill:
         self.minus = {net: some[0] for net, some in names.items() if net not in self.ground and any(map(NEGATIVE.fullmatch, some))}
         self.called = {net: some[0] for net, some in names.items()}
         self.shorts = []
-        for some in names.values():
+        for some in self.drawn.values():
             zero = [name for name in some if GROUND.fullmatch(name)]
             plus = [name for name in some if name not in zero and is_rail(name)]
             if zero and plus or len({*map(volts, plus)} - {None}) > 1:
                 self.shorts.append("a short circuit in the schematic: %s are one net there" % listed(zero + plus))
         for part, plus, _ in feeds:
-            if plus not in self.ground and not self.power.get(plus) and self.above.get(plus, 0) >= 1:
-                self.power[plus] = self.above[plus]
-                self.called.setdefault(plus, part["ref"])
+            for net in self.across.get(plus, (plus,)) if self.above.get(plus, 0) >= 1 else ():
+                if net not in self.ground and not self.power.get(net):
+                    self.power[net] = self.above[plus]
+                    self.called.setdefault(net, part["ref"])
 
     def is_spare(self, net, other):
         """Only one pin of a board is on this net, and inside the board it is the same pin as the one on the net other. Is nothing lost without it? A second GND at +5V, or 12 V at a second 5V pin, would be"""
@@ -853,6 +909,7 @@ class Bill:
             self.tell(id, "Two parts are called %s, so the second one is %s here. Look at both of them" % (ref, id))
         said = {key: text for key in ("name", "note") if self.by == "SPICE" and (text := part.get("fields", {}).get(key))}
         self.rows.append({"id": id, **row, **said})
+        self.made[part["key"]] = id
         for own, pin in legs:
             self.at[id, own] = self.net(pin)
             self.legs[part["key"], pin["number"]] = id, own
@@ -882,8 +939,13 @@ class Bill:
                 row[key] = said
         if fields.get("Name"):
             row["name"] = fields["Name"]
+        if kind == "fuse" and "value" not in row:
+            self.tell(part["ref"], BLOWS % "")
         if t.get("own"):
             return self.generic(part, row)
+        ends = self.sides(part, ("+",), ("-",)) if kind in ("battery", "supply") else None
+        if ends and self.above.get(self.net(ends[1]), 0) > 0 and self.source(part, kind, self.says(part)[0]):       # it stands on another one
+            return True
         there, legs, nets = Part(usual(row), 0), [], {}
         order = [*dict.fromkeys(split(pin)[0] for pin in there.places)]
         for i, pin in sorted(enumerate(part["pins"]), key=lambda one: self.users[self.net(one[1])] < 2):          # the used ones first
@@ -1020,25 +1082,47 @@ class Bill:
     def diode(self, part):
         if re.search(r"\bled\b", ("%s %s" % (part["value"], part["lib"])).replace("_", " "), re.I):
             return self.led(part)
-        ends = self.sides(part, ("A", "+", "2"), ("K", "C", "-", "1"))
-        if not ends:
+        ends, name, said = self.sides(part, ("A", "+", "2"), ("K", "C", "-", "1")), self.title(part), "%s %s" % (part["value"], part["lib"])
+        if not ends or TVS.search(said):            # the latter keeps the legs of its symbol
             return False
-        name, said = self.title(part), "%s %s" % (part["value"], part["lib"])
         if holds := zener(said):
             return self.add(part, {"type": "zener", "volts": holds, **({"name": name} if re.match(r"BZ|1N|MM|Z[A-DF-Z]", name, re.I) else {})}, zip("AK", ends))
         if re.search("zener", said, re.I):
             self.tell(part["ref"], "%s is drawn as a zener diode, but nothing says for how many volts. So it is a plain diode here, which holds none. Look it up, and make it the type zener with its volts" % name)
+            self.differs[part["key"]] = "diode", part["ref"]
         row = {"type": "diode", "name": name}
         if "size" not in wiring.alike(row) and not re.search(r"scho|diodesch|\b(?:MBR|BAT\d|B58\d|S[BKS]\d|PMEG|PDS\d)", said, re.I):         # a plain symbol mostly means a silicon diode
             row = {"type": "diode", "size": "1N4007", **({"name": name} if re.search(r"\d", name) else {})}
         return self.add(part, row, zip("AK", ends))
 
+    def fuse(self, part):
+        """It stays a part, because a wire in its place protects nothing"""
+        said, m = part["value"].strip(), AMPS.search(part["value"])
+        amps = m and float(m[1].replace(",", ".")) * (1e-3 if m[2] else 1)
+        if not amps:
+            self.tell(part["ref"], BLOWS % (": " + said if re.search(r"\d", said) else ""))
+        size = "polyfuse" if re.search(r"poly|ptc|resett|hold|trip|rxef|mf-\w", "%s %s" % (said, part["lib"]), re.I) else "glass"
+        return self.add(part, {"type": "fuse", "size": size, "value": spell(amps or 0.5, ((1, "A"), (1e-3, "mA"))), **({"name": said[:120]} if re.search(r"\d", said) and not AMPS.fullmatch(said) else {})}, zip("12", part["pins"]))
+
     def transistor(self, part):
         """The letters of its legs are in their order from left to right, seen from the flat side. That is how they are numbered, too"""
+        pins = {pin["name"].upper(): pin for pin in part["pins"]}
+        if self.by != "KiCad" and set("GDS") <= set(pins) <= set("GDSB"):          # there they stand in another order than its legs
+            order = next((order for order, print_ in (("SGD", r"2n700\d"), ("DGS", "bs(?:170|250)")) if re.match(print_, part["value"].strip(), re.I)), "GDS")
+            for i, letter in enumerate(order + "B" * ("B" in pins)):
+                pins[letter]["number"] = str(i + 1)
+        if set(pins) == set("GDSB"):
+            if self.net(pins["B"]) != self.net(pins["S"]):
+                self.tell(part["ref"], "Its body B is on %s, not at its source S. In one with three legs the two are joined inside, so here it has a fourth leg. Correct the schematic if that is a mistake. Else take one whose body has a leg of its own, such as in a CD4007"
+                          % self.called.get(self.net(pins["B"]), "a net of its own"))
+                return self.generic(part, {"type": "module", "name": self.title(part)}, isTold=True)
+            part["pins"].remove(pins["B"])
         said, pins = " ".join((part["lib"], part["value"], part["about"])), {pin["name"].upper(): pin for pin in part["pins"]}
         way = next((way for way, words in (("NPN", "npn"), ("PNP", "pnp"), ("N", r"nmos|n-?(?:channel|mos)|nch"), ("P", r"pmos|p-?(?:channel|mos)|pch")) if re.search(r"(?<![a-z])(?:%s)" % words, said, re.I)), None)
         legs = "".join(pin["name"].upper() for pin in sorted(part["pins"], key=lambda pin: pin["number"])) if all(pin["number"].isdigit() for pin in part["pins"]) else None
         name = self.title(part)
+        if way is None and PCH.match(part["value"].strip()):
+            way = "P"
         if set(pins) == set("EBC"):
             sizes = TYPES["transistor"]["settings"]["size"]
             size = next((size for size in sizes if re.match(size + r"(?!\d)", part["value"].strip(), re.I) or re.search(r":%s(?!\d)" % size, part["lib"], re.I)), None)
@@ -1054,9 +1138,6 @@ class Bill:
                 self.tell(part["ref"], "%s: check its legs in the datasheet. Here they are %s from left to right, seen from its flat side%s%s" % (
                     name, " ".join(order), ", and in the schematic %s" % " ".join(legs) if legs not in (None, order) else "", "" if way or known else ". Nothing says that it is NPN, so check that, too"))
             return self.add(part, {"type": "transistor", "size": size, **({"name": name} if " " in size else {})}, pins.items())
-        if set(pins) == set("GDS") and self.by == "SPICE" and re.match(r"2n7000", part["value"], re.I):
-            for i, letter in enumerate("SGD"):       # a line for a MOSFET names them in another order
-                pins[letter]["number"] = str(i + 1)
         if set(pins) == set("GDS") and way in ("N", None) and legs in (None, "GDS") and not re.search(r"2n7000|bs170|bss|TO-92|SOT", said + part["fields"].get("Footprint", ""), re.I):
             size = next((size for size in TYPES["mosfet"]["settings"]["size"] if size.lower() in said.lower()), "N GDS")
             if " " in size:
@@ -1157,7 +1238,7 @@ class Bill:
         others = {self.net(pin) for pin in part["pins"]} - nets
         if len(nets) != 2 or not plus or not minus or plus & self.fed or others & self.names.keys():          # one after a regulator is where power goes out, and with signals or other voltages it is a bus
             return False
-        self.fed |= plus
+        self.fed |= self.beyond(plus)
         if not PLUG.fullmatch(part["lib"].rpartition(":")[2].rpartition("\\")[2]):
             self.tell(part["ref"], "Nothing but power and ground goes to it, so it is here as the power supply of the circuit. Correct that if it is something that needs power")
         level = self.power[min(plus)] if len(plus) == 1 and len(minus) == 1 else None
@@ -1170,12 +1251,10 @@ class Bill:
         """Any other part, with the legs that its symbol has. isTold: there is a note already that says why"""
         pins = sorted(part["pins"], key=lambda pin: [(0, int(w), "") if w.isdigit() else (1, 0, w) for w in re.findall(r"\d+|\D+", pin["number"])])
         if not pins:
-            self.out.append(part["ref"])
             self.tell(part["ref"], "%s has no pins that Hardwire can find, so it is left out%s" % (self.title(part), ". Put its symbol, %s.asy, beside the schematic and import it again" % part["symbol"] if self.by == "LTspice" else ". The file doesn't have its symbol in itself, %s" % part["lib"] if not part["pins"] else ""))
             return True
         most = wiring.SCHEMA["$defs"]["part"]["properties"]["pins"]["maxItems"]
         if len(pins) > most:
-            self.out.append(part["ref"])
             self.tell(part["ref"], "%s has %d pins, and Hardwire shows %d at most, so it is left out. Use a development board with this chip" % (self.title(part), len(pins), most))
             return True
         numbers, several = [int(pin["number"]) for pin in pins if pin["number"].isdigit()], len(part["units"]) > 1
@@ -1207,7 +1286,8 @@ class Bill:
         row.update(name=title, **({"gives": given} if given else {}))
         if takes := not given and re.search(r"(?<![\d.])(\d(?:\.\d+)?)\s?V?\s?(?:-|to|\.\.)\s?(\d(?:\.\d+)?)\s?V\b", part["about"]):
             row["takes"] = [float(takes[1]), float(takes[2])]
-        guessed = any(pin["type"] == "guessed" for pin in pins)
+        if guessed := any(pin["type"] == "guessed" for pin in pins):
+            self.differs[part["key"]] = "ideal" if self.by == "LTspice" and part["symbol"].lower() in IDEAL else "guess", part["ref"]
         whole = self.by != "SPICE" or not numbers or max(numbers) <= len(pins)                  # else there are legs that the netlist leaves out
         single = row["type"] == "module" or whole and len(pins) <= 3 or part["kind"] == "connector" and not re.search(r"0[2-9]x", part["lib"])
         if self.by == "SPICE":                       # no chip has an odd number of legs, and one with power has at least six. So it is a module, with one row of pins
@@ -1296,18 +1376,21 @@ class Bill:
     def supplies(self):
         """Power that the schematic only names, such as +5V, has to come from somewhere"""
         roles, total = {row["id"]: Part(usual(row), 0).roles for row in self.rows}, collections.Counter(self.at.values())
-        fed = {net for (id, pin), net in self.at.items() if roles[id].get(split(pin)[0]) == "supply"}
+        fed = self.beyond(net for (id, pin), net in self.at.items() if roles[id].get(split(pin)[0]) == "supply")
         grounds = sorted((net for net in self.ground if total[net]), key=lambda net: -total[net])
         for net, level in self.power.items():
             if net in fed or not total[net] or not grounds:
                 continue
+            net = min((other for other in self.across.get(net, (net,)) if other in self.power), key=lambda net: (bool(FUSED.fullmatch(next(iter(self.drawn.get(net, ())), ""))), total[net]))        # the side of a fuse that the power comes from
+            fed |= self.beyond([net])
             name = self.called[net]
             if level is None or not 1 <= level <= MOST_VOLTS:
                 level = self.usual([net])
                 self.tell(None, "%s has no source in the schematic, and its name doesn't say how many volts it is. Taken as %g V. Correct it before you build this" % (name, level))
             self.add({"ref": "PSU", "key": name}, {"type": "supply", "name": ("Power supply for %s" % name)[:120], "volts": level}, [("+", {"net": net, "number": "+"}), ("-", {"net": grounds[0], "number": "-"})], False)
-        for net in (net for net in self.minus if total[net]):
-            self.tell(None, "%s is below ground. Hardwire can't check a negative supply, so wire yours to it with care" % self.minus[net])
+        for name in dict.fromkeys(name for net, name in self.minus.items() if total[net]):
+            self.tell(None, "%s is below ground. Hardwire can't check a negative supply, so wire yours to it with care" % name)
+        grounds = [net for i, net in enumerate(grounds) if not self.beyond(grounds[:i]) & {net}]
         if grounds[1:]:
             self.tell(None, "%s aren't joined in the schematic, so they aren't joined here. Most circuits need them joined at one place" % listed([self.called.get(net, "two grounds") for net in grounds]))
         elif not grounds:
@@ -1656,7 +1739,7 @@ def layout(bill):
 
 # ---- The plan ------------------------------------------------------------------------------
 
-ONES = {"resistor": "resistor", "capacitor": "capacitor", "capacitor-ceramic": "capacitor", "diode": "diode", "zener": "diode", "led": "LED", "rgb-led": "RGB LED", "button": "button", "switch": "switch", "chip": "chip", "ne555": "chip", "74hc595": "chip",
+ONES = {"resistor": "resistor", "fuse": "fuse", "capacitor": "capacitor", "capacitor-ceramic": "capacitor", "diode": "diode", "zener": "diode", "led": "LED", "rgb-led": "RGB LED", "button": "button", "switch": "switch", "chip": "chip", "ne555": "chip", "74hc595": "chip",
         "transistor": "transistor", "mosfet": "MOSFET", "supply": "power supply", "battery": "battery", "potentiometer": "potentiometer", "buzzer": "buzzer", "dc-motor": "motor"}
 
 
@@ -1695,7 +1778,7 @@ def copper(plan):
 
 def equivalence(plan, drawn, bill):
     """Is the breadboard the circuit that the schematic is? Worked out from the finished plan on one side and from the file on the other, not from what lies between them. It says nothing about a picture from
-    which somebody has read that schematic -> {ok, missing_connections, unintended_joins, shorts, pin_mismatches}"""
+    which somebody has read that schematic -> {ok, missing_connections, unintended_joins, shorts, pin_mismatches, differences}"""
     joined, parts = copper(plan)
     nets, groups, lost = collections.defaultdict(dict), collections.defaultdict(dict), ["%s.%s" % one for one in drawn["double"]]
     there = {key for key, _ in bill.legs}
@@ -1711,9 +1794,13 @@ def equivalence(plan, drawn, bill):
                 groups[group].setdefault(net, []).append(said)
             elif pin["type"] != "no_connect" and (users[net] > 1 or (net in bill.power or net in bill.ground) and not any(names & {*called(pin["name"])} and bill.is_spare(net, other) for names, other in placed)):
                 lost.append(said)                   # also what is alone at +5V, because that leads to a power supply
+    differs = collections.defaultdict(list)
+    for what, ref in [*bill.differs.values(), *(("gone", part["ref"]) for part in drawn["parts"] if bill.made.get(part["key"]) not in parts and part["key"] not in bill.out.keys() | bill.differs.keys())]:
+        differs[what].append(ref)
     report = {"missing_connections": [{"net": bill.called.get(net), "apart": [*some.values()]} for net, some in nets.items() if len(some) > 1],
               "unintended_joins": [{"nets": [bill.called.get(net) for net in some], "pins": [*some.values()]} for some in groups.values() if len(some) > 1],
-              "shorts": bill.shorts + [p["message"] for p in wiring.Circuit(plan).shorts if p["level"] != "warning"], "pin_mismatches": lost}
+              "shorts": bill.shorts + [p["message"] for p in wiring.Circuit(plan).shorts if p["level"] != "warning"], "pin_mismatches": lost,
+              "differences": [DIFFERS[what][-1 if {*refs[1:]} - {refs[0]} else 0] % listed(refs, 12) for what, refs in differs.items()]}
     return {"ok": not any(report.values()), **report}
 
 
@@ -1764,11 +1851,12 @@ def plan(name, read, folder=None):
         bill.tell(None, "Hardwire doesn't know %s. Look it up before you connect the power" % wiring.listed(["whether %s can take %g V" % (listed(ids, 12), volts) for volts, ids in sorted(some.items(), reverse=True)]))
     kinds = collections.Counter(ONES.get(row["type"], "board" if bill.parts[row["id"]].kind == "board" else "module") for row in bill.rows)
     there = [bread for bread in bench.breads if bread.id in used]
+    source, other = "netlist" if drawn["by"] == "SPICE" else "schematic", [*same["differences"], *(["%s %s no leg there" % (listed(same["pin_mismatches"]), "have" if same["pin_mismatches"][1:] else "has")] if same["pin_mismatches"] else [])]
     summary = ["From %s: %s%s, with %s." % (drawn["by"], wiring.listed([count(n, one) for one, n in kinds.items()]),
                                                 " on %s of %d columns" % ("a breadboard" if len(there) == 1 else "%d breadboards" % len(there), bench.columns) if there else "", count(len(wires), "wire")),
-               "The breadboard joins exactly what the %s joins%s." % ("netlist" if drawn["by"] == "SPICE" else "schematic", ", except for %s" % listed(same["pin_mismatches"]) if same["pin_mismatches"] else "")]
+               "Not everything is as in the %s: %s. The rest is joined exactly as it is there." % (source, "; ".join(other)) if other else "The breadboard joins exactly what the %s joins." % source]
     if bill.out:
-        summary.append("Not on it: %s." % listed(bill.out, 12))
+        summary.append("Not on it: %s." % listed(bill.out.values(), 12))
     errors = sum(p["level"] != "warning" for p in problems)
     found = [count(n, one) for n, one in ((errors, "mistake"), (len(problems) - errors, "warning")) if n]
     summary.append("The wiring check finds %s." % (" and ".join(found) or "no mistake"))

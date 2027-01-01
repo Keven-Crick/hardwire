@@ -58,7 +58,8 @@ export function inWords(part) {
   const size = sizeNamed(part);
   const look = isLoose && (value ?? part.color ?? (size?.includes(' ') ? null : size)); // NPN ECB is no name that is printed on it
   const usual = name.replace(/^(?!Schottky|Zener)[A-Z](?=[a-z]+( [a-z]|$))/, (letter) => letter.toLowerCase());
-  return [look, isLoose || !part.name ? usual : part.name, isLoose && ![look, name].includes(part.name) && part.name, /^[A-Za-z]{1,3}\d+$/.test(part.id) && part.id].filter(Boolean).join(' ');
+  const isSaid = isLoose && part.name !== look && part.name?.includes(look); // by its name: 4A fast
+  return [!isSaid && look, isLoose || !part.name ? usual : part.name, isLoose && ![look, name].includes(part.name) && part.name, /^[A-Za-z]{1,3}\d+$/.test(part.id) && part.id].filter(Boolean).join(' ');
 }
 
 // The ticks of a plan, by id of the step. They go through the store of the page, so one that is set in the guide or in the 3D view shows in the other at once. watch('ticks') hears of it.
@@ -306,7 +307,7 @@ class Guide {
       const name = isBattery(part) ? nameOf(part) : t.name; // what a battery is called says how large it is
       const size = sizeNamed(part);
       const detail = [t.kind !== 'board' && !t.name.includes(t.chip) && t.chip, !name.includes(size) && size, part.color, part.count && `${part.count} pixels`, part.value, part.volts && part.size !== `${part.volts}V` && `${part.volts} V`, isBattery(part) && this.boardFor(part) && `${typeOf(this.boardFor(part)).plug} plug`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
-      const value = part.type === 'zener' ? `${part.volts}V` : ['resistor', 'capacitor', 'capacitor-ceramic'].includes(part.type) && part.value;
+      const value = part.type === 'zener' ? `${part.volts}V` : ['resistor', 'capacitor', 'capacitor-ceramic', 'fuse'].includes(part.type) && part.value;
       const queries = isBattery(part) ? [part.name ?? `${part.size} battery`] : value ? [...(printsOf(part) ?? []), `${t.name} ${value}`] : t.own ? [t.name] : (printsOf(part) ?? (part.type === 'led' && part.color ? [`${t.name} ${part.color}`, t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')]));
       const kits = value && ['kit', 'assortment', 'assorted', 'set'].map((word) => `${t.name} ${word}`);
       const key = JSON.stringify([part.type, name, detail, part.item]);

@@ -18,14 +18,15 @@
           "wiring": {"type": "object", "description": "the plan, see wiring.schema.json"},
           "summary": {"type": "string", "description": "what was made, for people"},
           "equivalence": {
-            "type": "object", "required": ["ok", "missing_connections", "unintended_joins", "shorts", "pin_mismatches"],
+            "type": "object", "required": ["ok", "missing_connections", "unintended_joins", "shorts", "pin_mismatches", "differences"],
             "description": "Is the breadboard the circuit that the file is? Worked out a second time from the finished plan alone, through its holes, strips, rails and wires, and compared with each net of the file. A plan that joins anything else is never saved. It can't say whether somebody has read a picture correctly",
             "properties": {
               "ok": {"type": "boolean", "description": "nothing is in any of the lists"},
               "missing_connections": {"type": "array", "description": "[{net, apart: [[U1.OUT, R3.1], [D1.A]]}]: joined in the file, but not on the breadboard"},
               "unintended_joins": {"type": "array", "description": "[{nets, pins}]: joined on the breadboard, but not in the file"},
               "shorts": {"type": "array", "items": {"type": "string"}, "description": "where the file itself joins power and ground, or two voltages"},
-              "pin_mismatches": {"type": "array", "items": {"type": "string"}, "description": "pins of the file without a leg on the breadboard, such as U3.15"}
+              "pin_mismatches": {"type": "array", "items": {"type": "string"}, "description": "pins of the file without a leg on the breadboard, such as U3.15"},
+              "differences": {"type": "array", "items": {"type": "string"}, "description": "what else isn't as in the file, in words: FB1 is only a wire, PS1 is left out, the pins of U2 are a guess, what a bus joins is missing. A fuse is never a wire"}
             }
           },
           "review_items": {"type": "array", "description": "what the schematic doesn't say, so that somebody has to look: a symbol that Hardwire doesn't know, a value that it can't read, the order of the legs", "items": {"type": "object", "required": ["message"], "properties": {"part": {"type": "string", "description": "its name in the schematic, such as U1"}, "message": {"type": "string"}}}},

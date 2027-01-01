@@ -280,7 +280,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
   const isOut = (end) => isLogic(partOf(end).part) && circuit.role(end) === 'out';
   const isOther = (end) => {
     const { part, type, roles } = partOf(end);
-    if (part.type in PARTS || part.id === board || type.kind === 'breadboard' || isOut(end)) return false;
+    if (part.type in PARTS || part.type === 'fuse' || part.id === board || type.kind === 'breadboard' || isOut(end)) return false; // a fuse is a wire here, see plan.js
     if (isFed(part) && ['power', 'ground'].includes(circuit.role(end))) return false;
     const hasPower = [...roles.values()].includes('power'); // without that it lives from its signal, like a buzzer
     return !hasPower || !LISTENS.has(circuit.role(end)) || !!type.pullups?.includes(end.slice(end.indexOf(':') + 1));

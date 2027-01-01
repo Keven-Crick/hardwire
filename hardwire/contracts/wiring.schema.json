@@ -100,7 +100,7 @@
         "sleep_ma": {"type": "number", "minimum": 0, "maximum": 50000, "description": "sleep or standby current in mA, used with duty"},
         "duty": {"type": "number", "minimum": 0, "maximum": 1, "description": "fraction of time active, from 0 to 1. Default 1"},
         "count": {"type": "integer", "minimum": 1, "maximum": 1024, "description": "number of pixels"},
-        "value": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?[a-zA-Z]{0,2}$", "description": "of a resistor or capacitor: 220, 4.7k, 100uF"},
+        "value": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?[a-zA-Z]{0,2}$", "description": "of a resistor or capacitor: 220, 4.7k, 100uF. Of a fuse: 500mA, 2A"},
         "common": {"enum": ["cathode", "anode"], "description": "what the LEDs in it share"},
         "active": {"enum": ["low", "high"], "description": "the level that switches it on"},
         "volts": {"type": "number", "minimum": 1, "maximum": 60, "description": "of a power supply, a battery or a zener diode"},
