@@ -423,13 +423,14 @@ def spice(name, read):
         ref = ref[1:] if letter == "X" and ref[1:2].isalpha() else ref
         kind = value.lower() if not lib and value.lower() in TYPES else None           # a part that Hardwire knows, by its type
         own = bool(kind and TYPES[kind].get("own"))    # module, chip and board: the line says all that there is to know about it
+        by_name = kind == "module" or bool(kind) and TYPES[kind]["kind"] == "board"            # the legs of a chip are counted from leg 1 on, but 7 on an Uno is D7, wherever it stands in the line
         row = {"key": len(parts), "ref": ref, "symbol": letter, "value": given.get("name", "") if own else given.pop("value", "" if kind else value), "lib": lib or "SPICE:" + value, "about": models.get(value.lower(), ""), "fitted": True, "units": {1}, "pins": [],
                "fields": {**given, **({"Type": kind, "Hardwire": ref} if kind else {})}}
         for i, end in enumerate(ends):
             pin, _, net = end.rpartition(":")
             number, pin = (pins.split()[i], pins.split()[i]) if lib else (str(i + 1), pin)
             net = "GND" if net == "0" else net
-            row["pins"].append({"number": number, "name": "" if pin.isdigit() else pin, "type": "passive" if lib else "power_out" if kind == "board" and POWER.fullmatch(pin) and volts(pin) else
+            row["pins"].append({"number": number, "name": "" if pin.isdigit() and not by_name else pin, "type": "passive" if lib else "power_out" if kind == "board" and POWER.fullmatch(pin) and volts(pin) else
                                 "power_in" if GROUND.fullmatch(pin) or POWER.fullmatch(pin) else "io" if kind == "board" else "passive", "unit": 1, "spot": (0, i), "node": ("pin", row["key"], i)})
             nets.join(("pin", row["key"], i), ("name", net.upper()))
             names.append((net, ("name", net.upper()), net == "GND"))

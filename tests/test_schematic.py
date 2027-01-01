@@ -326,6 +326,8 @@ class Schematic(unittest.TestCase):
         r = made('* notes\nV1 VCC 0 9 ; the supply\nR1 VCC A 1k\nXU1 GND:0 TRIG:A OUT:Q RESET:VCC CONT:C THRES:A DISCH:D VCC:VCC NE555 name=Timer note="Not named in the drawing; taken as a 555 (by its legs)"\n', "x.cir")
         self.assertEqual([(p["type"], p.get("name"), p.get("note")) for p in r["wiring"]["parts"] if p["id"] == "U1"], [("ne555", "Timer", "Not named in the drawing; taken as a 555 (by its legs)")])
 
+        r = made("* digits\nXU1 GND:0 7:LAMP uno\nR1 LAMP A 330\nD1 A 0 LED red\n", "x.cir")
+        self.assertIn(["R1", "U1.D7"], nets(r["wiring"]))                 # and not D2, because it is the second one in its line
         r = made("* dimmer\nV1 VCC 0 9\nXVR1 GND:N OUT:VCC VCC:VCC potentiometer value=10k\nR1 N 0 1k\n", "x.cir")
         self.assertEqual(r["problems"], [])         # a variable resistor needs no supply
         r = made("* knob\nXU1 3V3:V GND:0 A0:P uno\nXRV1 GND:0 OUT:P VCC:NC1 potentiometer value=10k\n", "x.cir")
