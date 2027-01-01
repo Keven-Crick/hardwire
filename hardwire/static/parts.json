@@ -429,13 +429,13 @@
       "notes": {"GPIO21": "Sends to the USB socket", "GPIO20": "Receives from the USB socket", "GPIO18": "A data line of the chip's own USB, which has no socket here", "GPIO19": "A data line of the chip's own USB, which has no socket here"}
     },
     "esp32-c3-supermini": {
-      "kind": "board", "usb": "USB-C", "usb_at": [["c", 9.0, 23.3, "near"]], "down": true, "name": "ESP32-C3 SuperMini", "chip": "ESP32-C3",
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 8.8, -1.9, "far"]], "solder": "headers", "name": "ESP32-C3 SuperMini", "chip": "ESP32-C3",
       "called": "esp32[ -]?c3[ -]?super ?mini|\\bc3[ -]?super ?mini\\b", "mm": [18.0, 22.52],
       "rows": [
-        [1.38, 2.37, "down", "GPIO5 GPIO6 GPIO7 GPIO8 GPIO9 GPIO10 GPIO20 GPIO21"],
-        [16.62, 2.37, "down", "5V GND 3V3 GPIO4 GPIO3 GPIO2 GPIO1 GPIO0"]
+        [1.38, 1.55, "down", "GPIO5 GPIO6 GPIO7 GPIO8 GPIO9 GPIO10 GPIO20 GPIO21"],
+        [16.62, 1.55, "down", "5V GND 3V3 GPIO4 GPIO3 GPIO2 GPIO1 GPIO0"]
       ],
-      "labels": {"GPIO21": "TX", "GPIO20": "RX"},
+      "labels": {"GND": "G", "3V3": "3.3"},
       "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
       "gives": {"3V3": [3.3, 500], "5V": [5, 500]},
       "also": {"SDA": "GPIO8", "SCL": "GPIO9", "SCK": "GPIO4", "MOSI": "GPIO6", "MISO": "GPIO5", "SS": "GPIO7", "TX": "GPIO21", "RX": "GPIO20", "LED": "GPIO8", "BOOT": "GPIO9", "3.3V": "3V3", "VIN": "5V"},

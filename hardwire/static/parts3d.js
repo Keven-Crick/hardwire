@@ -2920,21 +2920,21 @@ function drv8833(m) {
   m.lamp(9, 18.8, '#5fe08a', (mine) => (mine?.sleep ? 0 : 1));
 }
 
-// Compact 16-pin ESP32-C3 SuperMini board with USB-C, ceramic antenna, active-low blue LED on GPIO8 and BOOT on GPIO9.
+// Places are from its maker's size drawing. Most of its names are printed on the back only. They are drawn here, so the print of its buttons and lamps has moved a bit
 function superminiC3(m) {
   m.pcb('#14161a', {
-    radius: 1.5,
-    size: 0.74,
-    silk: (ink) => {
-      ink.text('C3 MINI', 9, 5.6, 1.15, { weight: 700 });
-      ink.text('B', 4.6, 15.6, 0.85);
-      ink.text('R', 13.4, 15.6, 0.85);
+    radius: 0.4, size: 0.74, chip: [9.65, 14.55, 3],
+    silk(ink) {
+      ink.text('BOOT', 5.98, 11, 0.7);
+      ink.text('RST', 11.4, 11, 0.7);
+      ink.text('PWR', 6.7, 6.6, 0.6);
+      ink.text('IO8', 13.4, 12, 0.6);
     },
   }).header().ports();
-  m.box(9, 2.0, 6.4, 3.0, 1.2, paint('#b8282b', 0.35), { round: 0.2 }).aerial(9, 2, 6.4, 3); // ceramic Wi-Fi/BLE antenna
-  m.chip(9, 9.6, 4.8, 4.8, { legs: 0, text: 'ESP32-C3' });
-  m.push(4.6, 13.4, '#eceded', 2.2).push(13.4, 13.4, '#eceded', 2.2);
-  m.lamp(4.8, 4.8, '#4b8dff', pinLow('GPIO8')).lamp(13.2, 4.8, '#ff5a5a', always);
+  m.box(8.92, 21.33, 6.1, 2.05, 1, plastic('#c4484c')).aerial(8.92, 21.33, 6.1, 2.05);
+  m.chip(9.65, 14.55, 5, 5, { turn: 45, legs: 0, text: 'ESP32-C3' }).quartz(5.4, 17.7, 3.2, 2.2, 0.7, '40.000').chip(5.3, 13, 2.9, 1.5, { legs: 0 });
+  m.push(5.98, 8.75, '#1f2125', 4).push(11.7, 8.75, '#1f2125', 4).lamp(4.8, 6.6, '#ff5a5a', always).lamp(13.4, 11, '#4b8dff', pinLow('GPIO8'));
+  m.grains([12.9, 17.6, 1], [13.9, 14.2, 1], [8, 19.2], [11.8, 19]);
 }
 
 // TP4056 USB-C 1S LiPo charger breakout with DW01A + FS8205A protection.

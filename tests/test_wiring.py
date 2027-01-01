@@ -556,7 +556,8 @@ class Checks(unittest.TestCase):
                     if name == "with a charger and its battery":                                       # a USB-C plug gets into both sockets
                         self.assertEqual(len(made["sockets"]), 2)
                         for x, up in made["sockets"]:
-                            self.assertEqual([crossings(faces, 1, 2.4 + x + beside, up - 1) for beside in (-4, 0, 4)], [[], [], []])        # nothing is in the way of its metal tip, from one socket to the other
+                            tip = [at for beside in (-4, 0, 4) for at in crossings(faces, 1, 2.4 + x + beside, up - 1)]
+                            self.assertEqual([at for at in tip if not 20 < -at < made["size"][1] - 20], [])                           # nothing is in the way of its metal tip. The walls around the battery are far behind both sockets
                             sleeve = [at for beside, below in ((-5.6, 2), (0, 3), (5.6, 2)) for at in crossings(faces, 1, 2.4 + x + beside, up - below)]
                             self.assertEqual([at for at in sleeve if not 3.6 < -at < made["size"][1] - 3.6], [])                   # nor of what you hold it by, on the way through either wall
                     wide, _, high = map(float, re.search(r", ([\d.]+) x ([\d.]+) x ([\d.]+) mm, from \(0\.00, -[\d.]+, 0\.00\)$", size).groups())
