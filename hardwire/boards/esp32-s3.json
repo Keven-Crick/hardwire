@@ -121,7 +121,9 @@
       "facts": [
         "In an Arduino sketch for this board, Serial is the USB port.",
         "Round screen, with or without a metal case. The touch chip (FT3168 at 0x38), motion sensor (QMI8658 at 0x6B) and clock (PCF85063 at 0x51) share one bus. Write Wire.begin(47, 48).",
-        "The BOOT button takes GPIO0 to ground. RESET goes to EN. The four wires of the SD slot also go to the headers."
+        "The BOOT button takes GPIO0 to ground. RESET goes to EN. The four wires of the SD slot also go to the headers.",
+        "Its battery socket is on the back and takes one LiPo cell of 3.7 V with an MX1.25 plug. The pin BAT is the same line. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in.",
+        "Version 1.2 charges a battery with 0.5 A. The one before charges it with 2 A and needs a cell of 2000 mAh or more."
       ],
       "traps": [
         "Check before driving GPIO42. The original drawing marks the OLED_EN link R9 as NC. On V1.2 GPIO42 carries LCD_TE and LCD_EN is tied to 3V3. GPIO7 can carry the touch interrupt on V1.2.",
@@ -129,7 +131,7 @@
         "Check the cable before plugging it in. From pin 1, J8 (I2C) has SCL, SDA, 3V3, GND and J10 (UART) has RX, TX, 3V3, GND. J1 pin 4 is USB VBUS, not powered by the battery.",
         "The virtual one has the CO5300 with its enable on GPIO42, the touch panel and the BOOT button. The motion sensor, clock, battery and SD slot are not simulated."
       ],
-      "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.43", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.43"]
+      "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.43", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.43", "https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.43/ESP32-S3-Touch-AMOLED-1.43.pdf"]
     },
     {
       "id": "waveshare-s3-lcd-1-85", "name": "Waveshare ESP32-S3-LCD-1.85", "aliases": ["esp32-s3-lcd-1.85", "s3 lcd 1.85", "waveshare lcd 1.85"],
@@ -224,8 +226,8 @@
         "SPI SCK": "4 (SD card, also on header)",
         "SPI MOSI": "5 (SD card, also on header)",
         "SPI MISO": "6 (SD card, also on header)",
-        "power button": "15 (Key_BAT, active low on V1)",
-        "battery power latch": "16 (BAT_Control, active high on V1)",
+        "power button": "15 (Key_BAT, active low)",
+        "battery power latch": "16 (BAT_Control, active high)",
         "battery ADC": "17 (3:1 divider)",
         "UART TX/RX": "43, 44",
         "IMU INT2": "EXIO3",
@@ -235,15 +237,17 @@
       "facts": [
         "In an Arduino sketch for this board, Serial is the USB port.",
         "Write Wire.begin(47, 48). The FT6336 touch panel (0x38), TCA9554PWR expander (0x20), QMI8658C motion sensor (0x6B) and PCF85063ATL clock (0x51) share this bus.",
-        "Male jumpers plug straight into the 2x17 socket on the back. The pins are 2.54 mm apart. You can use GPIO43 and GPIO44 for a second I2C bus if you are not using the UART."
+        "Male jumpers plug straight into the 2x17 socket on the back. The pins are 2.54 mm apart. You can use GPIO43 and GPIO44 for a second I2C bus if you are not using the UART.",
+        "Its battery socket is on the back and takes one LiPo cell of 3.7 V with an MX1.25 plug. The pin BAT is the same line. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in.",
+        "A board marked Rev2.0 charges a battery with 0.5 A. One without that mark charges it with 2 A and needs a cell of 2000 mAh or more."
       ],
       "traps": [
         "Send 2x2 blocks to the RM690B0. Start on even columns and rows and end on odd ones. Add 16 to the column in portrait (0x0010 to 0x01D1) or to the row in landscape (MADCTL 0x30). Set brightness with command 0x51, not a backlight pin.",
         "Check before using GPIO18. The pin table lists TE on EXIO0, but the drawing fits a link to GPIO18 instead. The EXIO1 enable link (R6) may be missing too. Leave GPIO45 and GPIO46 alone at startup as they set boot options.",
-        "On V1, drive GPIO16 (BAT_Control) HIGH early in setup() or the board can go off when you let go of the power button. GPIO15 reads LOW while you hold it.",
+        "On battery, drive GPIO16 (BAT_Control) HIGH early in setup() or the board can go off when you let go of the power button. GPIO15 reads LOW while you hold it.",
         "The 5V pin on J8 is USB VBUS, not powered by the battery. The virtual board has the screen, touch by polling, BOOT and screen power on EXIO1. It skips interrupts, external expander pins, the clock, motion sensor, battery and SD card."
       ],
-      "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.41", "https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.41/ESP32-S3-Touch-AMOLED-2.41-Schematic.pdf", "https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.41/ESP32-S3-Touch-AMOLED-2.41-Demo.zip"]
+      "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.41", "https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.41/ESP32-S3-Touch-AMOLED-2.41-Schematic.pdf", "https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-2.41/ESP32-S3-Touch-AMOLED-2.41-Demo.zip", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-2.41-V2"]
     },
     {
       "id": "waveshare-s3-amoled-1-75c",

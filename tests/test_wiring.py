@@ -121,6 +121,7 @@ FAULTS = {
                               ([PICO, {"id": "k", "type": "potentiometer"}], ["mcu:3V3 k:VCC", "mcu:GND k:GND", "mcu:GP26 k:OUT"])),
 }
 WARNINGS = {
+    "a battery at a pin for 5 V, beside a socket for it": ([{**MKR, "type": "waveshare-s3-amoled-1-43"}, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "needs at least 4.5 V. Wire + of cell to BAT+ of mcu instead"),
     "a battery where the board gives its voltage": ([{**MKR, "type": "waveshare-p4-touch-lcd-7b"}, CELL], ["cell:+ mcu:BAT", "cell:- mcu:GND"], "wires.0", "Wire + of cell to BAT+ of mcu instead"),
     "I2C without pull-ups": ([PICO, {"id": "x", "type": "module", "name": "Bare sensor", "takes": [1.8, 3.6], "pins": ["VCC power", "GND ground", "SDA i2c-sda", "SCL i2c-scl"]}],
                              [w.replace("oled", "x") for w in I2C], "wires.2", "no pull-up"),
@@ -224,6 +225,9 @@ class Checks(unittest.TestCase):
             self.assertEqual(c_bat.parts["mcu"].roles["5V"], "power")
             self.assertIsNone(c_bat.powered(("load", "VCC")))
             self.assertTrue(any("VCC of load isn't connected to a supply" in x["message"] for x in wiring.check(p_bat)))
+        for board_type, pin in (("feather-nrf52840", "BAT"), ("waveshare-s3-amoled-1-43", "VBAT"), ("waveshare-s3-amoled-2-41", "VBAT")):    # one line with the socket: it takes a battery as well, or gives what is in there
+            board = {**MKR, "type": board_type}
+            self.assertEqual(look([board, CELL], ["cell:+ mcu:%s" % pin, "cell:- mcu:GND"]) + look([board, CELL, PUMP], IN_SOCKET + ["mcu:%s pump:+" % pin, "mcu:GND pump:-"]), [])
         begun = look([BREAD, {**R, "on": "bb:5t.a"}, {**LED, "on": "bb:20t.a"}], [])                      # parts first, wires later
         self.assertEqual([(p["field"], p["level"]) for p in begun], [("parts.1", "warning"), ("parts.2", "warning")])
 

@@ -347,8 +347,8 @@ is never broken off.
 
 ### A case that your agent checks
 
-*Enclosure*, below the 3D view, builds a case around your parts. Your agent can do that, too, and leave room for what isn't in the wiring plan: a battery, a loudspeaker, magnets, a button at the edge of a
-board, openings in the back. It looks at the case from all sides and cut open, and gets a list of what is wrong: parts in each other's way, a plug that doesn't get in, screws that don't suit their holes, a
+*Enclosure*, below the 3D view, builds a case around your parts. Your agent can do that, too, and leave room for what isn't in the wiring plan: a loudspeaker, magnets, a button at the edge of a board,
+openings in the back. It looks at the case from all sides and cut open, and gets a list of what is wrong: parts in each other's way, a plug that doesn't get in, screws that don't suit their holes, a
 printer bed that is too small. Then it corrects that, and saves a `.3mf` or `.stl` file in your project.
 
 An open Hardwire page makes the case. That was tried on Linux, and in Chrome on a Mac with Apple silicon that had no Node.js. With Node.js 22.7 or later it works without the page, too, so far tried

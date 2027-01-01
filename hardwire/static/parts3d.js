@@ -1936,7 +1936,9 @@ function feather(m) {
     },
   }).header();
   m.ports().push(6.8, 11.2, '#1f2125', 3.2).push(6.6, 30, '#1f2125', 3.2);
-  m.box(19.4, 10.8, 6, 8, 5.6, plastic('#222428')).box(16.35, 10.8, 0.2, 5.6, 3.4, paint('#050506', 0.9), { up: m.top + 1.2, round: 0 }); // for a battery
+  m.box(18.55, 10.8, 7.5, 8, 5.6, plastic('#222428')).box(22.25, 10.8, 0.2, 5.6, 3.4, paint('#050506', 0.9), { up: m.top + 1.2, round: 0 }); // for a battery. Its plug comes from the right
+  m.plugs.push({ row: m.contacts[0].row, box: [22.3, 7.8, m.top + 0.4, 27.3, 13.8, m.top + 5.4] });
+  for (const s of m.contacts) m.pins.push({ ...s, x: m.boxed ? 24.5 : 22.5, up: m.top + 2.9, way: [1, 0] });
   m.box(11.4, 24.7, 12, 5, 4.6, plastic()).box(11.4, 24.7, 10.8, 3.4, 0.1, paint('#050506', 0.9), { up: m.top + 4.6, round: 0 }).many(new BoxGeometry(0.4, 4, 0.4), gold(), grid([8.86, 10.13, 11.4, 12.67, 13.94], [24.07, 25.34]), m.top + 2.9);
   m.rgb(6.8, 19.2, 3.4, 1.2).claim(new CylinderGeometry(1.2, 1.2, 0.1, 32), 6.8, 19.2, m.top + 1.25);
   m.box(11.4, 42.5, 10.2, 15.4, 0.8, plastic('#1c5fa0'), { round: 0.05 }).box(11.4, 41, 9.4, 10.8, 1.6, lid(), { up: m.top + 0.8, round: 0.3 }).box(11.1, 49, 7.8, 1.2, 0.6, plastic('#17181a'), { up: m.top + 0.8 }).aerial(11.4, 48.3, 10.2, 3.8);
@@ -2446,7 +2448,9 @@ function largeAmoled(m) {
   m.top = 11.5;
   m.screen(x, 30.38, 37.22, 49.65, m.top, { sharp: false });
   for (const at of [18.75, 42.8]) onBack(m, 41.3, at, 5, 6.4, 3.05, SOCKET()); // I2C and UART
-  onBack(m, 36.9, 50.2, 4.7, 7.4, 3.6, SOCKET()); // for a battery
+  onBack(m, 36.9, 50.2, 4.7, 7.4, 3.6, SOCKET());
+  m.plugs.push({ row: m.contacts[0].row, box: [32.05, 47.95, m.floor - 3.4, 34.55, 52.45, m.floor] });
+  battery(m, 31.75, 50.2, [34, m.d, [0, 1]]);
   onBack(m, 39.2, 11, 3.7, 4.3, 3.05, SOCKET()); // for the coin cell of the clock
   for (const u of [4.11, 40.61]) for (const v of [5.28, 56.28]) m.rod(u, v, 1.7, 3.5, steel(), { up: m.floor - 3.5 }); // threads for M2
   for (const at of [13.86, 22.36, 30.86]) onBack(m, at, 57.7, 4.5, 2.1, 1.8, steel()); // its buttons
@@ -2472,7 +2476,9 @@ function roundAmoled(m) {
   m.top = 10.8;
   m.screen(r, r, 36.75, 36.75, m.top, { sharp: false, round: true });
   for (const u of [7.25, 38.75]) for (const v of [11.4, 34.6]) m.rod(u, v, 1.75, 4, steel(), { up: m.floor - 4 }); // threads for M2
-  onBack(m, 32.1, 11, 7.7, 5.2, 3.6, SOCKET()); // for a battery
+  onBack(m, 32.1, 11, 7.7, 5.2, 3.6, SOCKET());
+  m.plugs.push({ row: m.contacts[0].row, box: [29.85, 13.6, m.floor - 3.4, 34.35, 16.1, m.floor] });
+  battery(m, 32.1, 16.4, [41.9, 10, [1, 0]]);
   onBack(m, 38.8, 30.2, 4, 3.4, 3.4, SOCKET()); // for the coin cell of the clock
   for (const [u, turn] of [[11.3, 45], [34.7, -45]]) m.box(u, 38.5, 6, 4.3, 3.05, SOCKET(), { up: m.floor - 3.05, turn }); // I2C and UART
   for (const v of [15.5, 30.5]) onBack(m, 5.8, v, 4.7, 5.2, 3.3, steel()); // its buttons

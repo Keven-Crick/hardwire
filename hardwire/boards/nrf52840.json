@@ -19,7 +19,11 @@
     {
       "id": "feather-nrf52840", "name": "Adafruit Feather nRF52840 Express", "aliases": ["feather nrf52840"],
       "usb": [{"id": "239a:8029", "is": "app"}, {"id": "239a:802a", "is": "app"}, {"id": "239a:0029", "is": "bootloader"}, {"id": "239a:002a", "is": "bootloader"}],
-      "facts": ["One RGB LED, charger for a LiPo battery, 2 MB of extra flash."]
+      "facts": [
+        "One RGB LED, charger for a LiPo battery, 2 MB of extra flash.",
+        "Its battery socket takes one LiPo cell of 3.7 V with a JST PH plug (2.0 mm) and charges it with about 0.2 A. The pin BAT is the same line. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in."
+      ],
+      "sources": ["https://github.com/adafruit/Adafruit-nRF52-Bluefruit-Feather-PCB"]
     },
     {
       "id": "xiao-nrf52840", "name": "Seeed XIAO nRF52840", "aliases": ["xiao ble", "xiao nrf52840 sense"],

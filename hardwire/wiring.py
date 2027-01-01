@@ -552,6 +552,12 @@ class Circuit:
         if la or lb:
             self.levels[self.nets.root(a)] = la or lb
 
+    def place_for(self, id, volts, source):
+        """The pin of this board that takes what a source gives: a sentence, or nothing"""
+        takes = self.parts[id].type.get("takes")
+        fits = [p for p, (low, high) in takes.items() if low <= volts <= high and high > 4] if isinstance(takes, dict) else []       # up to 3.6 V it is for the clock of the chip only
+        return ". Wire %s to %s instead" % (name(source), name((id, fits[0]))) if fits else ""
+
     def way_out(self, *sources):
         """What to do instead of joining two sources, each as (volts, pin), if one of them is a board: a sentence, or nothing"""
         boards = [source for source in sources if self.parts[source[1][0]].kind == "board"]
@@ -559,10 +565,9 @@ class Circuit:
             return ""
         (own, pin), (volts, other) = boards[0], next(source for source in sources if source is not boards[0])
         id, board = pin[0], self.parts[pin[0]].type
-        takes, left = board.get("takes"), volts - 0.3              # behind a diode
-        fits = [p for p, (low, high) in takes.items() if low <= volts <= high and high > 4] if isinstance(takes, dict) else []       # up to 3.6 V it is for the clock of the chip only
-        if fits:
-            return ". Wire %s to %s instead" % (name(other), name((id, fits[0])))
+        place, left = self.place_for(id, volts, other), volts - 0.3      # behind a diode
+        if place:
+            return place
         convert = "Put a converter to %g V in between" % own
         if volts > own:
             return ". " + convert
@@ -758,7 +763,7 @@ def supplied(c):
             elif level[0] > high + 0.05:
                 yield problem(field, "%s gets %g V and takes %g V at most. That can destroy it" % (name(n), level[0], high))
             elif level[0] < low - 0.05:
-                yield problem(field, "%s gets %g V and needs at least %g V" % (name(n), level[0], low), "warning")
+                yield problem(field, "%s gets %g V and needs at least %g V%s" % (name(n), level[0], low, c.place_for(part.id, *level) if part.kind == "board" else ""), "warning")
             elif c.role(level[1]) != "supply":
                 yield problem(field, "%s gets its power from %s, a signal pin. That is enough for a few mA only" % (name(n), name(level[1])), "warning")
             else:

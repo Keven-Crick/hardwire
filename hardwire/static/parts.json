@@ -231,15 +231,16 @@
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 11.4, -1.4, "far"]], "name": "Adafruit Feather nRF52840", "chip": "nRF52840", "mm": [22.9, 50.8], "holes": [[2.6, 2.6, 2.5], [20.3, 2.6, 2.5]], "solder": "headers",
       "rows": [
         [1.27, 6.35, "down", "RST 3V3 AREF GND A0 A1 A2 A3 A4 A5 SCK MOSI MISO RX TX D2"],
-        [21.59, 16.51, "down", "BAT EN USB D13 D12 D11 D10 D9 D6 D5 SCL SDA"]
+        [21.59, 16.51, "down", "BAT EN USB D13 D12 D11 D10 D9 D6 D5 SCL SDA"],
+        [18.55, 9.8, "down", "BAT- BAT+", 2, "battery"]
       ],
-      "labels": {"3V3": "3V", "MOSI": "MO", "MISO": "MI", "D2": "D2"},
+      "labels": {"3V3": "3V", "MOSI": "MO", "MISO": "MI", "D2": "D2", "BAT+": "+", "BAT-": "−"},
       "prefix": "D", "short": true, "logic": 3.3, "max": 3.6,
-      "gives": {"3V3": [3.3, 400], "USB": [5, 500]}, "takes": {"BAT": [3.2, 4.3]},
+      "gives": {"3V3": [3.3, 400], "USB": [5, 500]}, "takes": {"BAT+": [3.2, 4.3], "BAT": [3.2, 4.3]}, "same": {"BAT-": "GND", "BAT+": "BAT"}, "plug": "JST PH 2.0 mm", "plus": "the contact at the + on the board",
       "other": {"RST": "low restarts the board", "EN": "low switches the 3.3 V supply off", "AREF": "reference for the analog pins"},
-      "also": {"P0.04": "A0", "P0.05": "A1", "P0.30": "A2", "P0.28": "A3", "P0.02": "A4", "P0.03": "A5", "P0.14": "SCK", "P0.13": "MOSI", "P0.15": "MISO", "P0.24": "RX", "P0.25": "TX", "P0.10": "D2", "P1.09": "D13", "P0.08": "D12", "P0.06": "D11", "P0.27": "D10", "P0.26": "D9", "P0.07": "D6", "P1.08": "D5", "P0.11": "SCL", "P0.12": "SDA", "D0": "TX", "D1": "RX", "D14": "A0", "D15": "A1", "D16": "A2", "D17": "A3", "D18": "A4", "D19": "A5", "D22": "SDA", "D23": "SCL", "D24": "MISO", "D25": "MOSI", "D26": "SCK", "5V": "USB", "VBUS": "USB", "VBAT": "BAT", "3V": "3V3", "3.3V": "3V3", "RESET": "RST"},
+      "also": {"P0.04": "A0", "P0.05": "A1", "P0.30": "A2", "P0.28": "A3", "P0.02": "A4", "P0.03": "A5", "P0.14": "SCK", "P0.13": "MOSI", "P0.15": "MISO", "P0.24": "RX", "P0.25": "TX", "P0.10": "D2", "P1.09": "D13", "P0.08": "D12", "P0.06": "D11", "P0.27": "D10", "P0.26": "D9", "P0.07": "D6", "P1.08": "D5", "P0.11": "SCL", "P0.12": "SDA", "D0": "TX", "D1": "RX", "D14": "A0", "D15": "A1", "D16": "A2", "D17": "A3", "D18": "A4", "D19": "A5", "D22": "SDA", "D23": "SCL", "D24": "MISO", "D25": "MOSI", "D26": "SCK", "5V": "USB", "VBUS": "USB", "VBAT": "BAT", "B+": "BAT+", "B-": "BAT-", "3V": "3V3", "3.3V": "3V3", "RESET": "RST"},
       "analog": ["A0", "A1", "A2", "A3", "A4", "A5"],
-      "notes": {"D2": "Also the second pin of the chip's NFC", "BAT": "For a single LiPo cell, like the socket beside it. USB charges it", "USB": "Has 5 V only while USB is plugged in"},
+      "notes": {"D2": "Also the second pin of the chip's NFC", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "BAT": "The same line as BAT+ in the socket beside it", "USB": "Has 5 V only while USB is plugged in"},
       "about": ["The board has no pull-ups for I2C."]
     },
     "pico": {
@@ -621,14 +622,16 @@
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 23, 46, "near"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-1.43", "chip": "ESP32-S3", "mm": [46, 46], "solder": "headers",
       "rows": [
         [6.11, 19.19, "down", "GPIO45 GPIO46 GPIO41 GPIO40 GPIO39 GPIO38 GPIO18", 1.27], [7.38, 19.19, "down", "3V3 GPIO43 GPIO44 GND GPIO47 GPIO48 3V3", 1.27],
-        [38.62, 19.19, "down", "GPIO0 GPIO7 GPIO17 GPIO16 GND 5V VBAT", 1.27], [39.89, 19.19, "down", "GPIO1 GPIO2 GPIO3 GPIO5 GPIO6 GPIO19 GPIO20", 1.27]
+        [38.62, 19.19, "down", "GPIO0 GPIO7 GPIO17 GPIO16 GND 5V VBAT", 1.27], [39.89, 19.19, "down", "GPIO1 GPIO2 GPIO3 GPIO5 GPIO6 GPIO19 GPIO20", 1.27],
+        [31.48, 11, "right", "BAT- BAT+", 1.25, "battery"]
       ],
+      "labels": {"5V": "VBUS", "VBAT": "BAT", "BAT+": "+", "BAT-": "−"},
       "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6,
-      "gives": {"3V3": 3.3}, "takes": {"VBAT": [3, 4.2], "5V": [4.5, 5.5]},
-      "also": {"SDA": "GPIO47", "SCL": "GPIO48", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
+      "gives": {"3V3": 3.3}, "takes": {"BAT+": [3, 4.2], "VBAT": [3, 4.2], "5V": [4.5, 5.5]}, "same": {"BAT-": "GND", "BAT+": "VBAT"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
+      "also": {"BAT": "VBAT", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO47", "SCL": "GPIO48", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO5", "GPIO6", "GPIO7", "GPIO16", "GPIO17", "GPIO18"],
-      "notes": {"5V": "USB VBUS, not powered by the battery", "GPIO19": "USB D-", "GPIO20": "USB D+", "GPIO7": "May be wired to the touch interrupt", "GPIO0": "BOOT button"},
-      "about": ["The two double rows on the back have pins 1.27 mm apart. Leave GPIO19 and GPIO20 for USB and GPIO38 to GPIO41 for the SD card.", "From pin 1, J8 (I2C) has SCL, SDA, 3V3, GND and J10 (UART) has RX, TX, 3V3, GND. J1 pin 4 only supplies 5V with USB connected."]
+      "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "VBAT": "The same line as BAT+ in the battery socket", "5V": "USB VBUS, not powered by the battery", "GPIO19": "USB D-", "GPIO20": "USB D+", "GPIO7": "May be wired to the touch interrupt", "GPIO0": "BOOT button"},
+      "about": ["The two double rows on the back have pins 1.27 mm apart. Leave GPIO19 and GPIO20 for USB and GPIO38 to GPIO41 for the SD card.", "From pin 1, J8 (I2C) has SCL, SDA, 3V3, GND and J10 (UART) has RX, TX, 3V3, GND. J1 pin 4 only supplies 5V with USB connected.", "Version 1.2 charges a battery with 0.5 A. The one before charges it with 2 A, so that needs a cell of 2000 mAh or more."]
     },
     "waveshare-s3-lcd-1-85": {
       "kind": "board", "name": "Waveshare ESP32-S3-LCD-1.85", "chip": "ESP32-S3", "mm": [48.1, 50.5], "usb": "USB-C", "usb_at": [["c", 24.2, 49.6, "near"]], "sideways": true,
@@ -669,14 +672,16 @@
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 44.72, 30.78, "right"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41", "chip": "ESP32-S3", "mm": [44.72, 61.56], "solder": "headers",
       "rows": [
         [5.34, 10.43, "down", "GND 3V3 3V3 GPIO46 GPIO45 GPIO42 GPIO48 GPIO47 GND 3V3 GPIO44 GPIO43 EXIO7 EXIO6 EXIO5 GND VBAT", 2.54],
-        [7.88, 10.43, "down", "GND 5V GPIO19 GPIO20 GPIO41 GPIO40 GPIO39 GPIO38 GPIO18 GPIO8 GPIO7 GPIO6 GPIO5 GPIO4 GPIO2 GPIO1 GND", 2.54]
+        [7.88, 10.43, "down", "GND 5V GPIO19 GPIO20 GPIO41 GPIO40 GPIO39 GPIO38 GPIO18 GPIO8 GPIO7 GPIO6 GPIO5 GPIO4 GPIO2 GPIO1 GND", 2.54],
+        [36.9, 49.57, "down", "BAT- BAT+", 1.25, "battery"]
       ],
+      "labels": {"VBAT": "BAT", "BAT+": "+", "BAT-": "−"},
       "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6,
-      "gives": {"3V3": 3.3}, "takes": {"VBAT": [3, 4.2], "5V": [4.5, 5.5]},
-      "also": {"SDA": "GPIO47", "SCL": "GPIO48", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "BAT": "VBAT", "VBUS": "5V"},
+      "gives": {"3V3": 3.3}, "takes": {"BAT+": [3, 4.2], "VBAT": [3, 4.2], "5V": [4.5, 5.5]}, "same": {"BAT-": "GND", "BAT+": "VBAT"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
+      "also": {"SDA": "GPIO47", "SCL": "GPIO48", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "BAT": "VBAT", "B+": "BAT+", "B-": "BAT-", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO1", "GPIO2", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO18"],
-      "notes": {"5V": "USB VBUS, not powered by the battery", "GPIO19": "USB D-", "GPIO20": "USB D+", "GPIO18": "May carry display timing", "GPIO2": "SD card select"},
-      "about": ["The 2x17 socket on the back takes male jumpers at 2.54 mm pitch. Leave GPIO2, 4, 5 and 6 for the SD card.", "From pin 1 the I2C socket has SCL, SDA, 3V3, GND and the UART socket has RX, TX, 3V3, GND. The two battery pins are BAT and GND. J8 pin 31 only supplies 5V with USB connected."]
+      "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "VBAT": "The same line as BAT+ in the battery socket", "5V": "USB VBUS, not powered by the battery", "GPIO19": "USB D-", "GPIO20": "USB D+", "GPIO18": "May carry display timing", "GPIO2": "SD card select"},
+      "about": ["The 2x17 socket on the back takes male jumpers at 2.54 mm pitch. Leave GPIO2, 4, 5 and 6 for the SD card.", "From pin 1 the I2C socket has SCL, SDA, 3V3, GND and the UART socket has RX, TX, 3V3, GND. The two battery pins are BAT and GND. J8 pin 31 only supplies 5V with USB connected.", "A board marked Rev2.0 charges a battery with 0.5 A. One without that mark charges it with 2 A, so that needs a cell of 2000 mAh or more."]
     },
     "waveshare-s3-amoled-1-8": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "Waveshare ESP32-S3-Touch-AMOLED-1.8", "chip": "ESP32-S3", "mm": [37.6, 45.2], "solder": "wires", "sideways": true,
