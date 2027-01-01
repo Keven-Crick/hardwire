@@ -434,8 +434,8 @@ def spice(name, read):
             if legs.get(number, net) != net:
                 raise wrong(name, "leg %s is on two nets, %s and %s: %s" % (number, net, legs[number], line.strip()[:80]))
             net = "GND" if net == "0" else net
-            row["pins"].append({"number": number, "name": "" if pin.isdigit() and kind and not named else pin, "type": "passive" if lib else "power_out" if kind == "board" and POWER.fullmatch(pin) and volts(pin) else
-                                "power_in" if GROUND.fullmatch(pin) or POWER.fullmatch(pin) else "io" if kind == "board" else "passive", "unit": 1, "spot": (0, i), "node": ("pin", row["key"], i)})
+            row["pins"].append({"number": number, "name": "" if pin.isdigit() and kind and not named else pin, "type": "passive" if lib else "power_out" if kind == "board" and is_rail(pin) and volts(pin) else
+                                "power_in" if GROUND.fullmatch(pin) or is_rail(pin) else "io" if kind == "board" else "passive", "unit": 1, "spot": (0, i), "node": ("pin", row["key"], i)})
             nets.join(("pin", row["key"], i), ("name", net.upper()))
             names.append((net, ("name", net.upper()), net == "GND"))
         parts.append(row)
@@ -448,6 +448,9 @@ UNITS = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "\u00b5": 1e-6, "\u03bc": 1e-6, "m": 
 OHMS, FARADS = ((1e6, "M"), (1e3, "k"), (1, "")), ((1e-6, "uF"), (1e-9, "nF"), (1e-12, "pF"))
 GROUND = re.compile(r"0|0V|(?:\w+[-_])?[ADPS]?GND(?:[ADPS]|REF|PWR|\d)*(?:[-_ (].*)?|VSS\w*|Earth\w*", re.I)
 POWER = re.compile(r"\+.+|(?:\w+_)?V?\d+(?:\.\d+)?V\d*(?:_\w+)?|V(?:CC|DD|BUS|BAT|IN|SYS|S|MOT|M)(?:[-_ ]?\w{1,5})?|V\+|BATT?\+?", re.I)
+# Words that make a signal of such a name: 3V3_EN switches 3.3 V on, VBUS_SENSE measures it and VSYNC belongs to a camera. And TXD_3V3 sends with 3.3 V, but 3V3_TX feeds a transmitter
+CONTROL = re.compile(r"N?EN(?:ABLE)?\d?|ON|OFF|PG(?:OOD)?|GOOD|OK|FLT|FAULT|FB|DIV|SENSE|SNS|MEAS|MON|DET(?:ECT)?|SEL|CTRL|REF|LOW|OC|V\w*(?:SENSE|SNS|MEAS|MON|DET|DIV|REF|SET|SYNC|MID|FB)\w*|V\w+EN|VSPI|V(?:BATT?|BUS|IN|SYS)_ADC\d?", re.I)
+SENDS = re.compile(r"[RT]XD?\d?|SDA|SCL|SCK|[MS]?CLK|MOSI|MISO|SD[IO]|CS|INT|IRQ|N?RST|N?RESET|PWM|SIG(?:NAL)?|DATA|DIN|DOUT|TRIG|ECHO|BTN|KEY|(?:GPIO|GP|IO|D|A)\d+", re.I)
 NEGATIVE = re.compile(r"-.+|VEE\w*|V-|VNEG\w*|\w+_NEG", re.I)
 SMD = re.compile(r"SO(?:IC|T|P|N)?-|QF[NP]|BGA|SMD|_\d{4}_\d{4}Metric|TSSOP|LGA|DFN|WLCSP")             # cases that go into no breadboard
 ROLES = {"input": "in", "output": "out", "tri_state": "out", "no_connect": "none", "io": "io"}         # the others are contact: nobody can say what such a pin does
@@ -511,6 +514,13 @@ def volts(text):
     """What the name of a net says: +3V3 is 3.3 V, and VBUS 5 V. None if it says nothing."""
     m = re.search(r"(?<![\d.])(\d+)(?:[.,](\d+))?V(\d*)", text, re.I) or re.fullmatch(r"\+(\d+)(?:[.,](\d+))?()", text)
     return float("%s.%s" % (m[1], m[2] or m[3] or 0)) if m else 5.0 if re.search("VBUS|USB", text, re.I) else None
+
+
+def is_rail(name):
+    """Does the name of a net or a pin say that power comes over it? So do +5V, VBAT and PI_5V"""
+    words = [word for word in re.split(r"[\W_]+", name) if word]
+    first = next((i for i, word in enumerate(words) if POWER.fullmatch(word)), len(words))
+    return bool(POWER.fullmatch(name)) and not any(map(CONTROL.fullmatch, [name, *words])) and not any(map(SENDS.fullmatch, words[:first]))
 
 
 def source(text, by):
@@ -619,7 +629,7 @@ class Bill:
         if len(ends) < 2:
             return False
         self.out.append(part["ref"])
-        says = {("ground" if GROUND.fullmatch(name) else volts(name) or "power") for pin in ends for name in self.names.get(self.net(pin), ()) if GROUND.fullmatch(name) or POWER.fullmatch(name)}
+        says = {("ground" if GROUND.fullmatch(name) else volts(name) or "power") for pin in ends for name in self.names.get(self.net(pin), ()) if GROUND.fullmatch(name) or is_rail(name)}
         if len(says) > 1:                           # two such bridges are a choice, and only one of them gets soldered
             self.tell(part["ref"], "%s would join %s. It stays open here. Look up whether it belongs there" % (self.title(part), listed([self.names[self.net(pin)][0] for pin in ends])))
             return True
@@ -689,13 +699,13 @@ class Bill:
         names, strong = self.names, {self.same.root(net) for net in strong}
         self.ground = {net: True for net, some in names.items() if any(map(GROUND.fullmatch, some))}            # not a set: the same file has to give the same plan each time
         self.power = {net: next((v for name in some if (v := volts(name))), None) for net, some in names.items()
-                      if net not in self.ground and not any(map(NEGATIVE.fullmatch, some)) and (net in strong or any(map(POWER.fullmatch, some)))}
+                      if net not in self.ground and not any(map(NEGATIVE.fullmatch, some)) and (net in strong or any(map(is_rail, some)))}
         self.minus = {net: some[0] for net, some in names.items() if net not in self.ground and any(map(NEGATIVE.fullmatch, some))}
         self.called = {net: some[0] for net, some in names.items()}
         self.shorts = []
         for some in names.values():
             zero = [name for name in some if GROUND.fullmatch(name)]
-            plus = [name for name in some if name not in zero and POWER.fullmatch(name)]
+            plus = [name for name in some if name not in zero and is_rail(name)]
             if zero and plus or len({*map(volts, plus)} - {None}) > 1:
                 self.shorts.append("a short circuit in the schematic: %s are one net there" % listed(zero + plus))
         feeds = [(part, *map(self.net, ends)) for part in parts if part["kind"] in ("battery", "voltage") for ends in [self.sides(part, ("+", "1"), ("-", "2"))] if ends]

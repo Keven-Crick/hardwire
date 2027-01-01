@@ -368,6 +368,15 @@ class Schematic(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "makes no plan for x.cir. L and N can kill you"):
             made("* t\nV1 L N 230VAC\nR1 L A 47k\nD1 A N LED red\n", "x.cir")
 
+    def test_a_signal_is_no_power_supply(self):
+        """A name with a voltage in it can also be a signal. That gets no power supply, and no false mistake because of one"""
+        for names, isRail in (("+5V 3V3 V3V3 VCC VCC_3V3_RPI PI_5V VCC_TX VSYS VM VMOT VBAT VSENSOR VDD_IO VCC_IO2 +5V_SW EXT_5V +12V_IO 3V3_ADC", True),
+                              ("3V3_EN EN_5V VBUSEN RXD_IN_3V3 TX_5V SDA_5V VBUS_SENSE VSENSE VBAT_ADC VIN_MON VSYNC VMID VREF_2V5 5V_PG VBUS_DET 5V_FB GPIO4_3V3 VSPI_CS", False)):
+            for name in names.split():
+                self.assertIs(schematic.is_rail(name), isRail, name)
+        r = made("* camera\nXMCU GND:0 3V3:V33 GPIO4:VSYNC esp32-devkitc\nXCAM 3V3:V33 GND:0 VSYNC:VSYNC module name=OV7670\n", "x.cir")
+        self.assertEqual(({p["id"] for p in r["wiring"]["parts"]} - {"bb"}, r["problems"]), ({"MCU", "CAM"}, []))
+
     def test_symbols_of_the_makers(self):
         """KiCad, Espressif and Seeed call a board or a pin a little longer than what is printed on it. It is that board all the same, so its pins are checked. The value says more than the symbol"""
         for symbol, value, type, gnd, pin, own in (
