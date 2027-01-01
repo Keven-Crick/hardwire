@@ -7,6 +7,7 @@
     "holes": "[x, y, diameter] of each screw hole, in mm",
     "rows": "[x, y, right or down, pin names, pitch]: where the pins are, in mm. The pitch is 2.54 unless it says otherwise. A name that occurs more than once is numbered in this order: GND.1, GND.2. All pins that share the name before the dot are one pin inside the part. A sixth value says what else it is: pins a row of bare pins on a board that otherwise has sockets, screws one of terminals on top, battery the two contacts of the socket for a battery, and short a row across the end of a board, whose pins would all be in one strip of a breadboard. The last three stay out of one",
     "cable": "for pins that are not 2.54 mm apart, so that jumper wires don't fit: the cable that does, one for each row",
+    "cable_colors": "the colours of its wires, counted from GND, if the maker of the board sells such a cable. One from somebody else can have them in another order",
     "plug": "the plug that a battery needs for the socket of this board, as the maker calls it. plus: which of the two contacts there is plus. Batteries are sold both ways round",
     "by size": "mm, holes, rows and the default of a setting can be an object with one value for each size",
     "pins": "role of each pin; the roles are in contracts/wiring.schema.json. Boards don't list them: GND is ground, gives are supplies, takes are power, other are inputs of the board itself, NC is nothing, the rest is io",
@@ -691,8 +692,8 @@
       "uart": [{"tx": ["GPIO17"], "rx": ["GPIO18"]}],
       "analog": ["GPIO1", "GPIO2", "GPIO8", "GPIO9", "GPIO17", "GPIO18"],
       "notes": {"GPIO2": "Port A, the red one, yellow wire", "GPIO1": "Port A, the red one, white wire", "GPIO9": "Port B, the black one, yellow wire", "GPIO8": "Port B, the black one, white wire", "GPIO17": "Port C, the blue one, yellow wire", "GPIO18": "Port C, the blue one, white wire"},
-      "cable": "Grove cable with loose ends",
-      "about": ["The ports take Grove cables with 2 mm sockets, not jumper wires. Use a Grove cable with loose ends."]
+      "cable": "Grove cable with loose ends", "cable_colors": "black red yellow white",
+      "about": ["The ports take Grove cables with 2 mm sockets, not jumper wires. Use a Grove cable with loose ends.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
     },
     "m5stack-sticks3": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack StickS3", "chip": "ESP32-S3", "mm": [24, 48], "holes": [[3, 39.5, 2], [21, 39.5, 2]], "sockets": true, "sideways": true,
@@ -709,8 +710,8 @@
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9", "GPIO10"],
       "careful": {"GPIO0": "starts the loader instead of your program if it is low at power-up"},
       "notes": {"GPIO9": "In port A, yellow wire", "GPIO10": "In port A, white wire", "5V": "The program can switch it off, and then it is an input. The M5Unified library switches it on", "BAT": "The battery, 3.0 to 4.2 V"},
-      "cable": "Grove cable with loose ends",
-      "about": ["Display, keys, sound, motion sensor and infrared are wired inside and need no wires here.", "The double row of sockets at its far end takes jumper wires. Go by the names on the sticker on its back: which of the two rows is the upper one in the drawing isn't checked.", "Port A at the near end takes a Grove cable."]
+      "cable": "Grove cable with loose ends", "cable_colors": "black red yellow white",
+      "about": ["Display, keys, sound, motion sensor and infrared are wired inside and need no wires here.", "The double row of sockets at its far end takes jumper wires. Go by the names on the sticker on its back: which of the two rows is the upper one in the drawing isn't checked.", "Port A at the near end takes a Grove cable.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
     },
     "m5stack-atoms3": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack AtomS3", "chip": "ESP32-S3", "mm": [24, 24], "holes": [[12, 12, 2]], "sockets": true, "sideways": true,
@@ -725,8 +726,8 @@
       "also": {"SDA": "GPIO38", "SCL": "GPIO39", "3.3V": "3V3"},
       "analog": ["GPIO1", "GPIO2", "GPIO5", "GPIO6", "GPIO7", "GPIO8"],
       "notes": {"GPIO2": "In port A, yellow wire", "GPIO1": "In port A, white wire", "GPIO38": "SDA of the motion sensor, which has the address 0x68. Other I2C parts can share it", "GPIO39": "SCL of the motion sensor. Other I2C parts can share it", "5V": "Comes from USB. In port A and on the back it is the same line"},
-      "cable": "Grove cable with loose ends",
-      "about": ["Display, button, motion sensor and infrared are wired inside and need no wires here.", "The two rows of sockets on its back take jumper wires. The drawing shows those wires at its left and right edge.", "G38 and G39 are the I2C lines of its motion sensor (0x68). Other I2C parts can share them.", "Port A, below the USB socket, takes a Grove cable."]
+      "cable": "Grove cable with loose ends", "cable_colors": "black red yellow white",
+      "about": ["Display, button, motion sensor and infrared are wired inside and need no wires here.", "The two rows of sockets on its back take jumper wires. The drawing shows those wires at its left and right edge.", "G38 and G39 are the I2C lines of its motion sensor (0x68). Other I2C parts can share them.", "Port A, below the USB socket, takes a Grove cable.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
     },
     "m5stack-cardputer": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack Cardputer", "chip": "ESP32-S3", "mm": [84, 54], "sideways": true,
@@ -737,8 +738,8 @@
       "also": {"SDA": "GPIO2", "SCL": "GPIO1"},
       "analog": ["GPIO1", "GPIO2"],
       "notes": {"GPIO2": "In port A, yellow wire", "GPIO1": "In port A, white wire", "5V": "Only while the switch beside port A is at 5VOUT. At 5VIN this pin takes 5 V instead"},
-      "cable": "Grove cable with loose ends",
-      "about": ["Display, keys, sound, SD slot and infrared are wired inside and need no wires here.", "Port A, at its left side, takes a Grove cable with 2 mm sockets, not jumper wires. Use one with loose ends.", "Slide the switch beside port A to 5VOUT, or there is no 5 V in it."]
+      "cable": "Grove cable with loose ends", "cable_colors": "black red yellow white",
+      "about": ["Display, keys, sound, SD slot and infrared are wired inside and need no wires here.", "Port A, at its left side, takes a Grove cable with 2 mm sockets, not jumper wires. Use one with loose ends.", "Slide the switch beside port A to 5VOUT, or there is no 5 V in it.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
     },
     "m5stack-cardputer-adv": {
       "like": "m5stack-cardputer", "name": "M5Stack Cardputer-Adv", "sockets": true,
@@ -756,7 +757,7 @@
         "GPIO8": "SDA of the keys (0x34), the sound chip (0x18) and the motion sensor (0x69). Only I2C parts with other addresses can share it", "GPIO9": "SCL of the keys, the sound chip and the motion sensor. Only I2C parts can share it",
         "GPIO14": "MOSI of the SD slot", "GPIO39": "MISO of the SD slot", "GPIO40": "SCK of the SD slot"
       },
-      "about": ["Display, keys, sound, motion sensor, SD slot and infrared are wired inside and need no wires here.", "The double row of sockets at its far side takes jumper wires. Seen from there with the keys up, the upper row is G3 G4 G6 G40 G14 G39 G5 from left to right, and the lower one 5VIN GND 5VOUT G8 G9 G13 G15.", "G8 and G9 are the I2C lines of its keys (0x34), sound chip (0x18) and motion sensor (0x69), so only I2C parts with other addresses fit there. G14, G39 and G40 also go to its SD slot.", "Port A, at its left side, takes a Grove cable. Slide the switch beside it to 5VOUT, or there is no 5 V in it."]
+      "about": ["Display, keys, sound, motion sensor, SD slot and infrared are wired inside and need no wires here.", "The double row of sockets at its far side takes jumper wires. Seen from there with the keys up, the upper row is G3 G4 G6 G40 G14 G39 G5 from left to right, and the lower one 5VIN GND 5VOUT G8 G9 G13 G15.", "G8 and G9 are the I2C lines of its keys (0x34), sound chip (0x18) and motion sensor (0x69), so only I2C parts with other addresses fit there. G14, G39 and G40 also go to its SD slot.", "Port A, at its left side, takes a Grove cable. Slide the switch beside it to 5VOUT, or there is no 5 V in it.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
     },
     "waveshare-rp2040-zero": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 9, -1.2, "far"]], "name": "Waveshare RP2040-Zero", "chip": "RP2040", "mm": [18, 23.5], "thick": 1.1, "solder": "headers",

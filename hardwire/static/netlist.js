@@ -115,8 +115,9 @@ export function places(part) {
         : [[(w - (half - 1) * PITCH) / 2, 1.7, 'right', names.join(' ')]];
   }
   if (!rows) return Object.keys(t.pins).map((pin) => ({ pin }));
+  const colorOf = (names, i) => t.cable_colors?.split(' ').at(names.startsWith('GND') ? i : -1 - i);
   const spots = rows.flatMap(([x, y, way, names, step = PITCH, kind], row) =>
-    names.split(' ').map((pin, i) => ({ pin, x: x + (way === 'right' ? i * step : 0), y: y + (way === 'down' ? i * step : 0), row, bare: kind === 'pins', screw: kind === 'screws', pad: kind === 'battery', short: kind === 'short', cable: kind === 'battery' ? `${t.plug} cable, 2 wires with loose ends` : step === PITCH ? undefined : t.cable })),
+    names.split(' ').map((pin, i) => ({ pin, x: x + (way === 'right' ? i * step : 0), y: y + (way === 'down' ? i * step : 0), row, bare: kind === 'pins', screw: kind === 'screws', pad: kind === 'battery', short: kind === 'short', cable: kind === 'battery' ? `${t.plug} cable, 2 wires with loose ends` : step === PITCH ? undefined : t.cable, color: kind === 'battery' || step === PITCH ? undefined : colorOf(names, i) })),
   );
   const total = Map.groupBy(spots, (s) => s.pin);
   const pads = Object.keys(t.pads ?? {}).map((pin) => ({ pin, pad: true }));
@@ -303,11 +304,12 @@ const SIDE = { board: 0, breadboard: 1 };
 
 // For each wire of a plan: { id, from, to, flip, note, carries, volts, color, gpio, pullups, also }. flip: it reads better from `to` to
 // `from`, because that is the side of the board. gpio: the pin of the board that has this signal. also: the other pins that get it.
-export function describe(plan) {
+// spots: from plugs(). A wire that is part of a cable has the colour that it has there
+export function describe(plan, spots = []) {
   const c = new Circuit(plan);
   const supplies = [...new Set(plan.wires.map((w) => c.level(w.from)?.volts).filter(Boolean))].sort((a, b) => b - a);
   const colors = new Map(); // of the signals that have no usual one
-  return plan.wires.map((wire) => {
+  return plan.wires.map((wire, i) => {
     const { from, to, note } = wire;
     const level = c.level(from) ?? c.level(to) ?? c.switched(from);
     const all = c.reach(from);
@@ -327,7 +329,7 @@ export function describe(plan) {
       to,
       flip: (SIDE[c.kind(from)] ?? 2) > (SIDE[c.kind(to)] ?? 2),
       note,
-      color: wire.color ?? color,
+      color: wire.color ?? spots[i]?.find((s) => s.color)?.color ?? color,
       carries: level ? (level.volts ? 'power' : 'ground') : role === 'contact' ? c.parts.get(partOf(chief)).type.name.toLowerCase() : (words ?? 'signal'),
       volts: level?.volts ?? (role === 'analog' ? c.logic(chief) : ((pin && c.logic(pin)) ?? (chief && c.logic(chief)))),
       gpio: level ? undefined : pin,
@@ -506,7 +508,7 @@ export function plugs(plan, desk = arrange(plan)) {
     const strips = stripsOf(end);
     const home = desk.get(partOf(strips[0])); // the part itself, or the breadboard that this pin is in
     const spots = places(home.part)
-      .map((p) => ({ end, part: home.part.id, pin: p.pin, row: p.row, bare: p.bare, screw: p.screw, cable: p.cable, pad: p.pad || (p.short && !!home.on), ...(p.x === undefined ? {} : spotOf(home, p)) }))
+      .map((p) => ({ end, part: home.part.id, pin: p.pin, row: p.row, bare: p.bare, screw: p.screw, cable: p.cable, color: p.color, pad: p.pad || (p.short && !!home.on), ...(p.x === undefined ? {} : spotOf(home, p)) }))
       .filter((s) => strips.includes(stripOf(s)));
     const free = spots.filter((s) => !taken.has(`${s.part}:${s.pin}`));
     const all = TYPES[home.part.type].columns ? free.filter((s) => !under(s, bodies)) : free;

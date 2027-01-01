@@ -287,7 +287,8 @@ export class Desk {
     } else if (plan) {
       const desk = arrange(plan);
       for (const [id, place] of desk) this.placed.set(id, this.put(this.modelFor(place.part, place.on ? 'plugged' : '', before), place));
-      this.layWires(describe(plan), plugs(plan, desk));
+      const spots = plugs(plan, desk);
+      this.layWires(describe(plan, spots), spots);
       this.layNames();
     }
     this.showCase();

@@ -86,8 +86,8 @@ class Guide {
       return;
     }
     this.parts = new Map(plan.parts.map((part) => [part.id, part]));
-    this.wires = describe(plan);
     this.spots = plugs(plan);
+    this.wires = describe(plan, this.spots);
     this.bar = h('i');
     this.tally = h('span');
     this.again = button('Start over', () => this.startOver(), { kind: 'ghost', name: 'reset' });
@@ -226,8 +226,9 @@ class Guide {
     for (const line of lines.values()) line.detail = [line.detail, line.called.join(', ')].filter(Boolean).join(': '); // 10k: Horizontal, Vertical
     for (const usb of plan.parts.map((p) => TYPES[p.type].usb).filter(Boolean)) add(usb, { glyph: 'usb', name: `USB cable, ${usb}`, detail: 'one that carries data; many only charge', count: 1, queries: [`${usb} cable`] });
     if (this.wires.length) {
-      const cables = new Map(this.spots.flat().filter((s) => s.cable && !(s.pad && fed.some((it) => it?.part === s.part && it.row === s.row))).map((s) => [`${s.part} ${s.row}`, s.cable])); // for sockets that take no jumper wires
-      for (const [name, all] of Map.groupBy(cables.values(), (cable) => cable)) add(name, { glyph: 'cable', name, detail: 'one for each socket that you use', count: all.length, queries: [name.split(/,| with/)[0]] });
+      const cables = new Map(this.spots.flat().filter((s) => s.cable && !(s.pad && fed.some((it) => it?.part === s.part && it.row === s.row))).map((s) => [`${s.part} ${s.row}`, s])); // for sockets that take no jumper wires
+      const colors = '. The colours below are those of the cable that the maker of the board sells. Others can have them in another order, so count the wires from GND';
+      for (const [name, all] of Map.groupBy(cables.values(), ({ cable }) => cable)) add(name, { glyph: 'cable', name, detail: `one for each socket that you use${all.some((s) => s.color) ? colors : ''}`, count: all.length, queries: [name.split(/,| with/)[0]] });
       const jumpers = this.spots.filter((spots) => !spots.some((s) => s.cable || TYPES[this.parts.get(s.part).type].own_wires));
       const kinds = Map.groupBy(jumpers, (spots) => spots.map((s) => plugOf(this.parts.get(s.part), s)).sort().join());
       const detail = Object.entries(WIRES).filter(([ends]) => kinds.has(ends)).map(([ends, words]) => `${kinds.get(ends).length} ${words}`).join(', ');
