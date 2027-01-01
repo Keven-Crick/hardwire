@@ -43,7 +43,8 @@
     {
       "id": "esp32-devkitc", "name": "ESP32-DevKitC", "aliases": ["esp32 devkit", "doit esp32 devkit v1", "nodemcu-32s"],
       "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}, {"id": "1a86:55d4", "is": "bridge"}],
-      "facts": ["The original has no LED of its own. Many copies have one on GPIO2."]
+      "facts": ["The original has no LED of its own. Many copies have one on GPIO2."],
+      "sources": ["https://dl.espressif.com/dl/schematics/esp32_devkitc_v4_sch.pdf"]
     },
     {
       "id": "cyd", "name": "ESP32-2432S028R (Cheap Yellow Display)", "aliases": ["cheap yellow display", "esp32-2432s028r", "esp32-2432s028", "cyd2usb"],
@@ -63,7 +64,7 @@
         "The three LEDs are on when their pin is low.",
         "I2C on the connector CN1 is GPIO27 and 22: Wire.begin(27, 22). The Arduino default for SDA, GPIO21, is the backlight."
       ],
-      "sources": ["https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display"]
+      "sources": ["https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display", "https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/tree/main/OriginalDocumentation/5-Schematic"]
     },
     {
       "id": "m5stack-stickc-plus2", "name": "M5Stack StickC Plus2", "aliases": ["m5stickc plus2", "m5stick c plus 2", "stickc plus2"], "flash_kb": 8192, "psram_kb": 2048, "usb": [{"id": "1a86:55d4", "is": "bridge"}],

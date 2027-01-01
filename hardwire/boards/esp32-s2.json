@@ -19,5 +19,5 @@
     "If only the USB port of the chip itself is connected and nothing answers: hold BOOT, press RESET, let go of BOOT."
   ],
   "sources": ["https://documentation.espressif.com/esp32-s2_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32"],
-  "boards": [{"id": "esp32-s2-saola-1", "name": "ESP32-S2-Saola-1", "aliases": ["saola"], "usb": [{"id": "10c4:ea60", "is": "bridge"}]}]
+  "boards": [{"id": "esp32-s2-saola-1", "name": "ESP32-S2-Saola-1", "aliases": ["saola"], "usb": [{"id": "10c4:ea60", "is": "bridge"}], "sources": ["https://dl.espressif.com/dl/schematics/ESP32-S2-SAOLA-1_V1.1_schematics.pdf"]}]
 }

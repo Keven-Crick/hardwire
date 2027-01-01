@@ -12,5 +12,5 @@
   "facts": ["3.3 V logic. Most digital pins take 5 V.", "Flashed over two wires (SWDIO, SWCLK) with a WCH-LinkE."],
   "traps": ["The sizes here are for the C8. The C6 has half of them.", "The WCH-LinkE has to be in RISC-V mode. In ARM mode it shows up as 1a86:8012.", "For PlatformIO write platform = https://github.com/Community-PIO-CH32V/platform-ch32v.git"],
   "sources": ["https://www.wch-ic.com/products/CH32V203.html", "https://github.com/openwch/arduino_core_ch32", "https://github.com/ch32-rs/wlink"],
-  "boards": [{"id": "ch32v203-evt", "name": "CH32V203C8T6 EVT", "usb": []}]
+  "boards": [{"id": "ch32v203-evt", "name": "CH32V203C8T6 EVT", "usb": [], "sources": ["https://github.com/openwch/ch32v20x/blob/main/EVT/PUB/CH32V20xSCH.pdf"]}]
 }

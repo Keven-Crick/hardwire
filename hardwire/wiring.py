@@ -971,7 +971,8 @@ def voltages(c):
                     fix = "With so much current %s can't hold it any lower. Use a larger resistor, such as %s" % (ids, resistor((free - held[0]) / 0.005))
                 elif fits:
                     fix = "%s %s it there. Take a zener diode of %g V instead" % (ids, "hold" if held[1][1:] else "holds", fits)
-            yield problem(c.field[source] if here else field, "%.3g V reaches %s, which can take %g V: %s %s. %s" % (volts, name(n), limit, name(source), how, fix))
+            weak_pull = how == "is pulled up to it" and other.kind == "board"             # by 10k that are soldered to the board: too much for the datasheet, but hardly any current
+            yield problem(c.field[source] if here else field, "%.3g V reaches %s, which can take %g V: %s %s. %s" % (volts, name(n), limit, name(source), how, fix), "warning" if weak_pull else "error")
         supply = c.logic(n)
         if supply and got and got[2] == "sends it" and c.role(n) in HEARS and c.role(got[1]) == "io" and got[0] < 0.6 * supply - 0.05:
             weak[part.id, supply, got[1][0], got[0]].append(n)

@@ -23,7 +23,8 @@
       "facts": ["Has an ST-Link on the board, a motion sensor on SPI1 and an audio chip on I2C1."],
       "traps": [
         "Serial prints to PA2 and PA3. On older versions these are not connected to the USB port; use a serial adapter."
-      ]
+      ],
+      "sources": ["https://www.st.com/resource/en/schematic_pack/mb997-f407vgt6-e01_schematic.pdf"]
     }
   ]
 }

@@ -17,7 +17,8 @@
     {
       "id": "blackpill", "name": "Black Pill (STM32F411CE)", "aliases": ["black pill", "weact blackpill"], "usb": [{"id": "0483:3748", "is": "probe"}, {"id": "0483:374f", "is": "probe"}, {"id": "0483:3753", "is": "probe"}, {"id": "0483:3757", "is": "probe"}],
       "pins": {"LED": "PC13", "button": "PA0", "serial TX": "PA9", "serial RX": "PA10"},
-      "traps": ["The LED is on when PC13 is low.", "To flash over USB-C: hold BOOT0, press NRST, let go of BOOT0.", "Serial prints to pins, not to USB. Printing over USB needs a build with USB serial turned on."]
+      "traps": ["The LED is on when PC13 is low.", "To flash over USB-C: hold BOOT0, press NRST, let go of BOOT0.", "Serial prints to pins, not to USB. Printing over USB needs a build with USB serial turned on."],
+      "sources": ["https://github.com/WeActStudio/WeActStudio.MiniSTM32F4x1/blob/master/Hardware/MiniF4x1Cx_V31%20SchDoc.pdf"]
     },
     {
       "id": "nucleo-f411re", "name": "Nucleo-F411RE", "aliases": ["nucleo f411", "nucleo-64"], "usb": [{"id": "0483:374b", "is": "probe"}],
@@ -30,7 +31,7 @@
         "The LED shares PA5 with the SPI clock.",
         "The sockets D0 and D1 are not connected, because the ST-Link uses their pins. A serial part goes to D2 and D8: HardwareSerial Serial1(PA10, PA9)."
       ],
-      "sources": ["https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf"]
+      "sources": ["https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf", "https://www.st.com/resource/en/schematic_pack/mb1136-default-c05_schematic.pdf"]
     }
   ]
 }

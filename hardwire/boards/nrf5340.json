@@ -12,5 +12,5 @@
     "A new chip may be locked. Unlocking it erases the whole flash."
   ],
   "sources": ["https://docs.nordicsemi.com/bundle/ps_nrf5340/page/keyfeatures_html5.html"],
-  "boards": [{"id": "nrf5340-dk", "name": "nRF5340 DK", "aliases": ["pca10095"], "usb": [{"id": "1366:1055", "is": "probe"}, {"id": "1366:1051", "is": "probe"}, {"id": "1366:1061", "is": "probe"}], "facts": ["Has a J-Link on the board, which also carries the serial ports to the computer."]}]
+  "boards": [{"id": "nrf5340-dk", "name": "nRF5340 DK", "aliases": ["pca10095"], "usb": [{"id": "1366:1055", "is": "probe"}, {"id": "1366:1051", "is": "probe"}, {"id": "1366:1061", "is": "probe"}], "facts": ["Has a J-Link on the board, which also carries the serial ports to the computer."], "traps": ["The pull-ups of SDA and SCL (4.7k at P1.02 and P1.03) only work while an Arduino shield grounds pin 6 of the 2x3 header, so with jumper wires there are none."], "sources": ["https://nsscprodmedia.blob.core.windows.net/prod/software-and-other-downloads/dev-kits/nrf5340-dk/nrf5340-development-kit---hardware-files-2_0_0.zip"]}]
 }

@@ -23,7 +23,7 @@
         "One RGB LED, charger for a LiPo battery, 2 MB of extra flash.",
         "Its battery socket takes one LiPo cell of 3.7 V with a JST PH plug (2.0 mm) and charges it with about 0.2 A. The pin BAT is the same line. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in."
       ],
-      "sources": ["https://github.com/adafruit/Adafruit-nRF52-Bluefruit-Feather-PCB"]
+      "sources": ["https://github.com/adafruit/Adafruit-nRF52-Bluefruit-Feather-PCB", "https://github.com/adafruit/Adafruit-nRF52-Bluefruit-Feather-PCB/blob/master/Adafruit%20nRF52840%20Bluefruit%20Feather%20Express%20Rev%20E.sch"]
     },
     {
       "id": "xiao-nrf52840", "name": "Seeed XIAO nRF52840", "aliases": ["xiao ble", "xiao nrf52840 sense"],
@@ -31,7 +31,7 @@
       "build": {"arduino": {"fqbn": "Seeeduino:nrf52:xiaonRF52840", "index": "https://files.seeedstudio.com/arduino/package_seeeduino_boards_index.json"}},
       "facts": ["The pads BAT+ and BAT- on its back take one LiPo cell of 3.7 V, and USB charges it with 50 mA, or with 100 mA while P0.13 is low. On battery the pin 5V has no voltage."],
       "traps": ["The three LEDs are on when their pin is low."],
-      "sources": ["https://wiki.seeedstudio.com/XIAO_BLE/"]
+      "sources": ["https://wiki.seeedstudio.com/XIAO_BLE/", "https://files.seeedstudio.com/wiki/XIAO-BLE/Res/260828_XIAO_nRF52840.pdf"]
     },
     {
       "id": "nano-33-ble", "name": "Arduino Nano 33 BLE", "aliases": ["nano 33 ble sense"],
@@ -40,7 +40,8 @@
       "build": {"arduino": {"fqbn": "arduino:mbed_nano:nano33ble"}, "platformio": {"platform": "nordicnrf52", "board": "nano33ble"}},
       "flash": [{"with": "arduino-cli"}],
       "pins": {"LED": "13", "I2C SDA": "A4", "I2C SCL": "A5", "SPI MOSI": "11", "SPI MISO": "12", "SPI SCK": "13"},
-      "sources": ["https://docs.arduino.cc/hardware/nano-33-ble/"]
+      "traps": ["A4 and A5 have no pull-ups, although Arduino's datasheet says so: in its schematic only the inner bus of the sensors (Wire1) has some."],
+      "sources": ["https://docs.arduino.cc/hardware/nano-33-ble/", "https://docs.arduino.cc/resources/schematics/ABX00030-schematics.pdf"]
     },
     {
       "id": "nrf52840-dk", "name": "nRF52840 DK", "aliases": ["pca10056"],
@@ -50,7 +51,8 @@
       "flash": [{"with": "probe-rs", "chip": "nRF52840_xxAA"}],
       "pins": {"LED 1 to 4": "P0.13 to P0.16", "button 1 to 4": "P0.11, P0.12, P0.24, P0.25", "serial TX": "P0.06", "serial RX": "P0.08"},
       "facts": ["Has a J-Link on the board, which also carries the serial port to the computer."],
-      "traps": ["The LEDs are on when their pin is low."]
+      "traps": ["The LEDs are on when their pin is low.", "The pull-ups of SDA and SCL (4.7k at P0.26 and P0.27) only work while an Arduino shield grounds pin 6 of the 2x3 header, so with jumper wires there are none."],
+      "sources": ["https://nsscprodmedia.blob.core.windows.net/prod/software-and-other-downloads/dev-kits/nrf52840-dk/nrf52840-development-kit---hardware-files-3_0_3.zip"]
     }
   ]
 }

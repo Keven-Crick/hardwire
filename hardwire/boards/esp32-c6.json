@@ -41,7 +41,8 @@
       "id": "esp32-c6-devkitc-1", "name": "ESP32-C6-DevKitC-1", "aliases": ["esp32-c6 devkit"], "flash_kb": 8192,
       "build": {"platformio": {"platform": "espressif32", "board": "esp32-c6-devkitc-1"}},
       "usb": [{"id": "303a:1001", "is": "app"}, {"id": "10c4:ea60", "is": "bridge"}], "pins": {"RGB LED": "8"},
-      "facts": ["Two USB connectors: UART goes through a CP2102, USB goes straight to the chip. Both can flash."]
+      "facts": ["Two USB connectors: UART goes through a CP2102, USB goes straight to the chip. Both can flash."],
+      "sources": ["https://dl.espressif.com/dl/schematics/esp32-c6-devkitc-1-schematics_v1.4.pdf"]
     },
     {
       "id": "xiao-esp32-c6", "name": "Seeed XIAO ESP32-C6", "aliases": ["xiao c6"], "usb": [{"id": "303a:1001", "is": "app"}, {"id": "2886:0048", "is": "app"}],
@@ -67,7 +68,7 @@
         "The antenna goes through a switch: GPIO3 low turns it on, GPIO14 low picks the antenna on the board and high the connector. ESP-IDF programs have to set both themselves, or the radio is several dB weaker.",
         "The names printed on the board (D0 to D10) are not GPIO numbers. In Arduino code write D4, not 4."
       ],
-      "sources": ["https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/"]
+      "sources": ["https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/", "https://files.seeedstudio.com/wiki/SeeedStudio-XIAO-ESP32C6/XIAO_ESP32_C6_v1.0_SCH_260114.pdf"]
     },
     {
       "id": "waveshare-c6-lcd-1-47", "name": "Waveshare ESP32-C6-LCD-1.47", "aliases": ["esp32-c6-lcd-1.47", "esp32-c6-lcd-1.47-m", "c6 lcd 1.47"], "usb": [{"id": "303a:1001", "is": "app"}],

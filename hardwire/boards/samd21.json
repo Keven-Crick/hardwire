@@ -17,13 +17,15 @@
   "boards": [
     {
       "id": "zero", "name": "Arduino Zero", "usb": [{"id": "2341:804d", "is": "app"}, {"id": "2341:824d", "is": "app"}, {"id": "2341:004d", "is": "bootloader"}, {"id": "2341:024d", "is": "bootloader"}],
-      "traps": ["The board has two USB ports. On the native one, print with SerialUSB. Hardwire flashes through the native one."]
+      "traps": ["The board has two USB ports. On the native one, print with SerialUSB. Hardwire flashes through the native one.", "Version 4.0 of the board has pull-ups of 10k at SDA and SCL, on version 1.0 they are not fitted."],
+      "sources": ["https://docs.arduino.cc/resources/schematics/ABX00003-schematics.pdf", "https://content.arduino.cc/assets/Zero_V1.0.pdf"]
     },
     {
       "id": "nano-33-iot", "name": "Arduino Nano 33 IoT", "usb": [{"id": "2341:8057", "is": "app"}, {"id": "2341:0057", "is": "bootloader"}],
       "build": {"arduino": {"fqbn": "arduino:samd:nano_33_iot"}, "platformio": {"platform": "atmelsam", "board": "nano_33_iot"}},
       "pins": {"I2C SDA": "A4", "I2C SCL": "A5", "SPI MOSI": "11", "SPI MISO": "12", "SPI SCK": "13", "SPI CS": "10"},
-      "facts": ["Wi-Fi 2.4 GHz and Bluetooth LE through a NINA-W102 module, motion sensor."]
+      "facts": ["Wi-Fi 2.4 GHz and Bluetooth LE through a NINA-W102 module, motion sensor."],
+      "sources": ["https://docs.arduino.cc/resources/schematics/ABX00027-schematics.pdf"]
     },
     {
       "id": "mkr-wifi-1010", "name": "Arduino MKR WiFi 1010", "aliases": ["mkr1010", "mkrwifi1010"], "usb": [{"id": "2341:8054", "is": "app"}, {"id": "2341:0054", "is": "bootloader"}],

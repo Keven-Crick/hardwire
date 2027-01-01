@@ -69,7 +69,7 @@
         "Flash through the connector USB Serial/JTAG. In an Arduino sketch for this board, Serial is that port."
       ],
       "traps": ["The screen needs two wires from the pin header to its adapter board: GPIO27 to RST_LCD and GPIO26 to PWM. It also needs 5 V and GND. Without them it stays dark."],
-      "sources": ["https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32p4/esp32-p4x-function-ev-board/user_guide.html"]
+      "sources": ["https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32p4/esp32-p4x-function-ev-board/user_guide.html", "https://documentation.espressif.com/ESP32-P4X-Function-EV-Board-EN.zip"]
     },
     {
       "id": "waveshare-p4-touch-lcd-4-3", "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3", "aliases": ["esp32-p4-wifi6-touch-lcd-4.3", "esp32-p4-wifi6-touch-lcd-4.3-c", "p4 touch lcd 4.3"], "flash_kb": 32768, "psram_kb": 32768,

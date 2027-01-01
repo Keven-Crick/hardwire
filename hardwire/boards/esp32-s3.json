@@ -47,7 +47,8 @@
       "traps": [
         "In an Arduino sketch, Serial prints to the connector UART. To print to the connector USB, use HWCDCSerial instead of Serial.",
         "On version 1.1 of the board the RGB LED is on GPIO38, not 48."
-      ]
+      ],
+      "sources": ["https://dl.espressif.com/dl/schematics/SCH_ESP32-S3-DevKitC-1_V1.1_20221130.pdf"]
     },
     {
       "id": "m5stack-cores3", "name": "M5Stack CoreS3", "aliases": ["cores3", "m5cores3"], "flash_kb": 16384, "psram_kb": 8192,
@@ -62,7 +63,7 @@
         "GPIO35 is both the DC pin of the screen and the MISO pin of the SD card. M5Unified takes care of that too.",
         "The virtual one has the screen and its touch panel. Sound, camera, motion sensor and SD slot are missing: nothing answers there, which is no fault of the program."
       ],
-      "sources": ["https://docs.m5stack.com/en/core/CoreS3"]
+      "sources": ["https://docs.m5stack.com/en/core/CoreS3", "https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1322/K128-V1B-sche.pdf"]
     },
     {
       "id": "lilygo-t-display-s3", "name": "LilyGO T-Display-S3", "aliases": ["t-display-s3", "tdisplay s3"], "flash_kb": 16384, "psram_kb": 8192,
@@ -77,7 +78,7 @@
         "Set GPIO15 high first. On battery the screen has no power without it.", "The screen has an 8-bit bus, not SPI. Most example code for ST7789 screens doesn't fit.",
         "The screen shows columns 35 to 204 of its driver. In Arduino_GFX: Arduino_ST7789(bus, 5, 0, true, 170, 320, 35, 0, 35, 0).",
         "GPIO4 shows half of the battery's voltage, but only while USB is unplugged."],
-      "sources": ["https://github.com/Xinyuan-LilyGO/T-Display-S3"]
+      "sources": ["https://github.com/Xinyuan-LilyGO/T-Display-S3", "https://github.com/Xinyuan-LilyGO/T-Display-S3/blob/main/schematic/T_Display_S3.pdf"]
     },
     {
       "id": "xiao-esp32-s3", "name": "Seeed XIAO ESP32-S3", "aliases": ["xiao s3"], "flash_kb": 8192, "psram_kb": 8192,
@@ -105,7 +106,7 @@
         "The Sense version has a second board on top: camera (in example code choose CAMERA_MODEL_XIAO_ESP32S3), PDM microphone (clock 42, data 41) and SD slot (CS 21, the pin of the LED, and the SPI pins D8 to D10).",
         "In deep sleep it leaves USB. After waking up, a sketch should wait 1.5 s before its first print, else the beginning or all of it gets lost."
       ],
-      "sources": ["https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/", "https://wiki.seeedstudio.com/xiao_esp32s3_sense_mic/", "https://wiki.seeedstudio.com/xiao_esp32s3_sense_filesystem/"]
+      "sources": ["https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/", "https://wiki.seeedstudio.com/xiao_esp32s3_sense_mic/", "https://wiki.seeedstudio.com/xiao_esp32s3_sense_filesystem/", "https://files.seeedstudio.com/wiki/SeeedStudio-XIAO-ESP32S3/new-res/202003751_XIAO%20ESP32S3_v1.4_SCH_260226.pdf.pdf"]
     },
     {
       "id": "waveshare-s3-amoled-1-43", "name": "Waveshare ESP32-S3-Touch-AMOLED-1.43", "aliases": ["esp32-s3-touch-amoled-1.43", "s3 amoled 1.43", "waveshare amoled 1.43", "esp32-s3-touch-amoled-1.43-b", "waveshare amoled 1.43-b"], "flash_kb": 16384, "psram_kb": 8192,
@@ -274,7 +275,7 @@
         "CST9217 uses 16-bit big-endian I2C registers: read 15 bytes from 0xD000 (ack byte 6 is 0xAB, count in byte 5 & 0x7F) and write 0xD000AB to acknowledge. Do not mix its reset pin (GPIO2) with the plain 1.75 model (GPIO40).",
         "The virtual board emulates the round CO5300 QSPI screen, CST9217 touch, AXP2101 at 0x34 and the BOOT button. ES8311, ES7210, QMI8658 and battery telemetry are not simulated."
       ],
-      "sources": ["https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C", "https://github.com/waveshareteam/waveshare_boards/tree/main/boards/esp32_s3_touch_amoled_1_75c"]
+      "sources": ["https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C", "https://github.com/waveshareteam/waveshare_boards/tree/main/boards/esp32_s3_touch_amoled_1_75c", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/blob/main/hardware/schematic/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf"]
     },
     {
       "id": "waveshare-s3-amoled-1-75",
@@ -301,7 +302,7 @@
         "Do not mix binaries or pin maps with the 1.75C: the plain 1.75 has 16 MB flash, display RST GPIO39, touch RST GPIO40, audio MCLK GPIO42 (GPIO16 is free on header H2), TCA9554 at 0x20 and microSD on GPIO1 to 3.",
         "The virtual board emulates the round CO5300 QSPI screen, CST9217 touch, AXP2101 (0x34), TCA9554 (0x20) and BOOT button. ES8311, ES7210, QMI8658, PCF85063, battery, microSD and LC76G GNSS are not simulated."
       ],
-      "sources": ["https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75", "https://github.com/waveshareteam/waveshare_boards/tree/main/boards/esp32_s3_touch_amoled_1_75"]
+      "sources": ["https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75", "https://github.com/waveshareteam/waveshare_boards/tree/main/boards/esp32_s3_touch_amoled_1_75", "https://files.waveshare.net/wiki/ESP32-S3-Touch-AMOLED-1.75/ESP32-S3-Touch-AMOLED-1.75-schematic.pdf"]
     },
     {
       "id": "waveshare-s3-amoled-1-8", "name": "Waveshare ESP32-S3-Touch-AMOLED-1.8", "aliases": ["esp32-s3-touch-amoled-1.8", "s3 amoled 1.8", "waveshare amoled 1.8"], "flash_kb": 16384, "psram_kb": 8192,
@@ -379,7 +380,7 @@
         "The library Adafruit_NeoPixel doesn't link here (undefined reference to digitalPinToGPIONumber). It does with the build option PinNumbers=byGPIONumber, but then every plain number in the code is a GPIO number.",
         "The first time, connect B1 to GND and press reset before you flash, because the program it comes with doesn't let esptool in. After that, Arduino's own IDE needs two quick presses on reset."
       ],
-      "sources": ["https://docs.arduino.cc/hardware/nano-esp32/", "https://docs.arduino.cc/tutorials/nano-esp32/cheat-sheet/", "https://docs.arduino.cc/resources/datasheets/ABX00083-datasheet.pdf"]
+      "sources": ["https://docs.arduino.cc/hardware/nano-esp32/", "https://docs.arduino.cc/tutorials/nano-esp32/cheat-sheet/", "https://docs.arduino.cc/resources/datasheets/ABX00083-datasheet.pdf", "https://docs.arduino.cc/resources/schematics/ABX00083-schematics.pdf"]
     },
     {
       "id": "waveshare-s3-zero", "name": "Waveshare ESP32-S3-Zero", "aliases": ["esp32-s3-zero", "s3 zero"], "psram_kb": 2048, "usb": [{"id": "303a:822b", "is": "app"}, {"id": "303a:1001", "is": "app"}],
@@ -406,7 +407,7 @@
         "In the Arduino core the names of one setting are swapped for this board: CDCOnBoot=default prints over USB, CDCOnBoot=cdc doesn't.",
         "If flashing doesn't start, hold BOOT while you plug it in. The pin 5V takes 3.7 to 6 V when there is no USB."
       ],
-      "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Zero", "https://docs.waveshare.com/ESP32-S3-Zero"]
+      "sources": ["https://www.waveshare.com/wiki/ESP32-S3-Zero", "https://docs.waveshare.com/ESP32-S3-Zero", "https://files.waveshare.com/wiki/ESP32-S3-Zero/ESP32-S3-Zero-Sch.pdf"]
     },
     {
       "id": "esp32-s3-supermini", "name": "ESP32-S3 SuperMini", "aliases": ["s3 supermini", "s3 super mini"], "psram_kb": 2048, "usb": [{"id": "303a:1001", "is": "app"}],
@@ -458,7 +459,7 @@
         "The AtomS3R looks the same, but its screen has other pins and its backlight hangs on I2C. The AtomS3 Lite has an RGB LED on GPIO35 instead of a screen.",
         "The virtual one has no motion sensor: nothing answers at 0x68 there."
       ],
-      "sources": ["https://docs.m5stack.com/en/core/AtomS3", "https://github.com/m5stack/M5GFX"]
+      "sources": ["https://docs.m5stack.com/en/core/AtomS3", "https://github.com/m5stack/M5GFX", "https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/472/Sch_M5_AtomS3_v1.0.pdf", "https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/472/Sch_AtomS3_IMU.pdf"]
     },
     {
       "id": "m5stack-cardputer", "name": "M5Stack Cardputer", "aliases": ["cardputer", "m5cardputer"], "flash_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
@@ -483,7 +484,7 @@
         "The Cardputer-Adv is another board: its keyboard chip (TCA8418) and its audio chip (ES8311) are on I2C, GPIO8 and 9. Use board:m5stack-cardputer-adv (sim:m5stack-cardputer-adv) for that model.",
         "The virtual Cardputer emulates the 56-key 74HC138 keyboard (for Cardputer-Adv's TCA8418 I2C keyboard, use sim:m5stack-cardputer-adv). Click or type on the Virtual Screen, or use simulate with press keyboard.<key> or set keyboard.type."
       ],
-      "sources": ["https://docs.m5stack.com/en/core/Cardputer", "https://docs.m5stack.com/en/core/Cardputer-Adv", "https://github.com/m5stack/M5Cardputer"]
+      "sources": ["https://docs.m5stack.com/en/core/Cardputer", "https://docs.m5stack.com/en/core/Cardputer-Adv", "https://github.com/m5stack/M5Cardputer", "https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/481/Sch_M5Cardputer.pdf"]
     },
     {
       "id": "m5stack-cardputer-adv", "name": "M5Stack Cardputer-Adv", "aliases": ["cardputer-adv", "cardputer adv", "m5cardputer-adv", "m5cardputeradv", "cardputeradv"], "flash_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
@@ -513,7 +514,7 @@
         "The original Cardputer (M5StampS3) is another board: its keyboard is a 74HC138 GPIO matrix instead of a TCA8418 on I2C; use board:m5stack-cardputer (sim:m5stack-cardputer) for that model.",
         "The virtual Cardputer-Adv emulates the 240x135 ST7789 screen, 56-key TCA8418 I2C keyboard, WS2812 RGB LED and G0 button. The ES8311 audio codec, BMI270 IMU, SD slot, IR emitter and battery ADC are not simulated: nothing answers there."
       ],
-      "sources": ["https://docs.m5stack.com/en/core/Cardputer-Adv", "https://github.com/m5stack/M5Cardputer", "https://github.com/m5stack/M5GFX"]
+      "sources": ["https://docs.m5stack.com/en/core/Cardputer-Adv", "https://github.com/m5stack/M5Cardputer", "https://github.com/m5stack/M5GFX", "https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1178/Sch_M5CardputerAdv_v1.0_2025_06_20_17_19_58.pdf"]
     },
     {
       "id": "heltec-lora32-v3", "name": "Heltec WiFi LoRa 32 V3", "aliases": ["heltec v3", "heltec lora 32 v3", "heltec wifi lora 32", "htit-wb32la"], "flash_kb": 8192, "usb": [{"id": "10c4:ea60", "is": "bridge"}],
@@ -537,7 +538,7 @@
         "GPIO1 shows the battery's voltage divided by 4.9, but only while GPIO37 switches it on: low on V3 and V3.1, high from V3.2 on. To find out which one it is, read GPIO37 as an input first, then set it the other way round.",
         "The virtual one has no LoRa radio: in RadioLib, begin() gives -2 there after a few seconds."
       ],
-      "sources": ["https://heltec.org/project/wifi-lora-32-v3/", "https://resource.heltec.cn/download/WiFi_LoRa_32_V3", "https://github.com/meshtastic/firmware/tree/master/variants/esp32s3/heltec_v3"]
+      "sources": ["https://heltec.org/project/wifi-lora-32-v3/", "https://resource.heltec.cn/download/WiFi_LoRa_32_V3", "https://github.com/meshtastic/firmware/tree/master/variants/esp32s3/heltec_v3", "https://resource.heltec.cn/download/WiFi_LoRa_32_V3/WiFi_LoRa_32_V3.2_Schematic_Diagram.pdf"]
     },
     {
       "id": "heltec-lora32-v4", "name": "Heltec WiFi LoRa 32 V4", "aliases": ["heltec v4", "heltec v4.3", "heltec lora 32 v4", "htit-wb32laf"], "flash_kb": 16384, "psram_kb": 2048, "usb": [{"id": "303a:1001", "is": "app"}],
@@ -604,12 +605,12 @@
         "Its battery socket takes one LiPo cell of 3.7 V with a JST PH plug (2.0 mm) and charges it with about 0.2 A. The pin BAT is the same line. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in."
       ],
       "traps": [
-        "The RGB LED needs GPIO21 high, and the I2C connector GPIO7 high. Arduino's setup for this board does both, an ESP-IDF program has to do it itself.",
+        "The RGB LED needs GPIO21 high, and the I2C connector GPIO7 high. Arduino's setup for this board does both, an ESP-IDF program has to do it itself. Until GPIO7 is high, SDA and SCL have no pull-ups either.",
         "Two presses on reset start Adafruit's own boot loader, a drive for .uf2 files, which esptool can't talk to. If flashing doesn't start: hold BOOT, press reset, let go of BOOT.",
         "The first flash with esptool replaces Adafruit's boot loader. Their guide has the file that brings it back.",
         "There is also a version without PSRAM, with 8 MB of flash."
       ],
-      "sources": ["https://learn.adafruit.com/adafruit-esp32-s3-feather", "https://github.com/adafruit/Adafruit-Feather-ESP32-S3-PCB"]
+      "sources": ["https://learn.adafruit.com/adafruit-esp32-s3-feather", "https://github.com/adafruit/Adafruit-Feather-ESP32-S3-PCB", "https://github.com/adafruit/Adafruit-Feather-ESP32-S3-PCB/blob/main/Adafruit%20ESP32-S3%208MB%20No%20PSRAM.sch"]
     }
   ]
 }

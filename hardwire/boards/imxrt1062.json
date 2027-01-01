@@ -10,13 +10,13 @@
   "traps": ["Serial is the USB port and always runs at full speed, whatever the program sets. Pins 0 and 1 are Serial1.", "If a program breaks the USB port, press the button on the board. It starts the boot loader."],
   "sources": ["https://www.pjrc.com/store/teensy40.html", "https://www.pjrc.com/teensy/loader_cli.html"],
   "boards": [
-    {"id": "teensy40", "name": "Teensy 4.0", "usb": []},
+    {"id": "teensy40", "name": "Teensy 4.0", "usb": [], "sources": ["https://www.pjrc.com/teensy/schematic.html"]},
     {
       "id": "teensy41", "name": "Teensy 4.1", "flash_kb": 7936, "usb": [],
       "build": {"arduino": {"fqbn": "teensy:avr:teensy41", "index": "https://www.pjrc.com/teensy/package_teensy_index.json"}, "platformio": {"platform": "teensy", "board": "teensy41"}},
       "flash": [{"with": "teensy_loader_cli", "chip": "TEENSY41"}],
       "facts": ["Ethernet, an SD slot, and places to solder on more memory."],
-      "sources": ["https://www.pjrc.com/store/teensy41.html"]
+      "sources": ["https://www.pjrc.com/store/teensy41.html", "https://www.pjrc.com/teensy/schematic.html"]
     }
   ]
 }

@@ -114,7 +114,7 @@
       ],
       "labels": {"D21.2": "SCL", "D20.2": "SDA", "RST": "RESET", "3V3": "3.3V", "D0": "RX0←0", "D1": "TX0→1"},
       "also": {"SDA": "D20", "SCL": "D21", "SCK": "D52", "MISO": "D50", "MOSI": "D51", "SS": "D53", "TX": "D1", "RX": "D0", "TX1": "D18", "RX1": "D19", "TX2": "D16", "RX2": "D17", "TX3": "D14", "RX3": "D15", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
-      "i2c": [{"sda": ["D20"], "scl": ["D21"]}], "spi": [{"sck": ["D52"], "mosi": ["D51"], "miso": ["D50"]}],
+      "i2c": [{"sda": ["D20"], "scl": ["D21"]}], "pullups": ["D20", "D21"], "spi": [{"sck": ["D52"], "mosi": ["D51"], "miso": ["D50"]}],
       "uart": [{"tx": ["D1"], "rx": ["D0"]}, {"tx": ["D18"], "rx": ["D19"]}, {"tx": ["D16"], "rx": ["D17"]}, {"tx": ["D14"], "rx": ["D15"]}],
       "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12", "A13", "A14", "A15"]
     },
@@ -207,19 +207,20 @@
         [16.51, 3.81, "down", "D12 D11 D10 D9 D8 D7 D6 D5 D4 D3 D2 GND RST RX TX"]
       ],
       "labels": {"3V3": "3.3V", "AREF": "REF", "RX": "RX0", "TX": "TX1"},
-      "prefix": "D", "logic": 3.3, "max": 3.6, "pullups": ["A4", "A5"],
+      "prefix": "D", "logic": 3.3, "max": 3.6,
       "gives": {"3V3": [3.3, 500]}, "takes": {"VIN": [4.5, 21]}, "from_usb": {"VIN": 4.7},
       "other": {"RST": "low restarts the board", "AREF": "reference for the analog pins", "VUSB": "gives no voltage until you close the solder jumper VUSB on the back"},
       "also": {"SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "D0": "TX", "D1": "RX", "5V": "VUSB", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13", "P0.13": "D13", "P1.08": "D12", "P1.01": "D11", "P1.02": "D10", "P0.27": "D9", "P0.21": "D8", "P0.23": "D7", "P1.14": "D6", "P1.13": "D5", "P1.15": "D4", "P1.12": "D3", "P1.11": "D2", "P1.10": "RX", "P1.03": "TX", "P0.04": "A0", "P0.05": "A1", "P0.30": "A2", "P0.29": "A3", "P0.31": "A4", "P0.02": "A5", "P0.28": "A6", "P0.03": "A7"},
-      "analog": ["A0", "A1", "A2", "A3", "A6", "A7"],
-      "notes": {"D13": "The board's own LED is on this pin", "A4": "The board pulls it up, so it is for I2C and not for measuring", "A5": "The board pulls it up, so it is for I2C and not for measuring", "RX": "Pin 1 in code, although the print on the back says RX0", "TX": "Pin 0 in code, although the print on the back says TX1"},
+      "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7"],
+      "notes": {"D13": "The board's own LED is on this pin", "RX": "Pin 1 in code, although the print on the back says RX0", "TX": "Pin 0 in code, although the print on the back says TX1"},
       "about": ["VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply.", "In code TX is pin 0 and RX is pin 1. The print on the back has it the other way round."]
     },
     "nano-33-iot": {
       "like": "nano-33-ble", "name": "Arduino Nano 33 IoT", "chip": "ATSAMD21G18",
       "gives": {"3V3": [3.3, 300]},
       "also": {"SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "D0": "RX", "D1": "TX", "5V": "VUSB", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
-      "i2c": [{"sda": ["A4"], "scl": ["A5"]}], "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}],
+      "i2c": [{"sda": ["A4"], "scl": ["A5"]}], "pullups": ["A4", "A5"], "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}],
+      "analog": ["A0", "A1", "A2", "A3", "A6", "A7"],
       "notes": {"D13": "The board's own LED is on this pin", "A0": "Can also put out a voltage, as a DAC", "A4": "The board pulls it up, so it is for I2C and not for measuring", "A5": "The board pulls it up, so it is for I2C and not for measuring"},
       "about": ["VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply."]
     },
@@ -304,7 +305,7 @@
         [18.55, 9.92, "down", "BAT- BAT+", 2, "battery"]
       ],
       "labels": {"3V3": "3V", "MOSI": "MO", "MISO": "MI", "BAT+": "+", "BAT-": "−"},
-      "prefix": "D", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["SCL", "SDA"],
+      "prefix": "D", "short": true, "logic": 3.3, "max": 3.6,
       "gives": {"3V3": [3.3, 400], "USB": [5, 500]}, "takes": {"BAT+": [3.2, 4.3], "BAT": [3.2, 4.3]}, "same": {"BAT-": "GND", "BAT+": "BAT"}, "plug": "JST PH 2.0 mm", "plus": "the contact at the + on the board",
       "other": {"RST": "low restarts the board", "EN": "low switches the 3.3 V supply off"},
       "also": {"GPIO18": "A0", "GPIO17": "A1", "GPIO16": "A2", "GPIO15": "A3", "GPIO14": "A4", "GPIO8": "A5", "GPIO36": "SCK", "GPIO35": "MOSI", "GPIO37": "MISO", "GPIO38": "RX", "GPIO39": "TX", "GPIO43": "DB", "GPIO13": "D13", "GPIO12": "D12", "GPIO11": "D11", "GPIO10": "D10", "GPIO9": "D9", "GPIO6": "D6", "GPIO5": "D5", "GPIO4": "SCL", "GPIO3": "SDA", "5V": "USB", "VBUS": "USB", "VBAT": "BAT", "B+": "BAT+", "B-": "BAT-", "3V": "3V3", "3.3V": "3V3", "RESET": "RST", "LED_BUILTIN": "D13"},
@@ -527,7 +528,7 @@
         [24.13, 2.06, "down", "GND GPIO21 GPIO20 GND GPIO9 GPIO8 GND GPIO7 GPIO6 GPIO5 GPIO4 GND GPIO18 GPIO19 GND"]
       ],
       "labels": {"GPIO21": "TX", "GPIO20": "RX"},
-      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["GPIO8"],
       "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "other": {"RST": "low restarts the board"},
       "also": {"SDA": "GPIO8", "SCL": "GPIO9", "SCK": "GPIO4", "MOSI": "GPIO6", "MISO": "GPIO5", "SS": "GPIO7", "TX": "GPIO21", "RX": "GPIO20", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
       "uart": [{"tx": ["GPIO21"], "rx": ["GPIO20"]}],
@@ -547,7 +548,7 @@
         [16.62, 1.55, "down", "5V GND 3V3 GPIO4 GPIO3 GPIO2 GPIO1 GPIO0"]
       ],
       "labels": {"GND": "G", "3V3": "3.3"},
-      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["GPIO8", "GPIO9"],
       "gives": {"3V3": [3.3, 500], "5V": [5, 500]},
       "also": {"SDA": "GPIO8", "SCL": "GPIO9", "SCK": "GPIO4", "MOSI": "GPIO6", "MISO": "GPIO5", "SS": "GPIO7", "TX": "GPIO21", "RX": "GPIO20", "LED": "GPIO8", "BOOT": "GPIO9", "3.3V": "3V3", "VIN": "5V"},
       "uart": [{"tx": ["GPIO21"], "rx": ["GPIO20"]}],
@@ -849,7 +850,7 @@
         [31.48, 11, "right", "BAT- BAT+", 1.25, "battery"]
       ],
       "labels": {"5V": "VBUS", "VBAT": "BAT", "BAT+": "+", "BAT-": "−"},
-      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6,
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO47", "GPIO48"],
       "gives": {"3V3": 3.3}, "takes": {"BAT+": [3, 4.2], "VBAT": [3, 4.2], "5V": [4.5, 5.5]}, "from_usb": {"5V": 5}, "same": {"BAT-": "GND", "BAT+": "VBAT"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
       "also": {"BAT": "VBAT", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO47", "SCL": "GPIO48", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO5", "GPIO6", "GPIO7", "GPIO16", "GPIO17", "GPIO18"],
@@ -869,7 +870,7 @@
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO16", "GPIO17", "GPIO18"],
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "5V": "Only while the USB cable is plugged in"},
-      "about": ["Round display, touch, sound, motion sensor, clock and SD slot are wired on the board and need no wires here. For I2C take two of the free pins, such as Wire1.begin(17, 18).", "The row of sockets on its back takes jumper wires with pins. Seen from the back with USB on the right, VBUS is at its right end.", "Beside that row are round pads for wires to solder on: SDA and SCL, which are the board's own I2C lines GPIO15 and GPIO14, and EX0 to EX2 of its expander. A plan doesn't have them.", "By the data sheet of its charger it charges a battery with 0.3 A, until a program sets another current.", "There are two versions of it. From the back of the circuit board to the front of the glass, its maker's drawing of 2026 has 7.65 mm and that of 2025 has 6.9. Measure yours before you print a case that is level with it.", "GPIO16 to 18 can measure a voltage, but not well while Wi-Fi is on."]
+      "about": ["Round display, touch, sound, motion sensor, clock and SD slot are wired on the board and need no wires here. For I2C take two of the free pins, such as Wire1.begin(17, 18). But not on the version with GPS: there GPIO17 and GPIO18 go to its receiver, so leave them free.", "The row of sockets on its back takes jumper wires with pins. Seen from the back with USB on the right, VBUS is at its right end.", "Beside that row are round pads for wires to solder on: SDA and SCL, which are the board's own I2C lines GPIO15 and GPIO14, and EX0 to EX2 of its expander. A plan doesn't have them.", "By the data sheet of its charger it charges a battery with 0.3 A, until a program sets another current.", "There are two versions of it. From the back of the circuit board to the front of the glass, its maker's drawing of 2026 has 7.65 mm and that of 2025 has 6.9. Measure yours before you print a case that is level with it.", "GPIO16 to 18 can measure a voltage, but not well while Wi-Fi is on."]
     },
     "waveshare-s3-amoled-1-75c": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "Waveshare ESP32-S3-Touch-AMOLED-1.75C", "chip": "ESP32-S3", "mm": [55, 55], "solder": "wires", "sideways": true,
@@ -932,7 +933,7 @@
         [36.9, 49.57, "down", "BAT- BAT+", 1.25, "battery"]
       ],
       "labels": {"VBAT": "BAT", "BAT+": "+", "BAT-": "−"},
-      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6,
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO47", "GPIO48"],
       "gives": {"3V3": 3.3}, "takes": {"BAT+": [3, 4.2], "VBAT": [3, 4.2], "5V": [4.5, 5.5]}, "from_usb": {"5V": 5}, "same": {"BAT-": "GND", "BAT+": "VBAT"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
       "also": {"SDA": "GPIO47", "SCL": "GPIO48", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "BAT": "VBAT", "B+": "BAT+", "B-": "BAT-", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO1", "GPIO2", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO18"],
@@ -1149,7 +1150,7 @@
         [57.13, 33.82, "down", "GND 5V 3V PH0 PC14 PE6 PE4 PE2 PE0 PB8 BOOT0 PB6 PB4 PD7 PD5 PD3 PD1 PC12 PC10 PA14 PA10 PA8 PC8 PC6 GND"],
         [59.67, 33.82, "down", "GND 5V 3V PH1 PC15 PC13 PE5 PE3 PE1 PB9 VDD PB7 PB5 PB3 PD6 PD4 PD2 PD0 PC11 PA15 PA13 PA9 PC9 PC7 GND"]
       ],
-      "prefix": "P", "logic": 3, "max": 3.6,
+      "prefix": "P", "logic": 3, "max": 3.6, "pullups": ["PB6", "PB9"],
       "tolerant": ["PC1", "PC3", "PA1", "PA3", "PA7", "PC5", "PB1", "PE7", "PE9", "PE11", "PE13", "PE15", "PB11", "PB13", "PB15", "PD9", "PD11", "PD13", "PD15", "PC0", "PC2", "PA0", "PA2", "PA6", "PC4", "PB0", "PB2", "PE8", "PE10", "PE12", "PE14", "PB10", "PB12", "PB14", "PD8", "PD10", "PD12", "PD14", "PE6", "PE4", "PE2", "PE0", "PB8", "PB6", "PB4", "PD7", "PD5", "PD3", "PD1", "PC12", "PC10", "PA14", "PA10", "PA8", "PC8", "PC6", "PC13", "PE5", "PE3", "PE1", "PB9", "PB7", "PB5", "PB3", "PD6", "PD4", "PD2", "PD0", "PC11", "PA15", "PA13", "PA9", "PC9", "PC7"],
       "gives": {"3V": [3, 100], "5V": [5, 100], "VDD": [3, 100]},
       "other": {"NRST": "low restarts the board", "BOOT0": "high at power-up starts the loader in the chip instead of your program"},

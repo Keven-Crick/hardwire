@@ -9,5 +9,5 @@
   "facts": ["3.3 V logic. The digital pins take 5 V.", "The chip has no unit for floating point numbers."],
   "traps": ["Serial is the USB port. Pins 0 and 1 are Serial1.", "If a program breaks the USB port, press the button on the board. It starts the boot loader."],
   "sources": ["https://www.pjrc.com/store/teensy32.html", "https://www.pjrc.com/teensy/loader_cli.html"],
-  "boards": [{"id": "teensy32", "name": "Teensy 3.2", "aliases": ["teensy 3.1"], "usb": []}]
+  "boards": [{"id": "teensy32", "name": "Teensy 3.2", "aliases": ["teensy 3.1"], "usb": [], "sources": ["https://www.pjrc.com/teensy/schematic.html"]}]
 }

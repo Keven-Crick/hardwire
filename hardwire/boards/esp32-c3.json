@@ -33,7 +33,8 @@
   "boards": [
     {
       "id": "esp32-c3-devkitm-1", "name": "ESP32-C3-DevKitM-1", "usb": [{"id": "10c4:ea60", "is": "bridge"}], "pins": {"RGB LED": "8"},
-      "traps": ["The RGB LED is on GPIO8, which is also the usual SDA pin. For I2C choose other pins, such as Wire.begin(6, 7)."]
+      "traps": ["The RGB LED is on GPIO8, which is also the usual SDA pin. For I2C choose other pins, such as Wire.begin(6, 7)."],
+      "sources": ["https://dl.espressif.com/dl/schematics/SCH_ESP32-C3-DEVKITM-1_V1_20200915A.pdf"]
     },
     {
       "id": "esp32-c3-supermini", "name": "ESP32-C3 SuperMini", "aliases": ["esp32-c3 supermini", "c3 supermini", "c3 super mini", "esp32c3 supermini", "nologo esp32c3 super mini"],
@@ -57,7 +58,8 @@
       "facts": [
         "16-pin compact board (18 x 22.5 mm) bringing out GPIO0 to 10, GPIO20 and GPIO21, plus 5V, GND and 3V3.",
         "In an Arduino sketch for this board, Serial uses the chip's native USB Serial/JTAG port on GPIO18 and 19.",
-        "The onboard blue LED on GPIO8 is active low: digitalWrite(8, LOW) turns it on."
+        "The onboard blue LED on GPIO8 is active low: digitalWrite(8, LOW) turns it on.",
+        "GPIO8 and GPIO9 have pull-ups of 10k on Nologo's board, but copies from other factories may lack them."
       ],
       "traps": [
         "GPIO8 drives the onboard blue LED (active low) and is also a strapping pin and default I2C SDA. Keep it high or open at boot, and pick another pair such as Wire.begin(6, 7) if you want I2C without blinking the LED.",
@@ -66,7 +68,7 @@
         "GPIO18 and 19 go to the USB-C socket and are not brought out on the 16-pin headers. GPIO12 to 17 belong to the internal 4 MB flash.",
         "If flashing does not start, hold BOOT (GPIO9), press RST and release BOOT. Keep the ceramic antenna end clear of metal and motor wires."
       ],
-      "sources": ["https://www.nologo.tech/product/esp32/esp32c3/esp32c3supermini/esp32C3SuperMini.html", "https://github.com/espressif/arduino-esp32/blob/master/variants/nologo_esp32c3_super_mini/pins_arduino.h"]
+      "sources": ["https://www.nologo.tech/product/esp32/esp32c3/esp32c3supermini/esp32C3SuperMini.html", "https://github.com/espressif/arduino-esp32/blob/master/variants/nologo_esp32c3_super_mini/pins_arduino.h", "https://www.nologo.tech/assets/img/esp32/esp32c3supermini/esp32c3schematicdiagram.png"]
     },
     {
       "id": "xiao-esp32-c3", "name": "Seeed XIAO ESP32-C3", "aliases": ["xiao c3"], "usb": [{"id": "2886:0046", "is": "app"}, {"id": "303a:1001", "is": "app"}],
@@ -85,7 +87,7 @@
       },
       "facts": ["In an Arduino sketch for this board, Serial is the USB port.", "The pads BAT+ and BAT- on its back take one LiPo cell of 3.7 V, and USB charges it with up to 380 mA, which can be too much for one below 400 mAh. On battery the pin 5V has no voltage."],
       "traps": ["The board has no LED that a program can switch.", "Wi-Fi hardly works without the small antenna that comes with the board."],
-      "sources": ["https://wiki.seeedstudio.com/XIAO_ESP32C3_Getting_Started/"]
+      "sources": ["https://wiki.seeedstudio.com/XIAO_ESP32C3_Getting_Started/", "https://files.seeedstudio.com/wiki/XIAO_WiFi/Resources/XIAO_ESP32C3_v1.3_SCH_260116.pdf"]
     }
   ]
 }

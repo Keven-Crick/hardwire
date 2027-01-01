@@ -32,7 +32,8 @@
           "knob": "A0, 0 V to 5 V; set takes 0 to 100 percent",
           "temp": "TMP36 on A1, 0.5 V plus 10 mV per degree C; set takes -40 to 125"
         }
-      }
+      },
+      "sources": ["https://docs.arduino.cc/resources/schematics/A000066-schematics.pdf"]
     },
     {
       "id": "nano", "name": "Arduino Nano", "aliases": ["arduino nano v3"],
@@ -51,14 +52,16 @@
           "temp": "TMP36 on A1, 0.5 V plus 10 mV per degree C; set takes -40 to 125"
         }
       },
-      "traps": ["A6 and A7 are analog inputs only.", "If flashing fails with \"not in sync\", the board has the old boot loader. Then it is the board nano-old."]
+      "traps": ["A6 and A7 are analog inputs only.", "If flashing fails with \"not in sync\", the board has the old boot loader. Then it is the board nano-old."],
+      "sources": ["https://docs.arduino.cc/resources/schematics/A000005-schematics.pdf"]
     },
     {
       "id": "nano-old", "name": "Arduino Nano (old boot loader)", "usb": [{"id": "1a86:7523", "is": "bridge"}, {"id": "0403:6001", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "arduino:avr:nano:cpu=atmega328old"}, "platformio": {"platform": "atmelavr", "board": "nanoatmega328"}},
       "flash": [{"with": "avrdude", "chip": "m328p", "protocol": "arduino", "baud": 57600}],
       "facts": ["The same as the Nano, but its boot loader talks at 57600 baud. Common on cheap copies."],
-      "traps": ["A6 and A7 are analog inputs only."]
+      "traps": ["A6 and A7 are analog inputs only."],
+      "sources": ["https://docs.arduino.cc/resources/schematics/A000005-schematics.pdf"]
     }
   ]
 }

@@ -115,7 +115,7 @@
         "There is no simple LED and no LED_BUILTIN, only a WS2812 on GP16. Use Adafruit_NeoPixel.",
         "The pin 5V is connected straight to USB. A battery there needs a diode."
       ],
-      "sources": ["https://www.waveshare.com/wiki/RP2040-Zero"]
+      "sources": ["https://www.waveshare.com/wiki/RP2040-Zero", "https://files.waveshare.com/upload/4/4c/RP2040_Zero.pdf"]
     },
     {
       "id": "nano-rp2040-connect", "name": "Arduino Nano RP2040 Connect", "aliases": ["nano rp2040", "abx00053", "abx00052"], "flash_kb": 16384,
@@ -163,7 +163,7 @@
         "D4, D5 and D6 on the board are GP6, 7 and 8. D9 to D13 are GP9 to 13. In Arduino code write D5, not 5.",
         "With the Pico SDK, SDA and SCL are i2c1."
       ],
-      "sources": ["https://learn.adafruit.com/adafruit-feather-rp2040-pico", "https://github.com/adafruit/Adafruit-Feather-RP2040-PCB"]
+      "sources": ["https://learn.adafruit.com/adafruit-feather-rp2040-pico", "https://github.com/adafruit/Adafruit-Feather-RP2040-PCB", "https://github.com/adafruit/Adafruit-Feather-RP2040-PCB/blob/main/Adafruit%20Feather%20RP2040.sch"]
     }
   ]
 }

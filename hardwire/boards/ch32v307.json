@@ -12,5 +12,5 @@
   "facts": ["Fast USB, Ethernet, 8 serial ports.", "3.3 V logic. Most digital pins take 5 V.", "Flashed over two wires (SWDIO, SWCLK) with a WCH-LinkE. The EVT board has one built in."],
   "traps": ["The WCH-LinkE has to be in RISC-V mode. In ARM mode it shows up as 1a86:8012.", "For PlatformIO write platform = https://github.com/Community-PIO-CH32V/platform-ch32v.git"],
   "sources": ["https://www.wch-ic.com/products/CH32V307.html", "https://github.com/openwch/arduino_core_ch32", "https://github.com/ch32-rs/wlink"],
-  "boards": [{"id": "ch32v307-evt", "name": "CH32V307V EVT", "usb": []}]
+  "boards": [{"id": "ch32v307-evt", "name": "CH32V307V EVT", "usb": [], "sources": ["https://github.com/openwch/ch32v307/blob/main/EVT/PUB/CH32V30xSCH.pdf"]}]
 }
