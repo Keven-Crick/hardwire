@@ -296,6 +296,8 @@ Below a board without a screen a battery lies only if the whole case takes less 
 both cases for that and compares them. The ends of what is soldered through a board are sharp. They are in its model, so a battery stays clear of them, and no post stands on one.
 The 3D view shows the battery in that place, with its two wires. Some boards run from a battery only after a press on a button at their edge, `starts` in `parts.json`. Then the case has an opening for it, as wide as a pencil.
 If that wall would be too far away, the board lies at it. And if the button is across from the USB socket, the other parts lie beside the board instead of behind it, as long as all of them have room there.
+An SD card is out of reach in a closed case, unless the plan says `sd`. Then a notch for a finger goes through wall and floor, up to the slot on the back of the board, and a battery below the board stays out of its way. To a slot on the
+front there is a window in the wall. Where each slot is says `sd` in `parts.json`. If a card goes in far behind the edge of its board, nothing helps, and the agent hears that.
 
 `mounting` in the enclosure of the plan says where the four screws are:
 

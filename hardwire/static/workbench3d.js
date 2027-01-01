@@ -695,6 +695,7 @@ export class Desk {
     const batteries = [...new Set(homeless.map((part) => (isBattery(part) && part.name) || 'your battery'))].join(' and '); // a charger stands for its own
     const above = screws ? [...this.case.places.values()].filter(({ over }) => over).map(({ part }) => nameOf(part)) : []; // in a case that an agent made they can be anywhere
     const covers = [...places].filter(([, { over }]) => over && this.placed.has(over.bay.cell ?? over.bay.id)).map(([id]) => this.circuit.parts.get(id).part); // what lies above a battery
+    const shut = screws && !this.plan.enclosure?.sd ? [...places.keys()].map((id) => this.circuit.parts.get(id)).filter((it) => it?.type.sd).map(({ part }) => part) : []; // boards whose SD card the case covers
     const grams = Math.ceil(this.case.grams);
     const [w, d] = this.case.onBed('both', state.settings.bench.bed_mm).size.map(Math.ceil);
     const alone = (which, label, detail) => ['3mf', 'stl'].map((format) => ({ label: `${label} as .${format}`, detail, icon: icon('download', 14), pick: () => this.export(which, format) }));
@@ -706,6 +707,7 @@ export class Desk {
       screws && { heading: `You also need 4 ${screws.heads === 'cap' ? 'cap head' : 'countersunk'} screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}, ${screws.wide} mm wide outside` : ''}` },
       above.length && { heading: `In the lid: ${above.length > 4 ? count(above.length, 'part') : above.join(', ')}. Fix each there with a drop of hot glue at its edge, or it falls out when you turn the lid over` },
       covers.length && { heading: `The battery lies below ${names(covers)}. Cut the wire ends there short and put tape over them, so that nothing sharp touches it` },
+      shut.length && { heading: `The SD card of ${names(shut)} is inside. To change it you have to open the case, or ask your agent for a way to it from outside` },
       homeless.length && { heading: `There is no place in this case for ${batteries}. Tell your agent how large it is, so that it can keep one free` },
       outside.length && { heading: `${outside.length > 1 ? 'Cables' : 'Cable'} of ${names(outside)}: lay ${outside.length > 1 ? 'each' : 'it'} into its notch before you close the lid. A cable tie around it, inside, keeps it from being pulled out` },
     ].filter(Boolean), { align: 'end' });

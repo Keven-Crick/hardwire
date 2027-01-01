@@ -33,6 +33,7 @@ const POCKET = 2.4; // how much further in the wall reaches at a USB socket. It 
 const WEB = 1; // what stays of it around the socket itself, if the sleeve still gets near enough to that and the nozzle can print it. At a USB-C socket it can be thinner
 const NEAR = 0.35; // that is: a USB-C plug is 6.65 long and its socket 6.2 deep, give or take 0.1 and 0.2, so one that stops further out may lose contact. The other kinds have at least 1.2 to spare, say the specifications of USB
 const REACH = 12; // how far behind the wall a socket can be, or a button. Beyond that nothing gets there
+const NOTCH = 18; // how wide the way to an SD card is, for a finger
 const GIVE = 0.9; // of what is around a plug: few are as wide as the standard allows, and the opening for one also goes through a post, up to 0.8 mm from the screw
 const SKIN = 0.8; // what stays between a pocket and the outside
 const AERIAL = 10; // between the aerial of a board and metal beside the board, such as a battery. So says u-blox for its radio modules. Espressif recommends 15, if there is room
@@ -273,7 +274,7 @@ export function cellsIn(plan, { bays = [] }) {
 // bays, homeless: see baysOf()
 // pads: where a wire is soldered to the back of a board, as [part id, x, y]. What carries the board stays clear of it
 // plugged: the sockets for a cable or a battery that are in use, as "part id, row". Their plugs need room
-// switches: an opening for the button that a board needs to run from its battery, unless the plan has one there
+// switches: what somebody has to reach from outside: the button that a board needs to run from its battery, unless the plan has an opening there, and with sd its SD card
 export function wishes(plan) {
   const [circuit, outside] = [new Circuit(plan), partsOutside(plan)];
   const cables = plan.parts.flatMap((part) => {
@@ -294,6 +295,10 @@ export function wishes(plan) {
     if (!button || plan.enclosure?.cutouts?.some(isThere)) return [];
     return { name: `${button} of ${part.id}`, part: part.id, face, at: [x, y], z, press: true, ...(wide > 6 ? { w: wide, h: 5 } : { diameter: wide }) };
   });
+  for (const { id, type } of plan.enclosure?.sd ? plan.parts : []) {
+    const [x, y, face, z] = TYPES[type].sd ?? [];
+    if (face) switches.push({ name: `the SD card of ${id}`, part: id, face, at: [x, y], z, card: true });
+  }
   return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, ...baysOf(plan), cables, pads, plugged, switches };
 }
 
@@ -303,7 +308,7 @@ export function wishes(plan) {
 // out: the way that it looks. With one that looks left or right the board lies at that wall. If it is across from the main socket, the other parts were between it and the wall. Then they lie beside the board
 // and not behind it, and most is how long the room can be. null: that didn't help. below: whether a battery may lie below a board without a screen, once that is settled. draft: only the facts, without surfaces
 export function fit(parts, wants = {}) {
-  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], plugged = [], switches = [], flush = false, stuck, lane = 0, collared = false, aside = false, below, draft } = wants;
+  const { bench, screws: thread = 'M3', screw_head: heads = 'countersunk', screw_length: wished, inserts = true, mounting = 'auto', refused, space, ring = false, cables = [], homeless = [], pads = [], plugged = [], switches: asked = [], sd = false, flush = false, stuck, lane = 0, collared = false, aside = false, below, draft } = wants;
   const { lid: loose, room: usual, thin, nozzle } = exactness(bench);
   const [wall, air, fence] = [wallFor(wants.wall ?? 2.4, bench), wants.room ?? usual, Math.max(FENCE, thin)];
   const frail = (mm) => mm < 1.5 * nozzle - 0.001; // a slicer leaves out a wall that is thinner than one line, and into less than one and a half it presses two
@@ -336,6 +341,14 @@ export function fit(parts, wants = {}) {
     return new Place(inUse.length ? { ...part, boxes: [...part.boxes, ...inUse], low: Math.min(part.low, ...inUse.map((box) => box[2])) } : part);
   });
   const board = all.find(({ part }) => part.kind === 'board');
+  // An SD card that goes in far behind the edge of the board stays out of reach, whatever the case looks like
+  const switches = asked.filter(({ card, part, at: [x, y], face }) => {
+    const { w, d } = all.find((p) => p.part.id === part)?.part ?? {};
+    const inset = card ? { far: y, near: d - y, left: x, right: w - x }[face] : 0;
+    if (inset > 6) lost.push({ field: 'enclosure.sd', message: `The SD card of ${part} goes in ${mm(inset)} mm behind the edge of the board, so nobody gets there from outside. To change it, the case has to be opened`, accepted: [false] });
+    return !(inset > 6);
+  });
+  if (sd && !asked.some(({ card }) => card)) lost.push({ field: 'enclosure.sd', message: 'No board in this case has a slot for an SD card that Hardwire knows the place of', accepted: [false] });
   const shown = all.filter((p) => p !== board && p.part.front.length);
   const ported = all.filter((p) => p.part.kind !== 'board' && p.part.edge.length); // what has a socket of its own, such as a charger
   const hidden = [...ported, ...all.filter((p) => p !== board && !p.part.front.length && !ported.includes(p))];
@@ -471,6 +484,12 @@ export function fit(parts, wants = {}) {
     return p.part.boxes.map((box) => [grown(p.area([box[0], box[1], box[3], box[4]]), box[6] ? 2 * air : 0), FLOOR + high + (wired(box) ? WIRES : clear) - box[2]]).sort(([, a], [, b]) => b - a);
   };
   const heightOver = (pieces, area) => pieces.find(([piece]) => meets(piece, area))?.[1] ?? -Infinity;
+  // In front of the slot for an SD card on the back of the board nothing may lie, with its fence, or no finger gets there
+  const notches = switches.filter(({ part, card, z }) => card && z < 0 && part === board?.part.id).map(({ at, face }) => {
+    const [[x, y], [dx, dy]] = [board.at(...at), turned(SIDES[face], board.turn)];
+    const [a, b] = [dy, dx].map((n) => Math.abs(n) * (NOTCH / 2) + air + stout);
+    return hull([0, 40].map((far) => [x + far * dx - a, y + far * dy - b, x + far * dx + a, y + far * dy + b]));
+  });
   const isLone = board && rest.length === 1 && (rest[0].bay.cell || isForBattery(rest[0].bay));
   // Below a board without a screen it lies only if the case takes less room than with the battery behind the board, and nothing else suffers, such as a magnet that has no place in the floor then. Only the
   // finished cases say that: a has it below, b behind
@@ -498,7 +517,8 @@ export function fit(parts, wants = {}) {
       // end, they stay there
       const lift = (slack) => {
         row.place(slack);
-        return [Math.max(...some.map((p) => heightOver(hanging(board, p), p.room().map((n, k) => n + (k % 2 ? y0 : x0))))), some.filter((p) => near(p.room().map((n, k) => n + (k % 2 ? y0 : x0))).length).length, slack];
+        const areas = some.map((p) => p.room().map((n, k) => n + (k % 2 ? y0 : x0)));
+        return [Math.max(...some.map((p, i) => heightOver(hanging(board, p), areas[i]))), areas.filter((area) => near(area).length || notches.some((it) => meets(it, area))).length, slack];
       };
       const tries = [1, 0.8, 0.6, 0.4, 0.2, 0].map((share) => lift(share * spare));
       if (tries.at(-1)[1] < tries[0][1]) tries.reverse();
@@ -553,8 +573,8 @@ export function fit(parts, wants = {}) {
 
     // Where it can't lie: on a screw through the board, in front of a socket on its back, and of the key that it needs to run from the battery
     const mine = sockets.filter((s) => s.p === board);
-    const ways = [...mine.filter((s) => s.z < 0 && s.out[1] < 1).map((s) => [s, s.out, (SLEEVES[s.kind]?.[0] ?? s.w) / 2]), ...switches.filter(({ part }) => part === board.part.id).map(({ at: [x, y], face }) => [{ x, y }, turned(SIDES[face], board.turn), 2])];
-    const barred = [...(bolted ?? []).map((hole) => square(board.at(...hole), flank + air)), ...ways.map(([at, [dx, dy], r]) => {
+    const ways = [...mine.filter((s) => s.z < 0 && s.out[1] < 1).map((s) => [s, s.out, (SLEEVES[s.kind]?.[0] ?? s.w) / 2]), ...switches.filter(({ part, card }) => part === board.part.id && !card).map(({ at: [x, y], face }) => [{ x, y }, turned(SIDES[face], board.turn), 2])];
+    const barred = [...notches, ...(bolted ?? []).map((hole) => square(board.at(...hole), flank + air)), ...ways.map(([at, [dx, dy], r]) => {
       const [x, y] = board.at(at.x, at.y);
       return grown(hull([r, 40].map((far) => square([x + far * dx, y + far * dy], 0))), r);
     })];
@@ -767,7 +787,7 @@ export function fit(parts, wants = {}) {
   // Openings that the plan wants. Those in a wall are made like the ones for sockets
   const [holes, doors] = [[], []];
   const vents = bays.filter(({ vent }) => vent).map(({ id, field, w, d }) => ({ name: `the slots below ${id}`, field, face: 'base', part: id, w: w - 3, h: d - 3, vent: true }));
-  for (const cutout of [...cutouts, ...vents, ...switches.filter(({ part }) => anchor(part))]) {
+  for (const cutout of [...cutouts, ...vents, ...switches.filter(({ part, card }) => anchor(part) && !card)]) {
     const { id, name = id, field, face, part, diameter, w = diameter, h = diameter, vent, press, floor = 0, z } = cutout;
     const [[x, y], own] = [spot(cutout), part && anchor(part)];
     const [flat, way] = [face === 'base' || face === 'lid', own ? own.turn : seen];
@@ -787,6 +807,33 @@ export function fit(parts, wants = {}) {
         doors.push({ part: own, id, name, field, press, out, at: out[0] ? [u, v + off] : [u + off, v], w: size[0], own: size, height, floor });
       }
     }
+  }
+
+  // Where something is along its wall, and how far behind it
+  const along = ([x, y], out) => (out[0] ? [y, out[0] > 0 ? W - x : x] : [x, out[1] > 0 ? L - y : y]);
+  // A finger gets to an SD card on the back of a board through a notch in wall and floor, up to its slot. One on the front has a window in the wall. Both are as wide as what stands beside them allows
+  for (const { name, part, face, at: [x, y], z } of switches.filter(({ part, card }) => card && anchor(part))) {
+    const own = anchor(part);
+    const [out, at, card] = [turned(SIDES[face], own.turn), own.at(x, y), own.z + z];
+    const [mid, away] = along(at, out);
+    const [low, high] = z < 0 ? [-1, card + 3.5] : [card < FLOOR + 6.5 ? FLOOR : card - 5.5, Math.min(card + 5.5, inside)];
+    const area = (from, to, past, more = 0) => piece(out, (from + to) / 2, (to - from) / 2, -away - past, wall + more); // past: how much further it goes than to the slot
+    const beside = sockets.filter((s) => `${s.out}` === `${out}`).map((s) => [along(s.at, out)[0], (SLEEVES[s.kind]?.[0] ?? s.w) / 2]).map(([at, by]) => [at - by, at + by]); // the openings for plugs there
+    const inWay = ([by, past], room) => rooms.find(({ of, open, box }) => of !== own && !open && meets(grown(area(mid - by, mid + by, past), room), box) && box[4] < card + 1 && box[5] > low);
+    const least = [6.25, 0]; // the card alone is 11 mm wide
+    const [by, past] = [NOTCH / 2, 8.25, 7.5, 6.75].flatMap((by) => [[by, 1.5], [by, 0]]).find((it) => !inWay(it, air) && beside.every(([a, b]) => a - mid > it[0] + 1.2 || mid - b > it[0] + 1.2)) ?? least;
+    const other = by === least[0] && inWay(least, 0);
+    // Where hardly any plastic would stay between it and the opening for a plug, the two become one
+    const [from, to] = beside.reduce(([from, to], [a, b]) => [from > b - 0.5 && from < b + 1.2 ? b - 0.5 : from, to < a + 0.5 && to > a - 1.2 ? a + 0.5 : to], [mid - by, mid + by]);
+    doors.push({ part: own, name, press: true, card, out, at: out[0] ? [at[0], (from + to) / 2] : [(from + to) / 2, at[1]], w: to - from, own: [to - from, high - low, 2], height: (low + high) / 2, most: z < 0 ? 20 : 5, blocked: !!other });
+    if (other) {
+      lost.push({ field: 'enclosure.sd', message: `${other.name} lies in front of the SD card of ${part}, so the case is closed there. Give it another place, or nobody gets to the card from outside`, level: 'warning' });
+      continue;
+    }
+    taken.push([...area(from, to, past), z < 0 ? -1 : card - 1, card + 1]); // so that nothing stands in its way
+    if (z > 0) continue;
+    holes.push({ face: 'base', floor: 0, lines: [rect(...area(from, to, past, 6), 4)] });
+    rooms.push({ of: own, name, open: true, shell: true, box: [...area(from, to, past), 0, FLOOR] });
   }
 
   // Openings for cables, all in one wall, as near to its middle as they can be without a part or a socket behind them. They lie at the seam, so that a cable with a plug on it
@@ -809,20 +856,19 @@ export function fit(parts, wants = {}) {
     cables.forEach(({ id }, i) => exits.push({ id, r: bores[i], out: found.out, at: piece(found.out, found.mid + bores.slice(0, i).reduce((sum, r) => sum + 2 * (r + 1.8), bores[i] + 1.8) - reach, 0, 0, 0).slice(0, 2) }));
   }
 
-  // All that goes through a wall. height: of its middle, own: width, height and the radius of its corners, mid: its middle along the wall, away: from it to the wall
+  // All that goes through a wall. height: of its middle, own: width, height and the radius of its corners, mid: its middle along the wall, away: from it to the wall, most: how far that can be, blocked: does something lie in front of it
   const gates = [
     ...sockets.map((s) => ({ ...s, part: s.p, name: `the ${NAMES[s.kind]} socket of ${s.p.part.id}`, height: s.p.z + s.z, own: [s.w + 0.7, s.h + 0.7, Math.min(s.r + 0.35, (s.h + 0.7) / 2)], sleeve: SLEEVES[s.kind] })),
     ...exits.map((e) => ({ ...e, name: `the cable of ${e.id}`, height: seam, own: [2 * e.r, 2 * e.r, e.r] })),
     ...doors,
   ].map((gate) => {
-    const { at: [x, y], out } = gate;
-    const [mid, away] = out[0] ? [y, out[0] > 0 ? W - x : x] : [x, out[1] > 0 ? L - y : y];
-    return { ...gate, mid, away };
+    const [mid, away] = along(gate.at, gate.out);
+    return { most: REACH, ...gate, mid, away };
   });
-  const missed = gates.find(({ press, part, away }) => press && part === board && away > REACH);
+  const missed = gates.find(({ press, part, away, most, blocked }) => press && part === board && (blocked || away > most));
   const isPlaced = [...bays, ...pockets, ...cutouts].some(({ at, part }) => at && !part); // the plan counts from the middle of the case, so what lies there stays there
-  if (missed && aside !== null && !isPlaced) return fit(parts, { ...wants, lane: 0, aside: aside ? null : { out: missed.out, most: L - missed.away + REACH } });
-  const reached = gates.filter(({ away }) => away <= REACH);
+  if (missed && aside !== null && !isPlaced) return fit(parts, { ...wants, lane: 0, aside: aside ? null : { out: missed.out, most: L - missed.away + missed.most } });
+  const reached = gates.filter(({ away, most, blocked }) => away <= most && !blocked);
   for (const gate of reached) {
     const { part, id, name, field, out, mid, away, height, own: [w, h], sleeve, deep } = gate;
     if (deep) rooms.push({ of: gate, own: part, name: `the wall around ${name}`, shell: true, box: [...piece(out, mid, sleeve[0] / 2 + 1.6, -POCKET, wall), 0, inside] });
@@ -887,8 +933,8 @@ export function fit(parts, wants = {}) {
     rooms.push(...areas.map((area, i) => ({ of: corners[i], name: names[i], bolt: !!bolted, round: collar, box: [...area, 0, rise] })));
   }
   taken.push(...rooms.filter(({ plug, of }) => plug && !of.deep).map(({ box }) => box)); // where no pocket in the wall makes room for a plug, nothing may stand in its way
-  // The tip of a pencil has to get from the opening for a button to the button
-  for (const { name, part, out, mid, away, height } of reached.filter(({ press }) => press)) {
+  // The tip of a pencil has to get from the opening for a button to the button. What is in the way of an SD card is settled above
+  for (const { name, part, out, mid, away, height } of reached.filter(({ press, card }) => press && !card)) {
     const way = [...piece(out, mid, 1, -away, 0), height - 1, height + 1];
     const other = rooms.find(({ of, open, box }) => of !== part && !open && meets(box, way) && box[4] < way[5] && box[5] > way[4]);
     if (other) lost.push({ check: 'plugs', field: 'enclosure', message: `${other.name} lies between the wall and ${name}, so nobody gets there from outside`, level: 'warning' });
@@ -1008,7 +1054,7 @@ export function fit(parts, wants = {}) {
 
   // In the walls. from, to: distances from the inside of the wall, outwards. An opening is open up to the seam, and its round corners are only at the far side of it, so neither the base nor the lid has to
   // be printed over nothing.
-  const openings = reached.map(({ kind, out, mid, away, height, own, sleeve, deep, floor = 0 }) => {
+  const openings = reached.map(({ kind, out, mid, away, height, own, sleeve, deep, card, floor = 0 }) => {
     const upright = !!out[0]; // the wall goes from the far end to the near one
     const strip = (from, to, half) => rect(...piece(out, mid, half, from, to));
     const cut = ([w, h, r], from, to) => {
@@ -1018,7 +1064,7 @@ export function fit(parts, wants = {}) {
       if (height - h / 2 < seam) base.cut([strip(from, to, w / 2)], (x, y) => Math.min(seam, height - h / 2 + round(x, y)), seam + RIM + 1, folds);
       if (height + h / 2 > seam) lid.cut([strip(from, to, w / 2)], 0, (x, y) => Math.max(seam, height + h / 2 - round(x, y)), folds);
     };
-    return { strip, cut, kind, own, sleeve, away, deep, floor };
+    return { strip, cut, kind, own, sleeve, away, deep, card, floor };
   });
   // The wall around them has no rim, and at a USB socket it is thicker
   for (const { strip, own, sleeve, deep } of openings) {
@@ -1029,8 +1075,8 @@ export function fit(parts, wants = {}) {
   }
   // The sleeve of a plug goes into the wall until it is near enough to the socket. What the wall has further in is as narrow as the socket itself. Whoever plugs in a cable pushes the board back by as much air
   // as it has. With USB-C the sleeve still has to be near enough then, because such a plug has little to spare
-  for (const { cut, kind, own, sleeve, away, deep, floor } of openings) {
-    const [inner, outer] = [deep ? -POCKET : 0, floor ? wall - floor : wall + 1];
+  for (const { cut, kind, own, sleeve, away, deep, card, floor } of openings) {
+    const [inner, outer] = [deep || card ? -POCKET : 0, floor ? wall - floor : wall + 1]; // a card also goes past the thicker wall around a plug beside it
     const reach = NEAR - away;
     const web = kind === 'c' ? between(0, WEB)(reach - air - inner) : reach < inner + WEB ? 0 : WEB;
     const seat = !sleeve || reach >= wall ? outer : frail(web) ? inner - 0.5 : inner + web; // where the narrow part ends
@@ -1161,9 +1207,9 @@ export function checked(made, bed = null) {
   }
 
   const plugged = gates.some((gate) => isUsb(gate) && gate.away <= REACH);
-  for (const gate of gates.filter(({ away }) => away > REACH)) {
-    const { name, field, away } = gate;
-    wrong('plugs', field ?? 'enclosure', `${name} is ${mm(away)} mm behind the wall, so it has no opening. Nothing gets further than ${REACH} mm`, field || (isUsb(gate) && !plugged) ? 'error' : 'warning');
+  for (const gate of gates.filter(({ away, most, blocked }) => away > most && !blocked)) {
+    const { name, field, away, most } = gate;
+    wrong('plugs', field ?? 'enclosure', `${name} is ${mm(away)} mm behind the wall, so it has no opening. Nothing gets further than ${most} mm`, field || (isUsb(gate) && !plugged) ? 'error' : 'warning');
   }
 
   if (screws) {

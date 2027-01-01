@@ -1238,6 +1238,36 @@ class Verb(unittest.TestCase):
                 self.assertEqual(["PWR of mcu" in p["message"] and p["level"] for p in about["issues"] if p["check"] == "plugs"], ["warning"] * hears)
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_finger_reaches_the_sd_card(self):
+        """With sd a notch goes through wall and floor, up to the slot on the back of a board, and the battery below it stays out of the way. To a slot on the front there is a window in the wall. Without sd both are
+        closed. If a card goes in far behind the edge of its board, nobody gets there, and the agent hears that."""
+        spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
+        stl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stl)
+        ask, battery = agent(self, self.folder), {"id": "battery", "w": 34, "d": 52, "h": 6}
+        look = lambda kind, **case: ask(plan={**plan([{"id": "mcu", "type": kind}], []), "enclosure": case}, enclosure_export="case.3mf")[1]["enclosure"]
+        # way: -1 if the board lies the other way round than on the desk, because its USB socket has to be at the near wall
+        for kind, way, wanted, *bays in (("cyd", 1, True, battery), ("cyd", 1, False, battery), ("teensy41", -1, True), ("teensy41", -1, False)):
+            with self.subTest(kind, sd=wanted):
+                about = look(kind, sd=wanted, bays=bays)
+                (right, near, up), base = about["places"]["mcu"], dict(stl.parts(about["file"]))["base"]
+                (left, low, _), (w, d, _), (wide, deep), (x, y, side, high) = *stl.box(base), wiring.TYPES[kind]["mm"], wiring.TYPES[kind]["sd"]
+                self.assertEqual((side, about["issues"]), ("near", []))
+                turn = lambda a, b: ((a, b), (-b, a), (-a, -b), (b, -a))[about.get("turned", 0) // 90]          # from what one sees to how the case lies in its file
+                found = []
+                for across in (-5.5, 0, 5.5):                         # a card is 11 mm wide
+                    u, v = turn(right + way * (x + across - wide / 2), near + way * (y - deep / 2))
+                    i, j = turn(0, way)                              # out of the case
+                    X, Y = left + w / 2 + u, low + d / 2 - v
+                    if high < 0:
+                        found += [at for out in (0.5, 5, 9) for at in crossings(base, 2, X + i * out, Y - j * out) if at < up + high]
+                    else:
+                        found += [at for at in crossings(base, 0 if i else 1, Y if i else X, up + high) if (at - (X if i else Y)) * (i or -j) > 0]
+                self.assertEqual(not found, wanted)
+        about = look("waveshare-c6-lcd-1-47", sd=True)
+        self.assertEqual([(p["level"], p["field"], "has to be opened" in p["message"]) for p in about["issues"]], [("error", "enclosure.sd", True)])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_a_distance_sensor_looks_out_of_its_case(self):
         """It measures what is in front of the case, and not the lid. The two eyes of an HC-SR04 go through that and end level with it, and the laser of a VL53L0X has a hole."""
         spec = importlib.util.spec_from_file_location("stl", ROOT / "hardwire" / "skills" / "print3d-enclosure" / "stl.py")
