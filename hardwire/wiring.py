@@ -1245,6 +1245,17 @@ def change(data, remove, add):
     return {**data, "parts": parts, "wires": wires + add.get("wires", [])}, fields
 
 
+MAKE = {"enclosure_preview", "enclosure_export"}      # the arguments that make a case
+
+
+def printable(plan):
+    """Refuses a plan whose board is sold in a case. One that the agent has drawn itself can go around the other parts."""
+    board = next((TYPES[p["type"]]["name"] for p in plan["parts"] if TYPES[p["type"]].get("cased")), None)
+    if board and "base" not in plan.get("enclosure", {}):
+        raise Refused("not_possible", "%s is sold in a case of its own, so Hardwire makes none for this plan. Nothing was changed. Send it without enclosure_preview and enclosure_export. "
+                      "If other parts need a case, draw one yourself and name it as enclosure.base." % board, 409)
+
+
 def save(path, args):
     """Change the file as the arguments say -> the new plan"""
     data, found = load(path)
@@ -1275,6 +1286,8 @@ def save(path, args):
         for p in found:                             # name the fields as the caller sent them
             p["field"] = re.sub(r"^\w+\.\d+", lambda m: sent.get(m[0], m[0]), p["field"])
         raise Refused("invalid_arguments", "Nothing was changed, because the new plan has mistakes.", problems=found)
+    if args.keys() & MAKE:
+        printable(plan)
     try:
         with OPEN:
             write_private(path, text(plan).encode())
@@ -1419,7 +1432,7 @@ def wiring(call):
     if not call.folder:
         raise Refused("no_folder", "The wiring plan is a file in a project folder. Open a chat first.")
     path, make = pathlib.Path(call.folder) / FILE, None
-    if call.args.keys() & {"enclosure_preview", "enclosure_export"}:        # what can't work is refused before anything changes
+    if call.args.keys() & MAKE:                     # what can't work is refused before anything changes
         make = case_maker(call)
         if "enclosure_export" in call.args:
             case_file(call.folder, call.args["enclosure_export"])
@@ -1427,6 +1440,8 @@ def wiring(call):
         data, plan, found = look(path)
         if make and not plan:
             raise Refused("not_possible", "There is no plan yet to make a case for." if data is None and not found else "The plan has mistakes. Fix them first.", 409, problems=found or None)
+        if make:
+            printable(plan)
         result = {**({} if make else {"wiring": json.loads(text(plan)) if plan else data}), "problems": found}
     else:
         with LOCK:

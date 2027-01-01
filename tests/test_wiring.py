@@ -1385,9 +1385,12 @@ class Verb(unittest.TestCase):
             with self.assertRaises(Refused) as caught:
                 page(**arguments)
             self.assertEqual((caught.exception.error["code"], files()), (code, before))
+            return caught.exception.error["message"]
         for code, says in (("wrong_file", lambda answer: answer.replace(b"3D/3dmodel.model", b"3D/something.gcd")), ("case_failed", lambda answer: b'{"error": "No part of this plan goes into a case"}\n')):
             with self.subTest(code), mock.patch.object(Page, "says", lambda self, answer: says(answer)):
                 refused(code, enclosure_export="new.3mf")
+        said = refused("not_possible", plan=plan([ATOM], []), enclosure_preview=True)
+        self.assertIn("M5Stack AtomS3 is sold in a case of its own", said)
         with mock.patch.object(Page, "send", lambda self, message: pages.clear()):          # the user closes it
             refused("no_page", enclosure_export="new.3mf")
         refused("no_page", title="Not saved", enclosure_preview=True)                        # none is open
