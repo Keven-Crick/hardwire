@@ -282,7 +282,7 @@ class Schematic(unittest.TestCase):
     def test_review(self):
         """Nothing is made up in silence: what the file doesn't say is named"""
         s = blinker()
-        s.part("Sensor:XY7", "U2", "XY7000", 200, 101.6, print_="Package_TO_SOT_SMD:SOT-23-5")
+        s.part("Sensor:XY7", "U2", "XY7000", 200, 101.6, print_="Package_TO_SOT_SMD:SOT-23-5", more='(property "Part" "42" (at 0 0 0))')
         s.part("Nowhere:GONE", "U3", "GONE", 250, 101.6, has_symbol=False)
         s.part("Device:R", "R4", "RSET", 205.08, 95.25)
         s.part("Device:C", "C3", "100uF", 230, 95.25)
@@ -328,7 +328,7 @@ class Schematic(unittest.TestCase):
         good, loop = blinker().text(), Drawing()
         loop.items.append('(sheet (at 0 0) (size 10 10) (uuid "b") (property "Sheetfile" "a.kicad_sch" (at 0 0 0)))')
         many = "* many\n" + "".join("R%d A%d 0 1k\n" % (i, i) for i in range(90))
-        for name, text, why in (("a.kicad_sch", good[:3000], "isn't a whole"), ("a.kicad_sch", good.replace("(at 101.6 101.6 0)", "(at here)"), "isn't as the program writes it"), ("a.kicad_sch", "\x89PNG\r\n", "neither"),
+        for name, text, why in (("a.cir", "* t\nXV1 +:VCC -:0 supply volts=notnum\n", "doesn't become a wiring plan"), ("a.kicad_sch", good[:3000], "isn't a whole"), ("a.kicad_sch", good.replace("(at 101.6 101.6 0)", "(at here)"), "isn't as the program writes it"), ("a.kicad_sch", "\x89PNG\r\n", "neither"),
                                 ("a.kicad_sch", "EESchema Schematic File Version 4", "KiCad 5"), ("a.kicad_sch", "(kicad_sch (version 20231120))", "no parts"), ("a.kicad_sch", loop.text(), "itself inside"),
                                 ("a.asc", "Version 4\nWIRE 1 2 x 4", "isn't one of LTspice"), ("a.cir", "* t\nR1 A 1k", "needs the nets"), ("a.cir", "* t\nXD GND:0 FOO:1 ssd1306", "has no pin FOO"), ("a.cir", many, "90 parts")):
             with self.subTest(why), self.assertRaisesRegex(Refused, why):

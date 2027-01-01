@@ -643,7 +643,10 @@ class Bill:
         for key in t.get("settings", {}):
             said = part["value"] if key == "value" else fields.get(key, "")
             if said and (key != "sim" or self.folder and wiring.local_file(self.folder, said)):
-                row[key] = (int if rules[key]["type"] == "integer" else float)(said) if rules[key].get("type") in ("integer", "number") else said
+                if rules[key].get("type") in ("integer", "number"):
+                    with contextlib.suppress(ValueError):
+                        said = (int if rules[key]["type"] == "integer" else float)(said)
+                row[key] = said
         if fields.get("Name"):
             row["name"] = fields["Name"]
         if t.get("own"):
@@ -931,9 +934,9 @@ class Bill:
             turn[name] += 1
             if number in nets and self.role(part, nets[number][1], name) != "none":
                 legs.append(("%s.%d" % (name, turn[name]) if total[name] > 1 else name, nets[number][1]))
-        with contextlib.suppress(ValueError, AttributeError):           # Hardwire wrote this field itself, unless somebody has changed the pins since
+        with contextlib.suppress(ValueError, TypeError, LookupError, AttributeError):           # Hardwire wrote this field itself, unless somebody has changed the pins since
             was = json.loads(part["fields"].get("Part", ""))
-            if [line.split()[0] for line in was["pins"]] == names:
+            if isinstance(was, dict) and isinstance(was.get("pins"), list) and [line.split()[0] for line in was["pins"]] == names:
                 row.update({key: was[key] for key in was.keys() & wiring.OWN})
         plugged = row["type"] == "chip" and len(order) <= 40 or row["type"] == "module" and "mm" in row
         if "Type" not in part["fields"]:
@@ -1485,7 +1488,7 @@ def imported(request):
         raise Refused("invalid_arguments", "%s are separate schematics. Import one at a time, together with its own sheets." % listed(tops))
     if not body.get("replace") and (pathlib.Path(folder) / wiring.FILE).exists():
         raise Refused("exists", "This chat has a wiring plan already. The schematic would replace it.", 409)
-    return keep(folder, tops[0], lambda wanted: texts.get(last(wanted)))
+    return keep(folder, tops[0], lambda wanted: texts.get(wanted) or texts.get(last(wanted)))
 
 
 ROUTES = {"POST /api/wiring/import": imported}
