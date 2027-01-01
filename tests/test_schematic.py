@@ -333,6 +333,41 @@ class Schematic(unittest.TestCase):
                     self.assertIn(words, str([item["message"] for item in r["review_items"]]))
                 self.assertEqual((r["equivalence"]["ok"], r["equivalence"]["pin_mismatches"]), (not lost, lost))
 
+    def test_mains_stays_off_the_breadboard(self):
+        """No part with a pin at mains or at more than 60 V gets into a plan. The names of the wires say it, or the pins of a part, a plug or a source. The rest of the circuit is there, and what only sounds like that, too"""
+        def sheet(wires, pins=("1", "2"), plug="Conn_01x02", strong=False):
+            SYMBOLS["My:Converter"] = [(1, pins[0], "power_in", -7.62, 2.54), (2, pins[1], "power_in", -7.62, 0), (3, "-Vo", "power_out", 7.62, 0), (4, "+Vo", "power_out", 7.62, 2.54)]
+            SYMBOLS["Connector:Conn_01x02"] = [(1, "Pin_1", "passive", -5.08, 2.54), (2, "Pin_2", "passive", -5.08, 0)]
+            s = Drawing()
+            s.part("My:Converter", "PS1", "PM01", 101.6, 101.6)
+            s.part("Connector:Conn_01x02", "J1", plug, 50.8, 101.6)
+            for net, y in zip(wires, (99.06, 101.6)):
+                (s.power if strong else s.label)(net, (93.98, y), (45.72, y))
+            s.part("Device:R", "R1", "330", 200, 100)
+            s.part("Device:LED", "D1", "Red", 220, 100)
+            s.label("A", (200, 103.81), (223.81, 100))
+            s.power("+5V", (109.22, 99.06), (200, 96.19))
+            s.power("GND", (109.22, 101.6), (216.19, 100))
+            return made(s.text())
+        for live, how in ((True, dict(wires=("LINE", "NEUT"), strong=True)), (True, dict(wires=("L", "N"))), (True, dict(wires=("a", "b"), pins=("AC/L", "AC/N"))), (True, dict(wires=("a", "b"), plug="230V AC")), (True, dict(wires=("+170V", "b"))),
+                          (False, dict(wires=("LINE", "NEUTRAL_LED"), plug="300V 16A")), (False, dict(wires=("a", "b"), pins=("ACP", "ACN"), plug="12V AC"))):
+            with self.subTest(**how):
+                r = sheet(**how)
+                there = {p["id"]: p["type"] for p in r["wiring"]["parts"] if p["type"] != "breadboard"}
+                self.assertEqual({"PS1", "J1"} & there.keys(), set() if live else {"PS1", "J1"})
+                self.assertEqual(there.get("PSU"), "supply" if live else None)              # without its converter the rest gets another one
+                self.assertEqual("can kill you" in str(r["review_items"]), live)
+                self.assertTrue({"R1", "D1"} <= there.keys() and r["equivalence"]["ok"])
+        for name, source in (("HV", "170"), ("X", "SINE(0 325 50)")):
+            r = made("* t\nV1 %s 0 %s\nR1 %s A 47k\nV2 VCC 0 5\nR2 VCC A 1k\nD1 A 0 LED red\n" % (name, source, name), "x.cir")
+            self.assertEqual([p["id"] for p in r["wiring"]["parts"] if p["type"] != "breadboard"], ["R2", "D1", "V2"])
+        r = made("* a lamp\nXMCU 5V:V GND:0 D7:SIG uno\nXK1 VCC:V GND:0 IN:SIG COM:LINE NO:LAMP NC:NC1 relay\nXH1 A:LAMP B:NEUT lamp\n", "x.cir")
+        self.assertEqual({p["id"] for p in r["wiring"]["parts"] if p["type"] != "breadboard"}, {"MCU", "K1"})               # its contacts are apart from its other side
+        self.assertEqual({end for wire in r["wiring"]["wires"] for end in wire.values() if end.startswith("K1:")}, {"K1:VCC", "K1:GND", "K1:IN"})
+        self.assertIn("isn't in the plan: the contacts of K1 and H1", str(r["review_items"]))
+        with self.assertRaisesRegex(Refused, "makes no plan for x.cir. L and N can kill you"):
+            made("* t\nV1 L N 230VAC\nR1 L A 47k\nD1 A N LED red\n", "x.cir")
+
     def test_symbols_of_the_makers(self):
         """KiCad, Espressif and Seeed call a board or a pin a little longer than what is printed on it. It is that board all the same, so its pins are checked. The value says more than the symbol"""
         for symbol, value, type, gnd, pin, own in (

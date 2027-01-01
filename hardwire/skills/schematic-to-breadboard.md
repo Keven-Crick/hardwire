@@ -78,6 +78,8 @@ XS2 VCC:3V3 GND:0 DO:SOIL module name="Soil sensor" takes=3-5.5 ma=20
 XK1 COIL1:+9V COIL2:SW COM:NC1 NO:NC2 NC:NC3 module name="Relay 9V"
 ```
 
+**Mains and anything above 60 V never go onto a breadboard.** Call such nets LINE and NEUT, or by their volts, such as +170V. Then Hardwire leaves out what is connected to them, of a relay module only the contacts, and review_items says which parts these are. Tell the user that in your first sentence, and don't explain how to wire that side.
+
 The relay that Hardwire knows is a module with a driver. One with nothing but a coil and contacts is a module of your own, as in the last line. Every line can end with note="...", a short sentence of 120 characters at most. The Build Guide shows it beside the part, such as what you chose yourself or what isn't in the drawing.
 
 Then `run("wiring", {"import_file": "circuit.cir"})`. Where each part sits is Hardwire's job, so don't import variants of the same circuit to get a nicer layout.

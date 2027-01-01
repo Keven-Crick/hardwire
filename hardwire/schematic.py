@@ -458,6 +458,10 @@ LONGER = [(re.compile(long, re.I), short) for long, short in ((r"((?:GPIO|GP|IO|
 SAME_BOARD = re.compile(r"\bv\d+(?:\.[\dx]+)*\b|[- ](?:SM[DT]|DIP|THT|debug|extensive|R2)\b", re.I)
 NOT_FITTED = re.compile(r"\b(?:DNP|DNF|DNI|DNM|no[- ]?pop|not fitted|do not (?:populate|fit|place))\b", re.I)
 MOST_VOLTS = 60                                     # more is dangerous to touch, and no breadboard is made for it
+# Mains, as people write it at a wire and as the pins of parts are called that are made for it. L and N mean that only together, and LINE alone is also what an audio device has
+MAINS = re.compile(r"(?:V?AC(?:_IN)?[/(_ -]|MAINS[_ -]?)(?:L|N|LINE|LIVE|NEUT(?:RAL)?)\)?\d?|MAINS|PRI_(?:HI|LO|MID)|[+-]V\(CAP\)", re.I)
+LIVE, NEUTRAL = re.compile("L|LINE|LIVE|PHASE", re.I), re.compile("N|NEUT(?:RAL)?", re.I)
+OUTLET = re.compile(r"(?=.*(?:mains|ac|\d\s*V))(?:mains|ac)?[\W_]*(?:(?:\d+\s*(?:-|to)\s*)?(\d+)\s*V)?[\W_]*(?:ac|mains)?[\W_]*(?:in(?:put|let)?)?", re.I)           # what people call a plug for it: Mains, AC IN, 230V, 100-240 VAC
 # What is printed on other common transistors, and their legs as in the sizes of parts.json: from left to right, seen from the flat side, which is the one with the print
 LEGS = (("NPN CBE", r"bc(?:5(?:4[6-9]|50|17)|33[78])|p2n2222"), ("PNP CBE", r"bc(?:5(?:5[6-9]|60|16)|32[78])|p2n2907"), ("NPN EBC", r"pn2222|2n(?:3903|4401|5551)|s?s90(?:13|14|18)|ss8050|mpsa(?:06|13|14|18|42)"),
         ("PNP EBC", r"(?:pn|2n)2907|2n(?:3905|4403|5401)|s?s901[25]|ss8550|mpsa(?:56|92)"), ("NPN ECB", r"(?:2s)?c(?:945|1815)|bc63[579]|bd13[579]"), ("PNP ECB", r"(?:2s)?a(?:733|1015)|bc6(?:36|38|40)|bd1(?:36|38|40)"))
@@ -507,6 +511,13 @@ def volts(text):
     """What the name of a net says: +3V3 is 3.3 V, and VBUS 5 V. None if it says nothing."""
     m = re.search(r"(?<![\d.])(\d+)(?:[.,](\d+))?V(\d*)", text, re.I) or re.fullmatch(r"\+(\d+)(?:[.,](\d+))?()", text)
     return float("%s.%s" % (m[1], m[2] or m[3] or 0)) if m else 5.0 if re.search("VBUS|USB", text, re.I) else None
+
+
+def source(text, by):
+    """What the value of a source says: 5, DC 12 or SINE(0 325 50) -> (volts or None, its signal or None, the most volts of that)"""
+    wave = re.match(r"(pulse|sine?|exp|pwl|sffm)\b\s*\(?([^)]*)", text, re.I)
+    steps = [amount(word.lstrip("-"), by) or 0 for word in re.split(r"[\s,]+", wave[2].strip())[:2]] if wave and wave[1][:3].lower() != "pwl" else []
+    return amount(text.lstrip("-"), by), wave, (sum if wave and wave[1].lower().startswith("sin") else max)(steps) if steps else 0
 
 
 def zener(text):
@@ -574,6 +585,7 @@ class Bill:
                 self.out.append(part["ref"])
             elif part["kind"] != "wire" or not self.wire(part):
                 parts.append(part)
+        parts = self.safe(parts, {self.same.root(net) for net in drawn["power"]})
         self.users = collections.Counter(self.same.root(pin["net"]) for part in parts for pin in part["pins"])
         self.levels(parts, drawn["power"])
         self.boards = {self.net(pin) for part in parts if TYPES.get(part["fields"].get("Type"), {}).get("kind") == "board" for pin in part["pins"]}          # the nets that go to one
@@ -626,6 +638,51 @@ class Bill:
         if re.fullmatch(r"[\d.,]+ ?[^\W\d]{0,3}\d?", said):        # 10k alone says nothing
             said = "%s %s" % (name, said)
         return (said if re.search(r"[A-Za-z]{2}|\d", said) and said.lower() != name.lower() else name)[:120] or part["ref"]
+
+    def safe(self, parts, strong):
+        """The parts that may go onto a breadboard, so none with a pin at mains or at more than 60 V. Of a relay module only the contacts stay open, because its other side has no connection to them"""
+        live, rest, out, relay = self.live(parts, strong), [], [], Part({"id": "x", "type": "relay"}, 0)
+        called, self.danger = {}, ""
+        for part in parts:
+            hot = [live[self.net(pin)] for pin in part["pins"] if self.net(pin) in live]
+            called.update(dict.fromkeys(hot))
+            if hot and (part["fields"].get("Type") == "relay" or re.search(relay.type["called"], "%s %s" % (part["value"], part["lib"].replace("_", " ")), re.I)):
+                part["pins"] = [pin for pin in part["pins"] if self.net(pin) not in live and relay.roles.get(relay.pin(pin["name"])) != "contact"]
+                out.append("the contacts of %s" % part["ref"])
+            elif hot:
+                out.append(part["ref"])
+                self.out.append(part["ref"])
+                continue
+            rest.append(part)
+        if out:
+            self.danger = "%s can kill you: that is mains, or more than %d V. No breadboard is made for it, so what is connected there isn't in the plan: %s" % (listed(called), MOST_VOLTS, listed(out, 12))
+            self.tell(None, self.danger)
+        return rest
+
+    def live(self, parts, strong):
+        """The nets with mains or more than 60 V -> {net: what it is called}. Their own names say it, or a source, a plug or the pins of a part on them"""
+        found, names = {}, [(name, net) for net, some in self.names.items() for name in some]
+
+        def look(names):
+            isPair = all(any(kind.fullmatch(name) for name, _ in names) for kind in (LIVE, NEUTRAL))
+            return [(name, net) for name, net in names if MAINS.fullmatch(name) or isPair and (LIVE.fullmatch(name) or NEUTRAL.fullmatch(name)) or (volts(name) or 0) > MOST_VOLTS]
+        for name, net in look(names) + [(name, net) for name, net in names if net in strong and name.upper() in ("AC", "HT", "LINE", "NEUT", "VAC")]:
+            found.setdefault(net, name)
+        for part in parts:
+            pins, value = [(plain(pin["name"]), self.net(pin)) for pin in part["pins"]], part["value"]
+            isBridge = all(re.fullmatch(r"AC\d?|~|[+-]?", name, re.I) for name, _ in pins)                # of diodes, and that is mostly for a few volts
+            for name, net in look(pins) + [(name, net) for name, net in pins if name.upper() == "AC" and not isBridge]:
+                found.setdefault(net, "%s of %s" % (name, part["ref"]))
+            level = 0
+            if part["kind"] in ("battery", "voltage"):
+                steady, _, high = source(re.sub(r"(?i)^\s*[ad]c\b", "", value).strip(), self.by)
+                level = max(steady or 0, high)
+            elif part["kind"] == "connector" and (says := OUTLET.fullmatch(value.strip())):                 # 300V 16A is only what it could take
+                level = float(says[1] or 230)
+            for _, net in pins if level > MOST_VOLTS else ():
+                if not any(map(GROUND.fullmatch, self.names.get(net, ()))):                                # such as the earth of a plug
+                    found.setdefault(net, self.names.get(net, [part["ref"]])[0])
+        return found
 
     def levels(self, parts, strong):
         """Which nets are ground, and which of them carry power with how many volts, as far as their names say it"""
@@ -927,10 +984,8 @@ class Bill:
         said, ends = re.sub(r"(?i)^\s*dc\b", "", part["value"]).strip(), self.sides(part, ("+", "1"), ("-", "2"))
         if not ends:
             return False
-        sign, level, wave = -1 if said.startswith("-") else 1, amount(said.lstrip("-"), self.by), re.match(r"(pulse|sine?|exp|pwl|sffm)\b\s*\(?([^)]*)", said, re.I)
+        sign, (level, wave, high) = -1 if said.startswith("-") else 1, source(said, self.by)
         if wave or part["lib"].rpartition(":")[2].upper() not in ("VDC", "V") and self.by == "KiCad":
-            steps = [amount(w.lstrip("-"), self.by) or 0 for w in re.split(r"[\s,]+", wave[2].strip())[:2]] if wave and wave[1][:3].lower() != "pwl" else []
-            high = (sum if wave and wave[1].lower().startswith("sin") else max)(steps) if steps else 0
             self.tell(part["ref"], "It is a signal: %s. Here it is two contacts, for a pin of your board or a signal generator" % (said or part["lib"]))
             grounded = self.net(ends[1]) in self.ground
             return self.add(part, {"type": "module", "name": ("Signal %s" % said)[:120], "pins": ["OUT out" if high >= 0.8 else "OUT contact", "GND ground" if grounded else "REF contact"], **({"logic": min(high, 24)} if high >= 0.8 else {})},
@@ -938,10 +993,6 @@ class Bill:
         if level is None:
             self.tell(part["ref"], "It doesn't say how many volts it gives%s. Taken as 5 V. Correct it before you build this" % (": " + said if said else ""))
             level = 5
-        if level > MOST_VOLTS:
-            self.tell(part["ref"], "%g V is dangerous to touch and has no place on a breadboard. It is left out" % level)
-            self.out.append(part["ref"])
-            return True
         if sign < 0:
             ends.reverse()
         high, low = (self.net(pin) in self.ground for pin in ends)
@@ -1541,7 +1592,7 @@ def plan(name, read, folder=None):
     drawn = read_any(name, read)
     bill, most = Bill(drawn, folder), wiring.SCHEMA["properties"]["parts"]["maxItems"] - 4
     if not bill.rows:
-        raise wrong(name, "there are no parts in it")
+        raise Refused("not_possible", "Hardwire makes no plan for %s. %s." % (name, bill.danger), 409) if bill.danger else wrong(name, "there are no parts in it")
     if len(bill.rows) > most:
         raise Refused("not_possible", "%s has %d parts, and a wiring plan takes %d. Import one sheet of it at a time." % (name, len(bill.rows), most), 409)
     bench = layout(bill)
