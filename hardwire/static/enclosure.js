@@ -1497,21 +1497,33 @@ export function printFile(fit, title, which = 'both', format = 'stl', bed = null
 export const gramsOf = (fit, filament = 'PLA') => (onBed(fit).bodies.reduce((sum, { mesh }) => sum + volumeOf(mesh), 0) * DENSITY[filament]) / 1000;
 
 // What a printed case needs besides the parts of its plan. The menu beside the case and the shopping list both have it from here. made: from fit() or given(). bench: see bench.js
-// -> { size, grams, filament } and, if it is from fit(), { screws, hung, sockets, covers, outside }. The last four are ids of parts: what hangs in the lid, what has a socket on its back that wires go into from
-// below, what lies above a battery, and whose cable comes out
+// -> { size, grams, filament } and, if it is from fit(), { screws, wires, hung, sockets, covers, holed, outside }. wires: how many somebody has to solder. The rest are ids of parts: what hangs in the lid, what has a
+// socket on its back that wires go into from below, what lies above a battery, what becomes a board with holes, and whose cable comes out
 export function extrasOf(plan, made, bench) {
   const { size: [w, d, h], turn, places, exits, screws } = made;
   const filament = bench?.filament ?? 'PLA';
   const about = { size: turn % 180 ? [d, w, h] : [w, d, h], grams: Math.ceil(gramsOf(made, filament)), filament };
   if (!screws) return about;
-  const lying = cellsIn(plan, made).cells.map(([{ id }]) => id);
+  const { cells, whole } = cellsIn(plan, made);
+  const lying = cells.map(([{ id }]) => id);
   const those = (test) => [...places].filter(([, place]) => test(place)).map(([id]) => id);
+
+  // All wires of the finished device, without those that a part brings along, such as the cable of a servo or the plug of a battery. How many there are doesn't depend on where the pins are
+  const circuit = new Circuit(whole);
+  const netOf = ({ part, pin }) => circuit.net(`${part}:${pin}`);
+  const pins = whole.parts.filter(isBuiltIn).flatMap((part) => pinsOf(part).map(({ pin }) => ({ part: part.id, pin, x: 0, y: 0, z: 0 })));
+  const on = new Map([...places].flatMap(([id, { carrier }]) => (carrier && carrier.part.id !== id ? [[id, carrier.part.id]] : []))); // what is soldered to a board with holes
+  const plugged = endsOf(plan).filter((ends) => ends.some(({ part, cable }) => cable || circuit.parts.get(part).type.own_wires)).map(([end]) => netOf(end));
+  const own = Map.groupBy([...plugged, ...whole.wires.slice(plan.wires.length).map(({ from }) => circuit.net(from))], (net) => net); // the last ones are those of a battery that only has a bay
+  const wires = [...Map.groupBy(soldered(whole, pins, on), ([end]) => netOf(end))].reduce((sum, [net, all]) => sum + Math.max(0, all.length - (own.get(net)?.length ?? 0)), 0);
   return {
     ...about,
     screws,
+    wires,
     hung: those(({ part, carrier }) => part.front.length > 0 && part.kind !== 'board' && (!carrier || carrier.part.id === part.id)),
     sockets: those(({ part }) => part.below),
     covers: those(({ over }) => over && lying.includes(over.bay.cell ?? over.bay.id)),
+    holed: plan.parts.filter((part) => isHoled(part) && places.has(part.id)).map(({ id }) => id),
     outside: [...exits.keys()],
   };
 }

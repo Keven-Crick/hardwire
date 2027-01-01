@@ -923,14 +923,13 @@ export class Desk {
   offer() {
     const { lid, pieces = [], places, missing } = this.case.fit;
     const { screws, grams, filament, ...those } = extrasOf(this.plan, this.case.fit, state.settings.bench);
-    const [hung, sockets, covers, outside, homeless] = [those.hung, those.sockets, those.covers, those.outside, missing].map((ids = []) => ids.map((id) => this.circuit.parts.get(id).part)); // a case that an agent made says none of it
+    const [hung, sockets, covers, holed, outside, homeless] = [those.hung, those.sockets, those.covers, those.holed, those.outside, missing].map((ids = []) => ids.map((id) => this.circuit.parts.get(id).part)); // a case that an agent made says none of it
     const names = (parts) => parts.map(nameOf).join(', ');
     const batteries = [...new Set(homeless.map((part) => (isBattery(part) && part.name) || 'your battery'))].join(' and '); // a charger stands for its own
     const shut = screws && !this.plan.enclosure?.sd ? [...places.keys()].map((id) => this.circuit.parts.get(id)).filter((it) => it?.type.sd).map(({ part }) => part) : []; // boards whose SD card the case covers
     const inside = [...places.keys()].map((id) => this.circuit.parts.get(id)).filter((it) => it && this.placed.has(it.part.id));
     const held = ({ part }) => this.case.places.get(part.id).on; // is it soldered to a board with holes?
     const loose = inside.filter((it) => it.type.solder === 'headers' && !held(it)).map(({ part }) => part); // what comes with pin headers that one can leave off
-    const holed = inside.filter(({ part }) => this.placed.get(part.id).joins).map(({ part }) => part);
     const [w, d] = this.case.onBed('both', state.settings.bench.bed_mm).size.map(Math.ceil);
     const alone = (which, label, detail) => ['3mf', 'stl'].map((format) => ({ label: `${label} as .${format}`, detail, icon: icon('download', 14), pick: () => this.export(which, format) }));
     openMenu(this.more, [
@@ -941,7 +940,7 @@ export class Desk {
       !state.slicers.length && { heading: 'Install OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, and a button here opens the case in it' },
       screws && { heading: `You also need 4 ${screws.heads === 'cap' ? 'cap head' : 'countersunk'} screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}, ${screws.wide} mm wide outside` : ''}` },
       screws && this.wires.length > 0 && { heading: `Inside is room for soldered wires, not for a breadboard or the plugs of jumper wires${loose.length ? `. Leave the pin headers of ${loose.length > 3 ? 'all its parts' : names(loose)} off` : ''}${sockets.length ? `. Into the socket on the back of ${names(sockets)} goes solid wire of 0.5 to 0.6 mm, bent right at the opening` : ''}` },
-      screws && holed.length > 0 && { heading: `${holed.map((part) => `${nameOf(part)} becomes a board with holes of ${times(part.mm.slice(0, 2))} mm`).join(', ')}. Solder its parts to it where they are on the breadboard` },
+      holed.length && { heading: `${holed.map((part) => `${nameOf(part)} becomes a board with holes of ${times(part.mm.slice(0, 2))} mm`).join(', ')}. Solder its parts to it where they are on the breadboard` },
       hung.length && { heading: `In the lid: ${hung.length > 4 ? count(hung.length, 'part') : names(hung)}. Fix each there with a drop of hot glue at its edge, or it falls out when you turn the lid over` },
       covers.length && { heading: `The battery lies below ${names(covers)}. Cut the wire ends there short and put tape over them, so that nothing sharp touches it` },
       shut.length && { heading: `The SD card of ${names(shut)} is inside. To change it you have to open the case, or ask your agent for a way to it from outside` },

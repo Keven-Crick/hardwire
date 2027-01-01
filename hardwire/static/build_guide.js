@@ -320,7 +320,7 @@ class Guide {
       const cables = new Map(this.spots.flat().filter((s) => s.cable && !(s.pad && fed.some((it) => it?.part === s.part && it.row === s.row))).map((s) => [`${s.part} ${s.row}`, s])); // for sockets that take no jumper wires
       const colors = '. The colours below are those of the cable that the maker of the board sells. Others can have them in another order, so count the wires from GND';
       for (const [name, all] of Map.groupBy(cables.values(), ({ cable }) => cable)) add(name, { glyph: 'cable', name, detail: `one for each socket that you use${all.some((s) => s.color) ? colors : ''}`, count: all.length, queries: [name.split(/,| with/)[0]] });
-      const jumpers = jumpersIn(plan, this.spots);
+      const jumpers = this.spots.filter((spots) => !spots.some((s) => s.cable || TYPES[this.parts.get(s.part).type].own_wires));
       const kinds = Map.groupBy(jumpers, (spots) => spots.map((s) => plugOf(this.parts.get(s.part), s)).sort().join());
       const detail = Object.entries(WIRES).filter(([ends]) => kinds.has(ends)).map(([ends, words]) => `${kinds.get(ends).length} ${words}`).join(', ');
       if (jumpers.length) add('wires', { glyph: 'cable', name: 'Jumper wires', detail, count: jumpers.length, queries: ['jumper wire'], packs: true });
@@ -379,7 +379,7 @@ class Guide {
     }).then(({ extras, error }) => {
       if (this.fitted !== key) return; // there is another plan by now
       if (error) console.info('What the case needs can\u2019t be found out:', error);
-      this.caseLines = extras ? linesForCase(plan, extras, this.spots) : [];
+      this.caseLines = extras ? linesForCase(plan, extras) : [];
       this.listCase();
       this.look();
     });
@@ -622,15 +622,10 @@ const lookOf = (part) => ({ type: part.type, drawing: drawingOf(part), glyph: pa
 const tile = (look) => thumb(h('span.thumb'), look, look.glyph);
 const shown = (look, ...words) => h('div.guide-part', tile(look), h('div', words));
 
-// The jumper wires of a plan, each as its two ends, see plugs() in netlist.js: not what a part brings along, and no cable with plugs
-const jumpersIn = ({ parts }, spots) => {
-  const types = new Map(parts.map(({ id, type }) => [id, TYPES[type]]));
-  return spots.filter((ends) => !ends.some((s) => s.cable || types.get(s.part).own_wires));
-};
-
-// What a printed case needs, as lines for the list. extras: from extrasOf() in enclosure.js. spots: where each wire of the plan goes on the desk, see plugs() in netlist.js
-export function linesForCase(plan, { size, grams, filament, screws, hung, sockets, covers, outside }, spots) {
-  const named = (ids) => (ids.length > 4 ? `${ids.length} parts` : [...new Set(ids.map((id) => nameOf(plan.parts.find((part) => part.id === id))))].join(', '));
+// What a printed case needs, as lines for the list. extras: from extrasOf() in enclosure.js
+export function linesForCase(plan, { size, grams, filament, screws, wires, hung, sockets, covers, holed, outside }) {
+  const byId = (id) => plan.parts.find((part) => part.id === id);
+  const named = (ids) => (ids.length > 4 ? `${ids.length} parts` : [...new Set(ids.map((id) => nameOf(byId(id))))].join(', '));
   const ways = (what, ...words) => words.flatMap((word) => [`${what[0]}x${what[1]} ${word}`, `${what[0]} x ${what[1]} ${word}`]); // shops write M3x14 and M3 x 14
   const kits = (what) => ['kit', 'assortment', 'assorted', 'set'].map((word) => `${what} ${word}`);
   const lines = [{ glyph: 'cube', name: 'Printed case', detail: `${size.map(Math.round).join(' \u00d7 ')} mm, about ${grams} g of ${filament}`, printed: true }];
@@ -639,12 +634,16 @@ export function linesForCase(plan, { size, grams, filament, screws, hung, socket
     const isCap = heads === 'cap';
     lines.push({ glyph: 'bolt', name: `${isCap ? 'Cap head' : 'Countersunk'} screw, ${thread} \u00d7 ${long}`, detail: `${long} mm ${isCap ? 'without' : 'with'} its head`, count: at.length, queries: ways([thread, long], ...(isCap ? ['cap', 'socket'] : ['countersunk', 'flat head'])), kits: kits(`${thread} screw`) });
     if (insert) lines.push({ glyph: 'bolt', name: `Heat-set insert, ${thread} \u00d7 ${insert}`, detail: `${wide} mm wide outside`, count: at.length, queries: ways([thread, insert], 'insert'), kits: kits(`${thread} insert`) });
-    if (jumpersIn(plan, spots).length) {
+    for (const id of holed) {
+      const [w, d, thick] = byId(id).mm;
+      lines.push({ glyph: 'table', name: `Board with holes (perfboard), ${w} \u00d7 ${d} mm`, detail: `${thick} mm thick. What is on the ${nameOf(byId(id)).toLowerCase()} is soldered to it in the same places`, queries: ['perfboard', 'prototype board', 'prototyping board'], packs: true });
+    }
+    if (wires) {
       const why = 'because the plugs of jumper wires have no room in the case';
       lines.push(
         sockets.length
-          ? { glyph: 'cable', name: 'Solid wire, 0.5 to 0.6 mm', detail: `one end goes into the socket on the back of ${named(sockets)}, the other is soldered, ${why}`, queries: ['solid core wire', 'solid wire'], packs: true }
-          : { glyph: 'cable', name: 'Thin stranded wire', detail: `at most 1.5 mm thick with its insulation. It is soldered, ${why}`, queries: ['stranded wire', 'hookup wire', 'hook-up wire', 'silicone wire'], packs: true },
+          ? { glyph: 'cable', count: wires, name: 'Solid wire, 0.5 to 0.6 mm', detail: `one end goes into the socket on the back of ${named(sockets)}, the other is soldered, ${why}`, queries: ['solid core wire', 'solid wire'], packs: true }
+          : { glyph: 'cable', count: wires, name: 'Thin stranded wire', detail: `at most 1.5 mm thick with its insulation. It is soldered, ${why}`, queries: ['stranded wire', 'hookup wire', 'hook-up wire', 'silicone wire'], packs: true },
         { glyph: 'cable', name: 'Heat-shrink tubing', detail: 'around each joint that could touch another one', queries: ['heat shrink'], packs: true },
       );
     }

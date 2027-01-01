@@ -1027,16 +1027,19 @@ class Checks(unittest.TestCase):
                   ({**plan([amoled, AIR], ["mcu:3V3 air:VIN", "mcu:GND air:GND", "mcu:GPIO17 air:SDA", "mcu:GPIO18 air:SCL"]), "enclosure": {"screw_head": "cap", "inserts": False}},       # its wires go into a socket on its back
                    ["Printed case", "Cap head screw, M3 × %(length)d", "Solid wire, 0.5 to 0.6 mm", "Heat-shrink tubing", "Hot glue"]),
                   ({**plan([{"id": "mcu", "type": "feather-esp32-s3"}, cell], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-"]), "enclosure": {}},        # the battery only has to be plugged in
-                   ["Printed case", "Countersunk screw, M3 × %(length)d", "Heat-set insert, M3 × %(insert)d", "Insulating tape"])]
-        script = """const [{ caseFor, extrasFor }, { linesForCase }, { plugs }] = await Promise.all(process.argv.slice(1, 4).map((file) => import(file)));
+                   ["Printed case", "Countersunk screw, M3 × %(length)d", "Heat-set insert, M3 × %(insert)d", "Insulating tape"]),
+                  ({**self.BOARD, "enclosure": {}},            # its breadboard becomes a board with holes
+                   ["Printed case", "Countersunk screw, M3 × %(length)d", "Heat-set insert, M3 × %(insert)d", "Board with holes (perfboard), 13 × 29 mm", "Thin stranded wire", "Heat-shrink tubing", "Hot glue"])]
+        script = """const [{ caseFor, extrasFor }, { linesForCase }] = await Promise.all(process.argv.slice(1, 3).map((file) => import(file)));
             const bench = { filament: 'PETG' };
-            console.log(JSON.stringify(JSON.parse(process.argv[4]).map((plan) => [caseFor({ plan, bench, format: 'stl' }).about, linesForCase(plan, extrasFor({ plan, bench }), plugs(plan))])));"""
-        files = [(ROOT / "hardwire" / "static" / name).as_uri() for name in ("enclosure_job.js", "build_guide.js", "netlist.js")]
+            console.log(JSON.stringify(JSON.parse(process.argv[3]).map((plan) => [caseFor({ plan, bench, format: 'stl' }).about, linesForCase(plan, extrasFor({ plan, bench }))])));"""
+        files = [(ROOT / "hardwire" / "static" / name).as_uri() for name in ("enclosure_job.js", "build_guide.js")]
         ran = subprocess.run(["node", "--input-type=module", "-e", script, *files, json.dumps([wiring.complete(p)[0] for p, _ in wanted])], capture_output=True, text=True, check=True)
         for (about, lines), (_, names) in zip(json.loads(ran.stdout), wanted, strict=True):
             with self.subTest(names[1]):
                 self.assertEqual([line["name"] for line in lines], [name % about["screws"] if "%" in name else name for name in names])
                 self.assertEqual((lines[0]["detail"], lines[1]["count"]), ("%d × %d × %d mm, about %d g of PETG" % (*(int(mm + 0.5) for mm in about["size"]), about["grams"]), about["screws"]["count"]))
+        self.assertEqual([next((line["count"] for line in lines if "wire" in line["name"]), 0) for _, lines in json.loads(ran.stdout)], [6, 4, 0, 5])             # the servo and the battery bring theirs along
         glue, tie = (next(line for line in json.loads(ran.stdout)[0][1] if line["name"] == name) for name in ("Hot glue", "Cable tie"))
         self.assertEqual([line["detail"].rpartition(part)[1:] for line, part in ((glue, "OLED display, Button"), (tie, "SG90 micro servo"))], [("OLED display, Button", ""), ("SG90 micro servo", ", so that nobody can pull it out")])
 
