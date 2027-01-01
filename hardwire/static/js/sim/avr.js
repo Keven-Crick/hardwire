@@ -16,6 +16,7 @@ const FAST_PWM = 3; // the mode of a timer in avr8js
 const TOGGLES = 1; // what an output does at its value. More than this: it goes low there, or high
 const ORDINARY = 0x100; // the memory that avr8js gives every chip for registers
 const BY_WATCHDOG = 1 << 3; // of MCUSR, which says why the chip has started
+const TWEN = 1 << 2; // of TWCR: the I2C unit is on
 const SETTINGS = 0b11; // the bits of UCSRA that a program can write. The others say how the port is doing
 
 // ram: its first address, and how far it goes. timers: the pins of their outputs A, B, C. counts: the pin that a timer can count. interrupts: the pins of INT0, INT1 and so on.
@@ -318,13 +319,19 @@ export class Avr extends Board {
 
   // ---- Pins --------------------------------------------------------------------------------
 
+  // While the I2C unit is on, its two pins are its own, whatever DDR says. It only ever pulls them low, and PORT decides about the pull-up (ATmega328P, 14.3.2).
+  isI2c({ name }) {
+    return this.chip.i2c.includes(name) && (this.cpu.data[this.twi.TWCR] & TWEN) !== 0;
+  }
+
   output({ chip }) {
     const state = chip.port.pinState(chip.bit);
-    return state === PinState.High ? true : state === PinState.Low ? false : null;
+    return this.isI2c(chip) ? null : state === PinState.High ? true : state === PinState.Low ? false : null;
   }
 
   pullUp({ chip }) {
-    return chip.port.pinState(chip.bit) === PinState.InputPullUp;
+    const state = chip.port.pinState(chip.bit);
+    return state === PinState.InputPullUp || (state === PinState.High && this.isI2c(chip));
   }
 
   input({ chip }, level) {
@@ -337,9 +344,9 @@ export class Avr extends Board {
 
   role({ name, out, chip }) {
     const { data } = this.cpu;
-    const { i2c, spi, serial } = this.chip;
+    const { spi, serial } = this.chip;
     const uart = this.usarts[serial.findIndex((pins) => pins.includes(chip.name))];
-    if (i2c.includes(chip.name) && data[this.twi.TWCR] & 0x04) return ROLE.i2c;
+    if (this.isI2c(chip)) return ROLE.i2c;
     if (spi.includes(chip.name) && data[this.spcr] & 0x40) return ROLE.spi;
     if (uart && (serial.some(([rx]) => rx === chip.name) ? uart.rxEnable : uart.txEnable)) return ROLE.uart;
     if (this.sampled.has(name)) return ROLE.adc;
@@ -367,9 +374,11 @@ export class Avr extends Board {
     let port = null;
     let path;
     const twcrWrite = this.cpu.writeHooks[this.twi.TWCR];
-    this.cpu.writeHooks[this.twi.TWCR] = (value, ...more) => {
+    this.cpu.writeHooks[this.twi.TWCR] = (value, before, ...more) => {
       if (this.logic) path = this.logic.path();
-      return twcrWrite(value, ...more);
+      const isDone = twcrWrite(value, before, ...more);
+      if ((value ^ before) & TWEN) for (const pin of this.pins) if (this.chip.i2c.includes(pin.chip.name)) this.settle(pin);
+      return isDone;
     };
     const after = (bits, done) => this.cpu.addClockEvent(done, (bits * HZ) / twi.sclFrequency);
     const trace = (value, ack) => this.logic?.i2c(...this.chip.i2c.map(pin => this.pinFor(pin)), this.nanos, 1e9 / twi.sclFrequency, value, ack, path);

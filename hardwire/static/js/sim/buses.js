@@ -22,9 +22,12 @@ export class Buses {
   // An engine gets { address, start, write, read, stop } on its pins, and calls the four in the same way. Some parts change their address when they
   // are reset, so it asks for it each time.
   i2c(sda, scl, part) {
+    const wires = [this.end(sda), this.end(scl)];
     const port = {
+      // A wire that stays low carries nothing, because something holds it there or nothing pulls it up. Then nobody answers the unit of the chip, which lets go of both wires before it begins. What a
+      // program does by hand goes over the wires themselves, see below.
       get address() {
-        return part.address;
+        return wires.some(({ line }) => line === false) ? null : part.address;
       },
       start: (isRead) => part.start?.(isRead),
       write: (byte) => part.write(byte),

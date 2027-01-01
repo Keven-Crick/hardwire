@@ -1,5 +1,3 @@
-import { ROLE } from './bench.js';
-
 // A chip on I2C that is a row of registers. The program writes the number of one, and then writes or reads from there on.
 // A subclass says what is special about some of them, in get() and put().
 export class I2cChip {
@@ -67,12 +65,8 @@ export class CustomI2c {
     this.reply = null;
   }
 
-  // It answers while it has power and both wires get high. One that is low under the I2C unit of the chip has no pull-up, not even the weak
-  // one in the chip. A program that moves the wires by hand needs no such look: without a pull-up, they never say that something starts.
   get address() {
-    const { board, unpulled } = this;
-    const isDown = (end) => !board.level(end) && board.role(board.pin[end]) === ROLE.i2c;
-    return this.isOn && !unpulled.some(isDown) ? this.itsAddress : null;
+    return this.isOn ? this.itsAddress : null;
   }
 
   attach(board, pins) {

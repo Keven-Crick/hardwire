@@ -185,11 +185,16 @@ export class Logic {
     const path = [pc, ...(this.calls?.() ?? [])];
     return latest?.length === path.length && path.every((at, i) => at === latest[i]) ? latest : (this.latest = path);
   }
+  // Is this wire low, whatever an I2C unit sends, because something holds it there or nothing pulls it up? One with nothing on it at all doesn't count: there a part is missing, and a NACK says that better.
+  staysLow(n) {
+    const { line, out, wire, lead, pull } = this.board.pin[n] ?? {};
+    return line === false && (this.bare.has(n) || !!lead || [out, wire, pull].some(level => level !== null));
+  }
   // Hardware I2C: ACK comes from actual address resolution, or the master's read command.
   i2c(sda, scl, at, period, value, ack, path) {
     const d = this.bits.get(sda) || 0, c = this.bits.get(scl) || 0;
     if (!(d | c) || at > this.end || !(period >= 4 && Number.isFinite(period))) return;
-    if ([sda, scl].some(n => this.bare.has(n) && !this.board.pin[n].line)) return; // nothing pulls it up, so it stays low, whatever the unit sends
+    if ([sda, scl].some(n => this.staysLow(n))) return;
     const r = this.lane('i2c', [d, c], at, d | c)?.edges;
     if (!r) return;
     path ??= this.path();

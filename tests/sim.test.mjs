@@ -1889,11 +1889,12 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     return vals;
   };
   const decodeText = (buf) => decodeWords(buf).flatMap((w) => [w >> 8, w & 0xff]).filter(Boolean).map((c) => String.fromCharCode(c)).join('');
-  // pullUps: the weak ones in the chip, which Wire.begin() switches on. rate: 72 is 100 kHz, 12 is 400 kHz.
+  // pullUps: the weak ones in the chip, which Wire.begin() switches on. rate: 72 is 100 kHz, 12 is 400 kHz. held: a wire that something outside holds low. outputs: what the program has left in DDRC.
   const unoWith = (code) => new Avr(BENCHES.uno, new Uint8Array(Uint16Array.from(code).buffer), { registers: JSON.parse(file(BENCHES.uno.engine.registers)) });
-  const runProbe = (updates = {}, cutSen66 = false, { specs = wiredParts, pullUps = false, rate = 72 } = {}) => {
-    const board = unoWith([...put(PORTC, pullUps ? 0x30 : 0), ...put(TWBR, rate), ...prog]);
+  const runProbe = (updates = {}, cutSen66 = false, { specs = wiredParts, pullUps = false, rate = 72, held, outputs = 0 } = {}) => {
+    const board = unoWith([...put(PORTC, pullUps ? 0x30 : 0), ...put(DDRC, outputs), ...put(TWBR, rate), ...prog]);
     const attached = Object.fromEntries(specs.map((spec) => [spec.id, connect(board, spec, modules[spec.id])]));
+    if (held) board.drive(held, false);
     for (const [id, vals] of Object.entries(updates)) attached[id].set(vals);
     if (cutSen66) attached.sen66.power(false);
     const analyzer = new Logic(board, specs, { decode: 'i2c', window_ms: 80 });
@@ -1960,11 +1961,22 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     [true, /^Only the weak pull-ups in the chip on A4 and A5, too weak for 400 kHz\. Add 4\.7k/, { specs: bare, pullUps: true, rate: 12 }],
     [true, /^undefined$/, { specs: wired('uno', ['A4', 'A5'], ['A4', '5V'], ['A5', '5V']) }],
     [true, /^undefined$/, {}], // the SEN0466 has them
+    [false, /^Bus held low$/, { held: 'A4' }], // and they can't help if something holds a wire
+    [false, /^Bus held low$/, { held: 'A5' }],
+    [true, /^undefined$/, { outputs: 0x30 }], // the unit takes its pins over, whatever DDRC says
   ]) {
     const { ram, bus } = runProbe({}, false, options);
     assert.match(String(bus.warning), warning);
     if (works) assert.deepEqual([ram, bus.first_error.address], [first.ram, '0x55'], `${warning}: only the sensor that isn't there is missing`);
     else assert.deepEqual([ram[15] & 0xf8, bus.total, bus.signals.A4.level & bus.signals.A5.level], [0x20, 0, 0], `${warning}: a NACK, and nothing on the wires`);
+  }
+  // Every part on I2C goes through the same port, so none of them answers on a wire that is held low, and each does again once it is let go.
+  for (const [type, address] of Object.entries({ bme280: '0x76', mpu6050: '0x68', sht40: '0x44', vl53l0x: '0x29', ssd1306: '0x3C', 'lcd1602-i2c': '0x27' })) {
+    const board = unoWith([0xcfff]);
+    connect(board, { id: 'x', type, address, size: '128x64', pins: { SDA: 'A4', SCL: 'A5' } });
+    const [port] = board.i2cPorts, told = [port.address];
+    for (const wire of ['A4', 'A5']) for (const level of [false, null]) told.push((board.drive(wire, level), port.address));
+    assert.deepEqual(told, [+address, null, +address, null, +address], `${type}: free, SDA low, free, SCL low, free`);
   }
 
   // Moved by hand, as digitalWrite() and pinMode() do it: the pull-up in the chip goes off first, and only then the pin pulls its wire low.
@@ -1994,8 +2006,11 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
     board.run(0.3, Infinity);
     const { cpu, unit: { I2C0: i2c, GPIO: gpio }, map: { pins: { signals } } } = board;
     const write = (unit, register, value, n = 0) => cpu.poke(unit.block.base + unit.block.at(register, n) * 4, value);
-    for (const [sda, scl, pad, works, warning] of [
+    for (const [sda, scl, pad, works, warning, held] of [
       [15, 14, 0x1200, true, /^undefined$/],
+      [15, 14, 0x1200, false, /^Bus held low$/, 'GPIO15'],
+      [15, 14, 0x1200, false, /^Bus held low$/, 'GPIO14'],
+      [15, 14, 0x1200, true, /^undefined$/], // let go
       [17, 18, 0x1200, false, /^No pull-up on GPIO17 and GPIO18$/],
       [17, 18, 0x1300, true, /^Only the weak .* on GPIO17 and GPIO18\. /],
     ]) {
@@ -2006,6 +2021,7 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
         write(gpio, 'PIN#', 4, n); // open drain
         write(gpio, 'FUNC#_OUT_SEL_CFG', signals[signal], n);
       }
+      if (held) board.drive(held, false);
       const analyzer = new Logic(board, specs, { decode: 'i2c', window_ms: 1 });
       for (const [register, value] of [['SCL_LOW_PERIOD', 199], ['SCL_HIGH_PERIOD', 200], ['DATA', 0x6b << 1]]) write(i2c, register, value);
       [0x3000, 0x901, 0x1000].forEach((command, n) => write(i2c, 'COMD#', command, n)); // start, a byte, stop
@@ -2014,10 +2030,11 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
       const bus = summary(analyzer.finish(), { decode: 'i2c' });
       assert.match(String(bus.warning), warning);
       assert.deepEqual(bus.events.map(({ type, ack }) => ack ?? type), works ? ['START', 'ACK', 'STOP'] : []);
+      if (held) board.drive(held, null);
       for (const n of [sda, scl]) write(gpio, 'FUNC#_OUT_SEL_CFG', signals.own, n);
     }
   }
-  console.log('ok   I2C pull-ups: none, those in the chip at 100 and 400 kHz and moved by hand, resistors, a module, and the bus of an AMOLED board');
+  console.log('ok   I2C pull-ups: none, those in the chip at 100 and 400 kHz and moved by hand, resistors, a module, and the bus of an AMOLED board. Nobody answers while SDA or SCL is held low');
 
   // Direct verification of the shipped SEN66 & SEN0466 examples in hardwire/skills/sensor-driver.md
   // against ESPHome 2026.12.2 dfrobot_sen0465_i2c frames (0x88 combined, 0x89 alarm ack, bytes 1..6 checksum,
