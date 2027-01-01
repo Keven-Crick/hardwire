@@ -1113,7 +1113,8 @@ def one_way(c):
             steady = high and c.role(high[1]) in ("supply", "ground")                # a signal can be low, too
             least = high[0] if steady else 0
             known = c.level(a) or c.level(b) or steady and all(map(c.rests, ends))      # one end is on a supply or ground, or both get there through resistors
-            if known and low and low[0] > least + 0.05:
+            unsure = not c.level(b) and any(c.role(m) == "contact" and c.parts[m[0]].type.get("own") for m in c.net.get(c.nets.root(b), ()))         # a part that nobody knows can hold it below ground, such as a minus supply
+            if known and low and low[0] > least + 0.05 and not unsure:
                 there = "%s%.3g V (%s)" % ("" if steady else "at times ", least, name(high[1])) if high else "nothing"
                 yield problem(part.field, "%s is the wrong way round: its %s gets %.3g V (%s), and its %s %s. %s" % (part.id, b[1], low[0], name(low[1]), a[1], there, part.type["harm"]))
             elif part.row["type"] == "capacitor" and (c.base(a, "NPN") or c.base(b, "PNP")):        # a base stays within 0.8 V of its E, whatever pulls at it

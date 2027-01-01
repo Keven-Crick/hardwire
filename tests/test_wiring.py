@@ -189,6 +189,8 @@ WARNINGS = {
     "a transistor that is too small for a ring of LEDs": ([PICO, NPN, {**STRIP, "count": 16}, R], [*DRIVEN[:2], "q:E mcu:GND", "strip:GND q:C", "strip:VCC mcu:VBUS", "strip:DIN mcu:GP3"], "parts.1", "or keep its brightness below 62 % in code"),
     "a transistor without a resistor": ([PICO, NPN, FAN], ["mcu:GP2 q:B", *DRIVEN[2:5]], "parts.1", "q has no resistor between its B and GP2 of mcu"),
     "a zener diode with too small a resistor": ([HELD[1], {**R, "value": "47"}, {**HELD[3], "volts": 9.1}], ["psu:+ r:1", "r:2 z:K", "z:A psu:-"], "parts.2", "z would get 0.56 W, and many zener diodes take only 0.5 W: + of psu comes through r. Use a larger resistor there, such as 680 ohms"),
+    "plus of a capacitor on ground, and its minus at a minus supply": ([{"id": "psu", "type": "supply", "volts": 12}, CAN, R, {"id": "low", "type": "module", "name": "Supply 12 V", "pins": ["+ contact", "- contact"]}],
+                                                                     ["psu:- c:+", "psu:- low:+", "low:- c:-", "psu:+ r:1", "r:2 c:-"], "parts.1", "c is the wrong way round, unless its - gets less than 0 V"),              # turned around it would burst
     "plus of a capacitor on ground, and who knows what at its minus": ([UNO, CAN, SPEAKER], ["mcu:GND c:+", "c:- voice:+"], "parts.1", "c is the wrong way round, unless its - gets less than 0 V"),
     "one colour without a resistor": ([PICO, {"id": "rgb", "type": "rgb-led"}, R, R2], ["mcu:GP6 r:1", "r:2 rgb:R", "mcu:GP7 r2:1", "r2:2 rgb:G", "mcu:GP8 rgb:B", "rgb:COM mcu:GND"], "parts.1", "no resistor from B to COM"),
     "3.3 V data for 5 V pixels": ([PICO, STRIP, R], ["mcu:VBUS strip:VCC", "mcu:GND strip:GND", "mcu:GP2 r:1", "r:2 strip:DIN"], "wires.3", "wants 3.5 V or more"),
