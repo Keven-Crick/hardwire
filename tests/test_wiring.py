@@ -531,12 +531,15 @@ class Checks(unittest.TestCase):
         self.assertEqual(wiring.read(ROOT / "examples" / "pocket-synth" / "wiring.json")[1], [])
 
     def test_diodes(self):
-        """Each kind loses its own volts. A plan that says no more than 1N4003 means one that is like a 1N4007"""
+        """Each kind loses its own volts. A plan that says no more than 1N4003 means one that is like a 1N4007. But the legs of all are equally far apart: a plan that version 1.2 has saved only has the name, and its wires go to where they were."""
         for more, size, volts in (({}, "1N5817", 4.7), ({"name": "1N4003"}, "1N4007", 4.3), ({"name": "1n4148W"}, "1N4148", 4.3), ({"name": "Schottky 1N5819"}, "1N5817", 4.7), ({"name": "Beside the relay"}, "1N5817", 4.7), ({"name": "1N4003", "size": "1N5817"}, "1N5817", 4.7)):
             with self.subTest(more):
                 done, found = wiring.complete(plan([UNO, {**DIODE, **more}], ["mcu:5V d:A"]))
                 self.assertEqual((found, done["parts"][1]["size"], round(wiring.Circuit(done).arrives(("d", "K"))[0], 2)), ([], size, volts))
                 self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
+        for more in ({}, {"name": "1N4148"}, {"name": "1N4003"}, {"type": "zener", "volts": 3.3}):
+            bread, diode = wiring.complete(plan([{"id": "bb", "type": "breadboard"}, {**DIODE, "on": "bb:3t.j", **more}], []))[0]["parts"]
+            self.assertEqual(wiring.Part(diode, 1).holes(wiring.Part(bread, 0)), {"A": "3t.j", "K": "7t.j"}, more)
 
     def test_plans_of_the_demos(self):
         """The page reads them by itself, so they leave no setting to the server."""

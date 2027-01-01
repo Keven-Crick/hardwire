@@ -31,7 +31,7 @@
     "higher": "[a, b]: pin a must never get fewer volts than pin b, or the part is the wrong way round. harm: what happens then",
     "drops": "the volts that are lost in a diode, for each size. A current goes through it from A to K only",
     "carries": "the most mA that a transistor can switch or a diode lets through, for each size that says so, and for those in alike that take more or less than their size",
-    "alike": "for each size, what else behaves like it and has its shape. So a part that is called 1N4003 gets the size 1N4007. What it withstands can be different, so a 1N4001 that somebody owns doesn't count as a 1N4007",
+    "alike": "for each size, what else behaves like it and has its shape. So a part that is called 1N4003 gets the size 1N4007. What it withstands can be different, so a 1N4001 that somebody owns doesn't count as a 1N4007. Their legs are equally far apart in all sizes, because an older plan only has the name",
     "columns, hole": "a breadboard: number of columns, and where hole 1t.j is. Column 3 is 3t.j to 3t.f and 3b.e to 3b.a, named as on a real one that lies with column 1 on the left. rails: y of tp, tn, bp and bn. Their holes are in groups of five, as many as there is room for: tp.1, tp.2 and so on",
     "links": "pins that carry the same signal at different voltages",
     "settings": "what a plan can set. A list: only these values, the first is the default. An object: anything that fits the schema. volts sets the voltage that a supply gives, or that a zener diode holds",
@@ -1683,8 +1683,8 @@
     },
     "diode": {
       "kind": "small", "name": "Diode", "called": "^(?!.*(?:bridge|module|array|sm[dt]|\\bsod|\\bsot|\\bdo-?21|melf|\\bbat ?\\d)).*(?:\\bschottky\\b|\\b1n(?:58(?:1[7-9]|2[0-2])|4148|400[1-7])\\b)", "looks": ["size"],
-      "mm": {"1N5817": [10.16, 2.7], "1N4148": [7.62, 1.8], "1N4007": [10.16, 2.7]},
-      "rows": {"1N5817": [[0, 1.35, "right", "A K", 10.16]], "1N4148": [[0, 0.9, "right", "A K", 7.62]], "1N4007": [[0, 1.35, "right", "A K", 10.16]]},
+      "mm": {"1N5817": [10.16, 2.7], "1N4148": [10.16, 1.8], "1N4007": [10.16, 2.7]},
+      "rows": {"1N5817": [[0, 1.35, "right", "A K", 10.16]], "1N4148": [[0, 0.9, "right", "A K", 10.16]], "1N4007": [[0, 1.35, "right", "A K", 10.16]]},
       "settings": {"size": ["1N5817", "1N4148", "1N4007"]},
       "alike": {"1N5817": "1N5818 1N5819 Schottky 1N5820 1N5821 1N5822 SB140 SB160 SR160 BAT85 BAT43", "1N4148": "1N914 1N4448", "1N4007": "1N4001 1N4002 1N4003 1N4004 1N4005 1N4006 1N5399 1N5408 UF4007 FR107"},
       "pins": {"A": "contact", "K": "contact"}, "needs": ["A", "K"], "drops": {"1N5817": 0.3, "1N4148": 0.7, "1N4007": 0.7},
@@ -1700,8 +1700,8 @@
       ]
     },
     "zener": {
-      "kind": "small", "name": "Zener diode", "called": "^(?!.*(?:sm[dt]|\\bsod|\\bsot|melf|\\bbzt52|\\bbzx84|\\bmmsz|tester)).*(?:\\bzeners?\\b|\\bbzx ?[578]\\d|\\b1n(?:47[2-6]|52[2-8])\\d)", "mm": [7.62, 1.8],
-      "rows": [[0, 0.9, "right", "A K", 7.62]],
+      "kind": "small", "name": "Zener diode", "called": "^(?!.*(?:sm[dt]|\\bsod|\\bsot|melf|\\bbzt52|\\bbzx84|\\bmmsz|tester)).*(?:\\bzeners?\\b|\\bbzx ?[578]\\d|\\b1n(?:47[2-6]|52[2-8])\\d)", "mm": [10.16, 1.8],
+      "rows": [[0, 0.9, "right", "A K", 10.16]],
       "pins": {"A": "contact", "K": "contact"}, "needs": ["A", "K"], "also": {"C": "K", "ANODE": "A", "CATHODE": "K"}, "settings": {"volts": {}},
       "higher": ["K", "A"], "harm": "That way it conducts from 0.7 V on, like any other diode. K is the end with the ring",
       "notes": {"A": "Mostly to GND", "K": "To what it protects. The ring is at this end"},

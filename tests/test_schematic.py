@@ -303,7 +303,7 @@ class Schematic(unittest.TestCase):
         r = made("R1 VCC N1 1M\nQ1 N1 B 0 BC547B\nD1 VCC N2 1N4148\nR2 N2 0 1k\nXU1 O1:A I-:A I+:B GND:0 P5:N5 P6:N6 O2:N7 VCC:VCC LM358\nV1 VCC 0 9\n", "x.net")
         self.assertEqual([item["part"] for item in r["review_items"]], ["R1", "U1"])
         parts = {p["id"]: p for p in r["wiring"]["parts"]}
-        self.assertTrue(r["equivalence"]["ok"])                                          # a 1N4148 is shorter than other diodes
+        self.assertTrue(r["equivalence"]["ok"])
         self.assertEqual((parts["R1"]["value"], parts["Q1"]["size"], parts["U1"]["type"], parts["V1"]["volts"]), ("1M", "BC547", "chip", 9))
 
     def test_from_a_picture(self):
