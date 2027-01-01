@@ -154,9 +154,9 @@ def boxes(t, w, d):
 
 
 def screws(t, size):
-    """Pins that stay out of a breadboard: terminals on top of the part, and the contacts of its socket for a battery"""
+    """Pins that stay out of a breadboard: terminals on top of the part, the contacts of its socket for a battery, and a row across its end"""
     rows = t.get("rows") or ()
-    return {pin for row in (rows[size] if isinstance(rows, dict) else rows) if row[5:] in (["screws"], ["battery"]) for pin in row[3].split()}
+    return {pin for row in (rows[size] if isinstance(rows, dict) else rows) if row[5:] in (["screws"], ["battery"], ["short"]) for pin in row[3].split()}
 
 
 class Part:
@@ -1176,7 +1176,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "buttons", "starts", "holes", "pads", "plug", "plus", "settings", "takes", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if k in t}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "usb_at", "buttons", "starts", "holes", "pads", "plug", "plus", "settings", "takes", "gives", "logic", "max", "needs", "i2c", "spi", "analog", "input_only", "careful", "about") if t.get(k) not in (None, {})}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}

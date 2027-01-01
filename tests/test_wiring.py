@@ -445,6 +445,7 @@ class Checks(unittest.TestCase):
         plans = [wiring.read(ROOT / "examples" / "desk-station" / "wiring.json")[0], wiring.complete(plan([BREAD, UNO, CHIP, odd], TIMER + ["mcu:D3 odd:4", "mcu:D4 odd:3", "mcu:D5 odd:2", "mcu:D6 odd:1", "mcu:GND odd:GND"]))[0],
                  wiring.complete(plan([BREAD, PICO, {**AMP, "on": "bb"}, SPEAKER], SOUND))[0],              # its screw terminals stay out of the breadboard
                  wiring.complete(plan([BREAD, XIAO, CELL], IN_SOCKET))[0],                                  # and so do pads. One of them is GND
+                 wiring.complete(plan([BREAD, {"id": "mcu", "type": "waveshare-rp2040-zero", "on": "bb"}, BUTTON], ["mcu:GP9 b:1", "mcu:GND b:2"]))[0],        # and a row across the end of a board
                  wiring.complete(plan([BREAD, {**MKR, "type": "lilygo-t-display-s3", "on": "bb"}, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]))[0]]        # and the socket for a battery
         script = """import { Circuit, describe, places, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });

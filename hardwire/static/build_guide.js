@@ -312,7 +312,9 @@ class Guide {
       const pins = [...new Set(ends.map((end) => base(pinOf(end))))];
       const behind = pins.filter((pin) => pads[pin]);
       const back = behind.length ? [this.step(`solder ${part.id} back`, `A wire to ${listed(behind)} on the back of ${nameOf(part)}`, 'Put a little solder on the pad and on the wire first. Then join them. A battery is never off, so its two wires must not touch.', part.id)] : [];
-      if (solder === 'headers' && (part.on || pins.length > behind.length)) return [this.step(`solder ${part.id}`, `Pin header of ${nameOf(part)}`, 'Skip this if yours came with its pins soldered on.', part.id), ...back];
+      const short = pins.filter((pin) => !pads[pin] && this.spots.flat().some((s) => s.part === part.id && s.pad && base(s.pin) === pin));
+      const end = short.length ? [this.step(`solder ${part.id} end`, `A wire to ${listed(short)} of ${nameOf(part)}`, 'This end of it stays without pins, because the breadboard would join them all. Put a little solder on the pad and on the wire first. Then join them.', part.id)] : [];
+      if (solder === 'headers' && (part.on || pins.length > behind.length)) return [this.step(`solder ${part.id}`, `Pin header of ${nameOf(part)}`, 'Skip this if yours came with its pins soldered on.', part.id), ...end, ...back];
       if (solder !== 'wires') return back;
       return pins.length ? [this.step(`solder ${part.id}`, `A wire to ${listed(pins)} of ${nameOf(part)}`, 'Put a little solder on the pad and on the wire first. Then join them.', part.id)] : [];
     });

@@ -87,6 +87,7 @@ export function sizeOf(part) {
 // row counts the rows of parts.json. bare: a pin that sticks out, on a board that otherwise has sockets. screw: a terminal on top, not a pin. cable: what fits
 // there if jumper wires don't.
 // pad: only for what the plan leads there, mostly a battery. It is a pad on the back of a board that has pins, too, or a contact of its socket for a battery.
+// short: a row across the end of a board. On a breadboard it has no pins, so wires are soldered to it.
 // Pads that take a soldered wire have no place here; the 3D model says where they are.
 export function places(part) {
   const t = typeOf(part);
@@ -115,7 +116,7 @@ export function places(part) {
   }
   if (!rows) return Object.keys(t.pins).map((pin) => ({ pin }));
   const spots = rows.flatMap(([x, y, way, names, step = PITCH, kind], row) =>
-    names.split(' ').map((pin, i) => ({ pin, x: x + (way === 'right' ? i * step : 0), y: y + (way === 'down' ? i * step : 0), row, bare: kind === 'pins', screw: kind === 'screws', pad: kind === 'battery', cable: kind === 'battery' ? `${t.plug} cable, 2 wires with loose ends` : step === PITCH ? undefined : t.cable })),
+    names.split(' ').map((pin, i) => ({ pin, x: x + (way === 'right' ? i * step : 0), y: y + (way === 'down' ? i * step : 0), row, bare: kind === 'pins', screw: kind === 'screws', pad: kind === 'battery', short: kind === 'short', cable: kind === 'battery' ? `${t.plug} cable, 2 wires with loose ends` : step === PITCH ? undefined : t.cable })),
   );
   const total = Map.groupBy(spots, (s) => s.pin);
   const pads = Object.keys(t.pads ?? {}).map((pin) => ({ pin, pad: true }));
@@ -128,10 +129,10 @@ export function turned([dx, dy], degrees) {
   return [dx, dy];
 }
 
-// Map(pin -> hole) for a part that is plugged into a breadboard. Screw terminals and pads stay out of it.
+// Map(pin -> hole) for a part that is plugged into a breadboard. Screw terminals, pads and a row across its end stay out of it.
 export function holesOf(part) {
   const [, column, letter] = pinOf(part.on).match(/^(\d+)[tb]\.([a-j])$/);
-  const spots = places(part).filter((s) => !s.screw && !s.pad);
+  const spots = places(part).filter((s) => !s.screw && !s.pad && !s.short);
   return new Map(
     spots.map(({ pin, x, y }) => {
       const [dx, dy] = turned([(x - spots[0].x) / PITCH, (y - spots[0].y) / PITCH], part.turn);
@@ -494,7 +495,7 @@ export function plugs(plan, desk = arrange(plan)) {
     const strips = stripsOf(end);
     const home = desk.get(partOf(strips[0])); // the part itself, or the breadboard that this pin is in
     const spots = places(home.part)
-      .map((p) => ({ end, part: home.part.id, pin: p.pin, row: p.row, bare: p.bare, screw: p.screw, cable: p.cable, pad: p.pad, ...(p.x === undefined ? {} : spotOf(home, p)) }))
+      .map((p) => ({ end, part: home.part.id, pin: p.pin, row: p.row, bare: p.bare, screw: p.screw, cable: p.cable, pad: p.pad || (p.short && !!home.on), ...(p.x === undefined ? {} : spotOf(home, p)) }))
       .filter((s) => strips.includes(stripOf(s)));
     const free = spots.filter((s) => !taken.has(`${s.part}:${s.pin}`));
     const all = TYPES[home.part.type].columns ? free.filter((s) => !under(s, bodies)) : free;

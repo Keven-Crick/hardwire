@@ -75,14 +75,17 @@
         "LED": "GP25", "RGB LED": "GP22", "power for the RGB LED": "GP23", "I2C SDA": "GP6 (Wire1)", "I2C SCL": "GP7 (Wire1)", "SPI MOSI": "GP3", "SPI MISO": "GP4", "SPI SCK": "GP2", "SPI CS": "GP5", "ADC": "GP26, GP27, GP28", "battery voltage": "GP29",
         "measure the battery": "GP19"
       },
-      "facts": ["D0 to D10 on the board are GP26, 27, 28, 5, 6, 7, 0, 1, 2, 4 and 3. D11 to D18 are pads on the back."],
+      "facts": [
+        "D0 to D10 on the board are GP26, 27, 28, 5, 6, 7, 0, 1, 2, 4 and 3. D11 to D18 are pads on the back.",
+        "It charges one lithium cell at the two pads BAT on its back, with 160 mA. On battery there is no voltage at the pin 5V."
+      ],
       "traps": [
         "In Arduino code the pins marked SDA and SCL are Wire1. Wire is GP16 and 17, two pads on the back.",
         "The names printed on the board are not GP numbers. In Arduino code write D4, not 4.",
         "The LED is on when GP25 is low. The RGB LED (WS2812) has power only while GP23 is high.",
         "GP29 shows the battery's voltage only while GP19 is high."
       ],
-      "sources": ["https://wiki.seeedstudio.com/getting-started-xiao-rp2350/", "https://wiki.seeedstudio.com/xiao_rp2350_arduino/"]
+      "sources": ["https://wiki.seeedstudio.com/getting-started-xiao-rp2350/", "https://wiki.seeedstudio.com/xiao_rp2350_arduino/", "https://files.seeedstudio.com/wiki/XIAO-RP2350/res/Seeed-Studio-XIAO-RP2350-v1.0.pdf"]
     }
   ]
 }

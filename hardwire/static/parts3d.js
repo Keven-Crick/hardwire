@@ -838,7 +838,7 @@ export class Model {
   // The print beside each pin, on the side away from the edge, or from the other row of a double one
   #labels(ink, { color, size, edge, outside, all }) {
     const gap = this.type.sockets ? 1.75 : size < 1 ? 1.36 : 1.65;
-    const at = (x, y) => this.spots.find((o) => Math.abs(o.x - x) < 0.1 && Math.abs(o.y - y) < 0.1);
+    const at = (x, y, column) => this.spots.find((o) => Math.abs(o.x - x) < 0.1 && Math.abs(o.y - y) < 0.1 && this.#inColumn(o) === column);
     const rows = Map.groupBy(this.spots.filter((s) => all || !s.bare), (s) => (this.#inColumn(s) ? `x${s.x}` : `y${s.y}`));
     for (const [key, spots] of rows) {
       const column = key[0] === 'x';
@@ -847,7 +847,7 @@ export class Model {
       const fromEdge = ({ x, y }) => (column ? Math.min(x, this.w - x) : Math.min(y, this.d - y));
       spots.forEach((s, i) => {
         const { x, y } = s;
-        const other = column ? (at(x - 2.54, y) ?? at(x + 2.54, y)) : (at(x, y - 2.54) ?? at(x, y + 2.54)); // the other row of a double one
+        const other = column ? (at(x - 2.54, y, true) ?? at(x + 2.54, y, true)) : (at(x, y - 2.54, false) ?? at(x, y + 2.54, false)); // the other row of a double one
         const inside = other && Math.min(fromEdge(s), fromEdge(other)) < edge;
         if (s.bare && this.spots.some((o) => !o.bare && base(o.pin) === base(s.pin) && Math.hypot(o.x - x, o.y - y) < 6)) return; // a socket with the same name beside it
         if (column) {
@@ -858,6 +858,7 @@ export class Model {
           }
           const right = other && !inside ? x > other.x : x < this.w / 2 !== outside;
           const from = x + (right ? gap : -gap);
+          if (at(x + (right ? 2.54 : -2.54), y, false)) return void ink.text(words[i], x + (right ? 0.72 : -0.72), y + (y < this.d / 2 ? 1.27 : -1.27), size, { color, align: right ? 'left' : 'right' }); // a row across the end begins beside it
           const cut = this.holes.find(([hx, hy, wide]) => Math.abs(hy - y) < wide / 2 + size * 0.36 && (hx - from) * (right ? 1 : -1) > -wide / 2 && Math.abs(hx - from) < wide / 2 + words[i].length * size * 0.6);
           ink.text(words[i], from, cut ? cut[1] + (cut[1] < this.d / 2 ? -1 : 1) * (cut[2] / 2 + 0.45) : y, size, { color, align: right ? 'left' : 'right', room: size < 1 ? size * 1.8 : undefined }); // of three letters
         } else if (inside) {
@@ -867,7 +868,7 @@ export class Model {
         } else {
           const near = other ? y > other.y : y < this.d / 2;
           if (long) ink.text(words[i], x, y + (near ? gap : -gap), size, { color, turn: -90, align: near ? 'right' : 'left' });
-          else ink.text(words[i], x, y + (near ? gap + 0.6 : -gap - 0.6), size, { color });
+          else ink.text(words[i], x, y + (near ? 1 : -1) * (gap + (s.short ? 0.25 : 0.6)), size, { color });
         }
       });
     }
@@ -885,6 +886,10 @@ export class Model {
     }
     const down = this.plugged || (this.boxed && this.type.down);
     const long = this.boxed ? 11.6 : 7.5;
+    if (this.plugged) {
+      for (const s of spots) if (s.short) this.pins.push({ ...s, pad: true, up: this.top + 0.1, way: [0, 0] }); // no pins at this end, so a wire is soldered to it
+      spots = spots.filter((s) => !s.short);
+    }
     this.many(STRIP_SHAPE(), plastic(), spots, down ? this.floor - 1.25 : this.top + 1.25, STRIP_ROOM());
     this.many(PIN_SHAPE(down ? long : 8.6), gold(), spots, down ? this.top + 0.45 - long / 2 : this.top + 4.2);
     if (down) this.many(JOINT_SHAPE(), tin(), spots, this.top, DROP_ROOM(0.8));
@@ -1203,8 +1208,9 @@ export class Model {
     if (!back) {
       for (const way of [-1, 1]) for (const along of tall ? [long * 0.55] : [long * 0.25, long * 0.78]) {
         if (kind !== 'c' && !tall && along > long / 2) continue;
-        const [px, py] = turned([way * (w / 2 + 0.1), -along], turn);
-        this.trim(hewn([[1.5, 1.3, 0], [0.9, 0.9, 0.22], [0.5, 0.6, 0.55]], 0.2), tin(), x + px, y + py, this.top, turn, 0.3).#lands.push({ x: x + px, y: y + py, w: 1.9, d: 1.9, turn });
+        const [px, py] = turned([way * (kind === 'c' ? 4.37 : w / 2 + 0.1), -along], turn);
+        const wide = kind === 'c' ? 0.6 : 1; // these are narrow
+        this.trim(hewn([[1.5 * wide, 1.3, 0], [0.9 * wide, 0.9, 0.22], [0.5 * wide, 0.6, 0.55]], 0.2), tin(), x + px, y + py, this.top, turn, 0.3).#lands.push({ x: x + px, y: y + py, w: 1.9 * wide, d: 1.9, turn });
       }
     }
     return this.socket({ kind, x, y, side, up: middle, w, h, r });
@@ -1266,7 +1272,7 @@ export class Model {
     return this;
   }
 
-  // A lamp on a board. on(mine, pins) gives its brightness from 0 to 1.
+  // A lamp on a board. on(mine, pins) gives its brightness from 0 to 1, or that of its red, green and blue.
   lamp(x, y, color, on) {
     this.claim(new BoxGeometry(1.7, 0.5, 0.9), x, y, this.top + 0.25);
     this.trim(new BoxGeometry(1.6, 0.22, 0.8), paint('#dfe0d8', 0.6), x, y, this.top + 0.12);
@@ -1277,12 +1283,15 @@ export class Model {
     const material = this.own(new Surface({ color: mix(color, '#e6e8e2', 0.62), emissive: color, emissiveIntensity: 0, roughness: 0.22 }));
     this.mesh(new RoundedBoxGeometry(1, 0.42, 0.8, 2, 0.12).translate(x, this.top + 0.42, y), material, false);
     const glow = this.glow(x, y, this.top + 0.75, 9, color);
-    let was = 0;
+    let was = [0];
     return this.live((mine, pins) => {
-      const now = pins ? seen(on(mine, pins)) : 0;
-      if (Math.abs(now - was) < 0.02) return false;
-      material.emissiveIntensity = now * 3;
-      glow(now);
+      const now = pins ? [on(mine, pins)].flat().map(seen) : was.map(() => 0);
+      if (now.every((n, i) => Math.abs(n - (was[i] ?? 0)) < 0.02)) return false;
+      const level = Math.max(...now);
+      const tint = now.length > 1 && level ? new Color(...now.map((n) => n / level)) : undefined;
+      if (tint) material.emissive.copy(tint);
+      material.emissiveIntensity = level * 3;
+      glow(level, tint);
       was = now;
       return true;
     });
@@ -1529,6 +1538,7 @@ const always = () => 1;
 const never = () => 0; // shows charging or USB traffic, which a virtual board doesn't have
 // Between the supply and a pin: shines while that is driven low, and is dark while it only listens
 const pinLow = (pin) => (mine, pins) => (/input|pull|adc/.test(pins.get(pin)?.role ?? 'input') ? 0 : 1 - pinIs(pin)(mine, pins));
+const pinsLow = (...names) => (mine, pins) => names.map((pin) => pinLow(pin)(mine, pins)); // for a lamp of three colours
 
 const corners = (m, x, y = x) => [[x, y], [m.w - x, y], [x, m.d - y], [m.w - x, m.d - y]];
 
@@ -2074,6 +2084,8 @@ function xiao(m) {
     'xiao-esp32-c5': [print(), () => (socket(8.9, 19.5), m.push(4.6, 19.6, '#eceded', 2.6).push(13.2, 19.6, '#eceded', 2.6).lamp(3.3, 1.2, '#ff5a5a', never).lamp(14.5, 1.2, '#ffb454', pinLow('GPIO27')))],
     'xiao-nrf52840': [print(), () => m.push(3.4, 0.9, '#eceded', 2.1).box(6.4, 19.6, 3.2, 1.6, 1, plastic('#2f6fd0')).aerial(6.4, 19.6, 3.2, 1.6).box(14.2, 4.2, 1.5, 1.2, 0.6, plastic('#e9eae6')).lamp(14.5, 0.9, '#ff5a5a', never)],
     'xiao-ch32x035': [print(['R', 1.5, 19.9], ['B', 16.3, 19.9]), () => m.push(4.7, 19.5, '#eceded', 2.6).push(12.8, 19.5, '#eceded', 2.6).box(8.75, 19.5, 2, 2, 0.8, plastic('#f1f1ee')).lamp(3.1, 1.5, '#ff5a5a', never).lamp(14.7, 1.5, '#5fe08a', pinLow('LED'))],
+    'xiao-rp2040': [print(['R', 1.5, 19.9], ['B', 16.3, 19.9]), () => m.push(4.8, 19.5, '#1f2125', 2.6).push(13, 19.5, '#1f2125', 2.6).rgb(8.9, 19.5, 2, 0.8).lamp(14.2, 4.2, '#ff5a5a', always).lamp(14.5, 1, '#e8ecf0', pinsLow('RED', 'GREEN', 'BLUE'))],
+    'xiao-rp2350': [print(['R', 1.5, 19.9], ['B', 16.3, 19.9]), () => m.can(8.9, 19.2, 3.2, 3.2, 1.8, m.top).push(4.5, 19.7, '#1f2125', 2.1).push(13.3, 19.7, '#1f2125', 2.1).rgb(14.5, 1.1, 1.5, 0.6).lamp(3.3, 1.2, '#ffb454', pinLow('LED'))],
   }[m.part.type];
   const edges = (ink) => m.spots.forEach(({ x, y }) => ink.box(x < m.w / 2 ? -1 : x, y - 0.8, 1 + m.w - Math.max(x, m.w - x), 1.6, PLATE)); // its pins are half holes, too
   m.pcb('#121417', { radius: 2, size: 0.82, silk: (ink) => (edges(ink), own[0](ink)) }).header().back();
@@ -2083,7 +2095,7 @@ function xiao(m) {
     ink.text('seeed', 3.8, 1.5, 1.7, { color, font: SANS, weight: 700 });
     ink.text('studio', 3.8, 2.75, 0.8, { color, font: SANS });
     ink.text(nameOf(m.part).replace('ESP32-', 'ESP32'), 3.8, 4.3, 0.86, { color, font: SANS });
-    if (m.type.chip !== 'CH32X035') ink.text(`FCC ID: Z4T-XIAO${m.type.chip.replaceAll('-', '')}`, 3.8, 5.4, 0.47, { color, font: SANS, weight: 500 });
+    if (!['CH32X035', 'RP2040'].includes(m.type.chip)) ink.text(`FCC ID: Z4T-XIAO${m.type.chip.replaceAll('-', '')}`, 3.8, 5.4, 0.47, { color, font: SANS, weight: 500 });
     ink.text('CE', 5.6, 7.7, 1.2, { color, font: SANS, weight: 500 });
     squares(ink, 1.2, 6.5, 0.2, 13, m.part.type, color);
   });
@@ -2937,6 +2949,53 @@ function superminiC3(m) {
   m.grains([12.9, 17.6, 1], [13.9, 14.2, 1], [8, 19.2], [11.8, 19]);
 }
 
+// The same with an S3. Places are from its maker's size drawing, too, and what is beside its pins is drawn further in, to leave room for their names
+function superminiS3(m) {
+  m.pcb('#14161a', {
+    radius: 0.4, size: 0.74, chip: [8.97, 15.45, 3.4],
+    silk(ink) {
+      ink.text('BOOT', 5.5, 7.1, 0.7);
+      ink.text('RESET', 12.1, 7.1, 0.7);
+      ink.text('48', 13.1, 20.2, 0.7);
+    },
+  }).header().back().ports();
+  m.box(6.9, 22.3, 6.1, 2.1, 1, plastic('#b8282b')).aerial(6.9, 22.3, 6.1, 2.1);
+  m.chip(8.97, 15.45, 7, 7, { turn: 45, legs: 0, text: 'ESP32-S3' }).quartz(8.8, 8.7, 1.8, 1.5, 0.6).chip(5, 11.5, 1.6, 2.9, { legs: 2, turn: 90 }).chip(12.7, 11.4, 1.6, 2.9, { legs: 2 });
+  m.push(5.5, 8.7, '#1f2125', 2.6).push(12.1, 8.7, '#1f2125', 2.6).rgb(13.1, 18.4, 1.7, 0.8);
+  m.lamp(3.5, 5.5, '#ff5a5a', pinIs('GPIO48')).lamp(14.5, 5.5, '#4b8dff', never); // the red one is on the wire of the RGB light, and the blue one belongs to the charger
+  m.grains([5.2, 18.4, 1], [8.9, 11, 0]);
+}
+
+// Waveshare's Zero boards. Places and heights are from the maker's 3D models, and what is beside the pins is drawn further in, to leave room for their names
+function zeroRp2040(m) {
+  m.pcb('#12498f', {
+    radius: 1, size: 0.8, chip: [9, 12, 3],
+    silk(ink) {
+      ink.text('RP2040-Zero', 9, 10, 1.05, { weight: 700 });
+      ink.text('BOOT', 5.6, 13.5, 0.75);
+      ink.text('RESET', 12.4, 13.5, 0.75);
+    },
+  }).header().ports();
+  m.chip(9, 12.2, 3, 2, { legs: 0, h: 0.6 }).rgb(9, 15.5, 1.6, 1).push(5.6, 15.5, '#eceded', 2.6).push(12.4, 15.5, '#eceded', 2.6).grains([6.2, 7.9, 1], [8, 7.9, 1], [10, 7.9, 1], [11.8, 7.9, 1]);
+  onBack(m, 9, 12.1, 7, 7, 0.85, CHIP());
+  onBack(m, 9, 18.74, 3.95, 3.1, 1, steel());
+  onBack(m, 9, 3.14, 2.6, 3, 0.7, CHIP());
+}
+
+function zeroS3(m) {
+  m.pcb('#12498f', {
+    radius: 1, size: 0.8, chip: [9, 15.8, 3.4],
+    silk(ink) {
+      ink.text('BOOT', 6.2, 10.5, 0.65);
+      ink.text('RESET', 11.2, 10.5, 0.65);
+      for (const [name, y] of [['16', 19.3], ['15', 20.8], ['14', 22.3]]) (ink.disc(13.3, y, 0.55, PLATE), ink.text(name, 12.4, y, 0.75, { align: 'right' }));
+    },
+  }).header().ports();
+  m.box(7, 22.3, 7, 2, 1, plastic('#b8282b')).aerial(7, 22.3, 7, 2);
+  m.chip(9, 15.8, 7, 7, { turn: 45, legs: 0, text: 'ESP32-S3' }).rgb(8.85, 8.6, 1.5, 1).push(5.6, 8.6, '#1f2125', 2.6).push(12.1, 8.6, '#1f2125', 2.6).quartz(4.9, 12.5, 1.6, 2, 0.6).chip(13, 12.4, 1.4, 2.4, { legs: 2, turn: 90 });
+  m.grains([5, 18.6, 1], [13.6, 17.3, 1]);
+}
+
 // TP4056 USB-C 1S LiPo charger breakout with DW01A + FS8205A protection.
 function tp4056(m) {
   m.pcb('#12468f', {
@@ -3494,7 +3553,7 @@ const ART = {
   'esp32-c5-devkitc-1': (m) => devkitNew(m, { module: 'ESP32-C5-WROOM-1', rgb: 27 }).box(14.2, 24.8, 3.4, 3.4, 1.6, inductor(), { round: 0.4 }).chip(18, 25.6, 1.6, 2.8, { legs: 2 }).lamp(17.6, 21.6, '#ff5a5a', always),
   'esp32-c61-devkitc-1': (m) => devkitNew(m, { module: 'ESP32-C61-WROOM-1', rgb: 8, ldo: true }).lamp(12.4, 21, '#ff5a5a', always),
   'esp32-h4-devkitc-1': (m) => devkitNew(m, { module: 'ESP32-H4', rgb: 38, ldo: true }).chip(12.7, 28.4, 4, 4, { legs: 0 }).lamp(17.4, 22.4, '#ff5a5a', always).grains([8, 23, 1], [8, 26, 1], [8, 29, 1], [17.4, 26, 1], [17.4, 29, 1], [11, 33.4], [14, 33.4]),
-  'esp32-c3-devkitm-1': devkitSmall('ESP32-C3-MINI-1', 'RGB@IO8'), 'esp32-c3-supermini': superminiC3, 'esp8684-devkitm-1': devkitSmall('ESP8684-MINI-1', 'RGB'), 'esp8684-devkitc-02': devkitSmall('ESP8684-WROOM-02C', 'RGB', 1.6, { wide: 16.4, long: 20 }),
+  'esp32-c3-devkitm-1': devkitSmall('ESP32-C3-MINI-1', 'RGB@IO8'), 'esp32-c3-supermini': superminiC3, 'esp32-s3-supermini': superminiS3, 'esp8684-devkitm-1': devkitSmall('ESP8684-MINI-1', 'RGB'), 'esp8684-devkitc-02': devkitSmall('ESP8684-WROOM-02C', 'RGB', 1.6, { wide: 16.4, long: 20 }),
   'esp32-h2-devkitm-1'(m) {
     devkitm(m, { module: 'ESP32-H2-MINI-1', usb: ['UART', 'USB'], keys: [['RESET', 8.2, 34.4], ['BOOT', 17.4, 34.4]], rgb: [8.2, 26.4], print: ['RGB@IO8', 9.2, 23.6], ldo: [16.6, 18.6], bridge: [15.6, 27.2] });
     spare(m, grid([8.4, 10.94], [18.6]));
@@ -3504,8 +3563,8 @@ const ART = {
     devkitm(m, { module: 'ESP32-S2-WROVER', wide: 18, long: 30, size: 1.05, keys: [['BOOT', 7.4, 50.6], ['RST', 20.4, 50.6]], rgb: [8, 40.4], print: ['RGB@IO18', 8.9, 43.7], ldo: [13.6, 31], bridge: [14.6, 39] })
       .chip(20.6, 36, 1.4, 2.8, { legs: 2 }).chip(20.6, 42.4, 1.4, 2.8, { legs: 2 }).lamp(7.6, 30.4, '#ff5a5a', always).grains([7.4, 33.4], [7.4, 35.4], [19.4, 29, 1], [19.4, 32, 1], [11.6, 36.4, 1], [18.2, 39, 1], [13, 43.6], [16, 43.6]),
   'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic,
-  'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, cyd, 'lilygo-t-display-s3': tdisplay,
-  'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
+  'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, cyd, 'lilygo-t-display-s3': tdisplay,
+  'waveshare-rp2040-zero': zeroRp2040, 'waveshare-s3-zero': zeroS3, 'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
   'hosyond-es3c35p': es3c35p, 'waveshare-s3-lcd-1-85': roundLcd,
   'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,
   ssd1306: oled, sh1106, st7735, 'st7735-large': st7735Large, st7789, ili9341: (m) => touchscreen(m, { glass: [50, 69.2, 41], picture: [43.2, 57.6, 38.1] }), gc9a01, 'gc9a01-touch': roundTouch, ssd1680: epaper, ssd1681: epaper, inmp441: microphone, 'pdm-mic': pdmMicrophone, max98357a: amplifier, speaker, lcd1602: lcd, lcd2004: lcd, 'lcd1602-i2c': lcd, 'lcd2004-i2c': lcd, '7seg-1': sevenSegments, '7seg-4': sevenSegments, tm1637: clockDisplay,
