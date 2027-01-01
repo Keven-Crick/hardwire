@@ -143,7 +143,7 @@ export function drawBoard(bench, type) {
     const light = s('circle', { class: 'light', cx: x, cy: y, r: 13, fill: `url(#${id}-${name})` });
     return [light, s('g', {}, s('rect', { class: 'part', x: x - 3, y: y - 1.8, width: 6, height: 3.6, rx: 0.8 }), light)];
   };
-  const art = draw({ w, h, glow, metal: `url(#${id}-metal)` });
+  const art = draw({ w, h, glow, metal: `url(#${id}-metal)`, chip: bench.chip });
   const svg = s(
     'svg',
     { class: 'board-art', viewBox: `-12 0 ${w + 24} ${h}`, width: w + 24, height: h, role: 'img', 'aria-label': `${bench.name}, seen from above` },
@@ -209,8 +209,8 @@ const ART = {
       hole(84, 178),
     ],
   }),
-  NANO: ({ h, glow, metal }) => ({
-    chipName: '328P',
+  NANO: ({ h, glow, metal, chip }) => ({
+    chipName: chip.replace('ATmega', ''),
     lights: [glow('green', 226, h / 2 - 9), glow('amber', 226, h / 2 + 9)],
     nodes: [box(-9, h / 2 - 15, 34, 30, 2, { fill: metal }), knob(196, h / 2), print(212, h / 2 - 6.6, 'L'), print(209, h / 2 + 11.4, 'TX'), print(52, h / 2 + 5, 'NANO', 13)],
   }),
