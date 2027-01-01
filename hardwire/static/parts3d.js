@@ -694,7 +694,10 @@ export class Model {
     const high = this.board ? this.top : Math.min(9, Math.max(1, ...low.map((box) => box[5])));
     const mesh = shadeOnDesk(this.w, this.d, high, (ctx) => {
       for (const line of outline ? [outline.shape, ...outline.holes] : []) line.forEach(({ x, y }, i) => (i ? ctx.lineTo(x, -y) : ctx.moveTo(x, -y)));
-      for (const [x0, y0, , x1, y1] of low) ctx.rect(x0, y0, x1 - x0, y1 - y0);
+      for (const [x0, y0, , x1, y1] of low) {
+        if (this.round && x1 - x0 > 2 * this.round - 0.1) (ctx.moveTo(x1, this.round), ctx.arc(this.w / 2, this.round, this.round, 0, 2 * Math.PI));
+        else ctx.rect(x0, y0, x1 - x0, y1 - y0);
+      }
     });
     this.own(mesh.material.map);
     this.own(mesh.material);
@@ -2508,6 +2511,36 @@ function roundAmoled(m) {
   }
 }
 
+// Places and heights on the back are from the maker's 3D model, and only its power chip is from a photo. Its sockets for a battery and a loudspeaker open downwards
+function roundAmoledLarge(m) {
+  const r = m.round = m.w / 2;
+  m.covered = true;
+  [m.floor, m.top] = [6, 7.6];
+  m.pcb('#18406a', { outline: new Shape().absarc(r, -r, 23, 0, 2 * Math.PI), labels: false }).ports(true, 0).aerial(45.3, 24, 2.4, 6);
+  m.rod(r, r, r, 6.05, GLASS(), { sides: 96 });
+  m.top += 6.05;
+  m.screen(r, r, 43.76, 43.76, m.top, { sharp: false, round: true, glass: [6.05, 5.3], spare: 0.2 });
+  for (const [u, v] of [[24.48, 3.98], [10.73, 39.18], [38.23, 39.18]]) m.rod(u, v, 1.75, 3.5, gold(), { up: m.floor - 3.5 }); // threads for M2
+  for (const u of [17.67, 30.97]) onBack(m, u, 6.46, 7.65, 4.2, 4.8, SOCKET()); // BAT and SPK
+  m.plugs.push({ row: m.contacts[0].row, box: [15.4, 5, m.floor - 4.8 - PLUGGED, 19.95, 8, m.floor - 4.8] });
+  m.loud = [28.7, 5, m.floor - 4.8 - PLUGGED, 33.25, 8, m.floor - 4.8];
+  battery(m, 17.67, 6.46, [17.67, 0.9, [0, -1]]);
+  for (const way of [-1, 1]) { // PWR and BOOT, 34 degrees to each side of the middle
+    const [cos, sin] = [Math.cos(0.5934), way * Math.sin(0.5934)];
+    m.box(r + 20.1 * cos, r + 20.1 * sin, 2.4, 3.97, 1.8, steel(), { up: m.floor - 1.8, turn: way * 34 }).box(r + 21.6 * cos, r + 21.6 * sin, 0.8, 1.9, 1, plastic(), { up: m.floor - 1.4, turn: way * 34 });
+  }
+  onBack(m, 24.48, 43.16, 20.85, 2.4, 5.8, plastic('#131416'));
+  for (const s of m.spots) {
+    m.box(s.x, s.y, 1.2, 1.2, 0.05, paint('#08090a', 0.9), { up: m.floor - 5.81, round: 0 });
+    m.pins.push({ ...s, up: m.floor - 5.8, way: [0, 1] });
+  }
+  for (const [u, v, w, d, h] of [[32.92, 22.8, 7.2, 7.2, 0.9], [31.76, 32.35, 3.9, 5.1, 1.3], [17.08, 25.4, 5, 5, 0.9], [17.66, 17.07, 4.1, 4.1, 0.9], [25.5, 24.48, 2.7, 3.2, 0.9], [31, 37.7, 2.7, 2.7, 0.5], [24.28, 11.17, 2.8, 3.3, 0.9], [37.36, 9.59, 3, 3, 1.3]]) onBack(m, u, v, w, d, h, CHIP());
+  for (const [u, v] of [[21.08, 22.6], [16.6, 31.26]]) onBack(m, u, v, 2.3, 2.4, 1, inductor());
+  for (const [u, v] of [[39, 28.84], [10.91, 32.04]]) onBack(m, u, v, 3, 3, 1.25, steel()); // for external antennas
+  for (const [v, turn] of [[13.52, 34], [36.22, -34]]) m.box(7, v, 2.7, 3.5, 1.1, steel(), { up: m.floor - 1.1, turn }); // the microphones
+  onBack(m, 45.3, 24, 2, 5.4, 0.5, plastic('#b8282b')); // its own antenna
+}
+
 // Places and heights on its back are from the maker's 3D model. The sound chip, the coil and the microphone aren't there in that, so they are from its photo
 function roundLcd(m) {
   const [x, y] = [24.04, 23.98]; // the middle of its display, which is round, but wider towards the USB socket. There it ends in a straight edge, `flat` to each side, where its own cable is folded
@@ -2566,6 +2599,25 @@ function amoled(m) {
   m.pads = true;
   for (const s of m.spots) m.pins.push({ ...s, y: 0, up: 3.2, way: [0, -1] }); // the pads are inside, near the far edge
   m.contacts.forEach((s, i) => m.pins.push({ ...s, x: 0, y: 26.3 - 2 * i, up: 3.2, way: [-1, 0] })); // and so is the socket for a battery, near the left one
+}
+
+// The same, but round and of metal. Sizes are from the maker's drawing and 3D model, and the places of the pads inside from its photo
+function roundInMetal(m) {
+  const r = m.round = m.w / 2;
+  const metal = () => paint('#b4b7bc', 0.36, 1);
+  const side = [[0, 0], [r - 7, 0], [r - 3.4, 0.9], [r - 1.1, 3.2], [r, 6.6], [r, 8.5], [r - 0.6, 11.4], [r - 1.7, 13.7], [25.1, 15], [24.6, 15], [24.6, 14], [0, 14]];
+  m.claim(new CylinderGeometry(r, r, 15, 64), r, r, 7.7).trim(soften(spun(side, 96)), metal(), r, r, 0.2);
+  m.rod(r, r, 24.48, 0.9, GLASS(), { up: 14.2, sides: 96 });
+  m.top = 15.1;
+  m.screen(r, r, 43.76, 43.76, m.top, { sharp: false, round: true });
+  for (const way of [-1, 1]) m.box(r + 27.1 * Math.cos(0.695), r + 27.1 * way * Math.sin(0.695), 1.8, 7, 2.6, metal(), { up: 6.4, turn: way * 39.8 }); // PWR and BOOT
+  m.box(r, m.d - 0.1, 9.2, 0.4, 3.4, paint('#050506', 0.9), { up: 5.9, round: 0 });
+  m.pads = true;
+  for (const s of [...m.spots, ...m.contacts]) { // the pads and the socket for a battery are inside, so their wires come out at the edge beside them
+    const far = Math.hypot(s.x - r, s.y - r);
+    const way = [(s.x - r) / far, (s.y - r) / far];
+    m.pins.push({ ...s, x: r + r * way[0], y: r + r * way[1], up: 7.5, way });
+  }
 }
 
 // At the far end is a double row of sockets, at the near one the USB socket and below it the one for a cable
@@ -3581,7 +3633,7 @@ const ART = {
   'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic,
   'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, cyd, 'lilygo-t-display-s3': tdisplay,
   'waveshare-rp2040-zero': zeroRp2040, 'waveshare-s3-zero': zeroS3, 'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
-  'hosyond-es3c35p': es3c35p, 'waveshare-s3-lcd-1-85': roundLcd,
+  'hosyond-es3c35p': es3c35p, 'waveshare-s3-lcd-1-85': roundLcd, 'waveshare-s3-amoled-1-75': roundAmoledLarge, 'waveshare-s3-amoled-1-75c': roundInMetal,
   'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,
   ssd1306: oled, sh1106, st7735, 'st7735-large': st7735Large, st7789, ili9341: (m) => touchscreen(m, { glass: [50, 69.2, 41], picture: [43.2, 57.6, 38.1] }), gc9a01, 'gc9a01-touch': roundTouch, ssd1680: epaper, ssd1681: epaper, inmp441: microphone, 'pdm-mic': pdmMicrophone, max98357a: amplifier, speaker, lcd1602: lcd, lcd2004: lcd, 'lcd1602-i2c': lcd, 'lcd2004-i2c': lcd, '7seg-1': sevenSegments, '7seg-4': sevenSegments, tm1637: clockDisplay,
   bme280, 'bme280-6pin': bme280,

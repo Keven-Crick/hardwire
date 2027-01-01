@@ -701,6 +701,37 @@
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "VBAT": "The same line as BAT+ in the battery socket", "5V": "USB VBUS, not powered by the battery", "GPIO19": "USB D-", "GPIO20": "USB D+", "GPIO7": "May be wired to the touch interrupt", "GPIO0": "BOOT button"},
       "about": ["The two double rows on the back have pins 1.27 mm apart. Leave GPIO19 and GPIO20 for USB and GPIO38 to GPIO41 for the SD card.", "From pin 1, J8 (I2C) has SCL, SDA, 3V3, GND and J10 (UART) has RX, TX, 3V3, GND. J1 pin 4 only supplies 5V with USB connected.", "Version 1.2 charges a battery with 0.5 A. The one before charges it with 2 A, so that needs a cell of 2000 mAh or more."]
     },
+    "waveshare-s3-amoled-1-75": {
+      "kind": "board", "usb": "USB-C", "usb_at": [["c", 0.68, 24.48, "left"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-1.75", "chip": "ESP32-S3", "mm": [48.96, 48.96], "sockets": true,
+      "buttons": {"PWR": [42.72, 12.18, "right", -0.9, 6], "BOOT": [42.72, 36.78, "right", -0.9, 6]}, "starts": "PWR",
+      "rows": [
+        [15.59, 43.16, "right", "5V GND 3V3 GPIO43 GPIO44 GPIO16 GPIO17 GPIO18"],
+        [17.05, 6.46, "right", "BAT- BAT+", 1.25, "battery"]
+      ],
+      "labels": {"5V": "VBUS", "GPIO43": "TXD", "GPIO44": "RXD", "BAT+": "+", "BAT-": "−"},
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6,
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "takes": {"BAT+": [3, 4.2]}, "same": {"BAT-": "GND"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
+      "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO16", "GPIO17", "GPIO18"],
+      "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "5V": "Only while the USB cable is plugged in"},
+      "about": ["Round display, touch, sound, motion sensor, clock and SD slot are wired on the board and need no wires here. For I2C take two of the free pins, such as Wire1.begin(17, 18).", "The row of sockets on its back takes jumper wires with pins. Seen from the back with USB on the right, VBUS is at its right end.", "Beside that row are round pads for wires to solder on: SDA and SCL, which are the board's own I2C lines GPIO15 and GPIO14, and EX0 to EX2 of its expander. A plan doesn't have them.", "By the data sheet of its charger it charges a battery with 0.3 A, until a program sets another current.", "The front of its glass is 7.65 mm above the back of its circuit board in the maker's drawing, and 6.9 in its 3D model. Measure it before you print a case that is level with it.", "GPIO16 to 18 can measure a voltage, but not well while Wi-Fi is on."]
+    },
+    "waveshare-s3-amoled-1-75c": {
+      "kind": "board", "usb": "USB-C", "cased": true, "name": "Waveshare ESP32-S3-Touch-AMOLED-1.75C", "chip": "ESP32-S3", "mm": [55, 55], "solder": "wires", "sideways": true,
+      "rows": [
+        [17.5, 8.63, "right", "GND 3V3 GND GPIO44 GPIO43 GPIO14 GPIO15 GND 5V", 2],
+        [14.36, 9.9, "right", "GPIO42", 2], [12.84, 11.17, "right", "GPIO41", 2], [11.47, 12.54, "right", "GPIO40", 2], [10.25, 14.16, "right", "GPIO39", 2],
+        [9.08, 15.79, "right", "GPIO18", 2], [8.11, 17.51, "right", "GPIO17", 2], [7.3, 19.34, "right", "GND", 2], [6.69, 21.22, "right", "3V3", 2],
+        [7.78, 25.9, "down", "BAT+ BAT-", 1.25, "battery"]
+      ],
+      "labels": {"5V": "VBUS", "GPIO43": "TXD", "GPIO44": "RXD", "GPIO14": "SCL", "GPIO15": "SDA", "BAT+": "+", "BAT-": "−"},
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["GPIO14", "GPIO15"],
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "takes": {"BAT+": [3, 4.2]}, "same": {"BAT-": "GND"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
+      "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO15", "SCL": "GPIO14", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO17", "GPIO18"],
+      "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "5V": "Only while the USB cable is plugged in", "GPIO14": "The touch panel and other chips of the board are on the same I2C lines", "GPIO15": "The touch panel and other chips of the board are on the same I2C lines"},
+      "about": ["Sold in a metal case, with or without a battery in it. Display, touch, sound and motion sensor are wired inside and need no wires here.", "Its free pins are round pads for wires to solder on, 2 mm apart, on the back of the board. Open the back of its case to get to them.", "By the data sheet of its charger it charges a battery with 0.3 A, until a program sets another current.", "GPIO17 and GPIO18 can measure a voltage, but not well while Wi-Fi is on."]
+    },
     "waveshare-s3-lcd-1-85": {
       "kind": "board", "name": "Waveshare ESP32-S3-LCD-1.85", "chip": "ESP32-S3", "mm": [48.1, 50.5], "usb": "USB-C", "usb_at": [["c", 24.2, 49.6, "near"]], "sideways": true,
       "buttons": {"PWR": [46.44, 13.39, "right", -0.9, 6], "BOOT": [48.82, 23.98, "right", -0.9, 6], "RST": [46.72, 34.57, "right", -0.9, 6]}, "starts": "PWR",
