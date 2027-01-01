@@ -220,6 +220,7 @@ const PARTS = {
 const isLamp = ({ type }) => type === 'led' || type === 'rgb-led';
 const isLoad = ({ type }) => type === 'dc-motor' || type === 'buzzer';
 const isValve = ({ type }) => type === 'transistor' || type === 'mosfet';
+const isLogic = ({ type }) => type === '74hc595'; // parts.js says what its outputs do. In the circuit they are like pins of the board
 
 // ---- The netlist -----------------------------------------------------------------------------
 
@@ -230,6 +231,7 @@ const LISTENS = new Set(['in', 'none', 'spi-sck', 'spi-mosi', 'spi-cs', 'uart-rx
 //      parts: [{ id, type, value, color, common, size, flow, pins: { pin: net } }],
 //      rails: { net: volts },          nets with a fixed voltage: supplies and ground
 //      pins: { D9: net },              of the chip, and what parts.js calls '@knob:OUT' or '@q:C', a voltage that another part gets from here
+//      outs: { '@sr:QA': volts },      those of the pins that are outputs of another chip, and how many volts high is there
 //      nets: { net: [part:pin, ...] }, all pins on each net
 //      shorts: [[from, to]],           wires between two different voltages
 //      supplies: [{ net, volts, most, runsChip, motors: [{ id, ma, isGuess }] }], those that are rated: for how many mA, and what the motors on them may take when they start
@@ -240,9 +242,10 @@ const LISTENS = new Set(['in', 'none', 'spi-sck', 'spi-mosi', 'spi-cs', 'uart-rx
 // know what a driver does.
 export function netlistOf(circuit, { board, pins, volts }) {
   const partOf = (end) => circuit.parts.get(end.slice(0, end.indexOf(':')));
+  const isOut = (end) => isLogic(partOf(end).part) && circuit.role(end) === 'out';
   const isOther = (end) => {
     const { part, type, roles } = partOf(end);
-    if (part.type in PARTS || part.id === board || type.kind === 'breadboard') return false;
+    if (part.type in PARTS || part.id === board || type.kind === 'breadboard' || isOut(end)) return false;
     const hasPower = [...roles.values()].includes('power'); // without that it lives from its signal, like a buzzer
     return !hasPower || !LISTENS.has(circuit.role(end)) || !!type.pullups?.includes(end.slice(end.indexOf(':') + 1));
   };
@@ -287,12 +290,17 @@ export function netlistOf(circuit, { board, pins, volts }) {
   const isHeard = (end) => (partOf(end).part.type in PARTS ? isLoad(partOf(end).part) : partOf(end).type.kind !== 'breadboard');
   const only = (all) => Object.fromEntries(Object.entries(all).filter(([net]) => used.has(net)));
   const chip = new Set(pins.map((pin) => `${board}:${pin}`));
+  const outs = {};
   const ends = [...used].filter((net) => !(net in rails)).flatMap((net) => {
-    const mine = nets[net].filter((end) => chip.has(end)).map((end) => [end.slice(board.length + 1), net]);
+    const mine = nets[net].filter((end) => chip.has(end)).map((end) => end.slice(board.length + 1));
+    for (const end of nets[net].filter(isOut)) {
+      mine.push(`@${end}`);
+      outs[`@${end}`] = circuit.logic(end) ?? volts; // without a supply it gives nothing anyway
+    }
     const [knob, by, other] = [(end) => circuit.role(end) === 'analog', (end) => isValve(partOf(end).part), isHeard].map((fits) => nets[net].find(fits));
     const hasLoad = nets[net].some((end) => isLoad(partOf(end).part)); // it has to hear what a transistor does, also where a pin of the chip listens
     const isNeeded = switched.has(net) ? hasLoad || (!mine.length && (knob || other)) : !mine.length && knob;
-    return isNeeded ? [...mine, [`@${knob ?? by ?? other}`, net]] : mine;
+    return [...mine, ...(isNeeded ? [`@${knob ?? by ?? other}`] : [])].map((name) => [name, net]);
   });
   const isShort = ({ from, to }) => {
     const [a, b] = [circuit.level(from), circuit.level(to)];
@@ -319,7 +327,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
     motors: (motors.get(net) ?? []).map(({ part, type }) => ({ id: part.id, ma: type.ma ?? START, isGuess: !type.ma })),
   }));
   return {
-    board, volts, parts, rails: only(rails), pins: Object.fromEntries(ends), nets: only(nets), unknown,
+    board, volts, parts, rails: only(rails), pins: Object.fromEntries(ends), outs, nets: only(nets), unknown,
     supplies: supplies.filter(({ most }) => most > 0), // ground has no rating, and that of some boards nobody knows
     shorts: circuit.plan.wires.filter(isShort).map(({ from, to }) => [from, to]),
   };
@@ -358,8 +366,7 @@ export class AnalogCircuit {
   branches = []; // of the parts, then of the pins
 
   // netlist: as netlistOf makes it. Only parts and rails are needed. A pin of a part that is left out is on no net.
-  constructor({ board = 'mcu', volts = 5, parts, rails = {}, pins = {}, shorts = [] }) {
-    this.volts = volts;
+  constructor({ board = 'mcu', volts = 5, parts, rails = {}, pins = {}, outs = {}, shorts = [] }) {
     const rows = (this.rows = new Map()); // net -> its place among the unknowns. Ground is number 0 and stays out of the matrix
     let count = 1;
     const place = (net) => {
@@ -380,10 +387,10 @@ export class AnalogCircuit {
       }),
     );
     this.pins = new Map(
-      Object.entries(pins).filter(([name]) => name[0] !== '@').map(([name, net]) => {
+      Object.entries(pins).filter(([name]) => name[0] !== '@' || name in outs).map(([name, net]) => {
         const branch = new Branch(name, 'GND', place(net), 0);
         this.branches.push(branch);
-        return [name, { id: `${board}:${name}`, branch, state: null }];
+        return [name, { id: name in outs ? name.slice(1) : `${board}:${name}`, branch, state: null, volts: outs[name] ?? volts }];
       }),
     );
     Object.values(pins).forEach(place);
@@ -424,7 +431,7 @@ export class AnalogCircuit {
     const [ohms, isUp] = STATES.get(state);
     pin.state = state;
     pin.branch.ohms = ohms;
-    pin.branch.shift = isUp ? -pin.branch.siemens * this.volts : 0;
+    pin.branch.shift = isUp ? -pin.branch.siemens * pin.volts : 0;
   }
 
   // The circuit after dt more seconds, 0 for this very moment. Without a number: when nothing moves any more, with every capacitor as full as it gets.
@@ -799,7 +806,7 @@ class Island {
     this.board = live.board;
     this.now = this.since = this.board.nanos; // until when everything is done
     this.circuit = new AnalogCircuit(netlist);
-    this.leads = Object.entries(netlist.pins).map(([name, net]) => new Lead(this, name, this.circuit.rows.get(net)));
+    this.leads = Object.entries(netlist.pins).map(([name, net]) => new Lead(this, name, this.circuit.rows.get(net), name in (netlist.outs ?? {})));
     [this.sum, this.whole, this.most] = [0, 1, 2].map(() => new Float64Array(this.circuit.out.length));
   }
 
@@ -936,14 +943,15 @@ class Island {
   }
 }
 
-// A pin of the chip in its circuit, or '@knob:OUT' or '@q:C', a voltage that another part gets.
+// A pin of the chip in its circuit, or '@knob:OUT' or '@q:C', a voltage that another part gets, or '@sr:QA', an output of another chip.
 class Lead {
   state = null; // what the chip does with it
   level = null; // high or low, for a pin that listens
 
-  constructor(island, name, row) {
+  constructor(island, name, row, isOut) {
     const hasLoad = island.circuit.branches.some((one) => one.isLoad && (one.a === row || one.b === row)); // a motor or a buzzer
-    Object.assign(this, { island, name, row, hasLoad, pin: name[0] === '@' ? null : island.board.pin[name] });
+    Object.assign(this, { island, name, row, isOut, hasLoad, pin: name[0] === '@' ? null : island.board.pin[name] });
+    if (isOut) island.board.watchDrive(name, () => this.drive(island.board.strong(name)));
   }
 
   // state: as for drive() of AnalogCircuit
@@ -956,6 +964,7 @@ class Lead {
   }
 
   tell(exact, at) {
+    if (this.isOut) return;
     const { board, circuit } = this.island;
     const volts = Math.round(exact * 1e6) / 1e6; // GMIN takes a few nanovolts away, and a knob in the middle would read 511 instead of 512
     if (!this.pin) return board.feed(this.name, this.hasLoad && !circuit.isHeld(this.row) ? null : volts > board.bench.volts / 2, { volts }, at); // null: nobody holds it, so a motor turns on freely

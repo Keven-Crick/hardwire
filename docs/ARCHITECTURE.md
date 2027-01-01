@@ -423,7 +423,8 @@ What can be wired to a board in the page, by its driver chip:
 Boards with a screen of their own bring what is soldered to them: an ILI9342C, a GC9107, a CO5300 or RM690B0 on four data lines, an ST7789 on SPI or eight data lines, the touch chips
 FT6336, FT3168, CST816S, CST820 and CST9217 (16-bit I2C at 0x5A), the M5Stack Cardputer's 56-key 74HC138 keyboard matrix, and the M5Stack Cardputer-Adv's 56-key TCA8418 I2C keyboard (0x34 on GPIO8/9, INT on GPIO11). Compact boards like the ESP32-C3 SuperMini (`sim:esp32-c3-supermini`, 16 header pins, active-low blue LED on GPIO8, BOOT on GPIO9, 4 MB flash) and ESP32-S3 SuperMini carry their onboard LEDs and buttons too. The virtual DRV8833 and N20 DC motor implement the TI DRV8833 truth table, active-low `nSLEEP`, idle-high open-drain `nFAULT`, and both fast-decay (`PWM + LOW`) and slow-decay (`PWM + HIGH`) PWM speed/direction/brake/coast over shared part-to-part nets (`@`-wires); they do not model back-EMF, stall current, current chopping, mechanical inertia or thermal shutdown (thanks to [@r_davidjones](https://x.com/r_davidjones) for the rover testing and 20 kHz PWM bug report).
 
-The timer NE555 and the shift register 74HC595 are in the wiring plan, in the 3D view and in the checks, but no virtual board emulates them yet. `pins` lists them under `not_emulated`.
+The shift register 74HC595 works on a virtual board by hand, as with `shiftOut()`, and over SPI, also several in a row. Its outputs are part of the circuit below. The timer NE555 is in the
+wiring plan, in the 3D view and in the checks, but no virtual board emulates it yet. `pins` lists it under `not_emulated`.
 
 Any other part can be in the wiring plan and in the 3D view, as a `module` with pins of its own. What its outputs give can be set by hand, in the page or by an
 agent. Without a simulator script, a module on a bus stays silent and `pins` lists it under `not_emulated`. For an I2C sensor that is not built in (such as a

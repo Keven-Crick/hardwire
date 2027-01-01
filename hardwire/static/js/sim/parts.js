@@ -566,6 +566,53 @@ class Buzzer {
   }
 }
 
+// ---- Shift register ------------------------------------------------------------------------
+
+// 74HC595: eight outputs behind three wires. When SRCLK rises, it takes the bit at SER and moves the others on. When RCLK rises, the outputs get what it has then. In a row of them each
+// takes what falls out of the one before, at QHS. A program clocks it by hand, as shiftOut() does, or sends whole bytes over SPI.
+class ShiftRegister {
+  bits = 0; // the latest in bit 0, which goes to QA
+  shown = 0; // what the outputs have
+
+  attach(board, pins) {
+    const give = (end, level) => (board.feed(end, level), board.drive(end, level)); // to another part, or to a pin of the chip
+    const show = () => [...'ABCDEFGH'].forEach((letter, i) => give(pins[`Q${letter}`], board.level(pins.OE) === false ? !!((this.shown >> i) & 1) : null));
+    const pass = () => give(pins.QHS, this.bits > 127);
+    const shift = (bit) => {
+      const last = this.bits >> 7;
+      this.bits = board.level(pins.SRCLR) === false ? 0 : ((this.bits << 1) | bit) & 255;
+      return last;
+    };
+    // By hand. RCLK comes first: with both clocks on one wire the outputs are one bit behind. QHS changes only when the clock falls, so that the next one in the row still takes the old bit.
+    board.watch(pins.RCLK, (level) => {
+      if (!level) return;
+      this.shown = this.bits;
+      show();
+    });
+    board.watch(pins.SRCLK, (level) => (level ? shift(+!!board.level(pins.SER)) : pass()));
+    board.watch(pins.OE, show);
+    board.watch(pins.SRCLR, (level) => {
+      if (level) return;
+      this.bits = 0;
+      pass();
+    });
+    // Over SPI there are no levels on the wires. So each hands its bits on.
+    const take = (bit) => {
+      const last = shift(bit);
+      pass();
+      board.wire(pins.QHS)?.next?.(last);
+    };
+    const exchange = (value, bits = 8) => {
+      for (let i = bits - 1; i >= 0; i--) take((value >> i) & 1);
+      return 0;
+    };
+    if (pins.SER?.startsWith('@')) board.wire(pins.SER).next = take;
+    else board.hardSpi({ SCK: pins.SRCLK, MOSI: pins.SER }, { exchange, block: (bytes) => bytes.forEach((byte) => exchange(byte)), speaks: false });
+    show();
+    pass();
+  }
+}
+
 // ---- Inputs --------------------------------------------------------------------------------
 
 // Contacts. A button joins 1 and 2 while it is pressed. A switch joins COM to 1, or to 2 once it is on.
@@ -659,6 +706,7 @@ const TYPES = {
   'cardputer-keyboard': CardputerKeyboard,
   'tca8418-keyboard': Tca8418Keyboard,
   resistor: Resistor,
+  '74hc595': ShiftRegister,
   potentiometer: Analog,
   'light-sensor': Analog,
   tmp36: Analog,

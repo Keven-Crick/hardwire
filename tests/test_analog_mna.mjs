@@ -545,6 +545,46 @@ const registers = file(BENCHES.uno.engine.registers);
   console.log(`ok   Arduino Uno: two transistors beside it blink every ${periods.at(-1).toFixed(3)} s`);
 }
 
+// Two shift registers in a row with an LED at each output. A program sends two bytes over SPI and shows them, and after that the wires are moved by hand, as shiftOut() does it.
+{
+  const [rows, letters] = [['a', 'b'], [...'ABCDEFGH']];
+  const each = (id) => letters.map((letter) => [`${id}:Q${letter}`, `r${id}${letter}`, `l${id}${letter}`]);
+  const parts = [{ id: 'mcu', type: 'uno' }, ...rows.flatMap((id) => [{ id, type: '74hc595' }, ...each(id).flatMap(([, ohms, lamp]) => [{ id: ohms, type: 'resistor', value: '330' }, { id: lamp, type: 'led' }])])];
+  const both = rows.flatMap((id) => [`mcu:5V ${id}:VCC`, `mcu:GND ${id}:GND`, `mcu:5V ${id}:SRCLR`, `mcu:D13 ${id}:SRCLK`, `mcu:D10 ${id}:RCLK`, `mcu:D9 ${id}:OE`, ...each(id).flatMap(([out, ohms, lamp]) => [`${out} ${ohms}:1`, `${ohms}:2 ${lamp}:A`, `${lamp}:C mcu:GND`])]);
+  const plan = { schema, parts, wires: wires('mcu:D11 a:SER', 'a:QHS b:SER', ...both) };
+  const put = (address, value) => [0xe080 | ((value & 0xf0) << 4) | (value & 0x0f), 0x9380, address]; // ldi r24, value; sts address, r24
+  const send = (byte) => [...put(0x4e, byte), 0x9180, 0x4d, 0xff87, 0xcffc]; // SPDR, and wait for SPIF: lds r24, SPSR; sbrs r24, 7; rjmp back
+  const code = [...put(0x24, 0x2e), ...put(0x4c, 0x50), ...send(0xa5), ...send(0x3c), ...put(0x25, 4), ...put(0x25, 0), ...put(0x4c, 0), ...put(0x24, 0), 0xcfff]; // DDRB, SPCR, both bytes, RCLK up and down, and then let go of all pins
+  const board = new Avr(BENCHES.uno, new Uint8Array(Uint16Array.from(code).buffer), { registers: JSON.parse(registers) });
+  board.circuit = new LiveCircuit(circuitOf(plan, 'uno'), board);
+  const { parts: specs, missing } = partsOf(plan, 'uno');
+  assert.deepEqual(missing, []);
+  for (const spec of specs) connect(board, spec);
+  board.drive('D9', false); // OE
+  const shown = () => {
+    board.circuit.look(board.nanos);
+    board.run(board.nanos / 1e9 + 0.005, Infinity);
+    const { branches } = board.circuit.look(board.nanos);
+    return rows.map((id) => each(id).reduce((byte, [, , lamp], i) => byte | ((branches[lamp].i_ma > 5) << i), 0));
+  };
+  board.run(0.005, Infinity);
+  assert.deepEqual(shown(), [0x3c, 0xa5], 'over SPI the first byte has gone on to the second one');
+  const pulse = (pin) => [true, false].forEach((level) => board.drive(pin, level));
+  for (const pin of ['D10', 'D13']) board.drive(pin, false);
+  for (const bit of [1, 1, 0]) {
+    board.drive('D11', !!bit);
+    pulse('D13');
+  }
+  assert.deepEqual(shown(), [0x3c, 0xa5], 'nothing changes before RCLK rises');
+  pulse('D10');
+  assert.deepEqual(shown(), [0xe6, 0x29], 'three more bits by hand');
+  const full = current(5, 330 + 35, 1.8);
+  close(board.circuit.look(board.nanos).branches.laB.i_ma, full, 'an LED at an output');
+  board.drive('D9', true);
+  assert.deepEqual(shown(), [0, 0], 'OE switches them off');
+  console.log(`ok   Arduino Uno: two shift registers in a row, over SPI and by hand, give 16 LEDs ${full.toFixed(2)} mA each`);
+}
+
 // The PWM unit of an ESP32 only tells of its edges when somebody looks, long after they have happened. An LED on it, a motor and a buzzer behind a MOSFET and a filter that makes a voltage
 // of it get them in the right order, and with the right time.
 {

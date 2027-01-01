@@ -124,6 +124,7 @@ export const PART_TYPES = {
   module: byHand,
   chip: byHand,
   resistor: { kind: 'chip', name: 'Resistor' },
+  '74hc595': { kind: 'chip', name: 'Shift register' },
 };
 
 // ---- Boards --------------------------------------------------------------------------------

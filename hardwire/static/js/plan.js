@@ -43,7 +43,8 @@ export function partsOf(plan, id) {
     const knob = all.find((end) => circuit.role(end) === 'analog'); // a voltage that goes to another part, such as the ADS1115
     if (knob) return `@${knob}`;
     const by = circuit.net(`${part.id}:${pin}`).find((end) => isTransistor(circuit.parts.get(partOf(end)).part));
-    return by || ends.length ? `@${by ?? all.toSorted()[0]}` : undefined;
+    const out = all.toSorted().find((end) => circuit.role(end) === 'out');
+    return by || ends.length ? `@${by ?? out ?? all.toSorted()[0]}` : undefined;
   }
 
   // A part needs its first power pin and its first ground pin. The others feed a backlight. A sensor or a knob takes so little that a pin of the chip can feed it.
