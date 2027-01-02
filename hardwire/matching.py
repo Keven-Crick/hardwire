@@ -9,8 +9,8 @@ import functools
 import json
 import re
 
-from . import drawings, enricher, facts, wiring
-from .wiring import TYPES
+from . import drawings, enricher, facts, names
+from .catalogue import TYPES, is_family, usual
 
 COLORS = re.compile(r"(?<![a-z0-9])(%s)(?![a-z0-9])" % "|".join([*TYPES["led"]["settings"]["color"], "amber", "pink", "purple", "violet", "cyan", "uv", "ultraviolet", "ir", "infrared"]), re.I)
 
@@ -40,20 +40,20 @@ def number_of(query, endings):
 def volts_of(kind, name):
     """The volts that its name says a part of this type has: [12], or [(0, 30)] for an adjustable supply. [] if it doesn't say so"""
     if kind in ("supply", "battery"):
-        return wiring.gives(name)
+        return names.gives(name)
     if kind not in ("regulator", "zener", "bare-relay"):          # an LM317 is set to them, and a charger only passes them on
         return []
-    row = wiring.alike({"type": kind, "name": wiring.plainly(name)})
-    if volts := "size" in row and wiring.usual(TYPES[kind], "volts", row["size"]):
+    row = names.alike({"type": kind, "name": names.plainly(name)})
+    if volts := "size" in row and usual(TYPES[kind], "volts", row["size"]):
         return [volts]                                                # an L7812
-    some, _, isSure = wiring.heard(row).get("volts", ([], [], False))
+    some, _, isSure = names.heard(row).get("volts", ([], [], False))
     return [one for one in some if isSure and not isinstance(one, str)]
 
 
 @functools.cache
 def values_of(kind, name):
     """What its name says about the value of a part of this type: ["10k"], ["500mA"], or both ends of an assortment"""
-    return wiring.values_in(kind, wiring.plainly(facts.head(name))) if "value" in TYPES.get(kind, {}).get("settings", {}) else []
+    return names.values_in(kind, names.plainly(facts.head(name))) if "value" in TYPES.get(kind, {}).get("settings", {}) else []
 
 
 def searches(need):
@@ -66,17 +66,17 @@ def misfit(need, part, query=None):
     """Why this part of the user's can't be the one that a plan needs, in words that go on after Yours, or None. query: the one of searches() that has found it. It also finds what only begins like that.
     Without a query, somebody has chosen it. Then it counts, whatever it is, unless its name says that it can't do the same."""
     kind, name, pack = need.get("type"), part["name"], facts.is_pack(part["name"])
-    t, watts = TYPES.get(kind, {}), wiring.watts_in(name)           # a cable has no type
+    t, watts = TYPES.get(kind, {}), names.watts_in(name)           # a cable has no type
     isAny = query and query not in need["queries"]                 # the search was for all of this type, so the name has to say that it is the right one
     if need.get("watts") and (watts or query is not None) and (watts or 0) < need["watts"]:          # it would get too hot
         return "only takes %g W" % watts if watts else "doesn't say how many watts it takes"
     volts, some = need.get("volts"), [one if isinstance(one, tuple) else (one, one) for one in volts_of(kind, name)]
-    if volts and (some or isAny) and not any(low - 0.15 * volts <= volts <= high + 0.15 * volts for low, high in some):          # as with meets() in wiring.py, they only have to be about the same
+    if volts and (some or isAny) and not any(low - 0.15 * volts <= volts <= high + 0.15 * volts for low, high in some):          # as with meets() in names.py, they only have to be about the same
         return "has %s V" % ", ".join("%g" % low if low == high else "%g to %g" % (low, high) for low, high in some) if some else "doesn't say how many volts it has"
     values = values_of(kind, name) if need.get("value") else []
     if need.get("value") and need["value"] not in values and (isAny or values and not (pack and len(values) > 1)):
         return "has " + " and ".join(values) if values else "doesn't say its value"
-    queries = [one for one in need["queries"] if t.get("kind") == "small" and wiring.PRINT.fullmatch(one)]
+    queries = [one for one in need["queries"] if t.get("kind") == "small" and names.PRINT.fullmatch(one)]
     if t and not t.get("solder") and (t.get("dip") or t["kind"] in ("small", "light", "input")):          # else it comes on a board of its own, and that can say SMD
         case = " ".join([name, *(str(words) for what, words in json.loads(part["specs_json"]).items() if CASE.search(what))])
         if NO_LEGS.search(case) or kind in FLAT and any(number_of(one, FLAT[kind]).search(name) for one in queries):
@@ -91,11 +91,11 @@ def misfit(need, part, query=None):
     # The search also finds AAA for AA, and a button cell for a button
     isOther = isOther or kind == "battery" and re.search(r"AA\b", query) and not re.search(r"(?<![^\W_])(?:\d ?x ?)?AA(?![^\W_])", name, re.I) or kind == "button" and re.search(r"button (?:cell|batter)", name, re.I)
     # That of a chip has its number. Without one it is a module with such a chip on it, or a kit
-    isOther = isOther or wiring.is_family(t) and picture != need.get("drawing") and (picture or not pack)
+    isOther = isOther or is_family(t) and picture != need.get("drawing") and (picture or not pack)
     if t.get("kind") == "board" and not t.get("own"):        # only the board itself has its picture. A shield, a case or a book for it has its name, too
         isOther = isOther or drawn != kind
         # Some come in versions with their pins in other places. If the name of yours doesn't say which one it is, nobody knows
-        isOther = isOther or t.get("looks") and not isinstance(t.get("rows"), list) and picture != need.get("drawing") and "size" in wiring.alike({"type": kind, "name": wiring.plainly(name)})
+        isOther = isOther or t.get("looks") and not isinstance(t.get("rows"), list) and picture != need.get("drawing") and "size" in names.alike({"type": kind, "name": names.plainly(name)})
     if query in queries:
         isOther = isOther or not number_of(query, REGULATED if t.get("loses") else SORTED).search(name)
     isOther = isOther or query.isdecimal() and drawn != kind          # 7805 alone could be anything

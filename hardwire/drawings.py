@@ -8,7 +8,8 @@ import re
 import unicodedata
 
 from . import enricher, facts
-from .wiring import TYPES, alike
+from .catalogue import TYPES
+from .names import alike
 
 
 def drawing(name):

@@ -20,9 +20,11 @@ import random
 import re
 
 from . import enricher, wiring
+from .catalogue import COLUMN, MOST_VOLTS, PITCH, TYPES, Part, apart, clear, split
+from .circuit import Groups
 from .contract import Refused
 from .media import MAX_FILE
-from .wiring import AMPERES, AMPS, COLUMN, FARADS, MOST_VOLTS, OHMS, PITCH, TYPES, Groups, Part, amount, apart, battery_volts, clear, spell, split, watts_in
+from .names import AMPERES, AMPS, FARADS, OHMS, amount, battery_volts, spell, watts_in
 
 SHEETS = 200                                        # a file that wants more of them has a loop or is an attack
 LARGEST = 8 << 20                                   # bytes of one file

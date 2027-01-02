@@ -1,7 +1,7 @@
 {
   "schema": "hardwire-parts/1",
   "about": {
-    "file": "Every kind of part a wiring plan can use. The 3D view, the build guide, the virtual boards and the checks in wiring.py all read this file, so they can't disagree. To add a part, add an entry; if it needs a look of its own, add that in parts3d.js.",
+    "file": "Every kind of part a wiring plan can use. The 3D view, the build guide, the virtual boards and the checks in checks.py all read this file, so they can't disagree. To add a part, add an entry; if it needs a look of its own, add that in parts3d.js.",
     "like": "starts from another entry and says only what differs. null takes away what that one has",
     "about": "what somebody has to know who has this part in hand: what can break it, where its pins are and what fits them, and what comes first. The build guide shows it above the wires or beside them, and an agent hears it, too",
     "planning": "what only matters for the plan, the program, the case or the virtual board, so the build guide leaves it out. What protects a part or a person never belongs here, also if the plan takes care of it: how much a part takes or gives, what has to stand beside it, and in what the versions of it differ",

@@ -26,7 +26,7 @@
 // Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT
 
 const GMIN = 1e-12; // siemens from each net to ground: 1e12 ohms. A net that nothing holds gets 0 V by it, instead of having no answer
-const CLOSED = 0.01; // ohms of a closed contact, as in wiring.py, of a knob at its end, and inside a capacitor. Nothing in here has less: beside a larger conductance, GMIN would
+const CLOSED = 0.01; // ohms of a closed contact, as in circuit.py, of a knob at its end, and inside a capacitor. Nothing in here has less: beside a larger conductance, GMIN would
 // drown in the rounding errors
 const PIN = 35; // ohms of a pin that is high or low. An ATmega328P loses 0.8 V at most while it gives 20 mA, and that would be 40
 const PULL = 45e3; // ohms of a pull-up or a pull-down in the chip. ESP32: 45k, ATmega: 20k to 50k, RP2040: 50k to 80k
@@ -216,7 +216,7 @@ class Branch {
   }
 }
 
-const OHMS = { '': 1, r: 1, k: 1e3, m: 1e6 }; // as ohms() in wiring.py
+const OHMS = { '': 1, r: 1, k: 1e3, m: 1e6 }; // as ohms() in circuit.py
 const FARADS = { pf: 1e-12, nf: 1e-9, uf: 1e-6, mf: 1e-3, f: 1, p: 1e-12, n: 1e-9, u: 1e-6 };
 
 function read({ id, value }, units, what) {

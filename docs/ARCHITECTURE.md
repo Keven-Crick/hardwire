@@ -47,7 +47,12 @@ This page describes the design. [Status](#status) says what has been run so far.
 | `programs.py` | starts and stops other programs |
 | `skills.py`, `skills/*.md`, `registers/*.json` | know-how that an agent loads when it needs it |
 | `outside.py`, `rea.py`, `sculta.py` | pass calls on to [REA](#rea) and [Sculta](#sculta), if the user has them |
-| `wiring.py`, `contracts/wiring.schema.json` | the wiring plan and what is wrong with it |
+| `wiring.py`, `contracts/wiring.schema.json` | the wiring plan: reading, completing and changing it |
+| `catalogue.py`, `static/parts.json` | what the parts are, where their pins are, and how they lie on a breadboard |
+| `names.py` | what the name of a part says about its volts, its value and its size |
+| `circuit.py`, `checks.py` | the plan as a circuit, and the rules that find what is wrong with it |
+| `case.py` | the printed case for an agent |
+| `files.py` | the files that a plan names, all of them in the project folder |
 | `schematic.py` | [a schematic becomes a wiring plan](#from-a-schematic-to-holes), with a hole for each leg |
 | `guide.py` | [a build guide that somebody has saved as one file](#a-build-guide-as-one-file) becomes a plan again, and what of a project may go into such a file |
 | `discreet.py` | takes passwords, keys and the names of networks out of a program before it goes into such a file |
@@ -129,7 +134,7 @@ The wiring plan is `wiring.json` in the project folder, next to the code, so it 
 view, the build guide and the agent all read it, and the page is told when it changes, whoever changed it. The build guide can also save it
 for KiCad: see [KICAD.md](KICAD.md), or [as one file](#a-build-guide-as-one-file) that anybody can open.
 
-What a plan leaves out about a part is filled in by `filled()` in `wiring.py`, and nowhere else. People and agents often give no more than a name, so what the name
+What a plan leaves out about a part is filled in by `filled()` in `names.py`, and nowhere else. People and agents often give no more than a name, so what the name
 says counts: a BC547B, a 10k, a 3S LiPo, a common anode, 60 LEDs. Only if it says nothing, the part gets what is usual. If it says two things, or something that
 a plan can't have, such as 120 V, the plan gets what is usual and a line in `unresolved`, which stays until somebody settles it, also if what is usual is one of the two.
 Most parts have no name, only an id. What that says counts as well, such as psu_12v or q1_bc547, and if both say different things, that is a line, too. A bare number as in PSU 12 or v12 can be volts or the twelfth one, so that only gets a line.
@@ -315,7 +320,7 @@ checks the arguments itself and says what is wrong with them.
 2. **Translate.** `Bill` turns each symbol into a part of `parts.json`, by its name, its pins and its value, or else into a `chip` or `module` with the pins that it has. To teach it a symbol, add a word to `KINDS`, or `called` to the part. The order of a transistor's legs follows from what is printed on it, see `LEGS`.
    A net such as `+5V` that nothing feeds gets a power supply. `supplies()` knows what feeds it: a battery, a board, a socket for USB or a regulator, also through a switch, a fuse or a diode.
    `live()` keeps what is at mains or at more than 60 V off the breadboard. For that, `rises()` adds up the lowest and the highest volts of batteries, sources and signals along them. What doesn't stand on ground can stand on the highest of the others.
-   Whatever somebody has to look at goes through `tell()`. What the plan assumes although nobody has said it, or what it lacks, goes through `ask()` instead. It is saved in the plan as `unresolved`, and `unsettled()` in `wiring.py` makes a warning of each line.
+   Whatever somebody has to look at goes through `tell()`. What the plan assumes although nobody has said it, or what it lacks, goes through `ask()` instead. It is saved in the plan as `unresolved`, and `unsettled()` in `checks.py` makes a warning of each line.
 3. **Place.** `Bench` puts the chips over the gap and then one part after the other where it needs the fewest wires, because a leg in a strip of its own net needs none. Never do two nets share a strip, and each strip keeps a hole for its wire. Then each
    part may move once more. Of several such tries the cheapest wins. The same file always gives the same plan.
 4. **Compare.** `equivalence()` takes the finished plan, follows its copper from hole to hole, and compares that with the netlist of step 1. If they differ, nothing is saved. What step 2 has changed on purpose, or couldn't read, is in `Bill.differs`, and then
@@ -513,15 +518,15 @@ takes a current there like a resistor of 60 or 167 ohms. For a motor that is a g
 With fewer volts it turns slower: behind an NPN transistor as a follower it gets 3.5 of 5 V, and runs at 70 %.
 
 A regulator loses as much as its datasheet says: from 6 V an L7805 gives 4.5 V, and an LD1117V33 still 3 V from 4 V. An LM317 gives what its two resistors say, also while somebody turns one of
-them. Nothing comes back through a regulator, and what it gives it takes from its supply. `wiring.py` also works out how hot it gets, and so it does for each
+them. Nothing comes back through a regulator, and what it gives it takes from its supply. `checks.py` also works out how hot it gets, and so it does for each
 resistor, but the virtual board doesn't.
 
-The check of a plan solves the same circuit in Python, in `currents()` of `wiring.py`, because it also has to work where there is no Node.js. There it is only about what goes through LEDs, resistors
+The check of a plan solves the same circuit in Python, in `currents()` of `circuit.py`, because it also has to work where there is no Node.js. There it is only about what goes through LEDs, resistors
 and pins once everything has settled. Both have the same numbers for an LED, a diode and a pin. If you change one, change the other: `test_currents_are_those_of_the_virtual_board` holds them together.
 
 An op-amp amplifies what is between its inputs 20,000 times, and its output gets as far as in the datasheet: with 5 V an LM358 ends 1.1 to 1.5 V below its supply, and an MCP6002 reaches both
 ends. So amplifiers, comparators, triggers and oscillators work, also with a transistor in the loop. How fast a real one is and which voltages its inputs can take are not part of that. But
-`wiring.py` warns if those of a TL072 or an NE5532 can't get as far above its GND as they have to, such as with one battery and an input at ground.
+`checks.py` warns if those of a TL072 or an NE5532 can't get as far above its GND as they have to, such as with one battery and an input at ground.
 
 An output of a logic gate has 45 ohms, as in the datasheet, and it turns when an input passes half of the supply. That of a 74HC14 turns at 55 % on the way up and at 35 % on the way down. So
 adders, latches, flip-flops and oscillators work. How long a signal needs through a gate is not part of that.
@@ -532,7 +537,7 @@ what the SPI unit sends, too, and a strip of LEDs takes no more time than withou
 A character display without a backpack is as readable as its `V0` makes it: clear at 0.3 to 0.6 V, with empty boxes at 0 V, and with nothing on it from about 1.3 V on. That follows from the 4.5 V
 that most datasheets have between its supply and `V0`, and how fast it fades is an estimate. If nobody can read it, the text for agents says so, and also what the program has written.
 
-A knob or a trimmer can stand anywhere, such as at a sound or as the resistor that sets the gain of an op-amp. `wiring.py` looks at both ends of its way: how many volts can come out there, and whether it
+A knob or a trimmer can stand anywhere, such as at a sound or as the resistor that sets the gain of an op-amp. The check looks at both ends of its way: how many volts can come out there, and whether it
 joins two supplies.
 
 The contacts of a relay are part of the circuit: what hangs on them runs or stands still. A bare relay switches on at 75 % of its volts and off at a quarter. The contact of a relay module needs 5 ms to

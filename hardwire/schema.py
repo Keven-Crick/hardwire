@@ -13,6 +13,10 @@ TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": 
 NOTES = {"description", "title", "$schema", "$id", "$defs"}
 
 
+def problem(field, message, level="error", accepted=None):
+    return {"field": field, "message": message, "level": level, **({"accepted": accepted} if accepted else {})}
+
+
 def is_type(value, name):
     if name == "integer":
         return isinstance(value, int) and not isinstance(value, bool)

@@ -34,7 +34,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hardwire import bench, contract, drawings, facts, headless_render, matching, schema, skills, tool_router, wiring  # noqa: E402
+from hardwire import bench, case, contract, drawings, facts, headless_render, matching, schema, skills, tool_router, wiring  # noqa: E402
 from hardwire.contract import Refused  # noqa: E402
 
 PICO, UNO, PI = {"id": "mcu", "type": "pico"}, {"id": "mcu", "type": "uno"}, {"id": "mcu", "type": "raspberry-pi-4"}
@@ -763,7 +763,7 @@ class Checks(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_keeps_the_usb_plug_clear(self):
-        """A board on a breadboard needs room for its USB cable. No part and no wire goes there if there is another place, neither in wiring.py nor on the page."""
+        """A board on a breadboard needs room for its USB cable. No part and no wire goes there if there is another place, neither in catalogue.py nor on the page."""
         bread, full = wiring.Part(BREAD, 0), lambda parts, wires: wiring.complete(plan([BREAD, *parts], wires))[0]
         plans = [full([XIAO, {**R, "on": "bb:6t.f"}, {**BUTTONS[3], "on": "bb"}, *BUTTONS[:3]], ["r:1 mcu:D1", "bb:5t b0:1", "bb:5t b1:1", "bb:5t b2:1"]),
                  full([{**WIDE, "on": "bb:19t.i", "turn": 90}], ["bb:22t bb:22b"]),                      # the radio module covers three holes of each of these strips
@@ -1020,7 +1020,7 @@ class Checks(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_page_sees_the_same_pins_and_nets(self):
-        """netlist.js draws what wiring.py checks, so both have to agree on where a pin is and what it is joined to. And no two pins lie on each other in 3D, else nobody can see the wires there. A pin without a place for its wire would take the whole view with it."""
+        """netlist.js draws what checks.py checks, so both have to agree on where a pin is and what it is joined to. And no two pins lie on each other in 3D, else nobody can see the wires there. A pin without a place for its wire would take the whole view with it."""
         rows = [{"id": "x", "type": kind, **({"size": size} if size else {}), **({"count": 16} if "count" in t.get("settings", {}) else {}), **({"volts": 12} if "volts" in t.get("settings", {}) and wiring.usual(t, "volts", size) is None else {})}
                 for kind, t in wiring.TYPES.items() if not t.get("own") for size in t.get("settings", {}).get("size", [None])]
         rows += [{**own, "id": "x"} for own in (SENSOR, OWN, PORTS, CHIP, {**CHIP, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30, 12]}, CO2, {**CO2, "name": "Adafruit SCD41", "qwiic": 1, "pins": [*GYRO["pins"], "RDY out"]}, PLUS, {**OWN, "qwiic": 2})]
@@ -2310,7 +2310,7 @@ class Verb(unittest.TestCase):
         pages.add(Page())
 
         def page(**arguments):
-            with mock.patch.object(wiring, "nodejs", lambda: None):
+            with mock.patch.object(case, "nodejs", lambda: None):
                 return ask(**arguments)[1]
 
         def both(name, **change):
@@ -2343,7 +2343,7 @@ class Verb(unittest.TestCase):
 
     def test_only_a_new_node_makes_a_case(self):
         for said, is_new in (("v20.19.0", False), ("v22.6.0", False), ("v22.7.0", True), ("v24.0.0", True), ("", False)):
-            with self.subTest(said), mock.patch.object(wiring.probe, "locate", lambda name: name), mock.patch.object(wiring.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=said)):
+            with self.subTest(said), mock.patch.object(case.probe, "locate", lambda name: name), mock.patch.object(case.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=said)):
                 self.assertEqual(wiring.nodejs(), "node" if is_new else None)
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")

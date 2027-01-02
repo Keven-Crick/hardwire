@@ -1,4 +1,4 @@
-// The printed case in Node.js, without a page: node enclosure_cli.mjs JOB.json. wiring.py writes that file and starts this.
+// The printed case in Node.js, without a page: node enclosure_cli.mjs JOB.json. case.py writes that file and starts this.
 //
 // JOB: { plan, bench, files: { base, lid, more: { name: path, ... } }, out: where the .3mf or .stl file goes, report: where the answer goes }. What they are is in enclosure_job.js
 import { readFileSync, writeFileSync } from 'node:fs';

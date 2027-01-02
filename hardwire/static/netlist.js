@@ -1,6 +1,6 @@
 // What a wiring plan means: where every pin is, what is connected to what, what a wire carries, and where things lie on the
 // desk. Nothing in here draws, so the virtual boards, the 3D view and the build guide share it and can't disagree.
-// wiring.py reads pins and breadboards by the same rules. It also completes a plan and finds its mistakes.
+// catalogue.py reads pins and breadboards by the same rules, and circuit.py what they are joined to. wiring.py also completes a plan, and checks.py finds its mistakes.
 import PARTS from './parts.json.js';
 
 export const PITCH = 2.54;
@@ -20,7 +20,7 @@ export function typeOf(part) {
   return plugIn({ ...t, ...part, order: pins.map(([name]) => name), pins: Object.fromEntries(pins) }); // an object alone would put 1 before VCC
 }
 
-// Puts the contacts of its sockets for a Qwiic cable among the pins of a part. Inside they are the same as those of its header for power, ground and I2C, if it has some. As plug_in() in wiring.py
+// Puts the contacts of its sockets for a Qwiic cable among the pins of a part. Inside they are the same as those of its header for power, ground and I2C, if it has some. As plug_in() in catalogue.py
 function plugIn(t) {
   if (!t.pins || !(t.qwiic || (Array.isArray(t.rows) ? t.rows : Object.values(t.rows ?? {}).flat()).some((row) => row[5] === 'qwiic'))) return t;
   const first = (role) => Object.keys(t.pins).find((pin) => t.pins[pin] === role);
@@ -66,7 +66,7 @@ export function printsOf(part) {
   const isSame = (size) => ['rows', 'higher'].every((what) => String(t[what]?.[size]) === String(t[what]?.[print])) && (!t.loses || usual({ type: part.type, size }, 'volts') === part.volts);
   return [...t.settings.size.filter((size) => size !== print && isSame(size)), ...(t.loses ? [] : [`${print.split(' ')[0]} ${t.name.split(' ').at(-1)}`])]; // NPN EBC without a name: a 2N3904, or any other NPN with these legs. There is no such word for a regulator
 }
-// How many watts a part of this name takes, such as 5W, 1/4 W or 250mW, or undefined. The same as watts_in() in wiring.py
+// How many watts a part of this name takes, such as 5W, 1/4 W or 250mW, or undefined. The same as watts_in() in names.py
 export function wattsIn(name = '') {
   const [, whole, parts = 1, tenths = 0, milli] = name.match(/(?<![\w.,/])(\d+)(?:\/([1-9]\d*)|[.,](\d+))? ?(m?)W(?:atts?)?(?!\w)/i) ?? [];
   return (whole && Number(`${whole}.${tenths}`) / parts / (milli ? 1000 : 1)) || undefined;
@@ -265,7 +265,7 @@ export class Circuit {
     for (const pair of copper) this.#join(...pair);
     for (const [id, { type }] of this.parts) for (const [pin, other] of Object.entries(type.same ?? {})) if (this.#up.has(`${id}:${pin}`)) this.#join(`${id}:${pin}`, `${id}:${other}`);
     const fuses = plan.parts.filter(({ type }) => type === 'fuse').map(({ id }) => [`${id}:1`, `${id}:2`]);
-    for (const _ of fuses) { // until it blows, what is on one side of a fuse is on the other one, too, also through several in a row. But they stay two nets, as in wiring.py
+    for (const _ of fuses) { // until it blows, what is on one side of a fuse is on the other one, too, also through several in a row. But they stay two nets, as in circuit.py
       for (const ends of fuses) {
         const level = this.level(ends[0]) ?? this.level(ends[1]);
         if (level) for (const net of ends.map((end) => this.#root(end))) if (!this.#levels.has(net)) this.#levels.set(net, level);
@@ -274,7 +274,7 @@ export class Circuit {
     this.#nets = Map.groupBy(this.#up.keys(), (n) => this.#root(n));
   }
 
-  // A pin that gives the 5 V of USB and takes a supply as well, such as VIN of an ESP32 DevKit V1. As fed_from_outside() in wiring.py
+  // A pin that gives the 5 V of USB and takes a supply as well, such as VIN of an ESP32 DevKit V1. As fed_from_outside() in circuit.py
   #feedFromOutside(copper) {
     const both = [...this.parts].flatMap(([id, { type, roles }]) => [...roles].filter(([pin, role]) => role === 'supply' && type.takes?.[pin]).map(([pin]) => [id, pin]));
     if (!both.length) return;
@@ -290,7 +290,7 @@ export class Circuit {
     }
   }
 
-  // Where batteries and power supplies stand that don't stand on ground: Map(a minus or a ground -> the volts there). As standing() in wiring.py, where it is explained
+  // Where batteries and power supplies stand that don't stand on ground: Map(a minus or a ground -> the volts there). As standing() in circuit.py, where it is explained
   #standing(copper) {
     const cells = new Map([...this.parts].filter(([, { part }]) => ['battery', 'supply'].includes(part.type)));
     const [up, over, feet] = [new Map(), new Map(), new Map()];
@@ -348,7 +348,7 @@ export class Circuit {
     for (const n of [a, b]) if (!this.#up.has(n)) this.#up.set(n, n);
     [a, b] = [this.#root(a), this.#root(b)];
     const [la, lb] = [this.#levels.get(a), this.#levels.get(b)];
-    if (a === b || (la && lb && la.volts !== lb.volts)) return; // a short circuit stays apart; wiring.py reports it
+    if (a === b || (la && lb && la.volts !== lb.volts)) return; // a short circuit stays apart; circuit.py reports it
     this.#up.set(a, b);
     if (la) this.#levels.set(b, la);
   }

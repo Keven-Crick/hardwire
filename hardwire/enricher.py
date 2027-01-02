@@ -29,9 +29,10 @@ import urllib.parse
 import zlib
 
 from . import __version__, boards, documents, facts
+from .catalogue import TYPES
 from .contract import Refused
 from .media import picture
-from .wiring import TYPES, near, volts_in
+from .names import near, volts_in
 
 AGENT = "Hardwire/%s (+https://github.com/Keven-Crick/hardwire)" % __version__
 PAUSE = 1.0                         # seconds between two requests to the same place

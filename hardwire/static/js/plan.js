@@ -77,7 +77,7 @@ export function partsOf(drawn, id) {
     return Object.fromEntries(rolesOf(part).flatMap(([pin, role]) => (role === 'analog' ? [[pin, [0, high]]] : role === 'out' ? [[pin, high]] : [])));
   }
 
-  // On I2C everybody only pulls the wires low. What gets them high again is a resistor to a supply or a part that brings pull-ups along, as in wiring.py, or what is
+  // On I2C everybody only pulls the wires low. What gets them high again is a resistor to a supply or a part that brings pull-ups along, as in checks.py, or what is
   // soldered to the board.
   const soldered = new Set((OWN[id] ?? []).flatMap(({ pins: { SDA, SCL, T_SDA, T_SCL } }) => [SDA, SCL, T_SDA, T_SCL]));
   const isPulledUp = (pin) => soldered.has(pin) || circuit.reach(`${board.id}:${pin}`).some((end) => circuit.level(end)?.volts > 0 || circuit.parts.get(partOf(end)).type.pullups?.includes(pinOf(end)));
