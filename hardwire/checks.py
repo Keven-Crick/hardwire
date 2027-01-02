@@ -184,6 +184,17 @@ def supplied(c):
             yield problem(part.field, "LV of %s must get the lower voltage and HV the higher one" % part.id)
 
     loads = c.drawn
+    at = lambda id, pins: {c.nets.root((id, pin)) for pin in pins if (id, pin) in c.field}
+    grounds = {id: at(id, [pin for pin, role in part.roles.items() if role == "ground"]) for id, part in c.parts.items()}
+
+    def each_way(source, known):
+        """For each way that the switches can stand those of [(mA, part), ...] on this supply that get power then: [(the keys of the links that are open, [(mA, part), ...]), ...]"""
+        high, low = c.poles(source)
+        for shut in c.stands:
+            plus, minus = c.poles(source, shut) if shut else (high, low)
+            isOff = lambda id: at(id, fed[id].get(source, ())) & (high - plus) or grounds[id] & (low - minus)
+            yield shut, [(ma, part) for ma, part in known if not part or not isOff(part.id)]
+    at_once = lambda source, known: max((some for _, some in each_way(source, known)), key=lambda some: sum(ma for ma, _ in some))               # those that take the most together
 
     def made(board):
         """The pins where this board gives something while it runs from a battery or another supply, not from USB"""
@@ -194,17 +205,17 @@ def supplied(c):
         known, un = [(loads[source].ma, None)] if source in loads else [], [*unknown.get(source, ())]
         for ma, part in draw.get(source, ()):                   # asking mustn't add an entry, or the order of the messages changes
             more, others = behind((part.id, "OUT"), (*been, source)) if part.type.get("loses") and source not in been else ((), ())
-            known.append((ma + sum(each for each, _ in more), part))
+            known.append((ma + sum(each for each, _ in at_once((part.id, "OUT"), more)), part))
             un += others
         for board in (part for part in unknown.get(source, ()) if part.kind == "board" and source not in been):
             share = lambda pin: 1 if "linear" in board.type else min(1, board.gives[pin] / c.parts[source[0]].gives[source[1]])             # a converter takes less with more volts
-            passed = sum(ma * share(out[1]) for out in made(board) for ma, _ in behind(out, (*been, source))[0])
+            passed = sum(ma * share(out[1]) for out in made(board) for ma, _ in at_once(out, behind(out, (*been, source))[0]))
             known += [(passed, board)] * bool(passed)
         return known, un
 
     for board in (part for part in c.parts.values() if "linear" in part.type):
         (inlet, watts), = board.type["linear"].items()
-        comes, known = c.powered((board.id, inlet)), [(ma, part, out) for out in made(board) for ma, part in behind(out)[0]]
+        comes, known = c.powered((board.id, inlet)), [(ma, part, out) for out in made(board) for ma, part in at_once(out, behind(out)[0])]
         total, makes = sum(ma for ma, *_ in known), max(board.gives[pin] for _, pin in made(board))
         most = lambda volts: min([1e3 * watts / max(volts - makes, 0.01), *[ma for up_to, ma in board.type.get("lets_in", {}).get(inlet, ()) if volts <= up_to][:1]])
         if comes and comes[1][0] != board.id and total > most(comes[0]):
@@ -217,7 +228,8 @@ def supplied(c):
     taken = {}
     for source in dict.fromkeys((*draw, *unknown, *loads)):
         giver, (known, un) = c.parts[source[0]], behind(source)
-        taken[source] = {part.id: ma for ma, part in known if part}
+        taken[source] = [(shut, {part.id: ma for ma, part in some if part}) for shut, some in each_way(source, known)]
+        known = at_once(source, known)
         gives = giver.type["gives"][source[1]]
         if giver.type.get("loses"):
             gives, comes, total = [gives[0], giver.carries or gives[1]], c.powered((giver.id, "IN")), sum(ma for ma, _ in known)
@@ -246,7 +258,7 @@ def supplied(c):
                 how = ", or ".join(ways)
                 can = "%s can give %d mA%s" % (name(source), limit, why and ", as " + why) if said or not own else "Most %s like %s give %d mA at most" % (own, giver.id, limit)
                 yield problem(field, "%s, but up to %d mA are needed, %d of them for %s. %s%s" % (can, round(total), round(most), who, how[0].upper() + how[1:], note), "warning")
-    yield from lined(c, taken, fed)
+    yield from lined(c, taken, fed, at, grounds)
 
 
 def allowed(part):
@@ -259,17 +271,14 @@ def allowed(part):
     return part.type["carries"].get(number) if number and (number.lower() in name.lower() or not re.search(r"\d", name)) else None, True             # of an SS34 nobody here knows it
 
 
-def lined(c, taken, fed):
-    """No button, switch, relay, fuse or diode in the line of a supply has to let more through than it can. taken: {a supply pin: {the id of a part: how many mA it takes there}}. fed: {that id: {the supply pin: its power pins there}}"""
-    at = lambda id, pins: {c.nets.root((id, pin)) for pin in pins if (id, pin) in c.field}
-    grounds = {id: at(id, [pin for pin, role in part.roles.items() if role == "ground"]) for id, part in c.parts.items()}
+def lined(c, taken, fed, at, grounds):
+    """No button, switch, relay, fuse or diode in the line of a supply has to let more through than it can. taken: {a supply pin: [(the keys of the links that are open, {the id of a part: how many mA it takes there then}), ...] for each way that the switches can stand}. fed: {that id: {the supply pin: its power pins there}}. at(id, pins): the nets of these pins. grounds: {an id: the nets of its grounds}"""
     movers = {id: at(id, [pin for pin in part.roles if pin in ("+", "-") or pin.startswith("COIL")]) for id, part in c.parts.items() if part.row["type"] == "dc-motor" or "coil" in part.type}
-    poles = {source: ({*c.reach([c.nets.root(source)], True)}, {*c.reach(grounds[source[0]], False)}) for source in c.supplies}
     for part in (part for part in c.parts.values() if part.row["type"] in CONTACTS or part.row["type"] == "fuse" or part.drops):
         (most, isSaid), (need, loads, load) = allowed(part), (0, {}, None)
-        for source, (plus, minus) in ((source, way) for source in c.supplies for way in c.past(part, source) if most and any(way)):
-            high, low = poles[source]
-            some = {id: ma for id, ma in taken.get(source, {}).items() if at(id, fed[id][source]) <= plus or grounds[id] and grounds[id] <= minus}
+        for source, (shut, takes), (plus, minus) in ((source, one, way) for source in c.supplies if most for one in taken.get(source) or [(shut, {}) for shut in c.stands] for way in c.past(part, source, one[0]) if any(way)):
+            high, low = c.poles(source, shut)
+            some = {id: ma for id, ma in takes.items() if at(id, fed[id][source]) <= plus or grounds[id] and grounds[id] <= minus}
             some.update({id: STARTS if c.parts[id].row["type"] == "dc-motor" else most_ma(c.parts[id]) for id, ends in movers.items() if ends & plus and ends & low or ends & minus and ends & high})             # its other end has to get to the other pole
             rest = c.heaviest([*plus, *minus], lambda ma: max(-sum(c.into(net, ma, part.id) for net in plus), sum(c.into(net, ma, part.id) for net in minus)))
             need, loads, load = max((need, loads, load), (sum(some.values()) + rest.ma - 0.2 * rest.lights, some, rest), key=lambda one: one[0])            # what an LED takes is an estimate

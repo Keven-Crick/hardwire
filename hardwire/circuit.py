@@ -563,12 +563,22 @@ class Circuit:
                     found.append(other)
         return found
 
-    def past(self, part, source):
+    def poles(self, source, shut=()):
+        """(the nets that get plus from this supply pin, those whose current goes back to its ground)"""
+        ground = {self.nets.root((source[0], pin)) for pin, role in self.parts[source[0]].roles.items() if role == "ground"}
+        return {*self.reach([self.nets.root(source)], True, shut)}, {*self.reach(ground, False, shut)}
+
+    def past(self, part, source, shut=frozenset()):
         """What only this part joins with a supply pin, for each way that it can stand: [(the nets that get their plus through it, those whose current goes back through it), ...]"""
-        keys, ground = [link.key for link in self.linked(part)], {self.nets.root((source[0], pin)) for pin, role in self.parts[source[0]].roles.items() if role == "ground"}
-        both = lambda shut: [{*self.reach(nets, along, shut)} for nets, along in (([self.nets.root(source)], True), (ground, False))]
-        without = both(keys)
-        return [tuple(with_it - rest for with_it, rest in zip(both([one for one in keys if one != key]), without)) for key in keys]
+        keys = {link.key: None for link in self.linked(part)}
+        high, low = self.poles(source, shut | keys.keys())
+        return [(plus - high, minus - low) for plus, minus in (self.poles(source, shut | keys.keys() - {key}) for key in keys)]
+
+    @functools.cached_property
+    def stands(self):
+        """For each way that all changeover switches and relays can stand together the keys of the links that are open then. What hangs on one side of a switch is never on together with the other side. With more than four of them nobody looks at each way, and nothing counts as open"""
+        both = [[link.key for link in self.linked(part)] for part in self.parts.values() if len(part.type.get("closes", ())) > 1 and all((part.id, pin) in self.field for pair in part.type["closes"] for pin in pair)]
+        return [frozenset(key for keys, on in zip(both, some) for key in keys if key != on) for some in itertools.product(*both)] if len(both) < 5 else [frozenset()]
 
     def foot(self, id):
         """At how many volts a part has its ground. Less than 0 for an op-amp with a supply below ground"""
