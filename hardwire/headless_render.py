@@ -246,10 +246,9 @@ def nets(plan):
         else:
             kind, name = "signal", first[1]
         found.append(Net(name, colour[root], pins, kind))
-    for wire in plan["wires"]:
-        ends = [wiring.node(wire[k]) for k in ("from", "to")]
-        if len({c.nets.root(c.chip_pin(wire[k])) for k in ("from", "to")}) > 1 and all(c.parts[n[0]].kind != "breadboard" for n in ends):       # a short circuit. Whoever looks at this has to see it
-            found.append(Net("must not be joined", "red", ends, "error"))
+    for pair in c.apart:            # a short circuit. Whoever looks at this has to see it. No breadboard is drawn, so the pin that its strip has its volts from stands for it
+        ends = [c.level(n)[1] if c.parts[n[0]].kind == "breadboard" else n for n in pair]
+        found.append(Net("must not be joined", "red", [called.get(n, [n])[0] for n in ends], "error"))
     return c, found
 
 
@@ -263,7 +262,7 @@ def what_is(part):
 
 def diagram(plan, problems):
     """-> (PNG, the nets). The board stands in the middle, with a row for each pin in use, and the parts beside it. Every net has a lane of its own from top to bottom, and every pin a height of its own.
-    So wires can cross, but never lie on each other."""
+    So wires can cross, but never lie on each other. What must not be joined lies beside the right wires of its pins, and above all others."""
     c, all = nets(plan)
     parts = [p for p in c.parts.values() if p.kind != "breadboard"]
     used = {p.id: [pin for pin in p.roles if any((p.id, pin) in net.pins for net in all)] for p in parts}
@@ -288,8 +287,9 @@ def diagram(plan, problems):
         sides[side] += bunch
         high[side] += sum(tall(p) + GAP for p in bunch)
     of = {p.id: side for side, some in sides.items() for p in some}
-    lanes = {side: [net for net in all if any(of.get(id) == side for id, _ in net.pins)] for side in sides}
-    room = {side: 2 * 24 + LANE * max(6, len(lanes[side])) if sides[side] else 0 for side in sides}
+    lanes = {side: [net for net in all if side in ({of[id] for id, _ in net.pins if id in of} or {1})] for side in sides}           # from the board to the board: on the right
+    room = {side: 2 * 24 + LANE * max(6, len(lanes[side])) if lanes[side] or sides[side] else 0 for side in sides}
+    beside = {side: room[side] + (SIDE if sides[side] else 0) for side in sides}
 
     title = cut(plan.get("title") or "Wiring", 60)
     said = [(p["level"], line) for p in problems[:MOST_PROBLEMS] for line in textwrap.wrap("%s: %s" % (p["level"], plain(p["message"])), 100, subsequent_indent="  ")]
@@ -297,9 +297,9 @@ def diagram(plan, problems):
         said.append(("warning", "and %d more" % (len(problems) - MOST_PROBLEMS)))
     top, block = 112, 150 + ROW * len(used[middle.id]) if middle else 60
     body = max(high[-1], high[1], block)
-    wide = max(2 * EDGE + sum(SIDE + room[side] for side in sides if sides[side]) + MIDDLE, 2 * EDGE + 12 * max([len(line) for _, line in said], default=0), 760)
+    wide = max(2 * EDGE + sum(beside.values()) + MIDDLE, 2 * EDGE + 12 * max([len(line) for _, line in said], default=0), 760)
     canvas = Canvas(wide, top + body + EDGE + (24 + 22 * len(said) if said else 0))
-    x0 = (wide - sum(SIDE + room[side] for side in sides if sides[side]) - MIDDLE) / 2 + (SIDE + room[-1] if sides[-1] else 0)
+    x0 = (wide - sum(beside.values()) - MIDDLE) / 2 + beside[-1]
     edge = {-1: x0, 1: x0 + MIDDLE}                 # where the wires leave the board
 
     # where each pin is
@@ -324,16 +324,17 @@ def diagram(plan, problems):
             spot[middle.id, pin] = y0 + 138 + ROW * (i + 0.5)
 
     # the wires. Ground and supplies go to many parts, so they lie next to those
+    clear = lambda n: spot[n] + max((8, -8, 11, -11), key=lambda d: min(abs(spot[n] + d - y) for y in spot.values()))          # just above or below this pin, where the most room is
     for side in sides:
         def rank(net):
             ours = [spot[n] for n in net.pins if middle and n[0] == middle.id]
             theirs = [spot[n] for n in net.pins if of.get(n[0]) == side]
-            begin, end = (ours or theirs)[0], sum(theirs) / len(theirs)
-            return {"signal": 0, "error": 0, "supply": 1, "ground": 2}[net.kind], end > begin, -begin if end > begin else begin
+            begin, end = (ours or theirs)[0], sum(theirs or ours) / len(theirs or ours)
+            return {"signal": 0, "supply": 1, "ground": 2, "error": 3}[net.kind], end > begin, -begin if end > begin else begin
         for i, net in enumerate(sorted(lanes[side], key=rank)):
             x, near = edge[side] + side * (24 + LANE * (i + 0.5)), edge[side]
-            far = edge[side] + side * room[side]
-            ys = [(spot[n], near) for n in net.pins if middle and n[0] == middle.id] + [(spot[n], far) for n in net.pins if of.get(n[0]) == side]
+            far, at = edge[side] + side * room[side], clear if net.kind == "error" else spot.get
+            ys = [(at(n), near) for n in net.pins if middle and n[0] == middle.id] + [(at(n), far) for n in net.pins if of.get(n[0]) == side]
             low, last = min(y for y, _ in ys), max(y for y, _ in ys)
             for half, ink in ((5, "paper"), (3, "error" if net.kind == "error" else "rim"), (2, "wire " + net.colour)):       # the paper around it shows which of two wires that cross goes on top
                 canvas.box(x - half, low - half, x + half, last + half, ink)
@@ -343,6 +344,9 @@ def diagram(plan, problems):
                 if low < y < last or sum(1 for other, _ in ys if other == y) > 1:
                     canvas.disc(x, y, 5, "rim")
                     canvas.disc(x, y, 3, "wire " + net.colour)
+            if net.kind == "error":
+                canvas.disc(x, (low + last) / 2, 10, "error")
+                canvas.text(x, (low + last) / 2 - 7, "X", "card", share=0.5)
 
     # the parts, over the ends of the wires
     colour = {n: net.colour for net in all for n in net.pins}
@@ -376,7 +380,7 @@ def diagram(plan, problems):
             canvas.box(x0 + 14, spot[n] + ROW / 2 - 1, x0 + MIDDLE - 14, spot[n] + ROW / 2, "head")
             canvas.text(x0 + MIDDLE / 2, spot[n] - 7, cut(pin + " = " * bool(other) + other, 20), share=0.5)
             for side in sides:
-                if any(of.get(m[0]) == side for m in peers[n]):
+                if any(n in net.pins for net in lanes[side]):
                     canvas.disc(edge[side], spot[n], 6, "rim")
                     canvas.disc(edge[side], spot[n], 4, "wire " + colour[n])
 

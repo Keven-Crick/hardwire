@@ -1097,7 +1097,7 @@ class Circuit:
     def __init__(self, plan):
         self.plan, self.parts = plan, {row["id"]: Part(row, i) for i, row in enumerate(plan["parts"])}
         self.nets, self.signals = Groups(), Groups()
-        self.levels, self.field, self.shorts = {}, {}, []       # net -> (volts, the pin it comes from); pin -> its first wire
+        self.levels, self.field, self.shorts, self.apart = {}, {}, [], []       # net -> (volts, the pin it comes from); pin -> its first wire; findings; the pairs of pins that are wired and must not be joined
         copper = []                                             # what joins two pins, and its field
         for part in self.parts.values():
             if "on" in part.row:
@@ -1112,12 +1112,15 @@ class Circuit:
             for pin, role in part.roles.items():
                 if role == "ground" or role == "supply" and pin in part.gives:
                     self.levels[part.id, pin] = (round(part.gives[pin] + self.foot(part.id), 3) if role == "supply" else self.feet.get((part.id, pin), 0), (part.id, pin))
-        for pair in copper:
-            self.join(*pair)
-        for part in self.parts.values():
+        for a, b, field in copper:
+            self.field.setdefault(a, field)
+            self.field.setdefault(b, field)
+        for part in self.parts.values():                        # before the wires, so that a short circuit is at the one that makes it
             for pin, other in part.type.get("same", {}).items():
                 if (part.id, pin) in self.field:
                     self.join((part.id, pin), (part.id, other), self.field[part.id, pin])
+        for pair in copper:
+            self.join(*pair)
         fuses = [(part, *((part.id, pin) for pin in "12")) for part in self.parts.values() if part.row["type"] == "fuse"]
         for _, a, b in fuses * len(fuses):          # until it blows, what is on one side of a fuse is on the other one, too, also through several in a row. But they stay two nets
             self.levels.update({self.nets.root(n): level for n, level in ((a, self.level(b)), (b, self.level(a))) if level and not self.level(n)})
@@ -1232,6 +1235,8 @@ class Circuit:
             self.nets.join(a, b)
             if level:
                 self.levels[self.nets.root(a)] = level
+        else:
+            self.apart.append((a, b))
 
     def meet(self, a, b, field, fuse=""):
         """May something join the nets of these two pins? If that is wrong, shorts gets to know it. fuse: the one that does it"""

@@ -156,6 +156,7 @@ FAULTS = {
     "3.3 V from pull-ups on a board that works at 1.8 V": (([H4, OLED], ["mcu:3V3 oled:VCC", "mcu:GND oled:GND", "mcu:GPIO26 oled:SDA", "mcu:GPIO27 oled:SCL"], "wires.2", "3.3 V reaches GPIO26 of mcu, which can take 2.1 V"),
                                                            ([H4, {**AIR, "type": "bme280-6pin"}], ["mcu:VIO air:VCC", "mcu:GND air:GND", "mcu:GPIO26 air:SDA", "mcu:GPIO27 air:SCL"])),
     "two microphones on the same channel": (([PICO, *EARS], STEREO + ["mcu:GND two:LR"], "wires.9", "GP12 of mcu is already used by SD of mic"), ([PICO, *EARS], STEREO + ["mcu:3V3 two:LR"])),
+    "power to ground at the second 3.3 V of a board": (([{"id": "mcu", "type": "feather-rp2040"}, AIR], [*QWIIC, "mcu:QWIIC_3V3 air:GND"], "wires.4", "short circuit"), ([{"id": "mcu", "type": "feather-rp2040"}, AIR], QWIIC)),          # and not at the cable
     "power to ground": (([UNO, BREAD], ["mcu:5V bb:3t.j", "mcu:GND bb:3t.i"], "wires.1", "short circuit"), ([UNO, BREAD], ["mcu:5V bb:3t.j", "mcu:GND bb:4t.i"])),
     "one pin for two": (([PICO, BUTTON, LED, R], ["mcu:GP6 b:1", "mcu:GND b:2", "mcu:GP6 r:1", "r:2 led:A", "led:C mcu:GND"], "wires.3", "GP6 of mcu is already used by 1 of b"),
                         ([PICO, BUTTON, LED, R], ["mcu:GP6 b:1", "mcu:GND b:2", "mcu:GP7 r:1", "r:2 led:A", "led:C mcu:GND"])),
@@ -404,6 +405,14 @@ class Checks(unittest.TestCase):
             with self.subTest(title):
                 self.finds(*wrong, "error")
                 self.assertEqual([p for p in look(*right) if "room for" not in p["message"]], [])     # drawn without a breadboard, to keep them short
+                done, _ = wiring.complete(plan(*wrong[:2]))
+                marked = [net.pins for net in headless_render.nets(done)[1] if net.kind == "error"] if done else []            # the drawn plan shows each short circuit, but that through a fuse, which is no wire
+                self.assertEqual(len(marked), sum(p["level"] == "error" and p["field"].endswith(".on") + p["field"].startswith("wires") for p in wiring.Circuit(done).shorts) if done else 0)
+                if done:
+                    png = headless_render.diagram(done, [])[0]                # without any words, so what is red there is the mark
+                    self.assertEqual(headless_render.NUMBER["error"] in zlib.decompress(png[png.index(b"IDAT") + 4:-16]), bool(marked))
+                if title.startswith("power to ground"):
+                    self.assertEqual(marked, [[("mcu", "QWIIC_3V3"), ("air", "GND")]] if "second" in title else [[("mcu", "GND"), ("mcu", "5V")]])                  # no breadboard is drawn. What is on the strip stands for it
 
     def test_warnings(self):
         for title, case in WARNINGS.items():
