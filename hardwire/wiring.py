@@ -172,9 +172,11 @@ CONVERTS = re.compile(r"(?<![a-z])(?:boost|buck|step|dc[ /-]?dc|convert\w*)(?![a
 INVERTS = re.compile(r"(?<![a-z])(?:inverter|generator|(?-i:UPS)|power ?(?:station|bank))(?![a-z])|逆变", ANY)              # of these 110V/220V come out
 
 CELLS = re.compile(r"(?<!\w)(?:Ni-?(?:MH|Cd)|lead[ -]?acid|AGM|SLA|(?:coin|button)[ -]?cell|(?:car|truck|boat|bike|motorcycle|scooter|drill|laptop|UPS)[ -](?:battery|akku))(?!\w)", ANY)          # how many volts they have depends on how many cells are in them
+BLOCK = r"(?<!\w)(?:pp3|6lr61|6l?f22)(?!\w)"          # other names of a 9V battery
 # The volts of one cell: by what it is made of, and by its size. 2x18650, 4 AA and AA x 4 also say how many there are, and so do 3S and 3 cells
 MADE_OF = (3.2, r"li-?fe-?po\w*|lfp|(?-i:LiFe)(?!\w)"), (1.2, r"ni-?(?:mh|cd)"), (3.7, "li-?po|li-?ion")
-SIZED = (3.7, r"(?<!\d)(?:14500|14650|16340|17500|18350|18500|18650|20700|21700|26650)(?!\d)"), (3, r"cr-?\d{3,4}"), (1.5, r"(?<![a-wyz])a{2,4}s?(?!\w)|(?<![a-z])lr-?\d{1,2}(?!\d)")
+SIZED = ((3.7, r"(?<!\d)(?:14500|14650|16340|17500|18350|18500|18650|20700|21700|26650)(?!\d)"), (3, r"cr-?\d{3,4}"), (1.5, r"(?<![a-wyz])a{2,4}s?(?!\w)|(?<![a-z])lr-?\d{1,2}(?!\d)|(?<![\w-])[cd][ -]?cells?(?!\w)"),
+         (9, BLOCK), (6, r"(?<!\w)(?:lantern|4r25|2cr5|cr-?p2)(?!\w)"), (4.5, r"(?<!\w)3r12(?!\w)"))
 COUNTED = r"(?:(?<!\w)(?<!\d[.,])(\d\d?) ?[x节]%s ?)?(?:%s)(?: ?x ?(\d\d?)(?![\w.,]| ?[cm]m))?"
 IN_A_ROW = re.compile(r"(?<!\w)(?<!\d[.,])(\d\d?)(?:S(?:\d+P)?(?!\w)|[ -]?cells?(?!\w)|串)", ANY)
 
@@ -868,7 +870,7 @@ def battery_size(said, volts):
         return {1: "AA", 2: "2xAA", 3: "3xAA", 4: "4xAA"}.get(int(cells[1] or round(volts / 1.5)), "pack")
     if re.search("18650|21700", said):
         return "18650" if volts < 5 else "2x18650" if volts < 9 else "pack"
-    return "9V" if re.search(r"(?<!\d)9 ?v", said) and volts < 10 else "LiPo" if re.search("li-?(po|fepo)", said) or 3.6 < volts < 3.9 else "pack"
+    return "9V" if re.search(r"(?<!\d)9 ?v|" + BLOCK, said) and volts < 10 else "LiPo" if re.search("li-?(po|fepo)", said) or 3.6 < volts < 3.9 else "pack"
 
 
 def as_battery(row):
@@ -877,9 +879,12 @@ def as_battery(row):
     if not (CALLED_BATTERY.match(said) or "volts" not in row and CELLS.search(said) if isSupply else row["type"] == "battery" and "name" in row and "size" not in row):
         return row
     row, name = {**row, "type": "battery"}, facts.head(row.get("name") or row.get("id", ""))
-    if "volts" in row:                              # an older file leaves the size LiPo out, so that is one unless its name says another kind, or no LiPo has such volts: 6 are four AA, and 9 a block
-        known = TYPES["battery"]["settings"]["volts"]["default"]
-        size = battery_size(said if isSupply else name.lower(), row["volts"]) if isSupply or CELLS.search(name) or cells_in(name) else next((size for size, volts in known.items() if volts == row["volts"] and "18650" not in size), None)
+    if "volts" in row:
+        if isSupply or CELLS.search(name) or cells_in(name) or number_in(name):
+            return {**row, "size": battery_size(said if isSupply else name.lower(), row["volts"])}
+        # An older file leaves the size LiPo out, so that is one unless its name says another kind, such as a pack, or no LiPo has such volts: 6 are four AA, and 9 a block
+        known = () if sizes_in(row) else TYPES["battery"]["settings"]["volts"]["default"].items()
+        size = next((size for size, volts in known if volts == row["volts"] and "18650" not in size), None)
         return {**row, "size": size} if size else row
     some = battery_volts(name)
     if isSupply and (all(meets(one, 5) for one in some) if some else not CELLS.search(name) and not volts_in(row.get("name", ""))[0]):
