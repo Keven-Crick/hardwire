@@ -366,6 +366,9 @@ def ltspice(name, read):
         elif not ways and re.match(r"opamps?[\\/]|(?:universal)?opamp\d?$", row["lib"], re.I):
             ways = [way for way in OPAMPS if all(at in on.points for at in places(row, way[:3]))]
             lib = "Amplifier_Operational:" + (row["value"] or row["symbol"])
+        elif not ways and "555" in kind:            # the NE555 of LTspice under another name, if the wires end where its pins are
+            ways = [way for way in DRAWN["ne555"][1] if sum(at in on.points for at in places(row, way)) > 5]
+            lib = "Timer:" + row["symbol"] if ways else lib
         row["lib"] = lib
         met = next((way for way in ways if all(at in on.points for at in places(row, way))), ways[0] if ways else None)
         if met is None:
@@ -708,7 +711,8 @@ class Bill:
         self.fed = self.beyond(self.net(pin) for part in parts for pin in part["pins"] if pin["type"] == "power_out" and part["kind"] != "connector" or part["kind"] in ("battery", "voltage") and pin["number"] == "1" and pin["name"] != "-")
         for part in parts:
             own = part["fields"].get("Type") in TYPES and re.fullmatch(r"[A-Za-z][\w-]{0,31}", part["fields"].get("Hardwire", ""))
-            if not (self.own(part) if own else self.known(part) or part["kind"] and getattr(self, part["kind"])(part)):
+            isGuessed = any(pin["type"] == "guessed" for pin in part["pins"])             # then nobody knows which leg is which
+            if not (self.own(part) if own else not isGuessed and self.known(part) or part["kind"] and getattr(self, part["kind"])(part)):
                 self.generic(part)
         self.supplies()
 

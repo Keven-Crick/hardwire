@@ -525,6 +525,9 @@ class Schematic(unittest.TestCase):
         self.assertEqual(next(p["pins"] for p in r["wiring"]["parts"] if p["id"] == "X1"), ["A1 contact", "A2 contact"])
         r = made(ASC.replace("SYMBOL res 184 248 R0\nSYMATTR InstName R3\nSYMATTR Value 330", "SYMBOL f 200 248 R0\nSYMATTR InstName F1\nSYMATTR Value V1 2"), "x.asc")
         self.assertEqual((next(p["type"] for p in r["wiring"]["parts"] if p["id"] == "F1"), r["equivalence"]["differences"]), ("module", ["F1 exists only in a simulation"]))           # in LTspice F is a source that follows a current
+        for at, kind in (("400 200", "ne555"), ("416 200", "chip")):                # drawn like the NE555 of LTspice, and with pins that nobody knows: where its wires end says nothing about the numbers of its legs
+            r = made(ASC.replace("NE555 400 200", "LM555 " + at), "x.asc")
+            self.assertEqual((next(p["type"] for p in r["wiring"]["parts"] if p["id"] == "U1"), r["problems"], "Unknown symbol LM555" in str(r["wiring"].get("unresolved"))), (kind, [], kind == "chip"))
 
     def test_where_the_power_comes_from(self):
         """A socket for USB and a regulator give power, though a netlist only names their pins. From there it goes on through a switch, a fuse and a diode, so no other power supply stands beside them"""
