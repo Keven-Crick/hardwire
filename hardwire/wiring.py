@@ -1639,12 +1639,15 @@ def buses(c):
             if not pulled and not any((c.level(other) or [0])[0] for n in nodes for _, other, r, _ in c.ways.get(c.nets.root(n), ()) if r != CLOSED):
                 yield problem(c.field[line], "%s has no pull-up. Put a 4.7k resistor from %s to %g V" % (name(line), line[1], c.logic(line) or 3.3), "warning")
         seen = {a.lower(): "%s's %s" % (id, what) for id, pin in nodes for a, what in (c.parts[id].type.get("on_i2c") or {}).get(pin, {}).items()}          # chips of the board itself
+        taken = {*seen, *(c.parts[id].row.get("address", "").lower() for id, _ in sda)}
         for n in sda:
             address = c.parts[n[0]].row.get("address")
             other = seen.setdefault(address.lower(), n[0]) if address else n[0]
             if other != n[0]:
-                yield problem(c.parts[n[0]].field, "%s and %s both have the I2C address %s, so neither can be reached. %s" % (other, n[0], address, "Change one of them" if other in c.parts else "Give %s another one, or other pins" % n[0]),
-                              "warning" if other.endswith(")") else "error", accepted=[a for a in c.parts[n[0]].type.get("settings", {}).get("address", ()) if a.lower() not in seen] or None)
+                known = [*c.parts[n[0]].type.get("settings", {}).get("address", ())]
+                unused = [a for a in known if a.lower() not in taken]
+                advice = "All others that %s can have are taken, so give it other pins" % n[0] if known[1:] and not unused else "Change one of them" if other in c.parts else "Give %s another one, or other pins" % n[0]
+                yield problem(c.parts[n[0]].field, "%s and %s both have the I2C address %s, so neither can be reached. %s" % (other, n[0], address, advice), "warning" if other.endswith(")") else "error", accepted=unused or None)
     told = set()
     for part in c.parts.values():
         for bus, keys in BUSES.items():

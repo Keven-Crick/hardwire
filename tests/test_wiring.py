@@ -588,6 +588,11 @@ class Checks(unittest.TestCase):
         for part, more, wires in (({**CHIP, "on": "bb:9b.a"}, [], []), ({**PICO, "on": "bb:20t.j", "turn": 90}, [OLED], I2C)):     # a place it suggests has to work
             tried = [[p for p in look([BREAD, {**part, **place}, *more], wires) if more or p["level"] == "error"] for place in look([BREAD, part, *more], wires)[0]["accepted"]]
             self.assertEqual(tried, [[], []])
+        for more, unused in (([], ["0x3D"]), ([("two", "0x3D")], None)):                 # and an address has to be free, in whatever order the parts are. The display of this board has 0x3C
+            rows = [{**OLED, "id": id, "address": address} for id, address in [("oled", "0x3C"), *more]]
+            wires = ["mcu:%s %s:%s" % (pin, row["id"], own) for row in rows for pin, own in (("3V3", "VCC"), ("GND", "GND"), ("GPIO17", "SDA"), ("GPIO18", "SCL"))]
+            for some in (rows, rows[::-1]):
+                self.assertEqual([(p.get("accepted"), "so give it other pins" in p["message"]) for p in look([{"id": "mcu", "type": "heltec-lora32-v4"}, *some], wires) if "I2C address" in p["message"]], [(unused, not unused)])
         node = {"id": "mcu", "type": "nodemcu"}                                                     # in Arduino code a plain 5 is GPIO5, and that is not D5. Only one version has the pin VU, and that one covers a whole breadboard
         self.assertIn("5 isn't clear for mcu. Write D5 or GPIO5, which is D1 there", str(wiring.complete(plan([node, BUTTON], ["mcu:5 b:1"]))))
         self.assertIn("13 isn't clear for mcu. Write D13 or GPIO13, which is A5 there", str(wiring.complete(plan([{"id": "mcu", "type": "nano-rp2040-connect"}, BUTTON], ["mcu:13 b:1"]))))
