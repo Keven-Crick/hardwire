@@ -1860,6 +1860,8 @@ def choice(c):
                     yield problem(c.field[n], "%s can only be an input, but %s needs a signal from it" % (name(pin), name(n)), accepted=free(c, pin[0]))
                 elif "driver" in c.parts[n[0]].type:
                     yield problem(c.field[n], "%s is far too weak for %s and can burn out. Put a %s in between" % (name(pin), n[0], c.parts[n[0]].type["driver"]))
+                elif role == "in" and "power" not in c.parts[n[0]].roles.values() and c.nets.root(n) == c.nets.root(pin) and (most_ma(c.parts[n[0]]) or 0) > 1.25 * t.get("pin_ma", math.inf):          # a buzzer lives on this pin alone
+                    yield problem(c.field[n], "%s takes up to %d mA, and %s may give %d at most. Put a transistor in between" % (n[0], most_ma(c.parts[n[0]]), name(pin), t["pin_ma"]), "warning")
             back = c.held_back(pin)
             if back:
                 yield problem(c.field[pin], "%s %s. Here %s %s it %s" % (name(pin), t["careful"][pin[1]], listed(back), "pull" if back[1:] else "pulls", "low" if t["at_start"][pin[1]] == "high" else "high"), "warning", accepted=free(c, pin[0]))
@@ -2067,9 +2069,12 @@ def too_bright(c, part):
         there, pins = high[3] + low[3], sum(c.role(got[1]) not in ("supply", "ground") for got in (high, low))
         color = "blue" if part.row["type"] == "rgb-led" and {plus, minus} & {"G", "B"} else part.row.get("color")          # the green one in an RGB LED is made like the blue one
         volts = high[0] - 1.4 * (c.parts[high[1][0]].row["type"] == "ne555") - low[0] * (c.role(low[1]) == "supply" or low[0] < 0) - GLOW.get(color, GLOWS) + INSIDE * 0.01
-        if there >= 1 and volts > TOO_MUCH * (there + INSIDE + PIN * pins):            # without any resistor that is said already
-            return "%s gets about %d mA, and more than %d ruins a usual LED. Put %s in series instead of %.3g ohms" % (
-                part.id, float("%.2g" % (1e3 * volts / (there + INSIDE + PIN * pins))), TOO_MUCH * 1e3, resistor(volts / 0.02 - INSIDE - PIN * pins), there)
+        most, pin = min((c.parts[n[0]].type.get("pin_ma", math.inf) / 1e3 if c.role(n) == "io" else math.inf, n) for _, n, *_ in (high, low))             # what the maker of the board allows for a pin
+        if there >= 1 and volts > min(TOO_MUCH, 1.25 * most) * (there + INSIDE + PIN * pins):            # without any resistor that is said already
+            amps = volts / (there + INSIDE + PIN * pins)
+            return "%s gets about %d mA, and %s. Put %s in series instead of %.3g ohms" % (
+                part.id, round(float("%.2g" % (1e3 * amps))), "more than %d ruins a usual LED" % (TOO_MUCH * 1e3) if amps > TOO_MUCH else "%s may give %d at most" % (name(pin), 1e3 * most),
+                resistor(volts / min(0.02, most / 2) - INSIDE - PIN * pins), there)
     return None
 
 
@@ -2307,7 +2312,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "sd", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "max", "needs", "i2c", "on_i2c", "spi", "i2s", "analog", "input_only", "careful", "supply", "about") if t.get(k) not in (None, {})}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "sd", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "max", "pin_ma", "needs", "i2c", "on_i2c", "spi", "i2s", "analog", "input_only", "careful", "supply", "about") if t.get(k) not in (None, {})}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}

@@ -11,9 +11,9 @@
   "traps": [
     "The boot loader is in the first 8 KB. An image starts at 0x2000.",
     "If a program breaks the USB port, press reset twice quickly. The boot loader then waits for a new program.",
-    "A pin gives at most 7 mA."
+    "Arduino names 7 mA for a pin. That needs high drive strength, and its core leaves it low. There a pin keeps its voltage only up to 2 mA."
   ],
-  "sources": ["https://docs.arduino.cc/hardware/zero/", "https://github.com/arduino/ArduinoCore-samd"],
+  "sources": ["https://docs.arduino.cc/hardware/zero/", "https://github.com/arduino/ArduinoCore-samd", "https://ww1.microchip.com/downloads/aemDocuments/documents/MCU32/ProductDocuments/DataSheets/SAM-D21-DA1-Family-Data-Sheet-DS40001882.pdf"],
   "boards": [
     {
       "id": "zero", "name": "Arduino Zero", "aliases": ["abx00003"], "usb": [{"id": "2341:804d", "is": "app"}, {"id": "2341:824d", "is": "app"}, {"id": "2341:004d", "is": "bootloader"}, {"id": "2341:024d", "is": "bootloader"}],

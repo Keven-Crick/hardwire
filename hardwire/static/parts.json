@@ -128,7 +128,7 @@
       "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12", "A13", "A14", "A15"]
     },
     "uno-r4-minima": {
-      "like": "uno", "usb": "USB-C", "usb_at": [["c", -1.3, 14.9, "left"]], "name": "Arduino Uno R4 Minima", "chip": "RA4M1",
+      "like": "uno", "usb": "USB-C", "usb_at": [["c", -1.3, 14.9, "left"]], "name": "Arduino Uno R4 Minima", "chip": "RA4M1", "pin_ma": 8,
       "rows": [
         [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5"],
         [27.94, 50.8, "right", "BOOT IOREF RST 3V3 5V GND GND VIN"],
@@ -142,7 +142,7 @@
       "about": ["A pin gives less than on an Uno R3: Arduino allows 8 mA, and the datasheet of its chip only 4. So give an LED 1k."]
     },
     "uno-r4-wifi": {
-      "like": "uno", "usb": "USB-C", "usb_at": [["c", -1.3, 14.9, "left"]], "name": "Arduino Uno R4 WiFi", "chip": "RA4M1 with ESP32-S3",
+      "like": "uno", "usb": "USB-C", "usb_at": [["c", -1.3, 14.9, "left"]], "name": "Arduino Uno R4 WiFi", "chip": "RA4M1 with ESP32-S3", "pin_ma": 8,
       "rows": [
         [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5"],
         [27.94, 50.8, "right", "BOOT IOREF RST 3V3 5V GND GND VIN"],
@@ -284,7 +284,7 @@
       "about": ["It has the shape of a 5 V Nano, but its pins take only 3.3 V.", "In Arduino code a plain number is the one on the board: 2 is D2, which is GPIO5.", "The board has no pull-ups for I2C."]
     },
     "nano-r4": {
-      "like": "nano", "usb": "USB-C", "usb_at": [["c", 8.89, -0.91, "far"]], "name": "Arduino Nano R4", "chip": "RA4M1", "mm": [17.78, 43.18], "holes": [[1.27, 1.27, 1.65], [16.51, 1.27, 1.65], [1.27, 41.91, 1.65], [16.51, 41.91, 1.65]],
+      "like": "nano", "usb": "USB-C", "usb_at": [["c", 8.89, -0.91, "far"]], "name": "Arduino Nano R4", "chip": "RA4M1", "pin_ma": 8, "mm": [17.78, 43.18], "holes": [[1.27, 1.27, 1.65], [16.51, 1.27, 1.65], [1.27, 41.91, 1.65], [16.51, 41.91, 1.65]],
       "rows": [[1.27, 3.81, "down", "D13 3V3 AREF A0 A1 A2 A3 A4 A5 A6 A7 5V BOOT GND VIN"], [16.51, 3.81, "down", "D12 D11 D10 D9 D8 D7 D6 D5 D4 D3 D2 GND RST D0 D1"]], "labels": {"D0": "RX0", "D1": "TX1", "3V3": "3.3V", "AREF": "B0", "BOOT": "B1"},
       "gives": {"5V": [5, 450], "3V3": [3.3, 150]}, "takes": {"VIN": [6, 21]},
       "other": {"RST": "low restarts the board", "BOOT": "low at power-up starts the loader in the chip instead of your program", "AREF": "reference for the analog pins"},
@@ -393,7 +393,7 @@
         [8.37, 2.23, "right", "5V 5V GND GPIO14 GPIO15 GPIO18 GND GPIO23 GPIO24 GND GPIO25 GPIO8 GPIO7 GPIO1 GND GPIO12 GND GPIO16 GPIO20 GPIO21"]
       ],
       "numbers": "Pin 1 is at the end where the SD card goes in, in the row away from the edge. Pin 2 is beside it, at the edge",
-      "prefix": "GPIO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO2", "GPIO3"],
+      "prefix": "GPIO", "logic": 3.3, "pin_ma": 16, "max": 3.6, "pullups": ["GPIO2", "GPIO3"],
       "gives": {"3V3": [3.3, 500], "5V": [5, 1000]},
       "also": {"SDA": "GPIO2", "SCL": "GPIO3", "SDA1": "GPIO2", "SCL1": "GPIO3", "TX": "GPIO14", "RX": "GPIO15", "TXD": "GPIO14", "RXD": "GPIO15", "SCK": "GPIO11", "SCLK": "GPIO11", "MOSI": "GPIO10", "MISO": "GPIO9", "SS": "GPIO8", "CE0": "GPIO8", "CE1": "GPIO7", "ID_SD": "GPIO0", "ID_SC": "GPIO1", "3.3V": "3V3"},
       "i2c": [{"sda": ["GPIO2"], "scl": ["GPIO3"]}, {"sda": ["GPIO0"], "scl": ["GPIO1"]}],
@@ -496,7 +496,7 @@
         ]
       },
       "labels": {"V2": {"NC": "RSV", "VIN": "Vin"}, "V3": {"GND": "G", "SD3": "S3", "SD2": "S2", "SD1": "S1", "CMD": "SC", "SD0": "S0", "CLK": "SK", "3V3": "3V"}},
-      "logic": 3.3, "max": 3.6, "pullups": ["D3", "D4"],
+      "logic": 3.3, "pin_ma": 12, "max": 3.6, "pullups": ["D3", "D4"],
       "gives": {"3V3": [3.3, 500], "VIN": [5, 500], "VU": [5, 500]}, "takes": {"VIN": [4.5, 12]}, "from_usb": {"VIN": 4.7}, "other": {"RST": "low restarts the board", "EN": "low switches the board off"},
       "also": {"GPIO16": "D0", "GPIO5": "D1", "GPIO4": "D2", "GPIO0": "D3", "GPIO2": "D4", "GPIO14": "D5", "GPIO12": "D6", "GPIO13": "D7", "GPIO15": "D8", "GPIO3": "RX", "GPIO1": "TX", "D9": "RX", "D10": "TX", "16": "D0", "14": "D5", "12": "D6", "13": "D7", "15": "D8", "RXD": "RX", "TXD": "TX", "RXD0": "RX", "TXD0": "TX", "SDA": "D2", "SCL": "D1", "SCK": "D5", "MISO": "D6", "MOSI": "D7", "SS": "D8", "CS": "D8", "ADC": "A0", "ADC0": "A0", "LED": "D4", "LED_BUILTIN": "D4", "RESET": "RST", "3V": "3V3", "3.3V": "3V3", "G": "GND", "GPIO10": "SD3", "GPIO9": "SD2", "GPIO8": "SD1", "GPIO11": "CMD", "GPIO7": "SD0", "GPIO6": "CLK", "S3": "SD3", "S2": "SD2", "S1": "SD1", "SC": "CMD", "S0": "SD0", "SK": "CLK", "5V": "VIN", "VUSB": "VU", "VV": "VU"},
       "i2c": [{"sda": ["D2", "D1", "D5", "D6", "D7", "D3", "D4", "D8", "RX", "TX"], "scl": ["D2", "D1", "D5", "D6", "D7", "D3", "D4", "D8", "RX", "TX"]}], "spi": [{"sck": ["D5"], "mosi": ["D7"], "miso": ["D6"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}, {"tx": ["D8"], "rx": ["D7"]}],
@@ -525,7 +525,7 @@
         [24.13, 7.71, "down", "TX RX D1 D2 D3 D4 GND 5V"]
       ],
       "labels": {"Micro-USB": {}, "USB-C": {"D0": "16", "D1": "5", "D2": "4", "D3": "0", "D4": "2", "D5": "14", "D6": "12", "D7": "13", "D8": "15", "5V": "VBUS"}},
-      "logic": 3.3, "max": 3.6, "pullups": ["D3", "D4"],
+      "logic": 3.3, "pin_ma": 12, "max": 3.6, "pullups": ["D3", "D4"],
       "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "takes": {"5V": [3.5, 6]}, "from_usb": {"Micro-USB": {"5V": 4.7}, "USB-C": {"5V": 5.25}}, "other": {"RST": "low restarts the board"},
       "also": {"GPIO16": "D0", "GPIO5": "D1", "GPIO4": "D2", "GPIO0": "D3", "GPIO2": "D4", "GPIO14": "D5", "GPIO12": "D6", "GPIO13": "D7", "GPIO15": "D8", "GPIO3": "RX", "GPIO1": "TX", "D9": "RX", "D10": "TX", "16": "D0", "14": "D5", "12": "D6", "13": "D7", "15": "D8", "RXD": "RX", "TXD": "TX", "RXD0": "RX", "TXD0": "TX", "SDA": "D2", "SCL": "D1", "SCK": "D5", "MISO": "D6", "MOSI": "D7", "SS": "D8", "CS": "D8", "ADC": "A0", "ADC0": "A0", "LED": "D4", "LED_BUILTIN": "D4", "RESET": "RST", "3V": "3V3", "3.3V": "3V3", "G": "GND", "VIN": "5V", "VBUS": "5V", "VUSB": "5V"},
       "i2c": [{"sda": ["D2", "D1", "D5", "D6", "D7", "D3", "D4", "D8", "RX", "TX"], "scl": ["D2", "D1", "D5", "D6", "D7", "D3", "D4", "D8", "RX", "TX"]}], "spi": [{"sck": ["D5"], "mosi": ["D7"], "miso": ["D6"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}, {"tx": ["D8"], "rx": ["D7"]}],
@@ -1515,7 +1515,7 @@
         [16.51, 1.27, "down", "5V GND 3V3 D23 D22 D21 D20 D19 D18 D17 D16 D15 D14 D13"]
       ],
       "labels": {"GND": "G", "3V3": "3V"},
-      "prefix": "D", "short": true, "logic": 3.3, "max": 3.6,
+      "prefix": "D", "short": true, "logic": 3.3, "pin_ma": 4, "max": 3.6,
       "gives": {"5V": [5, 500], "3V3": [3.3, 250]},
       "also": {"A0": "D14", "A1": "D15", "A2": "D16", "A3": "D17", "A4": "D18", "A5": "D19", "A6": "D20", "A7": "D21", "A8": "D22", "A9": "D23", "SDA": "D18", "SCL": "D19", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "TX": "D1", "RX": "D0", "3.3V": "3V3", "VIN": "5V", "LED_BUILTIN": "D13"},
       "i2c": [{"sda": ["D18"], "scl": ["D19"]}, {"sda": ["D17"], "scl": ["D16"]}],
@@ -1539,7 +1539,7 @@
       "about": ["Only the two long rows of pins are here, not the holes for Ethernet, a USB host socket, VBAT and ON/OFF."]
     },
     "teensy32": {
-      "like": "teensy40", "name": "Teensy 3.2", "chip": "MK20DX256", "labels": {"3V3": "3V", "GND.2": "AGND"},
+      "like": "teensy40", "pin_ma": 10, "name": "Teensy 3.2", "chip": "MK20DX256", "labels": {"3V3": "3V", "GND.2": "AGND"},
       "tolerant": ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "D11", "D12", "D13", "D14", "D15", "D16", "D17", "D18", "D19", "D20", "D21", "D22", "D23"],
       "also": {"A0": "D14", "A1": "D15", "A2": "D16", "A3": "D17", "A4": "D18", "A5": "D19", "A6": "D20", "A7": "D21", "A8": "D22", "A9": "D23", "SDA": "D18", "SCL": "D19", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "TX": "D1", "RX": "D0", "AGND": "GND", "3.3V": "3V3", "VIN": "5V", "LED_BUILTIN": "D13"},
       "i2c": [{"sda": ["D18", "D17"], "scl": ["D19", "D16"]}],

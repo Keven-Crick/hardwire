@@ -246,6 +246,8 @@ WARNINGS = {
     "a board without a USB socket that nothing feeds": ([CAM, BUTTON], ["mcu:GPIO13 b:1", "b:2 mcu:GND"], "parts.0", "mcu has no USB socket, and nothing gives it power. Wire a supply to 5V of it"),
     "a battery that nobody knows at a pin that has to be low": ([CAM, {"id": "psu", "type": "supply"}, {**R, "value": "2M"}, {**R2, "value": "1M"}, {**PLUG, "pins": ["BAT+ contact", "BAT- contact"]}],
                                                                  ["psu:+ mcu:5V", "psu:- mcu:GND", "mcu:GPIO12 r:1", "r:2 j:BAT+", "mcu:GPIO12 r2:1", "r2:2 j:BAT-"], "wires.2", "GPIO12 of mcu must be low at power-up"),
+    "an LED that gets more than the pin may give": ([{"id": "mcu", "type": "nano-r4"}, LED, {**R, "value": "220"}], ["mcu:D3 r:1", "r:2 led:A", "led:C mcu:GND"], "parts.1", "led gets about 12 mA, and D3 of mcu may give 8 at most. Put 820 ohms in series"),
+    "a buzzer that takes more than the pin may give": ([{"id": "mcu", "type": "d1-mini"}, {"id": "b", "type": "buzzer"}], ["mcu:D5 b:+", "mcu:GND b:-"], "wires.0", "b takes up to 30 mA, and D5 of mcu may give 12 at most. Put a transistor in between"),
     "the wire that an upload needs": ([CAM, FTDI], [*UPLOAD, "mcu:IO0 mcu:GND"], "wires.4", "Lead it to ground only for an upload, and leave it open afterwards"),
     "a reset that looks like a ground": ([CAM, {"id": "psu", "type": "supply"}, BUTTON], ["psu:+ mcu:5V", "psu:- mcu:GND", "mcu:GPIO13 b:1", "b:2 mcu:GND/R"], "wires.3", "GND/R of mcu is the reset on newer boards"),
     "the address of a chip that only some of these boards have": ([{"id": "mcu", "type": "lilygo-t-display-s3", "size": "touch"}, {**GYRO, "address": "0x15"}], ON_SDA, "parts.1", "mcu's touch panel (if it is a CST816) and imu both have"),
@@ -400,6 +402,8 @@ class Checks(unittest.TestCase):
                                for source, plus, minus in (({"id": "psu", "type": "supply"}, "psu:+", "psu:-"), ({"id": "x", "type": "module", "name": "Terminal", "pins": ["1 contact", "2 ground"]}, "x:1", "x:2"))),      # two resistors that measure a supply hold the pin high, also if nobody knows its volts
                              ([{"id": "mcu", "type": "lilygo-t-display-s3", "size": "basic"}, {**GYRO, "address": "0x15"}], ON_SDA),                 # without a touch panel nothing else is there
                              ([{"id": "mcu", "type": "m5stack-cardputer-adv"}, {**GYRO, "address": "0x18"}], ["mcu:5V.1 imu:VCC", *ON_SDA[1:2], "mcu:GPIO2 imu:SDA", "mcu:GPIO1 imu:SCL"]),          # its sound chip is on other pins
+                             *(([{"id": "mcu", "type": "nano-r4"}, LED, {**R, "value": ohms}], ["mcu:5V led:A", "led:C r:1", "r:2 mcu:%s" % pin]) for ohms, pin in (("470", "D3"), ("150", "GND"))),            # less than the pin may take, and no pin at all
+                             ([UNO, {"id": "b", "type": "buzzer"}], ["mcu:D8 b:+", "mcu:GND b:-"]),                                         # its chip may give 40 mA
                              ([CAM, FTDI], UPLOAD),                                                                                        # where its programs come in
                              ([CAM, {"id": "psu", "type": "supply", "volts": 3.3}], ["psu:+ mcu:3V3", "psu:- mcu:GND"]),                       # or fed past its regulator
                              ([PICO, PLUG, {**PLUG, "id": "j2"}], ["mcu:GP4 j:1", "mcu:GP5 j:2", "mcu:GP4 j2:1", "mcu:GP5 j2:2"]),                 # two sockets for one bus
