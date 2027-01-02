@@ -314,7 +314,8 @@ class InventoryTest(unittest.TestCase):
                 self.assertEqual(bool(is_drawn), b["id"] in TYPES)
                 self.assertTrue(not is_drawn or is_drawn.startswith("/static/parts/" + b["id"]))
                 self.assertEqual({**enricher.of_name(name), "interfaces": None}, {"category": "board", "mcu_family": b["chip"], "interfaces": None})         # a Heltec LoRa 32 is no radio, and a Nano ESP32 has an ESP32-S3
-        self.assertEqual([enricher.of_name(name) for name in ("Raspberry Pi 4 Model B (Power Supply)", "Arduino Uno charger", "Raspberry Pi 4 with power supply", "Raspberry Pi 5 (PSU included)")], [{"category": "power"}, {"category": "power"}, {"category": "board"}, {"category": "board"}])
+        self.assertEqual([enricher.of_name(name) for name in ("Raspberry Pi 4 Model B (Power Supply)", "Arduino Uno charger", "Raspberry Pi 4 with power supply", "Raspberry Pi 5 (PSU included)", "Arduino Due Power Supply", "Heat sink (Raspberry Pi 4)", "USB cable (Arduino Uno)", "Adapter (Arduino Nano)", "Adafruit ESP32-S3 TFT Feather")],
+                         [{"category": "power"}, {"category": "power"}, {"category": "board"}, {"category": "board"}, {"category": "power"}, {"category": "other"}, {"category": "wiring"}, {"category": "other"}, {"category": "board", "mcu_family": "esp32-s3"}])
         for category, names in {"chip": "TLC555CP SN74HC595N CD74HC4067E HEF4017BP LM2904N RC4558P MAX232N PC817 24LC256", "power": "TC4056A TP4056 LM2940CT-5.0 XL6009", "display": "MAX7219 HD44780"}.items():
             for name in names.split():
                 with self.subTest(name):
