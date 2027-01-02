@@ -130,8 +130,8 @@ PRINT = re.compile(r"(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+", re.I)          # BC548, b
 
 ANY, N = re.I | re.A, r"\d+(?:[.,]\d+)?"
 PLAIN = str.maketrans({**dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2212", "-"), **dict.fromkeys("\u00d7*", " x "), "_": " ", "\u2044": "/", "\u301c": "~"})
-# Quantities without a space between them, such as 12V7Ah, AC220V50/60Hz12V5A, 470uF25V and 12Vto5V. But 3V3 is one, and CH32V307 a chip
-ROW = re.compile(r"(?:(?<!\w)|(?<=(?<!\w)[AD]C))(?:(?:\d+(?:\.\d+)?k?V(?:AC|DC|rms|max|min|in|out)?|\d+/\d+Hz|\d+(?:[.,]\d+)?(?:m?Ah?|k?Wh?|Hz|[pnum\u03bc]?F|S(?![a-z])))(?:to)?){2,}", ANY)
+# Quantities without a space between them, such as 12V7Ah, 12 V7Ah, AC220V50/60Hz12V5A, 470uF25V, 12Vto5V and Battery12V7Ah. But 3V3 is one, CH32V307 a chip, and 328 V2 none
+ROW = re.compile(r"(?:(?<!\w)|(?<=(?<!\w)[AD]C)|(?<=[a-z][a-z])(?=(?!32)\d+(?:\.\d+)?V))(?:(?:\d+(?:\.\d+)?(?: (?=k?V(?:[AD]C)?(?![a-z])))?k?V(?:AC|DC|rms|max|min|in|out)?|\d+/\d+Hz|\d+(?:[.,]\d+)?(?:m?Ah?|k?Wh?|Hz|[pnum\u03bc]?F|S(?![a-z])))(?:to)?){2,}", ANY)
 NOT = r"(?<!non[ -])(?<!no )(?<!not )(?<!without )"
 OTHERWISE = re.compile(r" ?(?:[/|]|(?<!\w)or(?!\w)|或) ?", ANY)
 # What can be printed on a transistor, a diode, a regulator or a chip. With only two digits it is that in these families. FAN12 and GPIO12 look the same
@@ -154,7 +154,7 @@ VOLTS = re.compile(r"(?<!\w)(?<!\d[.,])(?:%s)" % "|".join((
     r"(%s)[ -]%s(?=(?:AC|DC|rms|eff|pp|max|min|in|out)?(?!\w)|x ?\d|%s ?m?A(?!\w))" % (N, SIGN, N),            # 3.3 V, 12-volt
     r"(%s)%s(?!A[rh]?(?![a-z]))(?=\D|$|(?<!\d{4}V)\d)" % (N, SIGN))), ANY)            # 12V, 12VDC, 230Vrms, 12VAdapter
 JUST = re.compile(r"(?<![\w.,-])V? ?(\d\d[05]?|9|3[.,]3)(?![\w.,-]| ?(?:%|x|[mk]?[AW]|m?Ah|k?Wh|k?Hz|[cm]?m|Watts?|LEDs?)(?!\w))", ANY)          # PSU 12 and V12: can be volts, or the twelfth one
-WALL = re.compile(r"(?<!\w)(AC[ :]*(?:\d{2,3} ?[-/~] ?)?(?:1[0-3]\d|2[0-6]\d))(?!\w|[.,]\d| ?[-/~] ?\d| ?(?:%s|m?A|k?W|VA|Hz)(?!\w))" % SIGN, ANY)          # AC110-240, without any V
+WALL = re.compile(r"(?<!\w)(?:(AC[ :]*){0}(?!\w|[.,]\d| ?[-/~] ?\d| ?(?:{1}|m?A|k?W|VA|Hz)(?!\w))|(?<!\d )V ?{0}(?!\w|[.,]\d))".format(r"((?:\d{2,3} ?[-/~] ?)?(?:1[0-3]\d|2[0-6]\d))", SIGN), ANY)          # AC110-240, without any V, and V220
 # What stands around such volts: input 12V and AC 230V, 230V~ and 12VDC, 12V in and 5V output. And between two of them: 12V -> 5V, 12V to 5V, 0V-30V, 5V or 12V
 GOES_IN, COMES_OUT = r"(?:INPUTS?|PRIMARY)(?!\w)|输入|\(IN(?:PUTS?)?\)", r"(?:V?OUT(?:PUTS?)?|SECONDARY|(?:GIV|PROVID|DELIVER|PRODUC|GENERAT)(?:E?S|ING))(?!\w)|输出|\(V?OUT(?:PUTS?)?\)"
 BEFORE = re.compile(r"(?:(?:(?P<into>(?<![\w-])(?:V ?IN|IN|FROM)(?!\w)|(?<![\w-])(?:%s))|(?P<out>(?<![\w-])(?:%s)))(?: (?:voltage|range|of))*[ :=(]*)?(?:(?P<ac>(?<!\w)AC)|(?P<dc>(?<!\w)(?<!AC[-/ ])DC))?[ :]*$" % (GOES_IN, COMES_OUT), ANY)
@@ -208,7 +208,7 @@ KILLS = "Its name says %s. More than %d V can kill you, and no breadboard is mad
 def plainly(name):
     """The same name with plain spaces and hyphens and an x, because people and agents also write 0\u201130\u202fV, 4\u00d7AA or 12V_5V. With a V for the volts of 12В and 12伏, with a space in 12V7Ah, and without a 1x in front, which only counts the part"""
     name = re.sub(r"(?<=\d)( ?)(?:В|(?<! )в|[Вв]ольт[а-я]*|伏特?)(?![а-яА-Я])", r"\1V", " ".join(unicodedata.normalize("NFKC", name).translate(PLAIN).split()))
-    return re.sub(r"(?<![\w.,])1 ?x ?(?=\w)", "", ROW.sub(lambda m: re.sub(r"(?<=\D)(?<![.,/])(?=\d)", " ", m[0]), name), flags=ANY)
+    return re.sub(r"(?<![\w.,])1 ?x ?(?=\w)", "", ROW.sub(lambda m: " " * name[:m.start()][-1:].isalpha() + re.sub(r"(?<=\D)(?<![.,/])(?=\d)", " ", m[0]), name), flags=ANY)
 
 
 def words_of(row):
@@ -278,7 +278,7 @@ def volts_said(one):
 def volts_in(name):
     """-> (the volts that a part of this name gives, those that go into it, and which of both no plan can have): ([12], [], []) for a 12V adapter, ([12, 72], [], ["72 V"]) for 12V or 72V, ([(0, 30)], [], []) for 0-30V, ([5], [12], []) for 12V to 5V, and ([12], ["230 V AC"], ["230 V AC"]) for AC 230V to DC 12V.
     The words only decide between the first two. A text stands for what no plan can have, such as 2 x 12 V"""
-    name, some, first, end = spread(GLUED.sub(r"\1 ", WALL.sub(r"\1V", name)), VOLT), [], 0, 0                 # first: where the last list begins, as in 12V/24V to 5V
+    name, some, first, end = spread(GLUED.sub(r"\1 ", WALL.sub(r"\1\2\3V", name)), VOLT), [], 0, 0                 # first: where the last list begins, as in 12V/24V to 5V
     inverts = INVERTS.search(name) is not None
     ends = lambda one: one["is"] if isinstance(one["is"], tuple) else (one["is"],)
     is_mains = lambda one: not (one["dc"] or one["out"] or inverts) and all(not isinstance(volts, str) and (85 <= volts <= 130 or 180 <= volts <= 265) for volts in ends(one))
@@ -484,7 +484,7 @@ def heard(row):
             elif kind == "supply":                  # Buck from 12V only says what goes in
                 some, isSure = some or takes, bool(some) and not (CONVERTS.search(name) and not takes)
                 number = not some and number_in(name)
-                hints = [*["that it is a %s" % number] * bool(number), *just] + ["that it is adjustable"] * bool(ADJUSTABLE.search(name))
+                hints = (["that it is a %s" % number] if number else just) + ["that it is adjustable"] * bool(ADJUSTABLE.search(name))
         elif isinstance(rule, list):
             some = [one for one in rule if re.search(r"%s(?:(?<!\w)(?:%s)(?!\w)%s)" % (NOT, WORDS.get(one, one), CHINESE.get(one, "")), name, ANY)]
         if not some and not hints and name != whole and (key == "volts" and kind in ("battery", "supply", "regulator") or kind == "fuse"):           # what it is for tells something, too
