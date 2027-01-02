@@ -21,6 +21,11 @@ def kind(name):
     return (drawn(name) or [None])[0]
 
 
+def called(kind):
+    """What such a part is called. A potentiometer is a knob in a plan, but elsewhere that is the cap on it"""
+    return TYPES[kind]["name"] if TYPES[kind]["name"].lower() not in enricher.BESIDE else kind
+
+
 @functools.cache
 def drawn(name):
     """-> [the type that the picture shows, how it looks, ...], or None. A wrong picture is worse than none, so a board has to be that board, anything else has to be of the same category, and the number of a chip has to be its own, because that is printed on it. See drawingOf() in static/netlist.js"""
@@ -31,6 +36,8 @@ def drawn(name):
     if kind not in TYPES:                               # nothing fits, or a board that has no 3D model
         return None
     like = alike({"type": kind, "name": said}).get("size")              # a resettable fuse is a polyfuse
+    if category != "board" and enricher.is_only_for(name, " ".join(filter(None, (called(kind), like)))):          # a heat sink for it
+        return None
     options = [[str(o) for o in TYPES[kind]["settings"][setting]] for setting in TYPES[kind].get("looks", ())]
     looks = [next((o for o in some if re.search(r"(?<!\w)(?<!non[ -])(?<!no )(?<!without )%s(?!\w)" % o.lower(), said)), like if like in some else some[0]) for some in options]
     if TYPES[kind].get("dip"):                          # LM358 -> lm, 358. Shops leave out its letters, or put those of the maker in front of a 74HC08

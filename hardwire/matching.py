@@ -9,7 +9,7 @@ import functools
 import json
 import re
 
-from . import drawings, facts, wiring
+from . import drawings, enricher, facts, wiring
 from .wiring import TYPES
 
 COLORS = re.compile(r"(?<![a-z0-9])(%s)(?![a-z0-9])" % "|".join([*TYPES["led"]["settings"]["color"], "amber", "pink", "purple", "violet", "cyan", "uv", "ultraviolet", "ir", "infrared"]), re.I)
@@ -87,6 +87,9 @@ def misfit(need, part, query=None):
     # Its picture says what a thing is: a ring of 16 LEDs is no LED. But a kit can have other kinds of parts in it, too, and no picture says what a module of your own is
     picture, drawn = drawings.drawing(name), drawings.kind(name)
     isOther = drawn and TYPES[drawn]["name"] != t.get("name") and not t.get("own") and not (pack and TYPES[drawn]["kind"] != t.get("kind"))
+    isOther = isOther or t and query and enricher.is_only_for(name, drawings.called(kind) if query == t["name"] else query)
+    # The search also finds AAA for AA, and a button cell for a button
+    isOther = isOther or kind == "battery" and re.search(r"AA\b", query) and not re.search(r"(?<![^\W_])(?:\d ?x ?)?AA(?![^\W_])", name, re.I) or kind == "button" and re.search(r"button (?:cell|batter)", name, re.I)
     # That of a chip has its number. Without one it is a module with such a chip on it, or a kit
     isOther = isOther or wiring.is_family(t) and picture != need.get("drawing") and (picture or not pack)
     if t.get("kind") == "board" and not t.get("own"):        # only the board itself has its picture. A shield, a case or a book for it has its name, too

@@ -233,8 +233,35 @@ def models(name):
             if len(w) > 3 and re.search(r"[a-z]", w) and re.search(r"\d", w) and not VALUE.fullmatch(w) and not MCU.fullmatch(w)]
 
 
+# What is sold for a thing, as the last word of its name says it: an 18650 battery holder. AROUND only says so for a SIMPLE thing. For others it says what they are: a TP4056 charger, a motor driver controller board
+BESIDE = frozenset("holder clip case box bag enclosure knob cap heatsink sink cover bracket horn tester mount stand".split())
+AROUND = frozenset("charger driver controller adapter adaptor shield hat gauge monitor meter manager regulator jumper supply socket snap cable connector".split())
+SIMPLE = frozenset("battery batterie lipo led button breadboard buzzer motor servo relay speaker supply".split())
+
+
+def is_only_for(name, thing):
+    """Is what has this name only something for the thing, or does the thing only come with it? An 18650 battery holder, a clip for 9V batteries and a robot with LiPo battery are no battery, but a battery with a clip is one"""
+    split = lambda text: [w.removesuffix("s") for w in re.findall(r"[^\W_]+|[^\w\s/-]|(?<=\s)[\u2013\u2014-](?=\s)", text.lower())]          # a sign ends what belongs together
+    its, said = [w for w in split(thing) if w.isalnum()], split(without_extras(facts.head(name)))
+    its += ["adapter", "adaptor", "charger"] * ("supply" in its) + ["holder", "case", "box"] * any(re.fullmatch(r"\dxaa", w) for w in its)          # they are called so, too: 4xAA are cells in a holder
+    isIt = lambda word: any(word.startswith(w) for w in its)
+    for i, noun in enumerate(said):
+        if noun in BESIDE | AROUND and noun not in its and i:
+            near, far = said[i - 1], said[i - 2] if i > 1 else ""
+            # battery holder, and battery storage case. But panel mount and JST connector say how it is built
+            word = near if isIt(near) or noun in ("mount", "stand", "connector") or not near.isalpha() or near in ("and", "or") else far
+            if isIt(word) and (noun in BESIDE or word in SIMPLE):
+                return True
+    if any(map(isIt, said)) or not any(map(isIt, split(name))):
+        return False
+    # It only stands behind for or with. So it isn't the thing, unless that is a number: Display for Arduino SSD1306
+    return all(w.isalpha() for w in thing.split()) or any(word in BESIDE or word in AROUND and SIMPLE & {*its} for word in said)
+
+
 def fit(name, title):
     """How likely this product is that part. 0: it isn't."""
+    if is_only_for(title, name) or is_only_for(name, title):
+        return 0
     ours, theirs = facts.head(name), facts.head(title)
     kinds, chips = {"board" if known_boards(text) else facts.category(text) for text in (name, title)} - {"other"}, {facts.chip(name), facts.chip(title)} - {None}
     if len(kinds) > 1 or len(chips) > 1:
