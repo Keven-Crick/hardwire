@@ -51,7 +51,7 @@ PLAIN_THINGS = tuple((re.compile(r"\b(?:%s)(?!.*\b(?:driver|controller|tester|ch
     (r"fuse", "Fuse (electrical)"), (r"solid.state relay|ssr\b", "Solid-state relay"), (r"servo", "Servo (radio control)"), (r"reed\b", "Reed switch"), (r"dip.switch", "DIP switch"), (r"voltage regulator", "Voltage regulator"),
     (r"(?:jumper|dupont) (?:wire|cable|lead)", "Jump wire"), (r"header", "Pin header"), (r"screw terminal", "Screw terminal"), (r"crocodile|alligator", "Crocodile clip"), (r"ribbon cable", "Ribbon cable"),
     (r"(?:usb|type)[ -]?c\b.*cable", "USB-C"), (r"heat.?shrink", "Heat-shrink tubing"), (r"perf ?board|proto(?:typing)? ?board", "Perfboard"), (r"strip ?board|vero ?board", "Stripboard"),
-    (r"battery (?:holder|case|box)", "Battery holder"), (r"18650", "18650 battery"), (r"9 ?v.*batter", "Nine-volt battery"), (r"aa\b.*batter", "AA battery"), (r"(?:coin|button) cell|cr\d{4}", "Button cell"),
+    (r"battery (?:holder|case|box)", "Battery holder"), (r"18650", "18650 battery"), (r"9 ?v.*batter", "Nine-volt battery"), (r"aa\b.*batter", "AA battery"), (r"(?:coin|button) cell|cr\d{4}|lr\d\d", "Button cell"),
     (r"soldering iron", "Soldering iron"), (r"solder\b(?! (?:paste|wick|mask|sucker|ball))", "Solder"), (r"(?:micro ?)?sd card", "SD card"), (r"electret", "Electret microphone"),
 ))
 
@@ -1003,29 +1003,29 @@ def is_electronic(page):
 
 
 def article(*titles, numbers=False):
-    """The picture of the first of these articles in Wikipedia that has one. numbers: the titles are those of parts, so it could be about anything"""
-    for page in wiki("en.wikipedia.org", redirects=1, titles="|".join(titles), prop="pageimages|info|categories", piprop="thumbnail", pithumbsize=500, inprop="url", clshow="!hidden", cllimit="max"):
-        if page.get("thumbnail") and (is_electronic(page) or not numbers):
+    """The picture of the first of these articles in Wikipedia that has one. numbers: the titles are those of parts. Then it could be about anything, also about another part: LM337 leads to the LM317, which has other pins"""
+    for page in wiki("en.wikipedia.org", redirects=1, titles="|".join(titles), prop="pageimages|info|categories", piprop="thumbnail|name", pithumbsize=500, inprop="url", clshow="!hidden", cllimit="max"):
+        if page.get("thumbnail") and (not numbers or is_electronic(page) and any(fit(number, said) for number in titles for said in (page["title"], page["pageimage"].replace("_", " ")))):
             return {"title": page["title"] + ", Wikipedia", "url": page["fullurl"], "images": [page["thumbnail"]["source"]]}
     return None
 
 
 def commons(model):
-    """Pictures with this part number in their name, in Wikimedia Commons"""
+    """Pictures with this part number in their name, in Wikimedia Commons. But not if that is the device they have taken apart: in a Samsung SGH-D880 is no D880"""
     found = wiki("commons.wikimedia.org", generator="search", gsrnamespace=6, gsrsearch='intitle:"%s" filetype:bitmap' % model, gsrlimit=5, prop="imageinfo|categories", iiprop="url|mime", iiurlwidth=500, clshow="!hidden", cllimit="max")
     for page in sorted(found, key=lambda p: p["index"]):
         info = (page.get("imageinfo") or [{}])[0]
-        if info.get("thumburl") and info["mime"] in ("image/jpeg", "image/png") and fit(model, page["title"]) and is_electronic(page):
+        if info.get("thumburl") and info["mime"] in ("image/jpeg", "image/png") and fit(model, page["title"]) and is_electronic(page) and not any("Disassembled" in c["title"] and fit(model, c["title"]) for c in page.get("categories", ())):
             yield {"title": page["title"].removeprefix("File:") + ", Wikimedia Commons", "url": info["descriptionurl"], "images": [info["thumburl"]]}
 
 
-def in_wikipedia(name, drawn):
+def in_wikipedia(name):
     known, late = [m.upper() for m in models(name)[:2]], None
     try:
         found = known and (article(*known, numbers=True) or next(commons(known[0]), None))
     except Later as e:
         found, late = None, e
-    if not found and not drawn and kind_of(name)[0] != "board":
+    if not found and kind_of(name)[0] != "board":
         kind = next((title for said, title in PLAIN_THINGS if said.search(facts.head(name))), None)
         found = kind and article(kind)
     if late and not found:
@@ -1046,7 +1046,7 @@ def look_up(name, url=None, drawn=False):
         except Refused:
             pass                    # many shops turn programs away; then the name has to do
     if found is None:
-        found = in_shops(name, drawn) or in_wikipedia(name, drawn)
+        found = in_shops(name, drawn) or (None if drawn else in_wikipedia(name))
     if found and found.get("said"):
         board = kind_of(name)[0] == "board"
         found["interfaces"], found["mcu_family"] = facts.buses(found["said"], board), facts.chip(found["said"]) if board else None
