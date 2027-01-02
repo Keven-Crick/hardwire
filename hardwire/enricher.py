@@ -31,7 +31,7 @@ import zlib
 from . import __version__, boards, documents, facts
 from .contract import Refused
 from .media import picture
-from .wiring import TYPES
+from .wiring import TYPES, volts_in
 
 AGENT = "Hardwire/%s (+https://github.com/Keven-Crick/hardwire)" % __version__
 PAUSE = 1.0                         # seconds between two requests to the same place
@@ -953,6 +953,13 @@ def shop_page(base, p):
     return page
 
 
+def same_volts(name, title):
+    """Does the title say the volts of this part, and the same about them: that they are AC, or what comes out? 12V alone is DC, and a supply from 12VAC to 5V is none of 12 V. True if the part says none"""
+    ends = lambda some: {volts for one in some for volts in (one if isinstance(one, tuple) else [one])}          # a range has two
+    (gives, takes), (its, into) = ([ends(some) for some in volts_in(text)[:2]] for text in (name, title))
+    return not (gives or takes) or gives | takes <= its | into and bool(gives & its or gives == its)
+
+
 def in_shops(name, drawn):
     """The product that fits best -> what the shop says, or None. If Hardwire has a picture of its own, only the same product is better than that."""
     isBoard = kind_of(name)[0] == "board"
@@ -971,7 +978,8 @@ def in_shops(name, drawn):
             continue
         for p in found:
             # What a thing is stands first, and what comes with it doesn't matter. A number can stand anywhere: Round display with GC9A01
-            score = fit(name, p["title"] if isBoard or known or drawn else without_extras(p["title"].split("|")[0]))
+            title = p["title"] if isBoard or known or drawn else without_extras(p["title"].split("|")[0])
+            score = fit(name, title) if isBoard or known or same_volts(name, title) else 0
             if score > best[0] and (score >= 1 or not drawn):
                 best = score, (shop, base, p)
         if best[0] > 1.6 or not known and best[0] == 1:     # it can't get much better, so leave the other shops in peace
