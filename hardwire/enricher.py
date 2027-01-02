@@ -31,6 +31,7 @@ import zlib
 from . import __version__, boards, documents, facts
 from .contract import Refused
 from .media import picture
+from .wiring import TYPES
 
 AGENT = "Hardwire/%s (+https://github.com/Keven-Crick/hardwire)" % __version__
 PAUSE = 1.0                         # seconds between two requests to the same place
@@ -210,13 +211,14 @@ def picture_from(url, media, width=600, looks_up=False):
 # Is it the same thing? A wrong picture is worse than none.
 
 SAYS_LITTLE = {"and", "to", "with", "board", "breakout", "module", "dev", "development", "compatible", "style", "original", "pack", "data", "solderless", "r3", "adafruit", "seeed", "sparkfun", "studio"}
-AMOUNT = re.compile(r"(?<![\w-])\d+(?:[.,]\d+)?[ -]?(?:[km]?(?:v|w|a|ah|m|ohms?|ω)|cm|pcs|pieces?|pins?)(?!\w)", re.I)
+AMOUNT = re.compile(r"(?<![\w-])\d+(?:[.,]\d+)?[ -]?(?:[km]?(?:v|w(?!/)|a|ah|m|ohms?|ω)|cm|[gmk]b|pcs|pieces?|packs?|pins?)(?!\w)", re.I)
 
 
 def words(text):
     text = re.sub(r"\brev\.? ?(\d)", r"r\1", re.sub(r"(\d)\s+(?=(?:v|a|w|k|mm|cm|mah|ma)\b(?!/))", r"\1", text.lower()))          # 5 W, but not BugC2 w/ M5StickC
     text = re.sub(r"\besp32[ -]?(?=[schp]\d)", "esp32", re.sub(r"\beps32", "esp32", text))       # ESP32-C3 and ESP32C3. Sellers also write EPS32
     text = re.sub(r"\bsuper[ -]mini\b", "supermini", re.sub(r"(?<=blue)pill|(?<=black)pill", " pill", text))
+    text = re.sub(r"\bwi-fi\b", "wifi", re.sub(r"\bmicro[: ]bit\b", "microbit", text))
     return {w if len(w) < 4 or w.endswith("ss") else w.rstrip("s") for w in re.findall(r"\d+[.,]\d+\w*|[^\W_]+", text)} - SAYS_LITTLE
 
 
@@ -250,7 +252,8 @@ ABOUT_IT = re.compile(r"(?:gpio|io|d|data)\d*|pins?|num|q?spi|i2[cs]|uart|cs|s?c
 VARIANT = re.compile(r"pro|plus|mini|lite|long|sense|amoled|se|adv(?:anced?)?|matter|reverse", re.I)            # what makers call another board of the same family
 NO_NAME = re.compile(r"\b(?:%s)\b" % VARIANT.pattern)           # with small letters it is an ordinary word: plus 5V
 WORD = re.compile(r"v?\d+(?:[.,]\d+)+\w*|[^\W_]+", re.I)
-BESIDE_IT = re.compile(r"(?:shield|carrier|shell|case|enclosure|cover|holder|stand|mount|bracket|hat|cable|adapt[eo]r|expansion|sleeve|bumper|cooler|fan|heatsink|sink|badge|patch|sticker|book)s?", re.I)
+# What goes with a board. A thing whose name says one of these isn't the board, unless it only comes with it
+BESIDE_IT = re.compile(r"(?:shield|carrier|shell|case|enclosure|cover|holder|stand|mount|bracket|hat|cable|adapt[eo]r|expansion|breakout|sleeve|bumper|cooler|fan|heatsink|sink|badge|patch|sticker|book|card|robot\w*|rover|suppl(?:y|ie|ier)|psu|charger|accessor(?:y|ie))s?", re.I)
 
 
 ORDER = re.compile(r"\d{9}")                    # what Seeed calls a board in its shop: 113991254
@@ -258,9 +261,15 @@ ORDER = re.compile(r"\d{9}")                    # what Seeed calls a board in it
 
 @functools.cache
 def board_names():
-    """[(board, the words of one of its names, the chip that it has, the chip that this name says, is this name enough, or does the chip have to be there as well), ...]"""
-    return [(b, words(name), facts.chip(b["chip"]), facts.chip(name), bool(models(name) or ORDER.fullmatch(name) or name == b["name"] and len(words(name)) > 1))
-            for b in boards.all().values() if b["id"] != b["chip"] for name in (b["name"], *b["aliases"], b["id"])]
+    """[(board, the words of one of its names, the chip that it has, the chip that this name says, is this name enough, or does the chip have to be there as well), ...]. One short word never is: Micro, Zero"""
+    known, rows = [(b, name) for b in boards.all().values() if b["id"] != b["chip"] for name in (b["name"], *b["aliases"], b["id"])], []
+    invented = {name for _, name in known if re.fullmatch("[a-z]{7,}", name)}         # nothing else is called so: cardputer
+    for b, name in known:
+        those = words(name)
+        isEnough = bool(models(name) or ORDER.fullmatch(name) or name == b["name"] and len(those) > 1 or those & invented)
+        if isEnough or re.search(r"\W", name):
+            rows.append((b, those, facts.chip(b["chip"]), facts.chip(name), isEnough))
+    return rows
 
 
 @functools.cache
@@ -277,16 +286,22 @@ def no_news(id):
     return words(names).union(WORD.findall(names.lower())), words(" ".join(own))
 
 
-def known_boards(text):
-    """-> [(board, words, variant)]: the boards of Hardwire that a title or a search may be about, what the text says beyond that name up to there, and which of these words name another variant, such
-    as Long. A shield for a board isn't one. Its full name has to be there, or the number of its model, or an alias and the same chip: Hosyond also sells a 3.5 inch screen without one"""
-    text = facts.head(only_part(text))          # not what a case is for
+def named(text):
+    """-> {id: the words of its name}: the boards whose full name is in a text, or the number of their model, or an alias and the same chip: Hosyond also sells a 3.5 inch screen without one"""
     ours, chip, found = words(text), facts.chip(text), {}
     for b, those, its, says, isEnough in board_names():
-        if those <= ours and chip in (None, its, says) and (isEnough or len(those) > 1 and chip == its):         # an Arduino Nano ESP32 has an ESP32-S3
+        if those <= ours and chip in (None, its, says) and (isEnough or chip == its):         # an Arduino Nano ESP32 has an ESP32-S3
             found[b["id"]] = max(found.get(b["id"], those), those, key=len)
+    return {id: those for id, those in found.items() if len(those) == max(map(len, found.values()))}           # Pico W, and not Pico too
+
+
+def known_boards(text):
+    """-> [(board, words, variant)]: the boards of Hardwire that a title or a search may be about, what the text says beyond that name up to there, and which of these words name another variant, such
+    as Long. A shield for a board isn't one"""
+    text = facts.head(only_part(text))          # not what a case is for
+    ours, found = words(text), named(text)
     said = []
-    for b in (boards.get(id) for id, those in found.items() if len(those) == max(map(len, found.values()))):           # Pico W, and not Pico too
+    for b in map(boards.get, found):
         ends = [m.start() for m in re.finditer(r"[(\[,;|]| [-–] |\bw(?:ith\b|/)|$", text)]           # Uno Rev3, 5 V | GitHub - its maker/T-Display-S3-Long
         begins = next(text[:end] for end in ends if found[b["id"]] <= words(text[:end]) or end == ends[-1])
         rest = re.split(r"\bw(?:ith\b|/)", text[len(begins):])[0]
@@ -302,24 +317,48 @@ def known_boards(text):
     return said
 
 
-# What a shop says about a board without making another thing of it: what it is for, what is soldered to it, how many there are and who sells it. And what can lie in its box
-PLAIN = re.compile(r"kit|starter|iot|core|based|original|genuine|genuino|official|clone|new|used|spare|my|black|blue|red|green|white|purple|version|discontinued|eol|smd|dip|rev\d?|(?:pre|un)?soldered|pre|master|control|interface|open|source|works|great|wlan|internet|serial|lua|nodemcu|"
-                   r"micropython|circuitpython|wroom|wrover|(?:12|32)[deuf]|\d+[gmk]|\d*(?:[gmk]b|mbit)|flash|p?s?ram|memory|\d+(?:pcs?|x)|pcs|pieces?|"
-                   r"az|delivery|azdelivery|hiletgo|elegoo|keeyees|makerfocus|diymore|aitrip|canakit", re.I)
-COMES = re.compile(r"headers?|pins?|usb|cables?|case|box|battery|power|supply|accessories", re.I)
-# What else may stand in brackets or behind a comma or a dash. That is more about the board, or what the thing really is: Pi 5 (8 GB), but Pi 5 (Power Supply)
-MORE = re.compile(r"v?[\d.,]+(?:x\d+|[gmk]?hz|v)?|x|[gmk]hz|headers?|pins?|bcm\d\w*|wi|fi|wifi|bluetooth|ble|ethernet|touch|dual|quad|non?|uk|us|eu", re.I)
-WITH = re.compile(r"\b(?:w/|(?:with|incl(?:udes|uding|uded)?)\b\.?)([^(\[,;|]*)", re.I)
-LACKS = re.compile(r"\bnot incl|\bwithout\b|\bexcl", re.I)
+# What a thing with this name is. Each word of it becomes a letter, and one pattern tells the board itself from what is for it and from another board of its family
+
+KIT = re.compile(r"kits?|bundle|package", re.I)
+A_BOARD = re.compile(r"(?:mother|main)?boards?|brd|computers?|desktop|sbc|(?:micro)?controllers?|mcu|modules?", re.I)
+# What shops say about any board: its maker, what is soldered to it, its memory, how many there are
+PLAIN = re.compile(r"(?:pre|un)?soldered|pre|headers?|pins?|usb|flash|p?s?ram|memory|cores?|single|dual|quad|bit|arm|cortex|cpu|processor|[gmk]hz|[gmk]b|wireless|wi-?fi|wlan|lan|bluetooth|ble|internet|things|iot|serial|interface|control|"
+                   r"lua|micropython|circuitpython|open|source|free|data|detailed|tutorial|learning|projects?|general|flexible|works|great|low|high|cost|power|performance|smallest|tiny|size|micro|mini|max|minimum|system|"
+                   r"starter|beginners?|plug|play|super|ultimate|complete|completed|full|basic|most|extreme|barebones|essentials?|kickstarter|go|based|based? on|master|components|"
+                   r"original|genuine|genuino|official|clone|new|used|spare|latest|discontinued|eol|version|model|edition|type|my|the|an|of|on|in|by|uk|us|eu|non?|x\d*|black|blue|red|green|white|purple|smd|dip|"
+                   r"arduino|nodemcu|esp|wroom|wrover|az|delivery|azdelivery|hiletgo|elegoo|keeyees|makerfocus|diymore|aitrip|canakit|vilros|pcs|pieces?|rev\d?|r[1-3]|20[12]\d|\d+[.,]\d+|\d[\d.,]*(?:[gmk](?:b|hz|bit|bytes?)?|bit|pcs?|pack|pins?|x|[deufs])|(?:a|abx|akx|bbc)?\d{5,}|bcm\d+\w*", re.I)
+A_PI = re.compile(r"raspberry|r?pi\d?|zero|model|modbp|\d?b|\d+|plus|[12]?wh?|h", re.I)          # all that the name of a Raspberry Pi says
+SOCKET = re.compile(r"\b(?:(?:micro|mini)[ -]?usb|(?:usb[ -]?)?type[ -]?c|usb[ -][abc])\b", re.I)          # a Nano with mini USB is no Nano Mini
+RADIOS = {"WiFi", "BLE", "LoRa", "Zigbee", "Ethernet"}
 SUPPLY = re.compile(r"suppl(?:y|ies)|psus?|chargers?", re.I)
-isFor = lambda text: LACKS.search(text) or any(BESIDE_IT.fullmatch(w) or SUPPLY.fullmatch(w) for w in WORD.findall(WITH.split(text)[0]))          # Raspberry Pi 2, 3, 3B+ Case
+WITH = r"\bw/(?!o\b)|\b(?:with|incl(?:udes|uding)?)\b\.?|(?<=\s)\+(?=\s)"
+SIGNS = {",": r"[()\[\],;|]|[:\u2013\u2014-](?=\s)|(?<=\s)[\u2013\u2014-]", "~": r"\bnot\s+incl\w*", "!": r"\bincluded\b|\bincl\b\.?(?=\s*(?:[)\],;|]|$))", "-": r"\bw/o\b|\b(?:without|excl\w*|no)\b(?=\.?\s)", "+": WITH}
+TOKEN = re.compile("|".join("(%s)" % sign for sign in SIGNS.values()) + "|wi-fi|based? on|" + WORD.pattern, re.I)
+# The board isn't what is missing. [Who sells it] [a kit with] what any board can be called, its name. A number or a variant right behind it belongs to it: Nano 33, Nano (Matter).
+# There it ends, or something comes with it or is missing, or it says that it is a board, or a kit with it
+ITSELF = re.compile(r"(?!.*-[^,+]*[no]),*(?:(?=[^+-]*[nk])u)?(?:[pnkdv,]*k[pnkdv,]*\+u?)?[pnkdv,]*o(?:[op,]|(?<!o)(?<!o,)[dv])*"
+                    r"(?:(?:\+(?:[ponkdv]*|[^cr,+-]*b[^,+-]*)(?:[,+-].*)?|-.*)?|n[^bcr,+-]*(?:[,+-].*)?|k(?!p?[bc]).*)")
 squeezed = lambda name: re.sub(r"[\W_]", "", name.lower())
 
 
-def says(name):
-    """-> (what a name begins with, what stands in brackets or behind a comma or a dash), both without what comes with it"""
-    first, *rest = re.split(r"[(\[,;|]| [-\u2013] ", WITH.sub(" ", name).lstrip(" (["), maxsplit=1)
-    return first, " ".join(rest)
+def spelled(name, isIts, b):
+    """A name with a letter for each word. o: the name of the board has it, as isIts(word) says. p: any board can be called so, or its card says it. n: it says that it is a board. k: a kit. b: what goes with a board. c: a part of
+    another kind. v, r: another board, by its variant or its radio. d: a number. u: anything else. And , for a new phrase, + for what comes with it, - for what is missing. b is the card of the board, if it has one"""
+    own, buses = (no_news(b["id"])[1], facts.buses(" ".join(b["facts"]), True)) if b else (set(), RADIOS)
+    said = ""
+    for m in TOKEN.finditer(SOCKET.sub(" ", AMOUNT.sub(" ", name))):
+        w, isOwn, kind = m[0], words(m[0]) <= own, facts.category(m[0])
+        said += [*SIGNS][m.lastindex - 1] if m.lastindex else next(letter for letter, isIt in (
+            ("k", KIT.fullmatch(w)), ("n", A_BOARD.fullmatch(w)), ("o", isIts(w)),
+            ("p", isOwn and "+" in said.rpartition(",")[2]),           # what its card says can come with it
+            ("b", BESIDE_IT.fullmatch(w) or w.lower() == "for"),
+            ("v", b and not isOwn and VARIANT.fullmatch(w)), ("r", RADIOS.intersection(facts.buses(w, True)).difference(buses)),           # another board: a Nano Matter, an Uno with Wi-Fi
+            ("p", any(plain.fullmatch(w) for plain in (PLAIN, VARIANT, ABOUT_IT)) or MCU.fullmatch(w.lower())),
+            ("c", kind not in ("board", "other") and not (b and b.get("screen") and kind == "display")),           # a part of another kind
+            ("p", isOwn), ("d", w.isdigit()), ("u", True)) if isIt)
+    for sign, same in (("!", "+"), ("~", "-")):          # (USB cable included) is (with USB cable). Uno (not included) is (without Uno)
+        said = re.sub(r"([^,+-]*)" + (",?" if sign == "~" else "") + sign, same + r"\1", re.sub(r"(?<=[^pbcd])([pbcd]+)" + sign, same + r"\1", said))
+    return said
 
 
 @functools.cache
@@ -329,28 +368,34 @@ def exact_names():
     return {squeezed(b["id"]): (b, True) for b in known} | {squeezed(name): (b, False) for b in known for name in (b["name"], *b["aliases"])}
 
 
+def computers(text):
+    """The Raspberry Pi that a text names. Nobody programs these with Hardwire, so they have no card. An A+ has another shape"""
+    called = {kind: t["called"] for kind, t in TYPES.items() if t["kind"] == "board" and "called" in t and kind not in boards.all()}
+    return [kind for kind, name in called.items() if any(re.search(r"\d|zero", m[0]) for m in re.finditer(name, text.lower())) and not re.search(r"(?<![a-z])\d? ?a\+", text.lower())][:1]
+
+
 @functools.cache
 def board_of(name):
-    """The board of Hardwire that a thing with this name is, or None. The name has to be about nothing else: a display for a Pico, a book about it and another board of its family have that name in theirs, too"""
+    """The id of the board that a thing with this name is, or None. A display for a Pico, a book about it and another board of its family have that name in theirs, too"""
     b, isId = exact_names().get(squeezed(name), (None, False))
     if b and not (isId and facts.category(name) != "board"):
-        return b
-    text = re.sub(r"\bwith(?:out)? (?:pin ?)?headers?\b|\b[uw]\.fl(?: antenna)?\b", "", re.sub(r"\b(?:micro|mini)[ -]?usb\b|\b(?:usb[ -]?)?type[ -]?c\b|\busb[ -]c\b", "USB", facts.head(name), flags=re.I), flags=re.I)
-    known = known_boards(re.sub(r"\bincl.*?(?=[)\],;|]|$)", "", text, flags=re.I))
-    if len(known) != 1 or isFor(text):
-        return None
-    (b, beyond, _), (names, own) = known[0], no_news(known[0][0]["id"])
-    with_it = WORD.findall(" ".join(WITH.findall(text)))
-    isPlain = lambda w: PLAIN.fullmatch(w) or MCU.fullmatch(w.lower())
-    isMore = lambda w: isPlain(w) or MORE.fullmatch(w) or ABOUT_IT.fullmatch(w) or words(w) <= names or re.search(r"\d", w) and words(w) <= own
-    return b if all(map(isPlain, beyond)) and all(map(isMore, WORD.findall(says(text)[1]))) and all(words(w) <= own or isPlain(w) or COMES.fullmatch(w) for w in with_it) else None
+        return b["id"]
+    begins = [*itertools.accumulate(re.split(r"(?<=[()\[\],;|]|[:\u2013\u2014-](?=\s))", facts.head(name)))]
+    for find in (named, computers):
+        found = [*next(filter(None, map(find, begins)), ())]           # by the shortest beginning that names one: what follows can be about another
+        if len(found) == 1:
+            b = boards.all().get(found[0])
+            names = no_news(b["id"])[0] if b else ()
+            if ITSELF.fullmatch(spelled(facts.head(name), lambda w: w.lower() in names or set() < words(w) <= names if b else A_PI.fullmatch(w), b)):
+                return found[0]
+    return None
 
 
 def kind_of(name):
     """-> (the category, the microcontroller or None) of a thing with this name. Of a board that Hardwire has, its card says it: a Heltec LoRa 32 is no radio, and an Arduino Nano ESP32 has an ESP32-S3"""
-    if b := board_of(name):
-        return "board", b["chip"]
-    kind, isSupply = facts.category(name), re.search(r"\b(?:%s)\s*(?:[()\[\],;|]|$)" % SUPPLY.pattern, WITH.sub(" ", facts.head(name)), re.I)          # the last word says what it is: AC/DC Power Supply ESP8266 Relay Board
+    if id := board_of(name):
+        return "board", boards.all().get(id, {}).get("chip")
+    kind, isSupply = facts.category(name), re.search(r"\b(?:%s)\s*(?:[()\[\],;|]|$)" % SUPPLY.pattern, re.split(WITH, facts.head(name), flags=re.I)[0], re.I)          # the last word says what it is: AC/DC Power Supply ESP8266 Relay Board
     return ("power", None) if kind == "board" and isSupply else (kind, facts.chip(name))         # a power supply for a Raspberry Pi is none
 
 

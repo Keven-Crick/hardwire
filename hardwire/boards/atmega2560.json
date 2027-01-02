@@ -12,7 +12,7 @@
   "sources": ["https://docs.arduino.cc/hardware/mega-2560/", "https://github.com/arduino/ArduinoCore-avr"],
   "boards": [
     {
-      "id": "mega", "name": "Arduino Mega 2560", "aliases": ["arduino mega", "mega 2560", "a000067"],
+      "id": "mega", "name": "Arduino Mega 2560", "aliases": ["arduino mega", "mega 2560", "mega2560", "a000067"],
       "usb": [{"id": "2341:0010", "is": "app"}, {"id": "2341:0042", "is": "app"}, {"id": "2a03:0010", "is": "app"}, {"id": "2a03:0042", "is": "app"}, {"id": "2341:0210", "is": "app"}, {"id": "2341:0242", "is": "app"}, {"id": "1a86:7523", "is": "bridge"}],
       "sim": {
         "runner": "browser",

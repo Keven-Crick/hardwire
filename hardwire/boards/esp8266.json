@@ -27,7 +27,7 @@
   "sources": ["https://documentation.espressif.com/0a-esp8266ex_datasheet_en.pdf", "https://github.com/esp8266/Arduino", "https://arduino-esp8266.readthedocs.io/en/latest/reference.html"],
   "boards": [
     {
-      "id": "nodemcu", "name": "NodeMCU (ESP8266)", "aliases": ["nodemcu v2", "nodemcu v3", "nodemcu 1.0", "nodemcu esp8266", "esp8266 nodemcu", "lolin nodemcu"], "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}],
+      "id": "nodemcu", "name": "NodeMCU (ESP8266)", "aliases": ["nodemcu v2", "nodemcu v3", "nodemcu 1.0", "nodemcu amica", "nodemcu esp8266", "esp8266 nodemcu", "lolin nodemcu"], "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "esp8266:esp8266:nodemcuv2", "index": "https://arduino.esp8266.com/stable/package_esp8266com_index.json"}, "platformio": {"platform": "espressif8266", "board": "nodemcuv2"}},
       "pins": {"LED": "D4", "second LED": "D0 (not on all copies)", "I2C SDA": "D2", "I2C SCL": "D1", "SPI MOSI": "D7", "SPI MISO": "D6", "SPI SCK": "D5", "SPI CS": "D8", "serial TX": "1 (printed TX)", "serial RX": "3 (printed RX)", "boot button": "D3"},
       "facts": [
@@ -43,7 +43,7 @@
       "sources": ["https://github.com/nodemcu/nodemcu-devkit-v1.0"]
     },
     {
-      "id": "d1-mini", "name": "LOLIN (WEMOS) D1 mini", "aliases": ["d1 mini", "wemos d1 mini", "lolin d1 mini", "wemos mini", "wemos"], "usb": [{"id": "1a86:7523", "is": "bridge"}],
+      "id": "d1-mini", "name": "LOLIN (WEMOS) D1 mini", "aliases": ["d1 mini", "wemos d1 mini", "lolin d1 mini", "d1 mini nodemcu", "wemos mini", "wemos"], "usb": [{"id": "1a86:7523", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "esp8266:esp8266:d1_mini", "index": "https://arduino.esp8266.com/stable/package_esp8266com_index.json"}, "platformio": {"platform": "espressif8266", "board": "d1_mini"}},
       "pins": {"LED": "D4", "I2C SDA": "D2", "I2C SCL": "D1", "SPI MOSI": "D7", "SPI MISO": "D6", "SPI SCK": "D5", "SPI CS": "D8", "serial TX": "1 (printed TX)", "serial RX": "3 (printed RX)"},
       "facts": [

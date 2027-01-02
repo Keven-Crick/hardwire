@@ -298,6 +298,13 @@ class InventoryTest(unittest.TestCase):
                 "Raspberry Pi 5 Official 27W PSU": None, "Raspberry Pi 4 Model B (Power Supply)": None, "Raspberry Pi 5 (Official 27W USB-C Power Supply)": None, "Raspberry Pi 5 | Touch Display 2": None, "Arduino Uno - Power Supply": None, "Arduino Nano, servo tester": None,           # also in brackets or behind a comma or a dash
                 "Raspberry Pi 5 (8GB)": "raspberry-pi-5", "Raspberry Pi 4 Model B 4 GB (incl. power supply)": "raspberry-pi-4", "Arduino Uno R3 (includes USB cable)": "uno", "Teensy 4.1 - No Ethernet": "teensy41",
                 "Raspberry Pi 2, 3, 3B+ Blox Case - Black": None, "Raspberry Pi 3A+": None, "Learn Robotics with Raspberry Pi": None,
+                "Raspberry Pi 5 (PSU included)": "raspberry-pi-5", "Arduino Uno R3 (USB cable included)": "uno", "ESP32 DevKitC (USB cable included)": "esp32-devkitc", "Raspberry Pi 5 (power supply not included)": "raspberry-pi-5", "Raspberry Pi 5 (Single Board Computer)": "raspberry-pi-5",           # titles of real orders say a lot more
+                "Raspberry Pi 4 Model B (4GB RAM) - Single Board Computer": "raspberry-pi-4", "Raspberry Pi 4 Model B 2019 Quad Core 64 Bit WiFi Bluetooth (4GB)": "raspberry-pi-4", "ELEGOO UNO R3 Board ATmega328P with USB Cable(Arduino-Compatible) for Arduino": "uno",
+                "Vilros Raspberry Pi 3 Kit with Clear Case and 2.5A Power Supply": "raspberry-pi-3", "Element14 Raspberry Pi 3 B+ Motherboard": "raspberry-pi-3", "ACEIRMC ESP8266 ESP-12 ESP-12F NodeMcu Mini D1 Module for WeMos Lua": "d1-mini", "Raspberry Pi Pico MicroPython Learning Kit (Pico Included)": "pico",
+                "Arduino Uno Starter Kit (Uno not included)": None, "Maker Pi Pico Base Development Board - Raspberry Pi Pico Not Included": None, "SparkFun Micro:bit(not Included) Breakout (with Headers)": None, "Raspberry Pi 5 kit without the computer": None,           # but a word that nobody knows can make it another thing
+                "CanaKit 3.5A Raspberry Pi 4 Power Supply (USB-C)": None, "Raspberry Pi 4 Model B 8GB KIT Power Supply Charger": None, "Kitronik micro:bit Inventors Kit": None, "Pico:ed V2 - RP2040 Development Board": None, "Raspberry Pi 3 A+ Computer Board": None,
+                "Arduino Uno WiFi Rev2": None, "Arduino Uno + WiFi R3 ATmega328P + ESP8266": None, "3D Printer Kit, Ramps 1.4 + Mega 2560 + 5pcs A4988 Stepper Driver": None, "for Nano V3.0 Module ATmega328P 5V 16MHz CH340G Development Board": None,
+                "Arduino Nano mini USB": "nano", "Arduino Nano 33": None, "Arduino Uno MAX30102": None, "NodeMCU base board": None, "Arduino Mega2560 Rev3 (CH340G), 2 pcs": "mega",
                 "Arduino Uno R3 with USB cable and power supply": "uno"}.items():
             with self.subTest(name):
                 self.assertEqual(drawings.drawing(name), picture and "/static/parts/%s.webp" % picture)
@@ -307,7 +314,7 @@ class InventoryTest(unittest.TestCase):
                 self.assertEqual(bool(is_drawn), b["id"] in TYPES)
                 self.assertTrue(not is_drawn or is_drawn.startswith("/static/parts/" + b["id"]))
                 self.assertEqual({**enricher.of_name(name), "interfaces": None}, {"category": "board", "mcu_family": b["chip"], "interfaces": None})         # a Heltec LoRa 32 is no radio, and a Nano ESP32 has an ESP32-S3
-        self.assertEqual([enricher.of_name(name) for name in ("Raspberry Pi 4 Model B (Power Supply)", "Arduino Uno charger", "Raspberry Pi 4 with power supply")], [{"category": "power"}, {"category": "power"}, {"category": "board"}])
+        self.assertEqual([enricher.of_name(name) for name in ("Raspberry Pi 4 Model B (Power Supply)", "Arduino Uno charger", "Raspberry Pi 4 with power supply", "Raspberry Pi 5 (PSU included)")], [{"category": "power"}, {"category": "power"}, {"category": "board"}, {"category": "board"}])
         for category, names in {"chip": "TLC555CP SN74HC595N CD74HC4067E HEF4017BP LM2904N RC4558P MAX232N PC817 24LC256", "power": "TC4056A TP4056 LM2940CT-5.0 XL6009", "display": "MAX7219 HD44780"}.items():
             for name in names.split():
                 with self.subTest(name):
