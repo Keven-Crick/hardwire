@@ -16,9 +16,11 @@ A_PI = re.compile(r"raspberry|r?pi|zero|model|\d?b|\d|plus|wh?|h|computer|single
 
 def computer_of(name):
     """The Raspberry Pi that a thing with this name is, or None. Hardwire has no card for these, because nobody programs them with it"""
-    said = re.split(r"[(\[,;|]| [-\u2013] |\bw(?:ith\b|/)", facts.head(name))[0]
+    said, more = enricher.says(facts.head(name))
     kind = next((kind for kind, t in TYPES.items() if t["kind"] == "board" and "called" in t and kind not in boards.all() and re.search(t["called"], said.lower())), None)
-    return kind if kind and re.search(r"\d|zero", said, re.I) and not enricher.isFor(facts.head(name)) and all(A_PI.fullmatch(w) or enricher.PLAIN.fullmatch(w) for w in enricher.WORD.findall(said) if enricher.words(w)) else None
+    isIt = lambda w: A_PI.fullmatch(w) or enricher.PLAIN.fullmatch(w)
+    isSaid = all(isIt(w) for w in enricher.WORD.findall(said) if enricher.words(w)) and all(isIt(w) or enricher.MORE.fullmatch(w) for w in enricher.WORD.findall(more))
+    return kind if kind and isSaid and re.search(r"\d|zero", said, re.I) and not enricher.isFor(facts.head(name)) else None
 
 
 @functools.cache

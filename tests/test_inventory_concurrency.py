@@ -295,7 +295,9 @@ class InventoryTest(unittest.TestCase):
                 "NodeMCU Lolin V3 ESP8266 CH340": "nodemcu-V3", "NodeMCU ESP-32S Development Board": "esp32-devkitc", "LOLIN D1 mini V4.0.0": "d1-mini", "WeMos D1 R2": None, "D1 mini Relay Shield": None,
                 "Arduino® Nano ESP32 with headers": "nano-esp32", "STM32F103C8T6 Blue Pill": "bluepill", "M5Stack CoreS3 ESP32S3 IoT Development Kit": "m5stack-cores3", "Spare Pico W (soldered)": "pico-w",            # with their name goes much that is another thing
                 "Pico GFX Pack": None, "Badger 2040 W (Pico W Aboard)": None, "Programming the Pico - Second Edition": None, "Official micro:bit Battery Pack": None, "M5Stack ATOMS3 Lite": None, "Arduino UNO Q": None, "Adafruit Feather RP2040 with USB Type A Host": None,
-                "Raspberry Pi 5 Official 27W PSU": None, "Raspberry Pi 2, 3, 3B+ Blox Case - Black": None, "Raspberry Pi 3A+": None, "Learn Robotics with Raspberry Pi": None,
+                "Raspberry Pi 5 Official 27W PSU": None, "Raspberry Pi 4 Model B (Power Supply)": None, "Raspberry Pi 5 (Official 27W USB-C Power Supply)": None, "Raspberry Pi 5 | Touch Display 2": None, "Arduino Uno - Power Supply": None, "Arduino Nano, servo tester": None,           # also in brackets or behind a comma or a dash
+                "Raspberry Pi 5 (8GB)": "raspberry-pi-5", "Raspberry Pi 4 Model B 4 GB (incl. power supply)": "raspberry-pi-4", "Arduino Uno R3 (includes USB cable)": "uno", "Teensy 4.1 - No Ethernet": "teensy41",
+                "Raspberry Pi 2, 3, 3B+ Blox Case - Black": None, "Raspberry Pi 3A+": None, "Learn Robotics with Raspberry Pi": None,
                 "Arduino Uno R3 with USB cable and power supply": "uno"}.items():
             with self.subTest(name):
                 self.assertEqual(drawings.drawing(name), picture and "/static/parts/%s.webp" % picture)
@@ -305,6 +307,7 @@ class InventoryTest(unittest.TestCase):
                 self.assertEqual(bool(is_drawn), b["id"] in TYPES)
                 self.assertTrue(not is_drawn or is_drawn.startswith("/static/parts/" + b["id"]))
                 self.assertEqual({**enricher.of_name(name), "interfaces": None}, {"category": "board", "mcu_family": b["chip"], "interfaces": None})         # a Heltec LoRa 32 is no radio, and a Nano ESP32 has an ESP32-S3
+        self.assertEqual([enricher.of_name(name) for name in ("Raspberry Pi 4 Model B (Power Supply)", "Arduino Uno charger", "Raspberry Pi 4 with power supply")], [{"category": "power"}, {"category": "power"}, {"category": "board"}])
         for category, names in {"chip": "TLC555CP SN74HC595N CD74HC4067E HEF4017BP LM2904N RC4558P MAX232N PC817 24LC256", "power": "TC4056A TP4056 LM2940CT-5.0 XL6009", "display": "MAX7219 HD44780"}.items():
             for name in names.split():
                 with self.subTest(name):
