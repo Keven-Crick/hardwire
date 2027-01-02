@@ -13,7 +13,7 @@ Never make up in silence what you can't read. What is clear goes straight into t
    - The same name is the same net, wherever it stands: VCC, +5V, GND. All ground symbols are net 0. So is the minus of the supply, also if no symbol stands there: say that you took it so.
 3. **Which way round.**
    - LED and diode: the current goes the way the triangle points. Its flat side is A, the bar is K.
-   - Capacitor: the side with the + is plus, the curved or filled plate is minus. Two straight lines without a + are a ceramic one.
+   - Capacitor: the side with the + is plus, the curved or filled plate is minus. Of a hollow box in a cup, the box is plus and the cup minus. Two straight lines without a + are a ceramic one, and so is any below 1uF, also with a curved plate.
    - Transistor: the arrow is at E. Pointing out: NPN. Pointing in: PNP.
    - Battery: the long line is plus.
 4. **Values.** 4k7 is 4.7k. 104 on a capacitor is 100nF, 10 alone beside an electrolytic one is 10uF. M is a million for a resistor, so write Meg. A value belongs to the symbol that it fits, which isn't always the nearest one: 1N4003 is a diode.
@@ -22,7 +22,7 @@ Never make up in silence what you can't read. What is clear goes straight into t
 
 Then show the user the table and mark what is uncertain.
 
-**Is something uncertain that changes the circuit?** That is a line that may or may not join, a plus that could be on either side, a pin, or a value that could be several times as large. Then ask about just that, in one message, and wait for the answer. If nobody can answer now, make a draft: begin the title of the netlist with Draft, and begin your answer with the questions. A draft shows how you understood the drawing. Don't call it ready and don't send anybody to the Build Guide with it. After the answer, take Draft out of the title and import it again.
+**Is something uncertain that changes the circuit?** That is a line that may or may not join, a plus that could be on either side, a pin, or a value that could be several times as large. Then ask about just that, in one message, and wait for the answer. If nobody can answer now, make a draft: begin the title of the netlist with Draft, and begin your answer with the questions. A draft has what the drawing most likely shows, not what would work better, and your question names both. Don't call it ready and don't send anybody to the Build Guide with it. After the answer, take Draft out of the title and import it again.
 
 Only what you can't read makes a draft. What the drawing leaves open, such as a value that isn't there, the type of a transistor or the colour of an LED, you choose yourself and say so. And a mistake in the drawing that you can read well is a matter for section check.
 

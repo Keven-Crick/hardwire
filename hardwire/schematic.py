@@ -427,7 +427,7 @@ def spice(name, read):
         ends, said = (found[1:1 + len(pins.split())], found[1 + len(pins.split()):]) if lib else (found[1:-1], found[-1:])
         if letter == "M" and said[1:]:              # a fourth net is that of its body
             pins, ends, said = pins + " B", [*ends, said[0]], said[1:]
-        if len(ends) < max(len(pins.split()), 2) or not ends or not said and letter != "V":
+        if len(ends) < max(len(pins.split()), 1 if ":" in "".join(ends) else 2) or not ends or not said and letter != "V":
             raise wrong(name, "this line needs the nets at all pins and then a value: %s" % line.strip()[:80])
         if letter == "X" and ":" in "".join(ends) and ":" not in ends[-1]:       # else a word of a longer name would pass as the part, and the others as its pins
             raise wrong(name, "between the pins, each as name:net, and the type at the end is the word %s. A name of several words goes into quotes, such as name=\"Soil sensor\": %s" % (ends[-1][:40], line.strip()[:80]))
@@ -473,6 +473,9 @@ ALSO = {"VDD": "VCC", "VDDIO": "VCC", "VIN": "VCC", "V+": "VCC", "+": "VCC", "VS
 LONGER = [(re.compile(long, re.I), short) for long, short in ((r"((?:GPIO|GP|IO|[AD]|P[A-K])\d+)_.+", r"\1"), (r"BCM(\d+)(?:_.+)?", r"GPIO\1"), (r"(?:[ADPS]|USB_)?GND[-_@.]?\d*", "GND"), (r"\+?(\d+V\d*|V(?:CC|IN|BUS|SYS))(?:_OUT|[_@.]\d+)", r"\1"))]
 # And to the name of a board: how its symbol is soldered or how many pins it shows, and a version with the same pins
 SAME_BOARD = re.compile(r"\bv\d+(?:\.[\dx]+)*\b|[- ](?:SM[DT]|DIP|THT|debug|extensive|R2)\b", re.I)
+# The pins of a socket for USB, and those of a regulator or a converter. Its output is where others get their power from
+USB = re.compile(r"(V_?BUS\d?|\+?5V)|GND\d?|D[-+PMN]\d?|DATA[-+]|ID|CC\d?|SBU\d?|[TR]X\d?[-+PN]\d?|SH\w*|NC\d?|EP", re.I)
+REGULATOR = re.compile(r"(V?OUT\+?|VO|OUTPUT|TAB)|V?IN[-+]?|VI|INPUT|V?OUT-|GND\d?|COM|ADJ(?:UST)?|FB|EN|SHDN|BYP|NC\d?", re.I)
 NOT_FITTED = re.compile(r"(?<![a-z])(?:DNP|DNF|DNI|DNM|no[- _]?pop|not[ _]fitted|do[ _]not[ _](?:populate|fit|place|mount|install|stuff))(?![a-z])", re.I)
 FUSED = re.compile(r".*(?:FUSED?|[_\dV]F|OUT|PROT(?:ECTED)?)", re.I)       # what the far side of a fuse is called
 MOST_VOLTS = 60                                     # more is dangerous to touch, and no breadboard is made for it
@@ -680,6 +683,7 @@ class Bill:
         self.join_voltages(parts)
         strong = self.beyond(self.same.root(net) for net in drawn["power"])
         parts = self.safe(parts, strong)
+        self.find_sources(parts)
         self.users = collections.Counter(self.same.root(pin["net"]) for part in parts for pin in part["pins"])
         self.levels(parts, strong)
         self.boards = {self.net(pin) for part in parts if TYPES.get(part["fields"].get("Type"), {}).get("kind") == "board" for pin in part["pins"]}          # the nets that go to one
@@ -806,6 +810,21 @@ class Bill:
             self.danger = "%s can kill you: that is mains, or more than %d V. No breadboard is made for it, so what is connected there isn't in the plan: %s" % (listed(called), MOST_VOLTS, listed(out, 12))
             self.tell(None, self.danger)
         return rest
+
+    def find_sources(self, parts):
+        """Who gives power. A netlist doesn't say that it comes out of a USB socket and out of a regulator, and many symbols don't either. plugs: the keys of such sockets. makers: those of regulators, which need some themselves"""
+        self.plugs, self.makers = set(), set()
+        for part in parts:
+            if not TYPES.get(part["fields"].get("Type"), {"own": True}).get("own"):
+                continue                            # one that Hardwire knows
+            names = [plain(pin["name"]) for pin in part["pins"]]
+            said = " ".join(names).upper()
+            for known, keys, fits in ((USB, self.plugs, re.search(r"V_?BUS|5V.*D[-+PMN]|D[-+PMN].*5V", said)), (REGULATOR, self.makers, re.search(r"\bV?I(?:N|NPUT)?\b", said) and len(names) < 9)):
+                found = [known.fullmatch(name) for name in names]
+                if fits and all(found) and any(m[1] for m in found):
+                    keys.add(part["key"])
+                    for pin, m in zip(part["pins"], found):
+                        pin["type"] = "power_out" if m[1] else pin["type"]
 
     def rises(self, parts):
         """The volts of the nets that batteries and steady sources join, added up along them -> [{net: volts}, ...]. In the first one ground has 0 V, and in each other one the lowest net"""
@@ -960,9 +979,9 @@ class Bill:
                 elif not self.is_spare(self.net(pin), nets[own]):
                     self.tell(part["ref"], "Its pins called %s are on two nets, but inside the part they are one. Only the first is here" % own)
         ends = [nets.get(end) for end in ("GND", "VCC")]
-        if kind == "potentiometer" and self.by == "SPICE" and (nets.get("OUT") in ends or min(self.users[end] for end in ends) < 2 and nets.get("OUT") not in self.boards):
-            for own, pin in legs:                   # not a knob between supply and ground, but a variable resistor, so it is a trimmer with the legs 1, 2 and 3
-                pin["name"] = {"GND": "1", "OUT": "2", "VCC": "3"}[own]
+        if kind == "potentiometer" and self.by == "SPICE" and (nets.get("OUT") in ends or nets.get("OUT") not in self.boards and (min(self.users[end] for end in ends) < 2 or nets["VCC"] not in self.power.keys() | self.fed)):
+            for own, pin in legs:                   # not a knob between supply and ground, but a variable resistor or the volume of a sound, so it is a trimmer with the legs 1, 2 and 3
+                pin["name"] = pin["number"] = {"GND": "1", "OUT": "2", "VCC": "3"}[own]       # the wiper is the leg in the middle, wherever it stands in the line
             return False
         return self.add(part, row, legs, self.fits(row))
 
@@ -1355,6 +1374,9 @@ class Bill:
         fixed = re.search(r"(?<!\d)78[LMST]?[A-Z]{0,2}(\d\d)|[-_](\d)[.V](\d)|[-_ ](33|50|18|25)(?!\d)", said, re.I)
         known = fixed and (3.3 if fixed[1] == "33" else float(fixed[1]) if fixed[1] else float("%s.%s" % (fixed[2], fixed[3])) if fixed[2] else int(fixed[4]) / 10)
         level = self.power.get(self.net(pin)) or known or POWER.fullmatch(pin["name"]) and volts(pin["name"])
+        if not level and part["key"] in self.makers and self.net(pin) in self.power:
+            level = self.power[self.net(pin)] = self.usual([self.net(pin)])
+            self.tell(part["ref"], "It gives %s its power, but nothing says how many volts. Taken as %g V. Correct it before you build this" % (self.called[self.net(pin)], level))
         return level if level and 0.5 <= level <= MOST_VOLTS else None
 
     def role(self, part, pin, name):
@@ -1376,14 +1398,35 @@ class Bill:
     def supplies(self):
         """Power that the schematic only names, such as +5V, has to come from somewhere"""
         roles, total = {row["id"]: Part(usual(row), 0).roles for row in self.rows}, collections.Counter(self.at.values())
-        fed = self.beyond(net for (id, pin), net in self.at.items() if roles[id].get(split(pin)[0]) == "supply")
+        gives, pins, ways = [(id, net) for (id, pin), net in self.at.items() if roles[id].get(split(pin)[0]) == "supply"], collections.defaultdict(dict), collections.defaultdict(list)
+        for (id, pin), net in self.at.items():
+            pins[id][split(pin)[0]] = net
+        for row in self.rows:                       # where power goes on to: over a closed contact, and over a diode from A to K
+            for a, b in [*TYPES[row["type"]].get("closes", ()), ("A", "K")] if row["type"] in ("switch", "button", "fuse", "diode") else ():
+                if a in pins[row["id"]] and b in pins[row["id"]]:
+                    a, b = pins[row["id"]][a], pins[row["id"]][b]
+                    ways[a].append((b, row["id"]))
+                    ways[b] += [(a, row["id"])] * (row["type"] != "diode")
+
+        def reached(nets, diodes=False):
+            """These nets, and those that get their power from there. diodes: also over these. Beside a regulator one often leads back from its output to its input"""
+            found, seen = [(net, None) for net in nets], {*nets}
+            for net, by in found:                   # it grows on the way. Nothing passes a switch from one of its throws to the other
+                for other, id in ways[net]:
+                    if id != by and other not in seen and (diodes or "K" not in pins[id]):
+                        seen.add(other)
+                        found.append((other, id))
+            return seen
+        first = {row["id"] for row in self.rows if row["type"] in ("battery", "supply") or TYPES[row["type"]]["kind"] == "board"} | {self.made.get(key) for key in self.plugs}
+        fed = reached([net for id, net in gives if id in first], True) | reached([net for _, net in gives])
         grounds = sorted((net for net in self.ground if total[net]), key=lambda net: -total[net])
-        for net, level in self.power.items():
-            if net in fed or not total[net] or not grounds:
+        rails = {net: reached([net], True) for net in self.power if total[net] and net not in fed}         # and what gets its power from there
+        for net in rails if grounds else ():
+            if net in fed:
                 continue
-            net = min((other for other in self.across.get(net, (net,)) if other in self.power), key=lambda net: (bool(FUSED.fullmatch(next(iter(self.drawn.get(net, ())), ""))), total[net]))        # the side of a fuse that the power comes from
-            fed |= self.beyond([net])
-            name = self.called[net]
+            net = min((other for other, some in rails.items() if net in some and other not in fed), key=lambda net: (sum(net in some for some in rails.values()), bool(FUSED.fullmatch(next(iter(self.drawn.get(net, ())), ""))), total[net]))        # the first one on the way
+            fed |= rails[net]
+            level, name = self.power[net], self.called[net]
             if level is None or not 1 <= level <= MOST_VOLTS:
                 level = self.usual([net])
                 self.tell(None, "%s has no source in the schematic, and its name doesn't say how many volts it is. Taken as %g V. Correct it before you build this" % (name, level))

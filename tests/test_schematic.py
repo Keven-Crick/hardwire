@@ -464,6 +464,23 @@ class Schematic(unittest.TestCase):
         r = made(ASC.replace("SYMBOL res 184 248 R0\nSYMATTR InstName R3\nSYMATTR Value 330", "SYMBOL f 200 248 R0\nSYMATTR InstName F1\nSYMATTR Value V1 2"), "x.asc")
         self.assertEqual((next(p["type"] for p in r["wiring"]["parts"] if p["id"] == "F1"), r["equivalence"]["differences"]), ("module", ["F1 exists only in a simulation"]))           # in LTspice F is a source that follows a current
 
+    def test_where_the_power_comes_from(self):
+        """A socket for USB and a regulator give power, though a netlist only names their pins. From there it goes on through a switch, a fuse and a diode, so no other power supply stands beside them"""
+        lit = "R1 VCC A 1k\nD1 A 0 LED red\n"
+        for what, text, given, at in (
+            ("a socket, and behind it a switch, a fuse and a regulator", "XJ1 VBUS:VBUS D-:NC1 D+:NC2 GND:0 usb\nXS1 COM:VBUS 1:SW 2:NC3 switch\nF1 SW VCC 500mA\nXU1 ADJ:AD OUT:3V3 IN:VCC LM317\nR2 3V3 AD 240\nR3 AD 0 390\n", {"J1": {"VBUS": 5}, "U1": {"OUT": 3.3}}, "J1.VBUS S1.COM"),
+            ("a battery before a diode", "V1 VBAT 0 9\nD9 VBAT VCC 1N5817\n", {"V1": 9}, "D9.A V1.+"),
+            ("two names, and only a diode in between", "D9 VIN VCC 1N5817\n", {"PSU": 5}, "D9.A PSU.+"),
+            ("a regulator with a diode back to its input", "XU1 IN:VIN GND:0 OUT:VCC LM7805\nD9 VCC VIN 1N4001\n", {"U1": {"OUT": 5}, "PSU": 5}, "D9.K PSU.+ U1.IN"),
+            ("a header with one pin", "V1 VCC 0 5\nXJP1 1:VCC header\n", {"V1": 5}, "JP1.1 R1.1 V1.+"),
+        ):
+            r = made("* t\n" + text + lit, "x.cir")
+            c = wiring.Circuit(wiring.complete(r["wiring"])[0])
+            self.assertEqual(({p["id"]: p.get("volts") or p.get("gives") for p in r["wiring"]["parts"] if "volts" in p or "gives" in p}, r["problems"]), (given, []), what)
+            self.assertIn(at.split(), [sorted(".".join(n) for n in net if c.parts[n[0]].kind != "breadboard") for net in c.net.values()], what)
+        r = made("* volume\nV1 VCC 0 9\nR1 VCC IN 10k\nC1 IN P 100nF\nXRV1 GND:0 VCC:P OUT:W potentiometer value=10k\nR2 W 0 1k\n", "x.cir")
+        self.assertEqual((r["problems"], [p["pins"] for p in r["wiring"]["parts"] if p["id"] == "RV1"]), ([], [["1 ground", "2 contact", "3 contact"]]))         # for a sound it needs no supply, and its wiper is the leg in the middle
+
     def test_the_body_of_a_mosfet(self):
         """With a fourth net its body has one. At the source it is a part with three legs, and anywhere else it isn't"""
         drawn = lambda *nets, name="IRLZ44N": made("* t\nV1 VCC 0 5\nR1 VCC D 1k\nR2 G 0 10k\nM1 %s %s\n" % (" ".join(nets), name), "x.cir")
