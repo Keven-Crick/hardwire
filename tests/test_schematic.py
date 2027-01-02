@@ -652,6 +652,7 @@ class Schematic(unittest.TestCase):
             ("ESP32-S3-DevKitC", "ESP32-S3-DevKitC", "esp32-s3-devkitc-1", "GND", "GPIO4/ADC1_CH3", "GPIO4"), ("Arduino_UNO_R2", "Arduino_UNO_R2", "uno", "GND", "D7", "D7"), ("Arduino_Nano_Every", "Arduino_Nano_Every", None, "GND", "D7", "D7"),
             ("113991254", "113991254", "xiao-esp32-c6", "GND", "TX/D6", "D6"), ("ESP32-DEVKITC-32E", "ESP32-DEVKITC-32E", "esp32-devkitc", "GND_1", "SENSOR_VP_2", "GPIO36"),         # by their order numbers, and with the number of the pin behind its name
             ("ESP32_DEVKITV1", "ESP32 DevKit V1", "esp32-devkit-v1", "GND", "D13", "GPIO13"), ("ESP32-DEVKIT-V1-30Pin", "ESP32-DEVKIT-V1-30Pin", "esp32-devkit-v1", "GND", "SENS-VN_GPIx39_ADC1-CH3", "GPIO39"),         # here a version is another board
+            ("NodeMCU_1.0_(ESP-12E)", "NodeMCU_1.0_(ESP-12E)", "nodemcu", "GND", "D6(GPIO12)", "D6"), ("WEMOS_D1_mini", "WEMOS_D1_mini", "d1-mini", "GND", "SCK/D5", "D5"), ("D1_mini_Pro", "D1_mini_Pro", None, "GND", "D5", "D5"),
             ("BBC_microbit", "micro:bit", "microbit-v2", "GND_22", "P8", "P8"),                             # with all of its pins, so in a breakout
             ("ESP32-DevKit-V1", "ESP32-DevKit-V1", "esp32-devkitc", "GND", "GPIO0", "GPIO0"),                 # and that one doesn't have this pin
         ):
@@ -664,6 +665,13 @@ class Schematic(unittest.TestCase):
                 r = made(s.text())
                 self.assertEqual(next(p["type"] for p in r["wiring"]["parts"] if p["id"] == "A1"), type or "module")
                 self.assertEqual("12 V reaches %s of A1" % own in str(r["problems"]), bool(type))               # an Every is another board than a Nano
+        for value, foot, plus, size in (("NodeMCU V3", "", "3V3", "V3"), ("NodeMCU", "ESP8266:NodeMCU-LoLinV3", "3V3", "V3"), ("NodeMCU", "", "VU", "V3"), ("NodeMCU", "", "3V3", "V2")):         # its name or its footprint says which version it is, or a pin that only one has
+            SYMBOLS["My:Node"] = [(1, "GND", "power_in", 0, 0), (2, plus, "power_out", 5.08, 0)]
+            s = Drawing()
+            s.part("My:Node", "U1", value, 101.6, 101.6, print_=foot)
+            s.power("GND", (101.6, 101.6))
+            s.power("+5V" if plus == "VU" else "+3V3", (106.68, 101.6))
+            self.assertEqual([(p["type"], p.get("size")) for p in made(s.text())["wiring"]["parts"] if p["id"] == "U1"], [("nodemcu", size)], (value, foot, plus))
         SYMBOLS["My:Left"], SYMBOLS["My:Right"] = [(1, "D0", "passive", 0, 0), (2, "D1", "passive", 5.08, 0)], [(1, "GND", "passive", 0, 0), (2, "3V3", "passive", 5.08, 0)]
         s = Drawing()                               # a board as two symbols, one for each row of its pins, is one board all the same
         s.part("My:Left", "U1A", "XIAO ESP32-C6 (left)", 101.6, 101.6)

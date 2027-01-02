@@ -259,6 +259,8 @@ WARNINGS = {
     "a button at a gate without a resistor": ([UNO, ANDS, BUTTON, R, LED], [*GATED[:2], "mcu:D2 g:1A", "b:1 g:1B", "b:2 mcu:GND", *GATED[6:]], "wires.3", "While b is open, nothing decides what is at 1B of g, so nobody knows what 1Y of g gives. Put 10k between 1B of g and VCC of g"),
     "an op-amp with its input at ground": ([UNO, BREAD, NINES[0], {**OPAMP, "size": "TL072", "on": "bb"}, R], SINGLE, "parts.3", "IN1+ of amp gets 0 V, but the inputs of an op-amp like TL072 have to be at least 4 V above its GND. Take an LM358 instead"),
     "an op-amp that wants more than a board gives": ([PICO, BREAD, NINES[0], {**OPAMP, "size": "TL072", "on": "bb"}, R], [*(w.replace("bb:tn amp:IN1+", "mcu:GP4 amp:IN1+") for w in SINGLE)], "parts.3", "IN1+ of amp gets 3.3 V at most"),
+    "a supply at a board that has nothing between that pin and USB": ([{"id": "mcu", "type": "d1-mini", "size": "USB-C"}, {"id": "psu", "type": "supply"}], ["psu:+ mcu:5V", "psu:- mcu:GND"], "wires.0", "While USB is plugged in, 5V of mcu has 5.25 V, and that flows back into + of psu"),
+    "I2C at the pin of an ESP8266 that can't do it": ([{"id": "mcu", "type": "d1-mini"}, OLED], ["mcu:3V3 oled:VCC", "mcu:GND oled:GND", "mcu:D0 oled:SDA", "mcu:D1 oled:SCL"], "wires.3", "mcu can't do I2C by itself on D0. It has SCL and SDA on any of D2, D1, D5,"),
     "an op-amp that needs more volts": ([UNO, {**OPAMP, "size": "TL072"}, WARM, R, R2], TIMES, "wires.0", "VCC of amp gets 5 V and needs at least 8 V"),
     "a second supply pin that is open": ([UNO, {**RADIO, "pins": [*RADIO["pins"], "VBAT power"]}], ["mcu:3V3 radio:VCC", "mcu:GND radio:GND"], "parts.1", "VBAT of radio isn't connected"),
     "an output that is switched off": ([PICO, SHIFT, RING], [*SHIFTED[:5], "mcu:VBUS ls:1OE", SHIFTED[6]], "wires.5", "1OE of ls is always high, and that switches 1Y of ls off. Join it with ground instead"),
@@ -570,6 +572,11 @@ class Checks(unittest.TestCase):
         for part, more, wires in (({**CHIP, "on": "bb:9b.a"}, [], []), ({**PICO, "on": "bb:20t.j", "turn": 90}, [OLED], I2C)):     # a place it suggests has to work
             tried = [[p for p in look([BREAD, {**part, **place}, *more], wires) if more or p["level"] == "error"] for place in look([BREAD, part, *more], wires)[0]["accepted"]]
             self.assertEqual(tried, [[], []])
+        node = {"id": "mcu", "type": "nodemcu"}                                                     # in Arduino code a plain 5 is GPIO5, and that is not D5. Only one version has the pin VU, and that one covers a whole breadboard
+        self.assertIn("5 isn't clear for mcu. Write D5 or GPIO5, which is D1 there", str(wiring.complete(plan([node, BUTTON], ["mcu:5 b:1"]))))
+        self.assertIn("has no pin VU with size V2. With size V3 it has", str(wiring.complete(plan([node, BUTTON], ["mcu:VU b:1"]))))
+        self.assertIn("mcu is as wide as bb", str(wiring.complete(plan([BREAD, {**node, "size": "V3", "on": "bb"}], []))))
+        self.assertEqual(look([BREAD, {**node, "on": "bb"}, BUTTON], ["mcu:GPIO14 b:1", "mcu:GND b:2"]), [])
         micro = {"id": "mcu", "type": "microbit-v2"}                                              # its five rings take crocodile clips. In a breakout it has all of its pins, and goes into a breadboard
         self.assertIn("has no pin P8 with size crocodile clips. With size breakout it has", str(wiring.complete(plan([micro, BUTTON], ["mcu:P8 b:1"]))))
         self.assertIn("With size breakout it goes into one", str(wiring.complete(plan([BREAD, {**micro, "on": "bb"}], []))))
@@ -617,7 +624,8 @@ class Checks(unittest.TestCase):
                 for size in t.get("settings", {}).get("size", [None]):
                     part = wiring.Part({"id": "x", "type": kind, **({"size": size} if size else {})}, 0)
                     self.assertEqual({wiring.split(pin)[0] for pin in part.places}, set(part.roles))
-                    self.assertLessEqual(set(t.get("labels", ())), {*part.places, *part.roles})
+                    labels = t.get("labels", {})
+                    self.assertLessEqual(set(labels.get(size, labels)), {*part.places, *part.roles})
                 named = [*t.get("also", {}).values(), *t.get("notes", ()), *t.get("careful", ()), *t.get("pullups", ()), *t.get("needs", ()), *t.get("analog", ()), *t.get("tolerant", ()), *t.get("gives", ())]
                 named += [pin for bus in ("i2c", "spi", "uart") for lines in t.get(bus, ()) for pins in lines.values() for pin in pins] + [*t.get("same", {}), *t.get("same", {}).values()]
                 self.assertTrue(all(0 < x < part.size[0] and 0 < y < part.size[1] for x, y in t.get("pads", {}).values()))
@@ -1186,6 +1194,10 @@ class Checks(unittest.TestCase):
             ("lm358", "TL072", "TL082CP", None), ("lm358", "TL072", "LM358N dual op-amp", None), ("lm358", "TL072", "TL072CP", "TL072CP"), ("lm358", "TL072", "TL072CDR SOIC-8", None), ("lm358", "LM358", "LM358 amplifier module", None),
             ("lm358", "TL072", "Op-amp kit: LM358, TL072, NE5532", "Op-amp kit: LM358, TL072, NE5532"), ("74hc00", "74HC08", "SN74HC00N", None), ("74hc00", "74HC08", "SN74HC08N", "SN74HC08N"))]
         cases += [({"type": "lm358", "drawing": None}, ["TL082CP"], "TL082CP")]               # the plan wants a TL082. Of that there is no picture, because the one of a TL072 has its number on it
+        cases += [({"type": kind, "drawing": "/static/parts/%s.webp" % pic}, names, right) for kind, pic, names, right in (                  # a V3 has its pins in other places than a V2. And a shield or a case for a board is none
+            ("nodemcu", "nodemcu-V2", ["NodeMCU Lolin V3"], None), ("nodemcu", "nodemcu-V3", ["NodeMCU V2 Amica", "NodeMCU Lolin V3"], "NodeMCU Lolin V3"), ("nodemcu", "nodemcu-V3", ["NodeMCU ESP8266"], "NodeMCU ESP8266"),
+            ("d1-mini", "d1-mini", ["D1 mini Relay Shield"], None), ("d1-mini", "d1-mini", ["Case for a D1 mini", "WeMos D1 mini"], "WeMos D1 mini"), ("uno", "uno", ["Arduino Uno proto shield"], None),
+            ("heltec-lora32-v3", "heltec-lora32-v3", ["Heltec WiFi LoRa 32 V3 with case"], "Heltec WiFi LoRa 32 V3 with case"))]
         named = [(line, [n if isinstance(n, tuple) else (n, {}) for n in names]) for line, names, _ in cases]
         found = [(line, [{"name": n, "qty": 1, "status": "in_stock", "specs": specs, "drawing": drawings.drawing(n), "pack": facts.is_pack(n)} for n, specs in names]) for line, names in named]
         prints = [({"type": "diode", "size": "1N4007"}, ["1N4007"]), ({"type": "diode", "size": "1N4007", "name": "1N4001"}, ["1N4001"]), ({"type": "diode", "size": "1N4007", "name": "1N4001 flyback diode"}, ["1N4001"]),

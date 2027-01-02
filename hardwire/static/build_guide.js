@@ -5,7 +5,7 @@ import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom }
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { isBattery, partsInside } from './enclosure.js';
-import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, isError, isFamily, isPrint, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, starter, TYPES, typeOf, typeOn, usbOf, WIRE_COLORS } from './netlist.js';
+import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, isError, isFamily, isNamed, isPrint, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, starter, TYPES, typeOf, typeOn, usbOf, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
 
@@ -584,6 +584,9 @@ const NO_LEGS = /(?<![a-z0-9])(?<!(?:non|not|no)[ -])(?:sm[dt]|surface[ -]?mount
 // another part: a 1N4148W and an IRLZ44NS have no legs. We took that from the order codes of 670 diodes and transistors.
 const SORTED = '(?:[a-d]|16|25|40)?(?:b[uk]|tap|t[afr]r?|[rz]l\\w*|f*g|gp|pb?f)?';
 
+// What goes onto or around a board and has its name as well: a D1 mini Relay Shield, or a case for an Uno
+const BESIDE_IT = /(?<![a-z])(?:shield|hat|expansion|carrier|adapter|breakout|base|case|enclosure|cover|holder|mount|cable|cooler|heat ?sink)s?(?![a-z])/i;
+
 // The part of yours for a line, out of what a search has found, or null. Its picture says what a thing is: a ring of 16 LEDs is no LED, and a red LED is no green
 // one. But a kit can have other kinds of parts in it, too, and no picture says what a module of your own is. What somebody has chosen for the line stays.
 // query: what the search was for. It also finds what only begins with that.
@@ -604,8 +607,12 @@ export function mineOf({ type, color, drawing, item, count, packs }, found, quer
   const number = needed?.kind === 'small' && isPrint(query) && new RegExp(`(?<![a-z0-9])${query.match(/\d+|[a-z]+/gi).join('[ _-]?')}${SORTED}(?![a-z0-9])`, 'i');
   const isAnother = (p) => (needsLegs && NO_LEGS.test(caseOf(p))) || (number && !number.test(p.name)) || (/^\d+$/.test(query) && typeOn(p.drawing) !== type); // 7805 alone could be anything
   const isOtherChip = ({ drawing: pic, pack }) => isFamily(needed) && pic !== drawing && (pic || !pack); // its picture says which of them it is. Without one it is a module with such a chip on it, or a kit
+  const isBoard = needed?.kind === 'board' && !needed.own;
+  const isBesideIt = ({ drawing: pic, name }) => isBoard && !pic && BESIDE_IT.test(name.split(/ with /i)[0]);
+  const hasVersions = isBoard && needed.looks && !Array.isArray(needed.rows); // with their pins in other places. If the name of yours doesn't say which one it is, nobody knows
+  const isOtherVersion = ({ drawing: pic, name }) => hasVersions && pic !== drawing && needed.settings.size.some((size) => isNamed({ type, size }, name));
   const fits = ({ drawing: pic, name }) => (typeOn(pic) === type ? 1 : 0) + (want && ledColors(name).includes(want) ? 2 : 0);
-  const usable = found.filter((p) => p.status !== 'broken' && (item || (!isOther(p) && !isOtherChip(p) && !wrongColor(p) && !isAnother(p)))).sort((a, b) => fits(b) - fits(a));
+  const usable = found.filter((p) => p.status !== 'broken' && (item || ![isOther, isOtherChip, isBesideIt, isOtherVersion, wrongColor, isAnother].some((is) => is(p)))).sort((a, b) => fits(b) - fits(a));
   return usable.find((p) => p.status === 'in_stock' && p.qty >= (packs || p.pack ? 1 : count)) ?? usable.find((p) => p.qty > 0) ?? null;
 }
 

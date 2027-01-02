@@ -20,6 +20,8 @@ export const nameOf = (part) => part.name ?? TYPES[part.type].name;
 export const isPrint = (name) => /^(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+$/i.test(name ?? ''); // BC548, but not D12
 // The numbers on parts of this size: its own, and those of others that behave like it
 const numbersOf = ({ type, size }) => [size, ...(TYPES[type].alike?.[size]?.split(' ') ?? [])].filter((one) => /\d/.test(one));
+// Does a name say that it is this size? A NodeMCU from Amica is a V2. As alike() in wiring.py
+export const isNamed = ({ type, size }, name) => [size, ...(TYPES[type].alike?.[size]?.split(' ') ?? [])].some((one) => one && new RegExp(`(?<![a-z0-9])(?:[a-z]{1,2}(?=74))?${one}(?!\\d)`, 'i').test(name ?? ''));
 // Does a type stand for several chips? Then the size of a part says which one it is: a TL072 is of the type lm358
 export const isFamily = ({ chip, settings } = {}) => !!chip && !!settings?.size?.includes(chip);
 export const chipOf = (part) => (isFamily(TYPES[part.type]) ? sizeNamed(part) : TYPES[part.type].chip);
@@ -500,7 +502,8 @@ export const askToFix = (problems) => `${problems.some(isError) ? 'Fix the wirin
 // What is printed next to a pin on the real part
 export function printed(part, pin) {
   const t = typeOf(part);
-  const label = t.labels?.[pin] ?? t.labels?.[base(pin)];
+  const labels = (t.labels && t.settings?.size && sized(t.labels, part)) ?? t.labels; // some sizes have other words there
+  const label = labels?.[pin] ?? labels?.[base(pin)];
   return label ?? (t.short && t.prefix ? base(pin).replace(new RegExp(`^${t.prefix}(?=.*\\d)`), t.short === true ? '' : t.short) : base(pin));
 }
 

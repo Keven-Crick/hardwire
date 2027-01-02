@@ -186,10 +186,10 @@ def boxes(t, w, d, size=None):
 
 @functools.cache
 def sizes_with_pins(kind):
-    """{size: how many pins it has} of a board whose sizes differ in that. Else {}"""
+    """{size: how many pins it has} of a board whose sizes differ in their pins. Else {}"""
     t = TYPES[kind]
-    found = {size: len(places(t, size)) for size in t.get("settings", {}).get("size", ())} if t["kind"] == "board" and isinstance(t.get("rows"), dict) else {}
-    return found if len({*found.values()}) > 1 else {}
+    found = {size: places(t, size) for size in t.get("settings", {}).get("size", ())} if t["kind"] == "board" and isinstance(t.get("rows"), dict) else {}
+    return {size: len(pins) for size, pins in found.items()} if len({*map(frozenset, found.values())}) > 1 else {}
 
 
 def screws(t, size):
@@ -212,7 +212,7 @@ class Part:
             t["takes"] = [round(self.gives["OUT"] + least, 2), most]
         if "coil" in t:
             t["ma"] = round(1000 * t["coil"] / row.get("volts", 5))
-        for what in ("takes", "ma"):                 # for each size. Or for each pin, and then they stay like that
+        for what in ("takes", "from_usb", "ma"):     # for each size. Or for each pin, and then they stay like that
             if isinstance(t.get(what), dict) and t[what].keys() <= {*t.get("settings", {}).get("size", ())}:
                 t[what] = sized(t, t[what], size)
         pins = [*self.places] if "numbers" in t else []
@@ -231,6 +231,7 @@ class Part:
                 self.roles = {pin: {"anode": "cathode", "cathode": "anode"}.get(role, role) for pin, role in self.roles.items()}
         else:
             self.roles = {split(pin)[0]: self.guess(split(pin)[0]) for pin in self.places}
+            self.gives = {pin: volts for pin, volts in self.gives.items() if pin in self.roles}            # only one size of a NodeMCU has the pin VU
 
     def guess(self, pin):
         t = self.type
@@ -256,6 +257,9 @@ class Part:
     def unknown(self, text):
         """What to say about a pin that isn't there, and what to choose from"""
         both = [name for name in (self.type.get("prefix", "") + text, "PIN" + text) if self.numbers and text.isdigit() and self.pin(name)]
+        twins = ["D" + text, "GPIO" + text]
+        if text.isdigit() and None not in (pins := [self.pin(name) for name in twins]) and pins[0] != pins[1]:
+            return "%s isn't clear for %s. Write %s or %s, which is %s there" % (text, self.id, *twins, pins[1]), twins
         if not both:
             other = self.other_size(lambda there: there.pin(text))
             return "%s has no pin %s%s" % (self.id, text, " with size %s. With size %s it has" % (self.row.get("size"), other) if other else ""), self.pins()
@@ -328,12 +332,13 @@ class Part:
         under = lambda box: (hole for at, hole in row[bisect.bisect_left(xs, box[0] - box[2] - 0.6):bisect.bisect_right(xs, box[0] + box[2] + 0.6)] if not clear(at, *box))
         used = busy & room.keys()                               # they have to keep an open hole too
         lines, middle, out = {y for _, y in bread.places.values()}, bread.size[0] / 2, []
-        left = next((SIDES[side][2] for *_, side in self.sockets), None)
+        left, isWide = next((SIDES[side][2] for *_, side in self.sockets), None), False
         for turn in sorted((0, 270, 90, 180), key=lambda turn: turn != left):       # a board has its USB socket on the left, a chip its notch (270)
             found = []
             for first in bread.places:
                 holes = first[0].isdigit() and self.holes(bread, first, turn)
                 strips = {hole.partition(".")[0] for hole in holes.values()} if holes else busy
+                isWide = isWide or bool(holes) and {"a", "j"} <= {hole[-1] for hole in holes.values()}
                 if not holes or strips & busy or self.joined(holes):
                     continue
                 mine, plugs = [[self.body(bread, first, turn, box) for box in some] for some in (self.covers, self.cables)]
@@ -349,6 +354,8 @@ class Part:
         if self.screws >= {pin for pin, at in self.places.items() if at}:
             other = self.other_size(lambda there: not there.screws >= there.places.keys())
             return "Nothing of %s goes into a breadboard. Leave on away, and it lies beside that%s" % (self.id, ". With size %s it goes into one" % other if other else ""), []
+        if isWide and not out:
+            return "%s is as wide as %s: its pins take the outer holes on both sides, and none beside them stays free. Leave on away, and it lies beside that" % (self.id, bread.id), []
         return ("It fits for example at " + ", or at ".join("%(on)s with turn %(turn)d" % f for f in out) if out else
                 "%s has no free place for %s. Without on it lies beside the breadboard" % (bread.id, self.id)), out
 
@@ -1388,11 +1395,13 @@ def buses(c):
             other = {"sda": "scl", "scl": "sda", "tx": "rx", "rx": "tx", "sck": "ws", "ws": "sck"}
             mine = [(part.id, pin) for pin, role in part.roles.items() if role in keys and (part.id, pin) in c.field]
             field = c.field[mine[0]]
-            right = "; ".join(" and ".join("%s on %s" % (key.upper(), " or ".join(o[key])) for key in pins) for o in options)
+            lists, wrong = {tuple(o[key]) for o in options for key in pins}, [pin for key, pin in pins.items() if not any(pin in o[key] for o in options)] or [*pins.values()]
+            right = ("%s on any of %s" % (" and ".join(map(str.upper, pins)), listed(*lists)) if len(pins) > 1 and len(lists) == 1 else
+                     "; ".join(" and ".join("%s on %s" % (key.upper(), " or ".join(o[key])) for key in pins) for o in options))
             if bus != "spi" and any(all(pin in o[other[key]] for key, pin in pins.items()) for o in options):
                 yield problem(field, "%s %s: %s has %s" % (name(*mine), "are swapped" if len(mine) > 1 else "is on the wrong pin", first[0], right))
             elif bus != "uart":
-                yield problem(field, "%s can't do %s by itself on %s. It has %s" % (first[0], bus.upper(), listed(list(pins.values())), right), "warning")
+                yield problem(field, "%s can't do %s by itself on %s. It has %s" % (first[0], bus.upper(), listed(wrong), right), "warning")
 
 
 def choice(c):

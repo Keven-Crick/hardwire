@@ -9,7 +9,7 @@
     "cable": "for pins that are not 2.54 mm apart, so that jumper wires don't fit: the cable that does, one for each row",
     "cable_colors": "the colours of its wires, counted from GND, if the maker of the board sells such a cable. One from somebody else can have them in another order",
     "plug": "the plug that a battery needs for the socket of this board, as the maker calls it. plus: which of the two contacts there is plus. Batteries are sold both ways round",
-    "by size": "mm, holes, rows, glass, higher, usb, usb_at, takes, ma and the default of a setting can be an object with one value for each size",
+    "by size": "mm, holes, rows, labels, glass, higher, usb, usb_at, takes, from_usb, ma and the default of a setting can be an object with one value for each size",
     "pins": "role of each pin; the roles are in contracts/wiring.schema.json. Boards don't list them: GND is ground, gives are supplies, takes are power, other are inputs of the board itself, NC is nothing, the rest is io",
     "prefix": "what stands before the number in a pin name, so 8 and IO8 are understood as GPIO8. short: the board prints the name without it, or with this instead, such as G8",
     "numbers": "a header of two rows whose pins are counted across, as on a Raspberry Pi: 1 is the first pin of the first row, 2 that of the second. Nothing is printed beside them, so the build guide says the number, and this is how to find pin 1",
@@ -433,6 +433,67 @@
         "GPIO34": "Input only, without a pull-up", "GPIO35": "Input only, without a pull-up", "GPIO36": "Input only, without a pull-up", "GPIO39": "Input only, without a pull-up"
       },
       "about": ["Count the pins: this board has 15 on each side. A longer one with the same name has 18, and the DevKitC has 19. Their pins are in other places.", "It is sold with a Micro-USB or a USB-C socket: that is its size. Pins and screw holes are the same. Several factories make it, and the distance between the holes can differ by 0.5 mm."]
+    },
+    "nodemcu": {
+      "kind": "board", "name": "NodeMCU (ESP8266)", "chip": "ESP8266", "settings": {"size": ["V2", "V3"]}, "looks": ["size"], "alike": {"V2": "Amica V1\\.0 1\\.0", "V3": "LoLin"},
+      "called": "^(?!.*(?:esp-?32|32s|\\b0\\.9|base|shield|expansion|adapter|breakout|case\\b|\\bfor\\b)).*\\bnode[ -]?mcu(?![ -]?32\\b)",
+      "usb": "Micro-USB", "usb_at": {"V2": [["micro", 12.7, 49, "near"]], "V3": [["micro", 15.2, 59.2, "near"]]}, "down": true,
+      "mm": {"V2": [25.4, 48.26], "V3": [30.4, 57.7]},
+      "holes": {"V2": [[2.29, 2.29, 2.92], [23.11, 2.29, 2.92], [2.29, 45.97, 2.92], [23.11, 45.97, 2.92]], "V3": [[2.7, 2.85, 3.2], [27.7, 2.85, 3.2], [2.7, 54.85, 3.2], [27.7, 54.85, 3.2]]},
+      "rows": {
+        "V2": [
+          [1.27, 6.35, "down", "A0 NC NC SD3 SD2 SD1 CMD SD0 CLK GND 3V3 EN RST GND VIN"],
+          [24.13, 6.35, "down", "D0 D1 D2 D3 D4 3V3 GND D5 D6 D7 D8 RX TX GND 3V3"]
+        ],
+        "V3": [
+          [1.23, 11, "down", "A0 GND VU SD3 SD2 SD1 CMD SD0 CLK GND 3V3 EN RST GND VIN"],
+          [29.17, 11, "down", "D0 D1 D2 D3 D4 3V3 GND D5 D6 D7 D8 RX TX GND 3V3"]
+        ]
+      },
+      "labels": {"V2": {"NC": "RSV", "VIN": "Vin"}, "V3": {"GND": "G", "SD3": "S3", "SD2": "S2", "SD1": "S1", "CMD": "SC", "SD0": "S0", "CLK": "SK", "3V3": "3V"}},
+      "logic": 3.3, "max": 3.6, "pullups": ["D3", "D4"],
+      "gives": {"3V3": [3.3, 500], "VIN": [5, 500], "VU": [5, 500]}, "takes": {"VIN": [4.5, 12]}, "from_usb": {"VIN": 4.7}, "other": {"RST": "low restarts the board", "EN": "low switches the board off"},
+      "also": {"GPIO16": "D0", "GPIO5": "D1", "GPIO4": "D2", "GPIO0": "D3", "GPIO2": "D4", "GPIO14": "D5", "GPIO12": "D6", "GPIO13": "D7", "GPIO15": "D8", "GPIO3": "RX", "GPIO1": "TX", "D9": "RX", "D10": "TX", "16": "D0", "14": "D5", "12": "D6", "13": "D7", "15": "D8", "RXD": "RX", "TXD": "TX", "RXD0": "RX", "TXD0": "TX", "SDA": "D2", "SCL": "D1", "SCK": "D5", "MISO": "D6", "MOSI": "D7", "SS": "D8", "CS": "D8", "ADC": "A0", "ADC0": "A0", "LED": "D4", "LED_BUILTIN": "D4", "RESET": "RST", "3V": "3V3", "3.3V": "3V3", "G": "GND", "GPIO10": "SD3", "GPIO9": "SD2", "GPIO8": "SD1", "GPIO11": "CMD", "GPIO7": "SD0", "GPIO6": "CLK", "S3": "SD3", "S2": "SD2", "S1": "SD1", "SC": "CMD", "S0": "SD0", "SK": "CLK", "5V": "VIN", "VUSB": "VU", "VV": "VU"},
+      "i2c": [{"sda": ["D2", "D1", "D5", "D6", "D7", "D3", "D4", "D8", "RX", "TX"], "scl": ["D2", "D1", "D5", "D6", "D7", "D3", "D4", "D8", "RX", "TX"]}], "spi": [{"sck": ["D5"], "mosi": ["D7"], "miso": ["D6"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}, {"tx": ["D8"], "rx": ["D7"]}],
+      "analog": ["A0"], "input_only": ["A0"],
+      "careful": {
+        "D3": "is the FLASH button. Low at power-up starts the loader instead of your program", "D4": "has the blue LED of the board, and must be high or open at power-up, or the board doesn't start", "D8": "must be low or open at power-up, or the board doesn't start",
+        "TX": "sends the serial monitor", "RX": "receives from the serial monitor",
+        "SD3": "is wired to the flash memory. Using it can crash the program", "SD2": "is wired to the flash memory. Using it can crash the program", "SD1": "is wired to the flash memory. Using it can crash the program",
+        "CMD": "is wired to the flash memory. Using it can crash the program", "SD0": "is wired to the flash memory. Using it can crash the program", "CLK": "is wired to the flash memory. Using it can crash the program"
+      },
+      "notes": {
+        "A0": "Measures 0 to 3.2 V. The chip takes only 1 V, so two resistors on the board divide that", "D0": "GPIO16. No interrupt and no pull-up. With a wire to RST the board can wake up from deep sleep. On V2 low also lights a blue LED", "D1": "GPIO5", "D2": "GPIO4", "D3": "GPIO0. The board pulls it up with 12k", "D4": "GPIO2. The board pulls it up with 12k. Low lights the blue LED", "D5": "GPIO14", "D6": "GPIO12", "D7": "GPIO13", "D8": "GPIO15. The board pulls it down with 12k", "RX": "GPIO3", "TX": "GPIO1", "SD3": "GPIO10", "SD2": "GPIO9", "SD1": "GPIO8", "CMD": "GPIO11", "SD0": "GPIO7", "CLK": "GPIO6",
+        "VIN": "Gives the 5 V of USB, a little less because of a diode. It also takes a supply, and the diode keeps that away from USB. 5 V is best, because with 9 V or more the regulator of the board gets hot",
+        "VU": "The 5 V of USB, before that diode. Only V3 has it"
+      },
+      "about": ["size says which of two boards it is. Measure across: V2 is 26 mm wide, and V3, often called LoLin, 31 mm. On V3 two more pins have a use: GND and VU, the 5 V of USB.", "V3 is so wide that its pins take the outer holes of a breadboard on both sides, and no hole beside them stays free. So it lies beside the breadboard, and its wires need a socket at one end.", "The names on the board are not the numbers of the chip: D5 is GPIO14. In Arduino code write D5. A plain 5 is GPIO5, which is D1.", "Take D1, D2, D5, D6 and D7 first. D3, D4 and D8 decide how the board starts, and A0 is the only pin that can measure a voltage."]
+    },
+    "d1-mini": {
+      "kind": "board", "name": "LOLIN (WEMOS) D1 mini", "chip": "ESP8266", "settings": {"size": ["Micro-USB", "USB-C"]},
+      "called": "^(?!.*(?:esp-?32|mini ?32|\\bpro\\b|base|shield|expansion|adapter|breakout|case\\b|\\bfor\\b)).*\\b(?:d1[ -]?|wemos[ -])mini\\b",
+      "usb": {"Micro-USB": "Micro-USB", "USB-C": "USB-C"}, "usb_at": {"Micro-USB": [["micro", 13.7, 34.6, "near"]], "USB-C": [["c", 12.7, 34.6, "near"]]}, "solder": "headers",
+      "mm": [25.4, 34.3], "thick": [1, 1.6], "holes": {"Micro-USB": [[2.84, 3.19, 2.1], [22.28, 31.38, 2.1]], "USB-C": [[2.5, 3.29, 2], [22.9, 3.29, 2]]},
+      "buttons": {"RST": [0.6, 30.7, "left", 2.2, 4]},
+      "rows": [
+        [1.27, 7.71, "down", "RST A0 D0 D5 D6 D7 D8 3V3"],
+        [24.13, 7.71, "down", "TX RX D1 D2 D3 D4 GND 5V"]
+      ],
+      "labels": {"Micro-USB": {}, "USB-C": {"D0": "16", "D1": "5", "D2": "4", "D3": "0", "D4": "2", "D5": "14", "D6": "12", "D7": "13", "D8": "15", "5V": "VBUS"}},
+      "logic": 3.3, "max": 3.6, "pullups": ["D3", "D4"],
+      "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "takes": {"5V": [3.5, 6]}, "from_usb": {"Micro-USB": {"5V": 4.7}, "USB-C": {"5V": 5.25}}, "other": {"RST": "low restarts the board"},
+      "also": {"GPIO16": "D0", "GPIO5": "D1", "GPIO4": "D2", "GPIO0": "D3", "GPIO2": "D4", "GPIO14": "D5", "GPIO12": "D6", "GPIO13": "D7", "GPIO15": "D8", "GPIO3": "RX", "GPIO1": "TX", "D9": "RX", "D10": "TX", "16": "D0", "14": "D5", "12": "D6", "13": "D7", "15": "D8", "RXD": "RX", "TXD": "TX", "RXD0": "RX", "TXD0": "TX", "SDA": "D2", "SCL": "D1", "SCK": "D5", "MISO": "D6", "MOSI": "D7", "SS": "D8", "CS": "D8", "ADC": "A0", "ADC0": "A0", "LED": "D4", "LED_BUILTIN": "D4", "RESET": "RST", "3V": "3V3", "3.3V": "3V3", "G": "GND", "VIN": "5V", "VBUS": "5V", "VUSB": "5V"},
+      "i2c": [{"sda": ["D2", "D1", "D5", "D6", "D7", "D3", "D4", "D8", "RX", "TX"], "scl": ["D2", "D1", "D5", "D6", "D7", "D3", "D4", "D8", "RX", "TX"]}], "spi": [{"sck": ["D5"], "mosi": ["D7"], "miso": ["D6"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}, {"tx": ["D8"], "rx": ["D7"]}],
+      "analog": ["A0"], "input_only": ["A0"],
+      "careful": {
+        "D3": "must be high or open at power-up, or the loader starts instead of your program", "D4": "has the blue LED of the board, and must be high or open at power-up, or the board doesn't start", "D8": "must be low or open at power-up, or the board doesn't start",
+        "TX": "sends the serial monitor", "RX": "receives from the serial monitor"
+      },
+      "notes": {
+        "A0": "Measures 0 to 3.2 V. The chip takes only 1 V, so two resistors on the board divide that", "D0": "GPIO16. No interrupt and no pull-up. With a wire to RST the board can wake up from deep sleep", "D1": "GPIO5", "D2": "GPIO4", "D3": "GPIO0. The board pulls it up with 12k", "D4": "GPIO2. The board pulls it up with 12k. Low lights the blue LED", "D5": "GPIO14", "D6": "GPIO12", "D7": "GPIO13", "D8": "GPIO15. The board pulls it down with 12k", "RX": "GPIO3", "TX": "GPIO1",
+        "5V": "Gives the 5 V of USB, and takes 3.5 to 6 V from outside. With Micro-USB the board of the maker has a diode that keeps such a supply away from USB. With USB-C it has none, and some copies have none either"
+      },
+      "about": ["It is sold with a Micro-USB or a USB-C socket: that is its size. The pins are the same. With USB-C the board of the maker has no names on its front, and only GPIO numbers on its back: D5 is 14 there.", "The names on the board are not the numbers of the chip: D5 is GPIO14. In Arduino code write D5. A plain 5 is GPIO5, which is D1.", "Take D1, D2, D5, D6 and D7 first. D3, D4 and D8 decide how the board starts, and A0 is the only pin that can measure a voltage.", "A D1 mini Pro is longer, and a D1 mini with an ESP32 has four rows of pins. Both are other boards."]
     },
     "esp32-s3-devkitc-1": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 5.9, 63.6, "near"], ["micro", 19.4, 63.6, "near"]], "over": [18, 6.35], "down": true, "name": "ESP32-S3 DevKitC-1", "chip": "ESP32-S3", "mm": [25.4, 62.7],

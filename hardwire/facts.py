@@ -28,15 +28,15 @@ CATEGORIES = [(category, re.compile(r"\b(?:%s)\b" % words, re.I)) for category, 
     ("chip", r"ics?|transistors?|mosfets?|diodes?|zeners?|bzx ?\d\d\w*|op-?amps?|tl0[678]\d\w*|ne5532\w*|(?:ne|lm|na|sa|tlc)555\w*|(?:sn|cd|mc|mm|tc|hd|m)?74\w{2,4}\d+\w*|(?:cd|hef|hcf|tc|mc1)4\d{3}\w*|lm(?:258|2904|741|3\d\d)\w*|(?:rc|jrc|njm)?4558\w*|ua741\w*|lf35\d\w*|op07\w*|ca3140\w*|ad620\w*|2n\d{4}\w*|bc\d{3}\w*|ir[fl]z?\d+\w*|bss138|eeprom|shift register|level (?:shifter|converter)|"
              r"mcp\d{4,5}\w*|pca9\d{3}\w*|pcf8\d{3}\w*|ads1\d{3}\w*|atmega\w+|attiny\w+|uln28\d\d\w*|optocouplers?|pc817\w*|moc30\d\d\w*|4n(?:25|35)\w*|max(?:232|485)\w*|1n\d{4}\w*|(?:at24|24lc)\w+|w25q\w+|rtc|ds3231|ds1307|multiplexer|expander"),
     ("wiring", r"breadboards?|jumpers?|wires?|cables?|dupont|headers?|connectors?|terminals?|jst\S*|sockets?|pcbs?|perf ?board|proto\w*|stripboard|heat ?shrink|stemma|qwiic|grove|ribbon|crocodile clips?"),
-    ("board", r"arduino|esp32\S*|esp8266|esp-?(?:01|07|12)\w?|rp2040|rp2350|pico|stm32\S*|gd32\S*|nrf5\d+|ch32[vx]\d+\S*|samd\d\d|microcontroller|raspberry pi"),
+    ("board", r"arduino|esp-?32\S*|esp8266|d1[ -]?mini|esp-?(?:01|07|12)\w?|rp2040|rp2350|pico|stm32\S*|gd32\S*|nrf5\d+|ch32[vx]\d+\S*|samd\d\d|microcontroller|raspberry pi"),
 )]
 
 # The names are those of the board files, so an agent gets from a part to its card.
 CHIPS = [(re.compile(words, re.I), id) for words, id in (
-    (r"esp32[- ]?([schp]\d\d?)(?!\d)", r"esp32-\1"),
+    (r"esp-?32[- ]?([schp]\d\d?)(?!\d)", r"esp32-\1"),
     (r"cores3|t-display[- ]s3", "esp32-s3"),
-    (r"esp32", "esp32"),
-    (r"esp8266|\besp-?(?:01|07|12)\w?\b|nodemcu|wemos d1", "esp8266"),
+    (r"esp-?32|nodemcu[ -]?32s?\b", "esp32"),             # ESP-32S is a module with it
+    (r"esp8266|\besp-?(?:01|07|12)\w?\b|nodemcu|wemos d1|\bd1[ -]?mini\b", "esp8266"),
     (r"rp2350|\bpico ?2", "rp2350"),
     (r"rp2040|\bpico\b", "rp2040"),
     (r"atmega328", "atmega328p"),

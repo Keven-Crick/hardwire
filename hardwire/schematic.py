@@ -689,10 +689,13 @@ def listed(things, most=6):
     return wiring.listed(things[:most] + ["%d more" % (len(things) - most)] * (len(things) > most))
 
 
-def all_pins(kind):
-    """The size of a board that has the most pins, as a setting, if its sizes differ in that. A schematic can use all of them, and so it takes a micro:bit in a breakout"""
+def size_for(kind, used=()):
+    """The size of a board that a schematic means, as a setting, if its sizes differ in their pins. A schematic can use all of them, so it is the one with the most: a micro:bit in a breakout.
+    If none has more, it is the first one with those that are used: a NodeMCU only has the pin VU as a V3"""
     sizes = wiring.sizes_with_pins(kind)
-    return {"size": max(sizes, key=sizes.get)} if sizes else {}
+    there = {size: Part({"id": "x", "type": kind, "size": size}, 0) for size in sizes}
+    has = lambda size: all(any(map(there[size].pin, called(name))) for name in used)
+    return {"size": max(sizes, key=lambda size: (sizes[size], has(size)))} if sizes else {}
 
 
 def usual(row):
@@ -1091,7 +1094,7 @@ class Bill:
     def own(self, part):
         """A part that Hardwire itself has put into the schematic, with its id and its settings"""
         fields, kind = part["fields"], part["fields"]["Type"]
-        t, row = TYPES[kind], {"id": fields["Hardwire"], "type": kind, **all_pins(kind)}
+        t, row = TYPES[kind], {"id": fields["Hardwire"], "type": kind, **size_for(kind)}
         rules = wiring.SCHEMA["$defs"]["part"]["properties"]
         for key in t.get("settings", {}):
             said = part["value"] if key == "value" else fields.get(key, "")
@@ -1148,8 +1151,10 @@ class Bill:
         smd = SMD.search(part["fields"].get("Footprint", ""))
         isPlain = PLUG.fullmatch(name.replace(" ", "_")) and all(re.fullmatch(r"Pin_\d+", pin["name"]) for pin in part["pins"])           # then its name only says where it leads
         for kind in [*boards, *(kind for kind, t in TYPES.items() if not few and t["kind"] in ("display", "sensor", "output", "power", "light", "small", "module") and "called" in t and not t.get("loses") and re.search(t["called"], (model if "dip" in t else said).lower()))]:             # regulators have a method of their own
-            row = wiring.alike({"type": kind, "name": model})             # which of several chips it is
-            row = {"type": kind, **all_pins(kind), **({"size": row["size"], **({} if row["size"].lower() in model.lower() else {"name": model})} if "size" in row else {})}
+            isBoard = TYPES[kind]["kind"] == "board"                       # which of several chips it is, or which version of a board. That can also be in its footprint: NodeMCU-LoLinV3
+            row = wiring.alike({"type": kind, "name": " ".join((part["value"], part["lib"], part["fields"].get("Footprint", ""))).replace("_", " ") if isBoard else model})
+            isSaid = "size" in row
+            row = {"type": kind, **size_for(kind, [pin["name"] for pin in used]), **({"size": row["size"], **({} if isBoard or row["size"].lower() in model.lower() else {"name": model})} if isSaid else {})}
             there, legs, nets = Part(usual({"id": part["ref"], **row}), 0), [], {}
             chip = "dip" in there.type
             if kind == "lm358" and self.by == "SPICE" and len(part["pins"]) == len(MODEL) and not any(pin["name"] for pin in part["pins"]):
@@ -1188,8 +1193,9 @@ class Bill:
                     self.tell(part["ref"], "Taken as the module %s. Check that yours has the same pins" % there.type["name"])
                 if there.numbers and not re.search(r"pi[ -]?(?:\d(?!\d)|zero)", said, re.I):
                     self.tell(part["ref"], "Taken as a %s. The header of all others is the same. Only the 3D view and a printed case need the right one" % there.type["name"])
-                if all_pins(kind):
-                    self.tell(part["ref"], "Taken as a %s with size %s, which has all of its pins" % (there.type["name"], row["size"]))
+                if (sizes := wiring.sizes_with_pins(kind)) and not isSaid:
+                    self.tell(part["ref"], "Taken as a %s with size %s%s" % (there.type["name"], row["size"], ", which has all of its pins" if len({*sizes.values()}) > 1 else
+                              ". It is also made as %s, with its pins in other places. Look which one you have" % listed([size for size in sizes if size != row["size"]])))
                 if id := self.other_half(part, there, legs):
                     self.tell(part["ref"], "It is the other half of %s in the schematic, so both are one %s here" % (id, there.type["name"]))
                     return self.place(part, id, legs)

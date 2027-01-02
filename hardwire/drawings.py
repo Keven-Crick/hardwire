@@ -19,6 +19,8 @@ def drawing(name):
         known = [(len(n), id) for id, b in boards.all().items() if b["chip"] == chip for n in (id, b["name"], *b["aliases"])
                  if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % r"[\W_]*".join(re.findall(r"[a-z]+|\d+", n.lower())), said)]
         kind = max(known, default=(0, None))[1] or next((kind for kind, t in TYPES.items() if t["kind"] == "board" and "called" in t and re.search(t["called"], said)), None)
+        if "called" in TYPES.get(kind, ()) and not re.search(TYPES[kind]["called"], said):           # the name of its maker alone says too little: a WeMos D1 R2 is no D1 mini
+            return None
     else:
         kind = next((kind for kind, t in TYPES.items() if "called" in t and t["kind"] != "board" and re.search(t["called"], said) and facts.category(t["name"]) in (category, "other")), None)
     if kind not in TYPES:                               # nothing fits, or a board that has no 3D model

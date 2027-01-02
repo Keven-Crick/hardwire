@@ -917,7 +917,7 @@ export class Model {
     const rows = Map.groupBy(this.spots.filter((s) => all || !s.bare), (s) => (this.#inColumn(s) ? `x${s.x}` : `y${s.y}`));
     for (const [key, spots] of rows) {
       const column = key[0] === 'x';
-      const words = spots.map((s) => (base(s.pin) === 'NC' ? '' : printed(this.part, s.pin)));
+      const words = spots.map((s) => printed(this.part, s.pin).replace(/^NC$/, '')); // the two that lead nowhere on a NodeMCU have another word
       const long = Math.max(...words.map((t) => t.length)) * size * 0.6 > 2.45;
       const fromEdge = ({ x, y }) => (column ? Math.min(x, this.w - x) : Math.min(y, this.d - y));
       spots.forEach((s, i) => {
@@ -1229,14 +1229,14 @@ export class Model {
     return this;
   }
 
-  // A radio module: board, printed aerial, metal lid
-  radio(x, y, w, d, text, aerial = 6, turn = 0) {
+  // A radio module: board, printed aerial, metal lid. pitch: of its pads. rim: how much of its board the lid leaves free at both sides. If that is a lot, the pads can be seen there, as on an ESP-12
+  radio(x, y, w, d, text, aerial = 6, turn = 0, { pitch = 1.27, rim = 1 } = {}) {
     const a = (turn * Math.PI) / 180;
     const at = (down, aside = 0) => [x - down * Math.sin(a) + aside * Math.cos(a), y + down * Math.cos(a) + aside * Math.sin(a)]; // a place that far from its middle
     this.box(x, y, w, d, 0.8, paint('#121315', 0.4, 0, { finish: LACQUER }), { round: 0.05, turn });
     // half holes along three of its edges, each with its solder
     const joint = [[-0.32, 0.8], [0.02, 0.8], [0.06, 0.45], [0.2, 0.16], [0.5, 0.02], [-0.32, 0.02]];
-    const ends = (long) => Array.from({ length: Math.floor((long - 1.2) / 1.27) + 1 }, (_, i, all = Math.floor((long - 1.2) / 1.27)) => (i - all / 2) * 1.27);
+    const ends = (long) => Array.from({ length: Math.floor((long - 1.2) / pitch) + 1 }, (_, i, all = Math.floor((long - 1.2) / pitch)) => (i - all / 2) * pitch);
     for (const t of ends(d - aerial - 1)) for (const way of [-1, 1]) this.trim(folded(joint, 0.72), tin(), ...at(aerial / 2 + 0.3 + t, (way * w) / 2), this.top, turn + (way < 0 ? 180 : 0), 0.3);
     for (const t of ends(w - 3)) this.trim(folded(joint, 0.72), tin(), ...at(d / 2, t), this.top, turn + 90, 0.3);
     if (aerial) {
@@ -1247,7 +1247,13 @@ export class Model {
         ink.line([[3.2, aerial - 0.1], [3.2, aerial - 1.6]], '#c08a3e', 0.6);
       }, turn, { rough: 0.34, metal: 0.85 });
     }
-    const [wide, deep] = [w - 2, d - aerial - 1.6];
+    if (rim > 1.5) {
+      this.decal(x, y, w, d, this.top + 0.8, (ink) => {
+        const pads = [...ends(d - aerial - 1).flatMap((t) => [0.75, w - 0.75].map((u) => [u, (d + aerial) / 2 + 0.3 + t, 1.5, 1.1])), ...ends(w - 3).map((t) => [w / 2 + t, d - 0.65, 1.1, 1.3])];
+        for (const [u, v, wide, high] of pads) (ink.box(u - wide / 2, v - high / 2, wide, high, '#dba94a'), ink.disc(u, v, 0.28, '#0d0d0e'));
+      }, turn, { rough: 0.34, metal: 0.85 });
+    }
+    const [wide, deep] = [w - 2 * rim, d - aerial - 1.6];
     this.can(...at((aerial - 0.8) / 2), wide, deep, 2.4, this.top + 0.8, turn, (ink) => stamp(ink, text, wide, deep));
     return this;
   }
@@ -1665,6 +1671,9 @@ const forUsb = (m) => m.through(PINS, ...around(grid([15.8, 18.3, 20.9], [5.8, 8
 
 const CHALK = '#eef1f3'; // the print of a board
 const inductor = () => paint('#85888c', 0.6, 0.3);
+
+// The corner of an outline, as a line of points around (x, y)
+const arcOf = (x, y, from, to, r = 3) => Array.from({ length: 9 }, (_, i) => [x + r * Math.cos(from + ((to - from) * i) / 8), y + r * Math.sin(from + ((to - from) * i) / 8)]);
 
 // Holes that a plan doesn't use: a gold ring and a dark middle
 const rings = (ink, spots, r = 0.85) => spots.forEach(({ x, y }) => (ink.disc(x, y, r, PLATE), ink.disc(x, y, r * 0.55, DRILLED)));
@@ -4323,10 +4332,87 @@ function terminal(m, spots, [x, y, w, d, h], way, up = m.top) {
   });
 }
 
+// An ESP-12 module, as on both sizes of a NodeMCU, with its blue LED beside the aerial. x: its middle. Its far end is that of the board
+function esp12(m, x) {
+  const { floor } = m;
+  m.radio(x, 12, 16, 24, 'ESP8266MOD', 7.5, 0, { pitch: 2, rim: 1.85 }).lift(floor + 0.8);
+  m.lamp(x + 6.2, 6.5, '#4b8dff', pinLow('D4')).lift(floor);
+}
+
+// NodeMCU. V2 is from the board file of its makers. Nobody has published a drawing of V3, so that one is from two straight photos, measured against its pins and holes: two footprints of its users have
+// the same distances between these
+function nodemcu(m) {
+  const isWide = m.part.size === 'V3';
+  const yellow = (x, y, w, d, h) => m.box(x, y, w, d, h, plastic('#d98f2b'), { round: 0.15 }).box(x, y - d / 2 + 0.35, w + 0.02, 0.6, h + 0.02, plastic('#8a4a12'), { round: 0.1 });
+  if (isWide) {
+    m.pcb('#15171a', {
+      radius: 1.5, size: 1.5, chip: [15.2, 16, 8],
+      silk(ink) {
+        ink.text('Ver 0.1', 26.4, 6.2, 1.2);
+        ink.text('LoLin', 12.9, 50.9, 1.4);
+        for (const [word, x] of [['RST', 9.8], ['FLASH', 20.6]]) ink.text(word, x, 54, 1.3, { turn: 90 });
+      },
+    }).header();
+    m.ports().push(7.2, 54, '#131416', 3.5, 90).push(23.2, 54, '#131416', 3.5, 90).chip(12.3, 45.4, 3.9, 10, { turn: 90, legs: 2, h: 1.5, text: 'CH340G' }).regulator(19, 32.3, 3.5, 6.5, 1.7, true);
+    m.quartz(10.4, 38.3, 3.4, 2.6, 0.9, '12.000', lid()).chip(22, 38.6, 1.4, 2.8, { turn: 90, legs: 2 }).chip(22, 45.8, 1.4, 2.8, { turn: 90, legs: 2 }).diode(3, 49.1, 2.7, 1.4, 1).diode(3, 51.3, 2.7, 1.4, 1);
+    yellow(8.5, 32, 2.9, 4.4, 2.1);
+    yellow(12.4, 33.2, 1.6, 3.2, 1.7);
+    m.grains([3.9, 6.3], [3.9, 8.7], [8.2, 27, 1], [11.5, 27, 1], [16.3, 27], [21.4, 27], [7.2, 38.2, 1], [13.6, 38.2, 1], [17.9, 38.3], [22, 42.2], [19.3, 49.1], [19.3, 51.1]);
+  } else {
+    m.pcb('#15171a', { radius: 2.29, size: 1.1, labels: 'on end', chip: [12.7, 16, 8], silk: (ink) => (ink.text('RST', 6.5, 41.6, 1.2), ink.text('FLASH', 18.9, 41.6, 1.2)) }).header();
+    m.ports().push(6.48, 45.21, '#131416', 3.5, 90).push(18.92, 45.21, '#131416', 3.5, 90).chip(13.89, 38.58, 5, 5, { legs: 0, text: 'CP2102' }).regulator(14, 28.35, 3.6, 6.6, 1.7, true);
+    m.chip(20.03, 37.8, 1.35, 2.7, { turn: 90, legs: 2 }).chip(20.03, 29.6, 1.35, 2.7, { turn: 90, legs: 2 }).diode(4.9, 38.5, 1.3, 2.5, 0.9).lamp(8.6, 36.25, '#4b8dff', pinLow('D0'));
+    yellow(5.4, 28.35, 2.8, 3.5, 2.1);
+    yellow(8.5, 29.9, 1.25, 2.4, 1.6);
+    m.grains(...[4.42, 6.08, 7.73, 9.39, 11.04, 12.7, 14.36, 16.01, 17.67, 19.32, 20.98].map((x) => [x, 33.65, 1]), [7.78, 38.96, 1], [9.42, 38.96, 1]);
+  }
+  esp12(m, m.w / 2);
+}
+
+// LOLIN (WEMOS) D1 mini. With USB-C it is version 4.0.0, from its maker's drawing, with Micro-USB it is 3.1.0, from a straight photo that is measured against its pins. Many copies have a module in a metal
+// can instead of the bare chip. The one with USB-C only has words beside its pins on the back. They are drawn on the front here, so some pieces are further in to leave room for them
+function d1mini(m) {
+  const isC = m.part.size === 'USB-C';
+  const [far, near] = [(x, from) => arcOf(x, 4, from, from + Math.PI / 2, 4), (x, from) => arcOf(x, 33.3, from, from + Math.PI / 2, 1)];
+  const outline = [...far(4, Math.PI), ...far(21.4, 1.5 * Math.PI), ...near(24.4, 0), ...near(2.9, Math.PI / 2), [1.9, 27.5], [0, 26.6]];
+  const field = (ink, word, x, y, w) => (ink.box(x - w / 2, y - 0.85, w, 1.7, '#9db4d0', 0.1), ink.text(word, x, y, 1.4, { color: '#1b365e', weight: 700 }));
+  m.pcb(isC ? '#1a365f' : '#183f74', {
+    outline: new Shape(outline.map(([x, y]) => new Vector2(x, -y))), size: isC ? 1.02 : 1.15, labels: 'on end', chip: isC ? [15.4, 13.5, 2.6] : [12.4, 12.8, 3.4],
+    silk(ink) {
+      const aerial = [[6.9, 5.2], [6.9, 0.7], [11.7, 0.7], [11.7, 3.3], [14.1, 3.3], [14.1, 0.7], [16.4, 0.7], [16.4, 3.3], [18.8, 3.3], [18.8, 0.7], [21.2, 0.7], [21.2, 4.8]];
+      if (isC) {
+        ink.shape([...far(4, Math.PI), ...far(21.4, 1.5 * Math.PI), [25.4, 5], [0, 5]], '#286b87');
+        ink.line(aerial.map(([x, y]) => [x - 1.6, y]), '#34789a', 0.8);
+        field(ink, 'RST', 5.7, 26.8, 3);
+        field(ink, 'I2C', 19.9, 26.8, 2.8);
+      } else {
+        ink.shape([...far(4, Math.PI), ...far(21.4, 1.5 * Math.PI), [25.4, 5.3], [0, 5.3]], '#0c4a72');
+        ink.line(aerial, PLATE, 0.7);
+        ink.line([[9.3, 0.7], [9.3, 5.2]], PLATE, 0.6);
+        ink.text('D1 mini', 17.7, 15.1, 1.15, { weight: 700 });
+        ink.text('4MB', 15.1, 17, 1);
+        ink.text('RESET', 7.7, 28.1, 1.1);
+        ink.text('USB', 20.1, 27.6, 1.1);
+      }
+    },
+  }).header().ports().aerial(12.7, 2.6, 16, 5.2);
+  m.box(3.5, 30.7, 2.6, 5, 1.9, steel(), { round: 0.1 }).box(1.4, 30.7, 1.6, 1.8, 1.1, plastic('#2b2d31'), { up: m.top + 0.4, round: 0.1 }); // one presses it from the side
+  if (isC) {
+    m.chip(15.4, 13.5, 5, 5, { legs: 0, text: 'ESP8266EX' }).chip(6.9, 13.2, 3.9, 4.9, { turn: 90, legs: 2, h: 1.5 }).chip(16.6, 21.7, 3.9, 9.6, { turn: 90, legs: 2, h: 1.5, text: 'CH340C' }).chip(5.2, 23.5, 1.5, 2.8, { turn: 90, legs: 2 }).chip(9.3, 20.5, 1.3, 2, { turn: 90, legs: 2, h: 0.9 });
+    m.quartz(20.2, 13.3, 2.5, 3.2, 0.8, '26.000', lid()).lamp(18.4, 32.6, '#4b8dff', pinLow('D4'));
+    m.box(22.9, 30.7, 4.8, 6, 2.9, plastic('#e6e2da')).box(25.26, 30.7, 0.2, 4.4, 1.5, paint('#1a1917', 0.9), { up: m.top + 0.7, round: 0 }); // for I2C
+    m.grains([11.6, 7.5], [5, 20.4], [10.2, 14.2], [10.2, 16.9], [17.2, 8.1], [19.5, 8.1], [17.2, 9.9], [19.5, 9.9], [20.3, 16.6], [8.2, 23.8, 1], [10.2, 23.8, 1], [6.4, 30.4, 1], [7.7, 18.6], [10.4, 10.2]);
+  } else {
+    m.chip(12.4, 12.8, 5, 5, { legs: 0, turn: 45, text: 'ESP8266EX' }).chip(18, 22.1, 5.3, 5.3, { turn: 90, legs: 2, h: 1.7, text: '25Q32' }).chip(6.1, 21.1, 1.6, 2.9, { turn: 90, legs: 2 }).chip(9.4, 22.5, 1.3, 2, { turn: 90, legs: 2, h: 0.9 });
+    m.box(18.2, 9.7, 3.2, 2.5, 0.8, lid(), { turn: 40, round: 0.15 }).diode(10.8, 25.6, 3.2, 1.6, 1.1).lamp(8.8, 18.8, '#4b8dff', pinLow('D4'));
+    m.grains([6.8, 6.7], [6.5, 9.2], [6.5, 11.4], [13, 6, 1], [14.8, 6, 1], [9.5, 6.3, 1], [6.2, 17.7], [9, 16.7], [11, 17.6, 1], [11, 20.2, 1], [13.1, 19.1, 1], [14.4, 21.5, 1], [5.9, 25.7], [18.5, 16.9, 1]);
+    onBack(m, 9.5, 22.1, 6, 10, 1.6, CHIP()); // CH340C
+  }
+}
+
 // BBC micro:bit V2. Outline, LEDs, buttons, rings and what is on its back are from the maker's assembly drawing, the shape of the gold and the colours from its pictures. Other boards have another colour at the corner.
 // In a breakout it lies in the one of SparkFun, which is from that one's board file. How high it lies there is from the drawing of a similar connector
 const RINGS = [['0', 4.21], ['1', 14.37], ['2', 25.8], ['3V', 37.23], ['GND', 47.39]];
-const arcOf = (x, y, from, to) => Array.from({ length: 9 }, (_, i) => [x + 3 * Math.cos(from + ((to - from) * i) / 8), y + 3 * Math.sin(from + ((to - from) * i) / 8)]);
 const NOTCH = [[1.9, 42], [1.5, 41.89], [1.21, 41.59], [0.93, 41.35], [0.57, 41.26]]; // the right half of what holds a crocodile clip below each ring
 
 function microbit(m) {
@@ -4427,7 +4513,7 @@ const ART = {
     devkitm(m, { module: 'ESP32-S2-WROVER', wide: 18, long: 30, size: 1.05, keys: [['BOOT', 7.4, 50.6], ['RST', 20.4, 50.6]], rgb: [8, 40.4], print: ['RGB@IO18', 8.9, 43.7], ldo: [13.6, 31], bridge: [14.6, 39] })
       .chip(20.6, 36, 1.4, 2.8, { legs: 2 }).chip(20.6, 42.4, 1.4, 2.8, { legs: 2 }).lamp(7.6, 30.4, '#ff5a5a', always).grains([7.4, 33.4], [7.4, 35.4], [19.4, 29, 1], [19.4, 32, 1], [11.6, 36.4, 1], [18.2, 39, 1], [13, 43.6], [16, 43.6]),
   'raspberry-pi-3': pi3, 'raspberry-pi-4': pi4, 'raspberry-pi-5': pi5, 'raspberry-pi-zero-2-w': piZero,
-  'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'feather-rp2040': featherC, 'feather-esp32-s3': featherC, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic, 'microbit-v2': microbit,
+  'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'feather-rp2040': featherC, 'feather-esp32-s3': featherC, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic, 'microbit-v2': microbit, nodemcu, 'd1-mini': d1mini,
   'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, 'm5stack-atoms3': atoms3, 'm5stack-cardputer': cardputer, 'm5stack-cardputer-adv': cardputer, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec, 'heltec-lora32-v4': heltec4,
   'waveshare-rp2040-zero': zeroRp2040, 'waveshare-s3-zero': zeroS3, 'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
   'hosyond-es3c35p': es3c35p, 'waveshare-s3-lcd-1-85': roundLcd, 'waveshare-s3-amoled-1-75': roundAmoledLarge, 'waveshare-s3-amoled-1-75c': roundInMetal,

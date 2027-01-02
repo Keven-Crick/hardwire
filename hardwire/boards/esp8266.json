@@ -30,7 +30,11 @@
       "id": "nodemcu", "name": "NodeMCU (ESP8266)", "aliases": ["nodemcu v2", "nodemcu v3", "nodemcu 1.0", "nodemcu esp8266", "esp8266 nodemcu", "lolin nodemcu"], "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "esp8266:esp8266:nodemcuv2", "index": "https://arduino.esp8266.com/stable/package_esp8266com_index.json"}, "platformio": {"platform": "espressif8266", "board": "nodemcuv2"}},
       "pins": {"LED": "D4", "second LED": "D0 (not on all copies)", "I2C SDA": "D2", "I2C SCL": "D1", "SPI MOSI": "D7", "SPI MISO": "D6", "SPI SCK": "D5", "SPI CS": "D8", "serial TX": "1 (printed TX)", "serial RX": "3 (printed RX)", "boot button": "D3"},
-      "facts": ["On the chip, D0 to D8 are GPIO16, 5, 4, 0, 2, 14, 12, 13 and 15. A0 takes 0 to 3.3 V through a divider on the board; the chip itself takes only 1 V."],
+      "facts": [
+        "On the chip, D0 to D8 are GPIO16, 5, 4, 0, 2, 14, 12, 13 and 15. A0 takes 0 to 3.2 V through a divider on the board; the chip itself takes only 1 V.",
+        "V2 is 26 mm wide and leaves one free hole beside each pin on a breadboard. V3, often called LoLin, is 31 mm wide: there its pins take the outermost holes on both sides, and none stays free.",
+        "VIN takes 5 to 12 V, but 5 V is best. 3V3 gives 500 mA at most. V3 also has VU, the 5 V of USB."
+      ],
       "traps": [
         "The names printed on the board are not GPIO numbers. In Arduino code write D2, not 2: a plain 2 is GPIO2, which is printed D4.",
         "For buttons and sensors take D1, D2, D5, D6 and D7. D3, D4 and D8 are read when the chip starts (GPIO0, 2 and 15).",
@@ -39,16 +43,21 @@
       "sources": ["https://github.com/nodemcu/nodemcu-devkit-v1.0"]
     },
     {
-      "id": "d1-mini", "name": "LOLIN (WEMOS) D1 mini", "aliases": ["d1 mini", "wemos d1 mini", "lolin d1 mini", "wemos"], "usb": [{"id": "1a86:7523", "is": "bridge"}],
+      "id": "d1-mini", "name": "LOLIN (WEMOS) D1 mini", "aliases": ["d1 mini", "wemos d1 mini", "lolin d1 mini", "wemos mini", "wemos"], "usb": [{"id": "1a86:7523", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "esp8266:esp8266:d1_mini", "index": "https://arduino.esp8266.com/stable/package_esp8266com_index.json"}, "platformio": {"platform": "espressif8266", "board": "d1_mini"}},
       "pins": {"LED": "D4", "I2C SDA": "D2", "I2C SCL": "D1", "SPI MOSI": "D7", "SPI MISO": "D6", "SPI SCK": "D5", "SPI CS": "D8", "serial TX": "1 (printed TX)", "serial RX": "3 (printed RX)"},
-      "facts": ["On the chip, D0 to D8 are GPIO16, 5, 4, 0, 2, 14, 12, 13 and 15. A0 takes 0 to about 3.3 V through a divider on the board; the chip itself takes only 1 V."],
+      "facts": [
+        "On the chip, D0 to D8 are GPIO16, 5, 4, 0, 2, 14, 12, 13 and 15. A0 takes 0 to 3.2 V through a divider on the board; the chip itself takes only 1 V.",
+        "5V takes 3.5 to 6 V from outside. 3V3 gives 500 mA at most."
+      ],
       "traps": [
         "The names printed on the board are not GPIO numbers. In Arduino code write D2, not 2: a plain 2 is GPIO2, which is printed D4.",
         "For buttons and sensors take D1, D2, D5, D6 and D7. D3, D4 and D8 are read when the chip starts (GPIO0, 2 and 15).",
+        "The maker's version 4.0.0 with USB-C prints GPIO numbers on its back and no D names: 14 there is D5.",
+        "On version 4.0.0 nothing separates 5V from USB. Put a Schottky diode between a supply and 5V, or never plug in USB while it is connected.",
         "The LED is on when D4 is low."
       ],
-      "sources": ["https://www.wemos.cc/en/latest/d1/d1_mini.html"]
+      "sources": ["https://www.wemos.cc/en/latest/d1/d1_mini.html", "https://www.wemos.cc/en/latest/_static/files/sch_d1_mini_v4.0.0.pdf", "https://www.wemos.cc/en/latest/_static/files/sch_d1_mini_v3.0.0.pdf"]
     }
   ]
 }
