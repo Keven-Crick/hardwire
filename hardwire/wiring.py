@@ -25,7 +25,7 @@ import sys
 import tempfile
 import threading
 
-from . import adapters, bench, probe, programs, stl_mesh
+from . import adapters, bench, facts, probe, programs, stl_mesh
 from .contract import File, Refused
 from .media import write_private
 from .schema import follow, problems as misfits
@@ -117,16 +117,68 @@ def sized(t, value, size):
 
 
 PRINT = re.compile(r"(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+", re.I)          # BC548, but not D12, as isPrint() in static/netlist.js
-NUMBER = re.compile(r"(?<![\w.-])(?![QTUM]\d+\b|\d+(?:m?[AVW]|k?hz|mm|rpm|[kr])\b)(?=[\d-]*[a-z])(?=(?:[\w-]*?\d){3})[\w.-]*\w", re.I)          # the same in the middle of a name: a 2SC1815 or an AMS1117-3.3, but not 500mA or Q101
-UNKNOWN = "Hardwire doesn't know the %s. Until somebody corrects it, the plan has the legs and limits of the %s. The size of any other one is the order of its legs, such as %s"
+# What can be printed on a transistor, a regulator or a chip. With only two digits it is that in these families. FAN12 and GPIO12 look the same
+FAMILY = re.compile(r"(?<![^\W_])(?:(?:2N|2S[A-K]|TIP|KSP|MJE?|MPF|MPS[A-Z]?|ZTX|MM[BD]T[A-Z]?|PZT[A-Z]?|B(?!US)[CDFSU][A-Z]?|IR[FL][A-Z]{0,3}|LM|CD)[ -]?|V[NP]|L[DEF]|KF)\d\d[^\W_]*(?:[.-][^\W_]+)*", re.I)
+NO_NUMBER = re.compile(r"""\d{1,3}A|\d+(?:[.,]\d+)?(?:[mun\u00b5\u03bcpk]A|[mun\u00b5\u03bcpk]?(?:[VWFH]|Hz|Ohms?|\u03a9|m|s)|rpm|baud|bps)(?:AC|DC)?|\d{1,3}(?:[.,]\d+)?[munpkRx]|\d+[VRKA]\d+|[A-Z]+\d\d?(?:\.\d+)?(?:m?[AVW]|[cm]m)
+                       |(?:Q|TR?|VT|U|IC|REG|VR|M)\d{1,3}[A-D]?|Q\d+|P\d\.\d+|(?:TO|DO|SOT|SOD|SOIC|SOP|SO|DIP|SIP)-?\d+[A-Z]{0,3}|RS-?(?:232|422|485)""", re.I | re.X)           # 500mA, 3V3, FAN12V, Q101, TO-220
+CELLS = re.compile(r"(?<![^\W_])(?:AAA|[CL]R[ -]?\d{2,4}|(?:14|16|17|21|26|32)\d{3}|Ni-?(?:MH|Cd)|LiFePO4?|lead[ -]?acid|AGM|(?:coin|button)[ -]?cell)(?![^\W_])", re.I)          # batteries that have no size of their own
+VOLTS = re.compile(r"(?<![\w.,])(?<!\d-)(?:(\d+(?:[.,]\d+)?) ?V(?:DC)?|(\d+)V(\d))(?![^\W_])", re.I)            # 12V, 3.3 V, 12VDC and 3V3, but not 230VAC or 0-30V
+GIVES = ("battery", "supply", "regulator", "bare-relay")         # their volts are what people call them by
+UNKNOWN = "Hardwire doesn't know the %s. Until somebody corrects it, the plan goes by the size %s, with its %s and limits. %s"
+SAYS = "Its name says %s V, but the plan has %g V until somebody corrects it"
+
+
+def number_in(name):
+    """What can be the number of a transistor, a regulator or a chip in this name, such as TIP42C, BD 139 or 7905, or None"""
+    name = re.sub(r"(?<=\d) +(?=(?:m?[AVW]|k?Hz|rpm|[cm]?m|Ohms?)\b)", "", facts.head(name), flags=re.I)            # 1500 mA is one word
+    for word in re.findall(r"[^\W_]+(?:[.-][^\W_]+)*", name if not (found := FAMILY.search(name)) else ""):
+        isLong = sum(map(str.isdigit, word)) > 2 and any(map(str.isalpha, word)) or re.fullmatch(r"\d{4}(?:-[\d.]+)?|130\d\d|[A-Z]{2,}\d\d[A-Z]+", word, re.I)
+        if isLong and not NO_NUMBER.fullmatch(word) and not facts.chip(word):
+            return word
+    return found and found[0]
+
+
+def volts_in(name):
+    """The volts that stand in a name, such as {12, 3.3} for 12V to 3V3. More than 48 are what the contacts of a relay can take"""
+    some = {float((whole or "%s.%s" % (a, b)).replace(",", ".")) for whole, a, b in VOLTS.findall(facts.head(name))}
+    return {volts for volts in some if 0 < volts <= 48}
+
+
+def spelled(size):
+    """This size as people write it, as a pattern: BC547 or BC 547, 128x64 or 128 x 64, 4xAA or 4 AA, USB-C or USB C"""
+    words = re.findall(r"\d+|[A-Za-z]+|[^\w -]+", re.sub(r"(?<=\d)x(?=[\dA-Z])", " x ", size))
+    return "[ -]?".join("[x\u00d7*]" + "?" * after.isalpha() if word == "x" else word for word, after in zip(words, [*words[1:], ""]))
 
 
 def alike(row):
     """The same row, with its size if only its name says that: a BC547B is a BC547, and a diode called 1N4003 is like a 1N4007"""
-    fits = lambda size, others: any(re.search(r"(?<![A-Z0-9])(?:[A-Z]{1,2}(?=74))?%s(?!\d)" % one, row.get("name", ""), re.I) for one in (size, *others.split()))
-    others, sizes = TYPES[row["type"]].get("alike", {}), TYPES[row["type"]].get("settings", {}).get("size", ())
-    size = next((size for size in sizes if "size" not in row and (size in others or re.search(r"\d\d|-", size)) and fits(size, others.get(size, ""))), None)
+    t, name = TYPES[row["type"]], row.get("name", "")
+    others, settings = t.get("alike", {}), t.get("settings", {})
+
+    def fits(size):
+        if "volts" in settings and "volts" not in row and usual(t, "volts", size) is None:             # a pack, of which nobody knows the volts
+            return False
+        ways = [(size, r"(?!\d)" if re.search(r"\d\d", size) else r"(?![A-Z\d])"), *((other, r"(?!\d)") for other in others.get(size, "").split())]        # BC547B, but not AAA
+        return any(re.search(r"(?<![A-Z\d])(?<!non[ -])(?<!no )(?<!without )(?:[A-Z]{1,2}(?=74))?%s%s" % (spelled(way), end), name, re.I) for way, end in ways)
+    size = None if "size" in row else max(filter(fits, settings.get("size", ())), key=len, default=None)          # the longest, as in 2x18650
     return {**row, "size": size} if size else row
+
+
+def guessed(row):
+    """The same row with a size, if nobody gives one and the name says nothing that Hardwire knows -> (that, what somebody has to look at because of it)"""
+    t, name, isBattery = TYPES[row["type"]], row.get("name", ""), row["type"] == "battery"
+    sizes = t.get("settings", {}).get("size", ())
+    others = [size for size in sizes if re.fullmatch(r"[A-Z]+(?: [A-Z]+)+", size)]             # NPN EBC: any other one has such a size
+    if "size" in row or "volts" in row or not (others or isBattery or is_family(t)):
+        return row, []
+    size = next((size for size in others if size.startswith("PNP") and re.search(r"(?<![A-Z])PNP(?![A-Z])", name, re.I)), sizes[0])
+    if isBattery:
+        number, what, other = CELLS.search(facts.head(name)), "volts", "Any other battery has the size pack, with its volts"
+    elif others:
+        number, what, other = number_in(name), "legs, volts" if row["type"] == "regulator" else "legs", "The size of any other one is the order of its legs, such as %s" % others[0]
+    else:
+        number, what, other = number_in(name), "legs", "Any other chip has the type chip, with its own pins"
+    return {**row, "size": size}, [UNKNOWN % (number[0] if isBattery else number, size, what, other)] if number else []
 
 
 def size_of(t, size):
@@ -431,9 +483,8 @@ def complete(data, folder=None):
             found.append(problem(field + "type", "is not a known part. For anything else use module, chip or board, with name and pins", accepted=list(TYPES)))
         else:
             row, settings = alike(row), t.get("settings", {})
-            order = next((size for size in settings.get("size", ()) if re.fullmatch(r"[A-Z]+(?: [A-Z]+)+", size)), None)               # NPN EBC: any other one has such a size
-            if order and "size" not in row and (number := NUMBER.search(row.get("name", ""))):
-                assumed.append({"part": row["id"], "message": UNKNOWN % (number[0], usual(t, "size", None), order)})
+            row, doubts = guessed(row)
+            volts = volts_in(row.get("name", "")) if row["type"] in GIVES and "volts" not in row else ()
             for key in row:
                 if key not in EVERY and key not in settings and not (t.get("own") and key in OWN) and not (key == "mm" and "columns" in t):
                     found.append(problem(field + key, "%s has no such setting" % row["type"], accepted=list(settings) or None))
@@ -471,6 +522,9 @@ def complete(data, folder=None):
                 except (OSError, ValueError) as e:
                     found.append(problem(field + "model", "%s can't be used: %s" % (name, e.strerror if isinstance(e, OSError) else e)))
             row = {**row, **{k: v for k in settings if k not in row and (v := usual(t, k, row.get("size"))) is not None}}
+            if volts and not any(math.isclose(one, row["volts"], rel_tol=0.15) for one in volts):           # a full LiPo has 4.2 V
+                doubts.append(SAYS % (listed(["%g" % one for one in sorted(volts)]), row["volts"]))
+            assumed += [{"part": row["id"], "message": doubt} for doubt in doubts]
             if row["type"] == "resistor" and not ohms(row["value"]):
                 found.append(problem(field + "value", "must be a resistance, such as 220 or 4.7k. One of 0 ohms is a wire: leave it out and join its two ends"))
             if row["type"] == "fuse" and not re.fullmatch(r"[\d.]+m?A", row["value"], re.I):
@@ -1911,7 +1965,7 @@ def text(plan):
     rows = []
     for row in plan["parts"]:
         t = TYPES[row["type"]]
-        said = {"size"} if "name" in row else set()              # its name could be read as another one
+        said = {"size", "volts"} if "name" in row else set()     # its name could be read as another one
         rows.append({k: v for k, v in row.items() if k != "model_mm" and (k in said or k not in t.get("settings", ()) or v != usual(t, k, row.get("size")))})
     head = ["  %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False)) for k, v in plan.items() if k not in ("parts", "wires", "unresolved")]
     lists = ["  %s: [%s]" % (json.dumps(k), ",".join("\n    " + json.dumps(x, ensure_ascii=False) for x in v) + "\n  " * bool(v)) for k, v in (("unresolved", plan.get("unresolved")), ("parts", rows), ("wires", plan["wires"])) if v is not None]

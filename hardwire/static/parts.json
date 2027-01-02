@@ -1777,7 +1777,7 @@
       "mm": {"6mm": [6, 6], "12mm": [12, 12]},
       "rows": {"6mm": [[-0.81, 0.46, "right", "1 1", 7.62], [-0.81, 5.54, "right", "2 2", 7.62]], "12mm": [[-0.35, 3.46, "right", "1 1", 12.7], [-0.35, 8.54, "right", "2 2", 12.7]]},
       "pins": {"1": "contact", "2": "contact"}, "needs": ["1", "2"], "closes": [["1", "2"]],
-      "settings": {"size": ["6mm", "12mm"], "color": ["black", "red", "yellow", "green", "blue", "white"]},
+      "alike": {"12mm": "12x12"}, "settings": {"size": ["6mm", "12mm"], "color": ["black", "red", "yellow", "green", "blue", "white"]},
       "about": ["Wire it between a pin and GND and switch the pin's pull-up on in code. Then it needs no resistor and reads low while pressed."]
     },
     "switch": {

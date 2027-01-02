@@ -648,15 +648,23 @@ class Checks(unittest.TestCase):
             self.assertEqual(wiring.Part(diode, 1).holes(wiring.Part(bread, 0)), {"A": "3t.j", "K": "7t.j"}, more)
 
     def test_the_name_says_which_one(self):
-        """An agent often writes no more than a name. A BC547B isn't the 2N3904 that stands first among the sizes: its legs are the other way round, and an LD1117V33 gives 3.3 V, not 5. If nobody knows the name, the plan says what it assumes"""
-        for kind, more, size, is_open in (
-                ("transistor", {"name": "BC547B"}, "BC547", False), ("transistor", {"name": "Pump, 2N3906"}, "2N3906", False), ("transistor", {"name": "Pump 500mA"}, "2N3904", False), ("transistor", {"name": "BC547", "size": "2N3904"}, "2N3904", False),
-                ("transistor", {"name": "2SC1815"}, "2N3904", True), ("transistor", {"name": "2SC1815", "size": "NPN ECB"}, "NPN ECB", False), ("mosfet", {"name": "IRF540N"}, "IRLZ44N", True), ("regulator", {"name": "LD1117V33"}, "LD1117V33", False),
-                ("regulator", {"name": "AMS1117-3.3"}, "L7805", True), ("button", {"name": "Start, 12mm"}, "12mm", False), ("d1-mini", {"name": "D1 mini USB-C"}, "USB-C", False), ("ssd1306", {"name": "OLED 128x32"}, "128x32", False), ("ssd1306", {"name": "OLED 128x32", "size": "128x64"}, "128x64", False)):
-            with self.subTest(more):
-                done, found = wiring.complete(plan([{"id": "x", "type": kind, **more}], []))
-                self.assertEqual((found, done["parts"][0]["size"], [row["part"] for row in done.get("unresolved", ())]), ([], size, ["x"] * is_open))
+        """An agent often writes no more than a name. A BC547B isn't the 2N3904 that stands first among the sizes: its legs are the other way round, and four AA cells are no LiPo. If nobody knows the name, or it says other volts, the plan says what it assumes"""
+        known = {"transistor": {"BC547B": "BC547", "BC 547B": "BC547", "Pump, 2N3906": "2N3906", "2N-2222A": "2N2222", "PNP high side": "PNP EBC"}, "regulator": {"LD1117V33": "LD1117V33", "LM7812": "L7812"}, "74hc00": {"SN74HC08N": "74HC08"}, "lm358": {"TL 072": "TL072"},
+                 "battery": {"4xAA": "4xAA", "Holder, 4 AA": "4xAA", "2 x 18650": "2x18650", "18650": "18650", "9 V block": "9V", "LiPo 3.7V, 4.2V max": "LiPo"}, "ssd1306": {"OLED 128 x 32": "128x32"}, "button": {"Start, 12 mm": "12mm", "12x12 button": "12mm"}, "d1-mini": {"D1 mini, USB C": "USB-C"}}
+        silent = {"transistor": ("2N3904", "Q101; FAN12; Fan 12V; Pump 500 mA; GPIO12; Switch for the ESP32-C3; NPN, TO-220; Bus 24V"), "mosfet": ("IRLZ44N", "LED strip 12V; U3"), "regulator": ("L7805", "12V to 5V; Main 5V, 1.5A"), "battery": ("LiPo", "Akku; Battery with a JST lead; Battery for the button cell"),
+                  "supply": (None, "USB; 5V 2A; 12V to 5V; 0-30V; 230VAC"), "bare-relay": (None, "Pump; 10A 250V; SRD-05VDC-SL-C"), "lm358": ("LM358", "Preamp 12V; IC12"), "tp4056": (None, "5V charger")}
+        unknown = {"transistor": ("2N3904", "TIP42C; TIP 31C; BD 139; MPSA06; 2SC1815; C945; 13003; D44H11"), "mosfet": ("IRLZ44N", "IRF540N; BUZ11; 30N06"), "regulator": ("L7805", "AMS1117-3.3; 7905; LF33CV; 3V3; 12V to 3.3V"), "74hc00": ("74HC00", "CD4011BE"), "lm358": ("LM358", "LM833N"),
+                   "battery": ("LiPo", "CR2032; 3 x AAA; NiMH; lead acid; Battery 12V; coin cell; LiPo 7.4V"), "supply": (None, "12V adapter"), "bare-relay": (None, "SRD-12VDC-SL-C")}
+        cases = [(kind, name, size, False) for kind, some in known.items() for name, size in some.items()] + [(kind, name, size, is_open) for some, is_open in ((silent, False), (unknown, True)) for kind, (size, names) in some.items() for name in names.split("; ")]
+        for kind, name, size, is_open in cases:
+            with self.subTest(name, type=kind):
+                done, found = wiring.complete(plan([{"id": "x", "type": kind, "name": name}], []))
+                self.assertEqual((found, done["parts"][0].get("size"), {row["part"] for row in done.get("unresolved", ())}), ([], size, {"x"} if is_open else set()))
                 self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
+        for more in ({"type": "transistor", "name": "TIP42C", "size": "PNP ECB"}, {"type": "transistor", "name": "BC547", "size": "2N3904"}, {"type": "supply", "name": "Down from 12V", "volts": 5}, {"type": "battery", "name": "NiMH", "size": "pack", "volts": 7.2}):
+            with self.subTest(more):                # what somebody has said counts, also after the plan was saved
+                done, _ = wiring.complete(json.loads(wiring.text(wiring.complete(plan([{"id": "x", **more}], []))[0])))
+                self.assertEqual(({k: done["parts"][0][k] for k in more}, done.get("unresolved")), (more, None))
 
     def test_plans_of_the_demos(self):
         """The page reads them by itself, so they leave no setting to the server."""
