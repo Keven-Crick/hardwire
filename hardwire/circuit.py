@@ -482,7 +482,7 @@ class Circuit:
             for pin in min((dict.fromkeys(key[i] for key in best if key[0] == id) for i in (2, 1)), key=len):            # its cathodes or its anodes, whatever it has fewer of
                 rows = [row for row in best.values() if row.key[0] == id and pin in row.key[1:]]
                 state = frozenset().union(*(row.needs for row in rows))
-                asked += [(state, rows[0].key)] * (len(dict(state)) == len(state))
+                asked += [(state, row.key) for row in self.lit if row.needs <= state] * (len(dict(state)) == len(state))
         for state, key in asked:
             if (state, key) not in seen:
                 ma, pins = self.currents(state, self.leds[key])
