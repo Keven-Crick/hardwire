@@ -560,3 +560,13 @@ def watts_in(name):
     """How many watts a part of this name takes, such as 5W, 1/4 W or 250mW, or None"""
     m = re.search(r"(?<![\w.,/])(\d+)(?:/([1-9]\d*)|[.,](\d+))? ?(m?)W(?:atts?)?(?!\w)", name, re.I | re.A)
     return m and float("%s.%s" % (m[1], m[3] or 0)) / float(m[2] or 1) / (1000 if m[4] else 1) or None
+
+
+# V for which capacitors are sold, by the datasheets of Nichicon, KEMET and WIMA. With 2.7 and 5.5 a supercapacitor, by those of Kyocera AVX
+RATED = (2.5, 2.7, 4, 5.5, 6.3, 10, 16, 20, 25, 35, 50, 63, 100, 160, 200, 250, 315, 350, 400, 450, 630, 1000)
+
+
+def withstands(*texts):
+    """For how many volts a capacitor is that is called so, or None: 16 for 470uF 16V. None is sold for 5 or 12 V, so these only say where it belongs, as in c_12v. And of two different ones nobody knows which is meant"""
+    said = {volts for text in texts for volts in volts_in(plainly(text))[0] if volts in RATED}
+    return said.pop() if len(said) == 1 else None

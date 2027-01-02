@@ -24,7 +24,7 @@ from .catalogue import COLUMN, MOST_VOLTS, PITCH, TYPES, Part, apart, clear, spl
 from .circuit import Groups
 from .contract import Refused
 from .media import MAX_FILE
-from .names import AMPERES, AMPS, FARADS, OHMS, amount, battery_volts, spell, watts_in, zener_volts
+from .names import AMPERES, AMPS, FARADS, OHMS, amount, battery_volts, spell, watts_in, withstands, zener_volts
 
 SHEETS = 200                                        # a file that wants more of them has a loop or is an attack
 LARGEST = 8 << 20                                   # bytes of one file
@@ -1248,7 +1248,8 @@ class Bill:
             farad = None
             self.ask(part, "Its value can't be read: %s. Look it up before you put one in" % (said or "there is none"))
         marked = re.search(r"polar|^cp", part["lib"].rpartition(":")[2], re.I) or any(pin["name"] == "+" for pin in part["pins"])
-        value = {"value": spell(farad, FARADS)} if farad else {}
+        takes = withstands(said, *(re.sub(r"(?<!\w)V=([\d.]+)(?!\S)", r"\1V", text) for key, text in part.get("fields", {}).items() if key not in ("Reference", "Footprint", "Datasheet")))              # LTspice has V=25 there
+        value = {**({"value": spell(farad, FARADS)} if farad else {}), **({"name": "%gV" % takes} if takes else {})}
         if marked:
             return self.add(part, {"type": "capacitor", **value}, zip("+-", ends))
         if (farad or 0) >= 9.9e-6:

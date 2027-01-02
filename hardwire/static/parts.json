@@ -2212,7 +2212,7 @@
       "kind": "small", "name": "Electrolytic capacitor", "called": "^(?!.*(?:ceramic|mlcc|film|tantal|mica|disc|smd|poly|super|\\d ?[np]f)).*(?:\\bcap(?:acitor)?s?\\b)", "mm": [8, 8], "rows": [[2.73, 4, "right", "+ -"]],
       "pins": {"+": "contact", "-": "contact"}, "needs": ["+", "-"], "settings": {"value": {"default": "1000uF"}},
       "higher": ["+", "-"], "harm": "An electrolytic capacitor can burst that way. - is the side with the stripe. If yours has none, it is a capacitor-ceramic, and that one works either way round",
-      "notes": {"-": "The side with the stripe"}, "about": ["The side with the stripe goes to GND. The wrong way round it can burst."],
+      "notes": {"-": "The side with the stripe"}, "about": ["The side with the stripe goes to GND. The wrong way round it can burst.", "The volts printed on it have to be more than it gets, such as 25V at 12 V. With fewer it can burst, too."],
       "planning": ["This is an electrolytic one, mostly from 1uF up. A small one of 10nF or 100nF is a capacitor-ceramic."]
     },
     "capacitor-ceramic": {

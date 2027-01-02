@@ -220,8 +220,9 @@ class Schematic(unittest.TestCase):
                 self.assertIn("V1" if "V1" in parts else "PSU", plan["wires"][-1]["from"] + plan["wires"][-1]["to"])           # power comes last
                 self.assertEqual(made(text, name), r)                                # the same file, the same plan
         self.assertLess(len(r["wiring"]["wires"]), 13)
-        strong = made(blinker().text().replace('"47k"', '"47k 1W"'))["wiring"]["parts"]                 # its watts stay with it
-        self.assertEqual([(row["value"], row.get("name")) for row in strong if row["id"] in ("R1", "R2")], [("1k", None), ("47k", "1W")])
+        for text, name, watts in ((blinker().text().replace('"47k"', '"47k 1W"').replace('"10uF"', '"10u/25V X7R"'), "x.kicad_sch", "1W"), (ASC.replace("Value 10\u00b5\n", "Value 10\u00b5\nSYMATTR SpiceLine V=25 Irms=0 Rser=0.1\n"), "x.asc", None)):
+            strong = made(text, name)["wiring"]["parts"]                        # the watts of a resistor and the volts of a capacitor stay with them
+            self.assertEqual({row["id"]: row.get("name") for row in strong if row["id"] in ("R1", "R2", "C1", "C2")}, {"R1": None, "R2": watts, "C1": "25V", "C2": None}, name)
 
     def test_kicad_joins(self):
         """What touches what, as kicad-cli 10.0.9 answers for these sheets"""

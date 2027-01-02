@@ -543,6 +543,9 @@ What hangs on the two sides of a changeover switch or a relay is never on togeth
 So there the highest number in the datasheets counts, `amplifies` in `parts.json`, and only what surely is too little gets a warning.
 If a resistor from the base to E takes so much that the pin has too little left for the base, that one has to be larger, too.
 
+`withstood()` compares what a capacitor gets with the volts in its name or its id. Only numbers for which capacitors are sold count (`RATED` in `names.py`): `c_12v` says to which supply it belongs, and not what it can take.
+From a schematic these volts stay in the plan, in KiCad from any field of the capacitor and in LTspice from `V=25`.
+
 Some chips also name a limit for all pins together, 50 mA for that of a Pico. `TOGETHER` in `checks.py` has the numbers, and `shining()` compares them with what surely is on at once, such as the segments of a digit.
 A chip that is a part of its own, such as a 74HC595, has `together` in `parts.json`.
 How many volts an LED needs is an estimate. So there is a warning if it is too much even with `VARIES`, 0.3 V, more for each of them, and the suggested resistor is enough also with 0.3 V less.

@@ -10,12 +10,13 @@ import re
 
 from .catalogue import QWIIC, Part, clear, listed, sized, split
 from .circuit import CLOSED, DROP, HEARS, PIN, TOO_MUCH, Circuit, Driven, Unplugged, name, node, ohms
-from .names import FINE, STEPS, amount, amps_in, most_from, plainly, size_named, watts_in
+from .names import FINE, STEPS, amount, amps_in, most_from, plainly, size_named, watts_in, withstands, words_of
 from .schema import problem
 
 HEAT = 1.5                                                                 # W that a TO-220 can take without a heat sink: 50 degrees hotter for each, as the datasheets have it, and 125 at most
 ADJUST = 1.25                                                              # V between OUT and ADJ of an LM317
 WATTS = (0.5, 1, 2, 3, 5, 10, 25, 50, 100)                                 # for which resistors are sold, above the usual quarter of one
+TAKES = (6.3, 10, 16, 25, 35, 50, 63, 100, 160, 200, 250, 400, 450)        # V for which capacitors are sold
 STARTS = 400                                                               # mA that a small motor takes at least, until it turns
 CONTACTS = {"button": "buttons", "switch": "slide switches", "relay": "relays", "bare-relay": "relays"}            # parts whose contacts carry only so much, and what one calls several of them
 # mA that all pins of the chip on a board may give together, and as many that they may take, as the datasheets have it. Of an ESP32 it is so much that nobody gets there. A chip that is a part of its own has it in parts.json
@@ -713,6 +714,21 @@ def opened(c):
         yield problem((resistors or [part])[0].field, "%s %s. Take %s" % (part.id, why, ", and ".join(steps)), "warning")
 
 
+def withstood(c):
+    """No capacitor gets more volts than it is for, as its name says, or its id"""
+    for part in (p for p in c.parts.values() if p.row["type"] in ("capacitor", "capacitor-ceramic")):
+        most, ends, got = withstands(part.row.get("name", ""), words_of(part.row)), [(part.id, pin) for pin in part.roles], []
+        for high, low in (ends, ends[::-1]) if most else ():
+            if high in c.field and low in c.field and c.fixed(low) and (top := c.arrives(high, path=(part.id,))):
+                isTimed = any(c.parts[id].row["type"] == "ne555" and pin == "THRES" for id, pin in c.net[c.nets.root(high)])                # the chip empties it each time it has two thirds of the supply
+                got.append((round(top[0] * (2 / 3 if isTimed else 1) - c.level(low)[0], 3), top[1]))
+        volts, source = max(got, key=lambda one: one[0], default=(0, None))
+        if got and volts > 1.02 * most:
+            size = next((size for size in TAKES if size >= 1.25 * volts), None)                 # with a quarter more than it gets it lives long
+            yield problem(part.field, "%s gets %.3g V (%s) and can take %g%s. Take one for %s" % (
+                part.id, volts, name(source), most, ". An electrolytic capacitor can burst that way" if part.higher else "", "%g V or more, with %gV in its name" % (size, size) if size else "more volts"), "error" if part.higher else "warning")
+
+
 def zeners(c):
     """A resistor in front of each zener diode, and not too small a one"""
     for part in (p for p in c.parts.values() if p.row["type"] == "zener"):
@@ -1177,7 +1193,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, unplugged, voltages, sharing, buses, choice, one_way, carried, opened, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, shining, loaded, starved, hot, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, unplugged, voltages, sharing, buses, choice, one_way, carried, opened, withstood, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, shining, loaded, starved, hot, crowded) for p in rule(c)]
     return sorted(as_wired(c, settled(found)), key=lambda p: p["level"] == "warning")
 
 
