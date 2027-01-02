@@ -350,6 +350,8 @@ WARNINGS = {
     "a transistor that is too small for a pump": ([PICO, {**NPN, "size": "2N3904"}, TANK[1], PUMP, R], ["psu:- mcu:GND", *DRIVEN[:2], "q:E psu:-", "pump:- q:C", "pump:+ psu:+"], "parts.1", "q carries 200 mA at most, but pump takes up to 300. Take 2N2222, BC337, S8050 or a MOSFET such as an IRLZ44N instead"),
     "a transistor that is too small for a motor": ([PICO, {**NPN, "size": "2N3906"}, FAN, R], [*DRIVEN[:2], "q:E mcu:3V3", "q:C fan:+", "fan:- mcu:GND"], "parts.1", "but fan may take about 400 or more when it starts. That is an estimate for a small motor, and its stall current says it exactly. Take BC327 or S8550 instead"),
     "a transistor that is too small for a ring of LEDs": ([PICO, NPN, {**STRIP, "count": 16}, R], [*DRIVEN[:2], "q:E mcu:GND", "strip:GND q:C", "strip:VCC mcu:VBUS", "strip:DIN mcu:GP3"], "parts.1", "or keep its brightness below 62 % in code"),
+    "a transistor that is too small for a heater": ([UNO, {**NPN, "size": "BC547"}, R, {**R2, "value": "33", "name": "1W"}], ["mcu:D3 r:1", "r:2 q:B", "q:E mcu:GND", "mcu:5V r2:1", "r2:2 q:C"], "parts.1", "q carries 100 mA at most, but r2 takes up to 151. Take 2N3904, 2N2222, BC337, S8050 or a MOSFET such as an IRLZ44N instead, or take 56 ohms or more instead of 33"),
+    "a transistor that is too small for a digit": ([UNO, {**NPN, "size": "BC547"}, R, DIGIT, *({**one, "value": "120"} for one in SEGMENTS)], [*SEGMENTED, "d:COM q:C", "q:E mcu:GND", "mcu:D10 r:1", "r:2 q:B"], "parts.1", "q carries 100 mA at most, but d takes up to 136. Take 2N3904"),
     "a transistor without a resistor": ([PICO, NPN, FAN], ["mcu:GP2 q:B", *DRIVEN[2:5]], "parts.1", "q has no resistor between its B and GP2 of mcu"),
     "a zener diode with too small a resistor": ([HELD[1], {**R, "value": "47"}, {**HELD[3], "volts": 9.1}], ["psu:+ r:1", "r:2 z:K", "z:A psu:-"], "parts.2", "z would get 0.56 W, and many zener diodes take only 0.5 W: + of psu comes through r. Use a larger resistor there, such as 680 ohms"),
     "too few volts for a regulator": ([FROM(6), REG, PUMP], FEEDS, "wires.0", "IN of reg gets 6 V and needs at least 7 V"),
@@ -520,11 +522,12 @@ class Checks(unittest.TestCase):
                 value, = re.findall(r"Take (?:ones with )?([\d.]+k?)(?: ohms)? or more", found["message"])
                 self.assertEqual(load(value), [])
                 self.assertLessEqual(many * 1000 * (volts if rail == "GND" else 3.3) / wiring.ohms(value), most)
+        through = [UNO, FROM(12), {**NPN, "size": "BC547"}, {**R, "id": "base"}], ["mcu:GND psu:-", "mcu:D3 base:1", "base:2 q:B", "q:E psu:-"]
         for (most, volts, parts, wires, plus, minus), many in itertools.product(((50, 3.3, [UNO], [], "mcu:3V3", "mcu:GND"), (450, 5, [UNO, BUTTON], ["mcu:5V b:1"], "b:2", "mcu:GND"),               # at a supply pin, also behind a button,
-                                                                                 (3000, 12, [{**FROM(12), "name": "12V 3A"}], [], "psu:+", "psu:-")), (1, 3)):                    # or at a power supply
+                                                                                 (3000, 12, [{**FROM(12), "name": "12V 3A"}], [], "psu:+", "psu:-"), (100, 12, *through, "psu:+", "q:C")), (1, 3)):       # and through a transistor
             load = lambda value: [p for p in look([*parts, *({**R, "id": "r%d" % i, "value": value, "name": "200W"} for i in range(many))], [*wires, *(wire for i in range(many) for wire in ("%s r%d:1" % (plus, i), "r%d:2 %s" % (i, minus)))]) if "room for" not in p["message"]]
             with self.subTest(plus, most=most, many=many):
-                edge = many * 1000 * volts / most               # with so many ohms it is just what the pin gives
+                edge = many * 1000 * volts / most               # with so many ohms it is just what the pin gives, or the transistor carries
                 self.assertEqual([len(load("%.3g" % (share * edge))) for share in (0.96, 1.04)], [1, 0])
                 value, = re.findall(r"ake ([\d.]+k?)(?: ohms)? or more", load("%.3g" % (edge / 10))[0]["message"])
                 self.assertEqual(load(value), [])

@@ -560,15 +560,20 @@ def carried(c):
         ends = [(part.id, pin) for pin in "CE" if (part.id, pin) in c.field and not c.fixed((part.id, pin))]
         behind = {m[0]: c.parts[m[0]] for end in ends for m in c.net[c.nets.root(end)] if c.role(m) in ("power", "ground") or c.parts[m[0]].row["type"] == "dc-motor" or "coil" in c.parts[m[0]].type and m[1].startswith("COIL")}
         loads = {id: STARTS if one.row["type"] == "dc-motor" else most_ma(one) or 0 for id, one in behind.items()}
-        need = sum(loads.values())
-        if need <= part.carries:
+        nets, need = [c.nets.root(end) for end in ends], sum(loads.values())
+        load = c.heaviest(nets, lambda ma: max((abs(c.into(net, ma, part.id)) for net in nets), default=0))             # and what goes through resistors, LEDs and diodes
+        if need + load.ma - 0.2 * load.lights <= part.carries:  # what an LED takes is an estimate
             continue
-        most = max(loads, key=loads.get)
-        takes = "%s may take about %d or more when it starts. That is an estimate for a small motor, and its stall current says it exactly" % (most, STARTS) if len(loads) == 1 and behind[most].row["type"] == "dc-motor" else "%s %s up to %d" % (listed(sorted(loads)), "take" if loads.keys() - {most} else "takes", need)
+        who, one, _, ways = eased(c, load, part.carries - need) if need <= part.carries or load.ma > 0.1 * need else ("", True, "", [])             # a small LED beside a motor isn't what takes too much
+        need += load.ma * bool(who)
+        some = [*sorted(loads), *filter(None, [who])]
+        only = None if some[1:] else behind.get(some[0])        # the one module or motor that takes it all
+        takes = "%s may take about %d or more when it starts. That is an estimate for a small motor, and its stall current says it exactly" % (only.id, STARTS) if only and only.row["type"] == "dc-motor" else "%s %s up to %d" % (listed(some), "takes" if one and not some[1:] else "take", round(need))
         better = [size for size, ma in part.type["carries"].items() if ma >= 1.25 * need and sized(part.type, part.type["higher"], size) == part.higher]
         better += ["a MOSFET such as an IRLZ44N"] if part.higher[0] == "C" and (part.id, "C") in ends else [] if better else ["a MOSFET such as an IRLZ44N between its minus and ground"]
-        dim = ", or keep its brightness below %d %% in code" % (100 * part.carries / need) if "ma_each" in behind[most].type and len(loads) == 1 and part.carries > 0.05 * need else ""
-        yield problem(part.field, "%s carries %d mA at most, but %s. Take %s instead%s" % (part.id, part.carries, takes, " or ".join(filter(None, (", ".join(better[:-1]), better[-1]))), dim), "warning")
+        if only and "ma_each" in only.type and part.carries > 0.05 * need:
+            ways = ["keep its brightness below %d %% in code" % (100 * part.carries / need)]
+        yield problem(part.field, "%s carries %d mA at most, but %s. Take %s instead%s" % (part.id, part.carries, takes, " or ".join(filter(None, (", ".join(better[:-1]), better[-1]))), "".join(", or " + way for way in ways)), "warning")
 
 
 def zeners(c):
