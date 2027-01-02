@@ -1285,18 +1285,24 @@ class Checks(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_shopping_list(self):
-        """What you need, to paste into a chat or a spreadsheet. A name can't break the table, and none is run as a formula. A resistor of yours that would get too hot doesn't count, also if the plan names it"""
-        lines = [{"name": "Raspberry Pi Pico", "detail": "", "count": 1, "mine": {"qty": 2, "status": "in_stock"}}, {"name": "Resistor", "detail": '10k, "5 %"', "count": 3, "mine": {"qty": 1, "status": "in_stock"}},
+        """What you need, to paste into a chat or a spreadsheet. A name can't break the table, and none is run as a formula. A resistor of yours that would get too hot doesn't count, also if the plan names it. And a saved list
+        goes without it even if there is none of it left: the Hardware Explorer would count it as soon as there is one again. Of a part that was deleted, nobody can save the number"""
+        chosen = [("Resistor 100 ohms 1/4 W", 1, "Yours only takes 0.25 W", False), ("Resistor 100 ohms 1/4 W", 0, "Yours only takes 0.25 W", False), ("Resistor 100 ohms 3 W", 1, "You have it", True), ("Resistor 100 ohms 3 W", 0, "To buy", True),
+                  ("Resistor 100 ohms", 1, "You have it", True), (None, 0, "To buy", False)]
+        lines = [{"name": "Raspberry Pi Pico", "detail": "", "count": 1, "mine": {"id": 3, "qty": 2, "status": "in_stock"}}, {"name": "Resistor", "detail": '10k, "5 %"', "count": 3, "mine": {"id": 4, "qty": 1, "status": "in_stock"}},
                  {"name": "=HYPERLINK(1)", "detail": "a|b\n<i>", "count": 1, "mine": None}, {"name": "Stand", "count": 1, "printed": True},
-                 *({"name": "Resistor", "detail": "100, 2 W", "count": 1, "watts": 2, "item": 7, "mine": {"name": name, "qty": 1, "status": "in_stock"}} for name in ("Resistor 100 ohms 1/4 W", "Resistor 100 ohms 3 W", "Resistor 100 ohms"))]
-        script = "const { shoppingList } = await import(process.argv[1]); console.log(JSON.stringify([shoppingList('Clock', JSON.parse(process.argv[2])), shoppingList(undefined, [{ name: 'Pico', count: 1 }])]))"
+                 *({"name": "Resistor", "detail": "100, 2 W", "count": 1, "watts": 2, "item": 7, "found": [{"id": 7, "name": name, "qty": qty, "status": "in_stock"}] if name else []} for name, qty, _, _ in chosen)]
+        script = "const { mineOf, partsList, shoppingList } = await import(process.argv[1]); const lines = JSON.parse(process.argv[2]).map((line) => (line.found ? { ...line, mine: mineOf(line, line.found) } : line)); " \
+                 "console.log(JSON.stringify([shoppingList('Clock', lines), shoppingList(undefined, [{ name: 'Pico', count: 1 }]), partsList(lines)]))"
         ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(lines)], capture_output=True, text=True, check=True)
-        full, bare = json.loads(ran.stdout)
+        full, bare, saved = json.loads(ran.stdout)
         self.assertEqual(full["markdown"], "# Shopping list for Clock\n\n| Qty | Part | Details | Yours |\n|---:|---|---|---|\n| 1 | Raspberry Pi Pico |  | You have it |\n| 3 | Resistor | 10k, \"5 %\" | You have 1 |\n"
-                                           "| 1 | =HYPERLINK(1) | a\\|b &lt;i> | To buy |\n| 1 | Stand |  | To print |\n" + "".join("| 1 | Resistor | 100, 2 W | %s |\n" % yours for yours in ("Yours only takes 0.25 W", "You have it", "You have it")))
+                                           "| 1 | =HYPERLINK(1) | a\\|b &lt;i> | To buy |\n| 1 | Stand |  | To print |\n" + "".join("| 1 | Resistor | 100, 2 W | %s |\n" % yours for _, _, yours, _ in chosen))
         self.assertEqual(list(csv.reader(full["csv"].splitlines()))[:5], [["Qty", "Part", "Details", "Yours"], ["1", "Raspberry Pi Pico", "", "You have it"], ["3", "Resistor", '10k, "5 %"', "You have 1"],
                                                                    ["1", "'=HYPERLINK(1)", "a|b <i>", "To buy"], ["1", "Stand", "", "To print"]])
         self.assertEqual(bare, {"markdown": "# Shopping list\n\n| Qty | Part | Details |\n|---:|---|---|\n| 1 | Pico |  |\n", "csv": "Qty,Part,Details\r\n1,Pico,\r\n"})        # nobody knows yet what is there
+        self.assertEqual(saved, [{"name": "Raspberry Pi Pico", "qty_needed": 1, "part": 3}, {"name": "Resistor", "qty_needed": 3, "notes": '10k, "5 %"', "part": 4}, {"name": "=HYPERLINK(1)", "qty_needed": 1, "notes": "a|b\n<i>"},
+                                 *({"name": "Resistor", "qty_needed": 1, "notes": "100, 2 W", **({"part": 7} if counts else {})} for _, _, _, counts in chosen)])
 
     BOARD = {"schema": "hardwire-wiring/1", "title": "Soldered", "parts": [{"id": "mcu", "type": "waveshare-s3-lcd-1-85"}, {"id": "small", "type": "breadboard-mini", "mm": [13, 29, 1.6]}, {"id": "btn", "type": "button"}, {"id": "r", "type": "resistor", "value": "220"}, {"id": "led", "type": "led"}],
              "wires": [{"from": "mcu:GND", "to": "small:1t"}, {"from": "mcu:GPIO43", "to": "small:5t"}, {"from": "mcu:GPIO44", "to": "small:9t"}, {"from": "small:9t", "to": "btn:1"}, {"from": "small:1t", "to": "btn:2"}, {"from": "small:5t", "to": "r:1"}, {"from": "r:2", "to": "led:A"}, {"from": "small:1t", "to": "led:C"}],

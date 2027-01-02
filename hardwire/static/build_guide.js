@@ -105,6 +105,7 @@ class Guide {
   told = []; // every step in words, in its order: { id, title, detail? }
   fitted = ''; // the plan that they are for, or will be once a case is fitted around it
   fitting = null; // until then
+  looking = null; // until it is known what of it is there
   selected = null;
 
   constructor(element, host) {
@@ -424,9 +425,9 @@ class Guide {
     });
   }
 
-  // Resolves when nobody is at work on the case any more, so that no list goes out without it
+  // Resolves when nobody is at work on the case or looks for your parts any more, so that no list goes out without them
   async settled() {
-    for (let seen; seen !== this.fitting; ) await (seen = this.fitting);
+    for (let seen = []; seen[0] !== this.fitting || seen[1] !== this.looking; ) await Promise.all((seen = [this.fitting, this.looking]));
   }
 
   // Copies what you need for a message, a shop or a spreadsheet. The arrow has the other formats.
@@ -448,15 +449,19 @@ class Guide {
     return h('div.guide-copy', copy, more);
   }
 
+  look() {
+    this.looking = this.ask();
+  }
+
   // Asks the Hardware Explorer what of it is there already. Without the Explorer the column stays empty.
-  async look() {
+  async ask() {
     if (!this.visible || !this.lines.length || !this.host.run) return;
     const { lines } = this;
     const [first, ...rest] = lines.filter((line) => !line.printed);
     if (!first) return;
     const find = async (line) => {
       const { item, queries, kits } = line;
-      let mine = null; // what it knew stays until the end, because the list can be saved at any moment
+      let mine = null;
       for (const what of item ? [{ ids: [item] }] : [...queries, ...(kits || [])].map((query) => ({ query, full: true }))) mine ??= mineOf(line, (await this.host.run('inventory_search', what)).parts, what.query);
       line.mine = mine;
     };
@@ -480,14 +485,7 @@ class Guide {
 
   async save() {
     await this.settled();
-    const { list } = await this.host.run('list_save', {
-      name: this.plan.title ?? 'Build',
-      kind: 'project_bom',
-      items: this.lines.filter((line) => !line.printed).map(({ name, detail, count, packs, watts, item, mine }) => {
-        const notes = [packs && count > 1 && `${count} of them`, detail].filter(Boolean).join(': '); // one pack is enough
-        return { name, qty_needed: packs ? 1 : count, ...(notes && { notes }), ...((item ?? mine?.id) && !isTooWeak({ watts, mine }) && { part: item ?? mine.id }) }; // without it, the list says that one is missing
-      }),
-    });
+    const { list } = await this.host.run('list_save', { name: this.plan.title ?? 'Build', kind: 'project_bom', items: partsList(this.lines) });
     this.host.open('parts', list);
   }
 
@@ -614,9 +612,10 @@ const NO_LEGS = /(?<![a-z0-9])(?<!(?:non|not|no)[ -])(?:sm[dt]|surface[ -]?mount
 const SORTED = '(?:[a-d]|16|25|40)?(?:b[uk]|tap|t[afr]r?|[rz]l\\w*|f*g|gp|pb?f)?';
 
 // The part of yours for a line, out of what a search has found, or null. Its picture says what a thing is: a ring of 16 LEDs is no LED, and a red LED is no green
-// one. But a kit can have other kinds of parts in it, too, and no picture says what a module of your own is. What somebody has chosen for the line stays.
+// one. But a kit can have other kinds of parts in it, too, and no picture says what a module of your own is. What somebody has chosen for the line stays, also if there is none of it left.
 // query: what the search was for. It also finds what only begins with that.
 export function mineOf({ type, color, drawing, watts, item, count, packs }, found, query) {
+  if (item) return found[0] ?? null;
   const needed = TYPES[type]; // a cable has none
   const want = type === 'led' ? (color || drawing?.match(/^\/static\/parts\/led-([a-z]+)\.webp$/)?.[1] || '').toLowerCase() : '';
   const isOther = ({ drawing: pic, pack }) => {
@@ -639,7 +638,7 @@ export function mineOf({ type, color, drawing, watts, item, count, packs }, foun
   const isOtherVersion = ({ drawing: pic, name }) => hasVersions && pic !== drawing && needed.settings.size.some((size) => isNamed({ type, size }, name));
   const isWeak = ({ name }) => watts && !(wattsIn(name) >= watts); // it would get too hot
   const fits = ({ drawing: pic, name }) => (typeOn(pic) === type ? 1 : 0) + (want && ledColors(name).includes(want) ? 2 : 0);
-  const usable = found.filter((p) => p.status !== 'broken' && (item || ![isOther, isOtherChip, isNotIt, isOtherVersion, wrongColor, isAnother, isWeak].some((is) => is(p)))).sort((a, b) => fits(b) - fits(a));
+  const usable = found.filter((p) => p.status !== 'broken' && ![isOther, isOtherChip, isNotIt, isOtherVersion, wrongColor, isAnother, isWeak].some((is) => is(p))).sort((a, b) => fits(b) - fits(a));
   return usable.find((p) => p.status === 'in_stock' && p.qty >= (packs || p.pack ? 1 : count)) ?? usable.find((p) => p.qty > 0) ?? null;
 }
 
@@ -647,7 +646,20 @@ export function mineOf({ type, color, drawing, watts, item, count, packs }, foun
 const isTooWeak = ({ watts, mine }) => watts && wattsIn(mine?.name) < watts;
 
 // How much of a line is there already -> [mood, in words]. mine: the part in the Hardware Explorer, or null
-const stockOf = ({ mine, count, packs, watts }) => (!mine ? ['', 'To buy'] : isTooWeak({ watts, mine }) ? ['warn', `Yours only takes ${wattsIn(mine.name)} W`] : mine.status === 'ordered' ? ['warn', 'Ordered'] : packs || mine.pack ? ['ok', 'You have some'] : mine.qty >= count ? ['ok', 'You have it'] : ['warn', `You have ${mine.qty}`]);
+function stockOf({ mine, count, packs, watts }) {
+  if (isTooWeak({ watts, mine })) return ['warn', `Yours only takes ${wattsIn(mine.name)} W`];
+  if (!mine?.qty || mine.status === 'broken') return ['', 'To buy'];
+  if (mine.status === 'ordered') return ['warn', 'Ordered'];
+  if (packs || mine.pack) return ['ok', 'You have some'];
+  return mine.qty >= count ? ['ok', 'You have it'] : ['warn', `You have ${mine.qty}`];
+}
+
+// The same as the lines of a parts list in the Hardware Explorer. One of yours that is too weak isn't in it, so that the list says that one is missing
+export const partsList = (lines) =>
+  lines.filter((line) => !line.printed).map(({ name, detail, count, packs, watts, mine }) => {
+    const notes = [packs && count > 1 && `${count} of them`, detail].filter(Boolean).join(': '); // one pack is enough
+    return { name, qty_needed: packs ? 1 : count, ...(notes && { notes }), ...(mine && !isTooWeak({ watts, mine }) && { part: mine.id }) };
+  });
 
 // What you need as a text to paste, in both formats. Without the Explorer nobody knows what is there, so that column is left out.
 export function shoppingList(title, lines) {
