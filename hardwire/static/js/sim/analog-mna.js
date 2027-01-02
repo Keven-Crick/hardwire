@@ -373,25 +373,28 @@ const PARTS = {
     return (percent = 60) => (curve.amps = BRIGHT * share(percent));
   },
   // A timer: a flip-flop with two comparators. Less than half of CONT at TRIG sets it, more than CONT at THRES resets it, and CONT is two thirds of the supply if nothing else holds it. While it
-  // is set OUT is high, up to 1.4 V below the supply, and else DISCH is joined with ground. An NE555 takes about 3 mA, and its RESET is high if it is left open.
+  // is set OUT is high, and else DISCH is joined with ground. An NE555 takes about 3 mA, and its RESET is high if it is left open. Its output loses 1.4 V below the supply at 10 mA and 1.62 V at
+  // 100 mA, and 0.1 V above ground at 5 mA, as in the datasheet of TI.
   ne555: (part, join, sense) => {
     for (const [from, to, ohms] of [['VCC', 'CONT', 5e3], ['CONT', 'GND', 10e3], ['VCC', 'RESET', 47e3], ['VCC', 'GND', 1.8e3]]) join(from, to).ohms = ohms;
-    const [out, drain] = [join('OUT', 'GND'), join('DISCH', 'GND')];
+    const all = [join('VCC', 'OUT'), join('OUT', 'GND'), join('DISCH', 'GND')];
+    const [up, out, drain] = all;
+    for (const one of all) one.ohms = Infinity;
+    up.limit = out.limit = 0.2; // DISCH has none: in a one-shot it empties the capacitor without a resistor, and the datasheet of the LM555 says that this is fine
     const [supply, level, trigger, threshold, reset] = ['VCC', 'CONT', 'TRIG', 'THRES', 'RESET'].map((pin) => sense(pin, 'GND'));
-    drain.ohms = Infinity;
-    out.ohms = Infinity;
     // Returns whether anything is different after that.
     out.decide = (x) => {
       const volts = ({ a, b }) => x[a] - x[b];
-      const [siemens, shift, drained] = [out.siemens, out.shift, drain.siemens];
+      const before = all.map(({ siemens }) => siemens);
       const isOn = volts(supply) > AWAKE;
       if (volts(trigger) < volts(level) / 2) out.is = true;
       else if (volts(threshold) > volts(level)) out.is = false;
       if (!isOn || volts(reset) < 0.7) out.is = false;
-      out.ohms = !isOn ? Infinity : out.is ? 5 : 20;
-      out.shift = out.is ? -out.siemens * (volts(supply) - 1.4) : 0;
+      up.ohms = out.is ? 2.4 : Infinity;
+      up.shift = -1.38 * up.siemens;
+      out.ohms = isOn && !out.is ? 20 : Infinity;
       drain.ohms = isOn && !out.is ? 15 : Infinity;
-      return siemens !== out.siemens || shift !== out.shift || drained !== drain.siemens;
+      return all.some(({ siemens }, i) => siemens !== before[i]);
     };
   },
   // What a transistor or a timer mostly switches. Here these only take a current, and parts.js says what they do with it.
@@ -1241,7 +1244,7 @@ const light = (ma) => Math.min(Math.max(ma / 1e3 / RATED, 0), 1);
 const about = (ma) => `~${+ma.toPrecision(2)} mA`; // no plan says enough about a real part for more digits
 const short = (why, part) => ({ code: 'SHORT_CIRCUIT', ...(part && { part }), message: `A short circuit: ${why}. Nothing has power until that is gone` });
 const tooMuch = ({ id, type, print }, { from, to, limit }, ma) => {
-  const name = type === 'zener' ? 'One of 0.5 W' : print ? `${/^[FHILMNRSX]/.test(print) ? 'An' : 'A'} ${print}` : isRegulator({ type }) ? 'It' : `Many a small ${type === 'diode' ? 'diode' : 'transistor'}`;
+  const name = type === 'zener' ? 'One of 0.5 W' : print ? `${/^[FHILMNRSX]/.test(print) ? 'An' : 'A'} ${print}` : isRegulator({ type }) || type === 'ne555' ? 'It' : `Many a small ${type === 'diode' ? 'diode' : 'transistor'}`;
   const why = isLamp({ type }) ? `More than ${TOO_MUCH * 1e3} mA ruins an LED. Put 220 to 470 ohms in series` : `${name} carries no more than ${+(limit * 1e3).toPrecision(2)} mA`;
   return { code: 'OVERCURRENT', part: id, message: `${id}${type === 'rgb-led' ? ` (${from === 'COM' ? to : from})` : ''} gets ${about(ma)} (estimated). ${why}` };
 };

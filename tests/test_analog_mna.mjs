@@ -758,7 +758,13 @@ const registers = file(BENCHES.uno.engine.registers);
 }
 
 // A timer blinks beside a chip that only listens, as long as the formula in its datasheet says, until a button holds its RESET low. A buzzer at its output hears of that.
+// What its output gives comes out of its supply, and there it loses what the datasheet has at 10 and at 100 mA.
 {
+  for (const [ohms, loss] of [['360', 1.4], ['33.8', 1.62]]) {
+    const { nodes, branches } = new AnalogCircuit({ rails, parts: [{ id: 't', type: 'ne555', pins: { VCC: 'V', GND: 'GND', TRIG: 'GND', THRES: 'GND', OUT: 'out' } }, r('load', 'out', 'GND', ohms)] }).solve();
+    near(5 - nodes.out.v, loss, 0.005, `the output of an NE555 with ${branches.load.i_ma.toFixed(0)} mA`);
+    near(branches.V.i_ma - branches.load.i_ma, 3.1, 0.1, 'what it takes for itself');
+  }
   const parts = [{ id: 'mcu', type: 'uno' }, { id: 't', type: 'ne555' }, { id: 'r1', type: 'resistor', value: '10k' }, { id: 'r2', type: 'resistor', value: '68k' }, { id: 'up', type: 'resistor', value: '10k' }, { id: 'c', type: 'capacitor', value: '1uF' }, { id: 'stop', type: 'button' }, { id: 'beep', type: 'buzzer' }];
   const plan = { schema, parts, wires: wires('mcu:5V t:VCC', 'mcu:GND t:GND', 'r1:1 mcu:5V', 'r1:2 t:DISCH', 'r2:1 t:DISCH', 'r2:2 t:THRES', 't:THRES t:TRIG', 'c:+ t:TRIG', 'c:- mcu:GND', 'up:1 mcu:5V', 'up:2 t:RESET', 'stop:1 t:RESET', 'stop:2 mcu:GND', 't:OUT mcu:D7', 'beep:+ t:OUT', 'beep:- mcu:GND') };
   const board = new Avr(BENCHES.uno, Uint8Array.of(0xff, 0xcf), { registers: JSON.parse(registers) }); // rjmp to itself
