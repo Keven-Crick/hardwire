@@ -78,6 +78,8 @@ DRIVEN = ["mcu:GP2 r:1", "r:2 q:B", "q:E mcu:GND", "q:C fan:-", "fan:+ mcu:VBUS"
 PUMPED = ["mcu:GP2 q:G", "r:1 q:G", "r:2 mcu:GND", "q:S psu:-", "psu:- mcu:GND", "pump:- q:D", "pump:+ psu:+"]                    # a MOSFET that switches a pump with a supply of its own
 BLINK = [{"id": "psu", "type": "supply", "volts": 9}, {"id": "t", "type": "ne555"}, {**R, "value": "10k"}, {**R2, "value": "68k"}, {**R, "id": "r3", "value": "470"}, CAN, DISC, LED]
 BLINKS = ["psu:+ t:VCC", "psu:- t:GND", "t:RESET t:VCC", "r:1 t:VCC", "r:2 t:DISCH", "r2:1 t:DISCH", "r2:2 t:THRES", "t:2 t:6", "c:+ t:THRES", "c:- t:GND", "k:1 t:CONT", "k:2 t:GND", "t:OUT r3:1", "r3:2 led:A", "led:C t:GND"]
+ROW = [LED, {**LED, "id": "two"}, {**LED, "id": "three"}]
+in_row = lambda plus, leds, minus: ["%s %s" % ends for ends in zip([plus, *(one["id"] + ":C" for one in leds)], [*(one["id"] + ":A" for one in leds), minus])]
 TWINS = [BLINK[0], NPN, {**NPN, "id": "p"}, CAN, {**CAN, "id": "e"}, LED, {**LED, "id": "two"}, *({**R, "id": id} for id in ("r", "r2", "r3", "r4"))]                 # they blink in turn: each switches the other one off through a capacitor
 TWIN = ["psu:+ r:1", "r:2 led:A", "led:C q:C", "c:+ q:C", "c:- p:B", "psu:+ r2:1", "r2:2 p:B", "p:E psu:-", "psu:+ r3:1", "r3:2 two:A", "two:C p:C", "e:+ p:C", "e:- q:B", "psu:+ r4:1", "r4:2 q:B", "q:E psu:-"]
 swapped = lambda wires, a, b: [" ".join({a: b, b: a}.get(end, end) for end in wire.split()) for wire in wires]
@@ -264,6 +266,8 @@ WARNINGS = {
                              [w.replace("oled", "x") for w in I2C], "wires.2", "no pull-up"),
     "LED without a resistor": ([PICO, LED, {**LED, "id": "good"}, R], ["mcu:GP6 led:A", "led:C mcu:GND", "mcu:GP7 good:A", "good:C r:1", "r:2 mcu:GND"], "parts.1", "no resistor"),
     "LED with a resistor that is far too small": ([BLINK[0], LED, {**R, "value": "33"}], ["psu:+ r:1", "r:2 led:A", "led:C psu:-"], "parts.1", "led gets about 150 mA, and more than 25 ruins a usual LED. Put 390 ohms in series instead of 33"),
+    "LEDs in a row without a resistor": ([FROM(12), *ROW], in_row("psu:+", ROW, "psu:-"), "parts.1", "led, two and three have no resistor in their row, so they can draw excessive current. Put 330 ohms in series"),
+    "LEDs in a row with a resistor that is too small for the pin": ([{"id": "mcu", "type": "nano-r4"}, *ROW[:2], {**R, "value": "47"}], ["mcu:D3 r:1", *in_row("r:2", ROW[:2], "mcu:GND")], "parts.1", "led and two get about 15 mA, and D3 of mcu may give 8 at most. Put 470 ohms in series instead of 47"),
     "LED at a pin that pulls it low, with a resistor that is too small": ([UNO, LED, {**R, "value": "47"}], ["mcu:5V r:1", "r:2 led:A", "led:C mcu:D2"], "parts.1", "led gets about 35 mA"),
     "LED behind a button without a resistor": ([PICO, BUTTON, LED], ["mcu:3V3 b:1", "b:2 led:A", "led:C mcu:GND"], "parts.2", "no resistor"),
     "LED at a transistor without a resistor": ([PICO, NPN, R, LED], [*DRIVEN[:3], "mcu:3V3 led:A", "led:C q:C"], "parts.3", "led has no resistor"),
@@ -395,14 +399,16 @@ class Checks(unittest.TestCase):
                         self.assertEqual(says(tried) - says(done), set())
         boards = ((5, 20, "uno"), (5, 4, "nano-r4"), (3.3, 12, "d1-mini"), (3.3, 4, "teensy40"), (3.3, 16, "raspberry-pi-4"))             # the lowest limit that any maker names
         for volts, most, source, plus, minus in (*((volts, 20, {"id": "psu", "type": "supply", "volts": volts}, "psu:+", "psu:-") for volts in (5, 9, 12, 24)), *((volts, most, {"id": "mcu", "type": board}, "mcu:GPIO5" if "pi" in board else "mcu:D5", "mcu:GND") for volts, most, board in boards)):
-            for led, own in ((LED, 1.8), *(({**LED, "color": color}, wiring.GLOW[color]) for color in ("green", "blue", "white"))):
-                (bare,) = look([source, led], [plus + " led:A", "led:C " + minus])
-                values = re.findall(r"[\d.]+k?(?= to | ohms in| in series)", bare["message"])
-                self.assertTrue(values, bare)
-                for value in values:
-                    with self.subTest(source, led=led, resistor=value):
-                        self.assertEqual(look([source, led, {**R, "value": value}], [plus + " r:1", "r:2 led:A", "led:C " + minus]), [])
-                        self.assertLessEqual(1000 * (volts - own) / wiring.ohms(value), most)
+            for (color, own), many, small in itertools.product((("red", 1.8), *((color, wiring.GLOW[color]) for color in ("green", "blue", "white"))), (1, 2, 3), (None, "10")):
+                row = [{**one, "color": color} for one in ROW[:many]]
+                behind = lambda value: look([source, *row, {**R, "value": value}], [plus + " r:1", *in_row("r:2", row, minus)])
+                found = behind(small) if small else look([source, *row], in_row(plus, row, minus))
+                values = [value for p in found for value in re.findall(r"[\d.]+k?(?= to | ohms in| in series)", p["message"])]
+                with self.subTest(source, color=color, many=many, small=small):
+                    self.assertEqual((len(found), bool(values)), (1, True) if volts - many * own > 1.5 else (len(values[:1]), bool(values)))         # else they take nearly all of it themselves
+                    for value in values:
+                        self.assertEqual(behind(value), [])
+                        self.assertLessEqual(1000 * (volts - many * own) / wiring.ohms(value), most)
 
     def test_no_false_alarms(self):
         self.assertEqual(look([BREAD, PICO, {**OLED, "on": "bb:3b.a"}, {**AIR, "on": "bb:12t.j"}], BUS), [])     # two parts share a bus
@@ -418,6 +424,7 @@ class Checks(unittest.TestCase):
                              ([{"id": "mcu", "type": "lilygo-t-display-s3", "size": "basic"}, {**GYRO, "address": "0x15"}], ON_SDA),                 # without a touch panel nothing else is there
                              ([{"id": "mcu", "type": "m5stack-cardputer-adv"}, {**GYRO, "address": "0x18"}], ["mcu:5V.1 imu:VCC", *ON_SDA[1:2], "mcu:GPIO2 imu:SDA", "mcu:GPIO1 imu:SCL"]),          # its sound chip is on other pins
                              *(([{"id": "mcu", "type": "nano-r4"}, LED, {**R, "value": ohms}], ["mcu:5V led:A", "led:C r:1", "r:2 mcu:%s" % pin]) for ohms, pin in (("470", "D3"), ("150", "GND"))),            # less than the pin may take, and no pin at all
+                             ([FROM(12), *({**one, "color": "white"} for one in ROW), {**R, "value": "150"}], ["psu:+ r:1", *in_row("r:2", ROW, "psu:-")]),                # white ones take 9 V of it, and red ones would take 5
                              *(([{"id": "mcu", "type": board}, AIR], QWIIC) for board in ("uno-r4-wifi", "nano-r4", "feather-rp2040", "feather-esp32-s3", "lilygo-t-display-s3")),
                              ([BREAD, {"id": "mcu", "type": "nano-r4", "on": "bb"}, {**AIR, "on": "bb"}], QWIIC),                                 # the socket stays out of the breadboard
                              ([UNO, {"id": "b", "type": "buzzer"}], ["mcu:D8 b:+", "mcu:GND b:-"]),                                         # its chip may give 40 mA

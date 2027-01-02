@@ -1245,7 +1245,7 @@ const about = (ma) => `~${+ma.toPrecision(2)} mA`; // no plan says enough about 
 const short = (why, part) => ({ code: 'SHORT_CIRCUIT', ...(part && { part }), message: `A short circuit: ${why}. Nothing has power until that is gone` });
 const tooMuch = ({ id, type, print }, { from, to, limit }, ma) => {
   const name = type === 'zener' ? 'One of 0.5 W' : print ? `${/^[FHILMNRSX]/.test(print) ? 'An' : 'A'} ${print}` : isRegulator({ type }) || type === 'ne555' ? 'It' : `Many a small ${type === 'diode' ? 'diode' : 'transistor'}`;
-  const why = isLamp({ type }) ? `More than ${TOO_MUCH * 1e3} mA ruins an LED. Put 220 to 470 ohms in series` : `${name} carries no more than ${+(limit * 1e3).toPrecision(2)} mA`;
+  const why = isLamp({ type }) ? `More than ${TOO_MUCH * 1e3} mA ruins an LED. Put a resistor in series, or a larger one` : `${name} carries no more than ${+(limit * 1e3).toPrecision(2)} mA`;
   return { code: 'OVERCURRENT', part: id, message: `${id}${type === 'rgb-led' ? ` (${from === 'COM' ? to : from})` : ''} gets ${about(ma)} (estimated). ${why}` };
 };
 const overload = ({ net, most, sag }, ma, starting, isTooLow) => {

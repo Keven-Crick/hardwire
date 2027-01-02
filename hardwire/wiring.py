@@ -1289,6 +1289,11 @@ class Circuit:
         """This circuit upside down, or None if nothing in it is below ground"""
         return Below(self) if min(self.feet.values(), default=0) < 0 else None
 
+    @functools.cached_property
+    def under(self):
+        """This circuit upside down as Flow has it, or None if nothing in it gives a voltage"""
+        return Flow(self, down=True) if self.levels else None
+
     def foot(self, id):
         """At how many volts a part has its ground. Less than 0 for an op-amp with a supply below ground"""
         return min((self.feet.get((id, pin), 0) for pin, role in self.parts[id].roles.items() if role == "ground"), default=0)
@@ -1469,6 +1474,49 @@ class Below(Circuit):
     def drives(self, n, net):
         out = [(*self.levels[net], "is wired to it", 0)] if net in self.levels else []
         return out + [(-self.foot(m[0]), m, "pulls it down", 0) for m in self.net.get(net, ()) if m != n and self.foot(m[0]) < 0 and self.role(m) in ("out", "analog", "uart-tx", "spi-miso", "i2c-sda", "i2c-scl")]
+
+
+class Flow(Circuit):
+    """What the supplies alone put on each net, also through LEDs, while all that can be closed is closed. down: the same upside down, so arrives() says how many volts below the highest supply a net can get"""
+
+    def __init__(self, c, down=False):
+        self.__dict__.update(c.__dict__)
+        self.top = max(volts for volts, _ in c.levels.values())
+        steady = {c.nets.root((part.id, "ADJ")) for part in c.parts.values() if "ADJ" in part.roles}            # an LM317 keeps 1.25 V between there and OUT, and gives less if somebody turns that down
+        self.ways, self.zeners = ({net: [way for way in ways if self.closes(c, *way[:2])] for net, ways in some.items() if net not in steady} for some in (c.ways, c.zeners))
+        self.knobs = {net: some for net, some in c.knobs.items() if net not in steady}
+        for part in c.parts.values():
+            for plus, minus in itertools.product(*([pin for pin, role in part.roles.items() if role == side] for side in ("anode", "cathode"))):
+                self.ways.setdefault(c.nets.root((part.id, minus)), []).append((part.id, c.nets.root((part.id, plus)), CLOSED, glow(part, plus, minus)))
+        self.lights = {}
+        if down:
+            self.levels = {net: (self.top - volts, pin) for net, (volts, pin) in c.levels.items()}
+            self.ways, self.zeners = map(self.turned_over, (self.ways, self.zeners))
+
+    def closes(self, c, id, other):
+        """Does this way to the other net ever close all the way? A transistor does if a pin switches it and its E or S is at a supply or ground. In an amplifier it never does, and with the load at E or S it only follows its base"""
+        part = self.parts[id]
+        if part.row["type"] not in ("transistor", "mosfet"):
+            return part.row["type"] != "phototransistor"
+        base, foot = ((id, pin) for pin in ("BE" if "B" in part.roles else "GS"))
+        by = c.arrives(base)
+        return bool(by) and c.role(by[1]) in ("io", "out") and c.nets.root(foot) == other and other in c.levels
+
+    def turned_over(self, all):
+        """Upside down, a current gets through a diode from the other end"""
+        found = collections.defaultdict(list)
+        for net, ways in all.items():
+            for id, other, r, lost in ways:
+                found[other if lost else net].append((id, net if lost else other, r, lost))
+        return found
+
+    def drives(self, n, net):
+        return [(*self.levels[net], "is wired to it", 0)] if net in self.levels else []
+
+
+def passed(got):
+    """The ids of the parts that it came through, of what arrives() says"""
+    return [id for id in got[2].partition("through ")[2].split(" and ") if id]
 
 
 def mixed(ways):
@@ -2066,46 +2114,61 @@ def contrast(c):
 def lamps(c):
     """A resistor for each LED and at the base of each transistor, and plus at the anode"""
     for part in c.parts.values():
-        bare, wrong = {}, None                      # a pin of each side that nothing limits the current of; the pin that is on the wrong side
+        wrong = None                                # the pin that is on the wrong side
         least = -max((got[0] for pin, role in part.roles.items() if role == "cathode" and (part.id, pin) in c.field and (got := c.below.arrives((part.id, pin)))), default=0) if c.below else 0         # how far down the other side can get
         base, emitter = ((n in c.field and c.arrives(n)) or None for n in ((part.id, "B"), (part.id, "E"))) if part.row["type"] == "transistor" else (None, None)
         if base and emitter and max(base[3], emitter[3]) < 1 and (base[0] != emitter[0] or c.role(base[1]) in ("io", "out")):
             yield problem(part.field, "%s has no resistor between its B and %s, so too much current goes through B and E. That can destroy %s and %s. Put 1k in between" % (part.id, name(base[1]), part.id, base[1][0]), "warning")
         for n in ((part.id, pin) for pin, role in part.roles.items() if role in ("anode", "cathode")):
             got, role = n in c.field and c.arrives(n), c.role(n)
-            if got and got[3] < 1:                  # a closed contact is no resistor
-                bare.setdefault(role, n)
             if got and c.rests(n) and (got[0] <= min(0, least) if role == "anode" else got[0] > 0 and c.role(got[1]) == "supply" and all(volts > 0 for volts, *_ in c.rails(c.nets.root(n)))):        # a pull-up at a pin that pulls low is fine, and so is a part that nobody knows at the other side
                 wrong = wrong or n
-        if len(bare) == 2:
-            volts, own, best, *_ = lit(c, part, bare["anode"][1], c.arrives(bare["anode"]), bare["cathode"][1], c.arrives(bare["cathode"]))
-            fits = "220 to 470 ohms" if volts <= best * (220 + own) else resistor(volts / best - own)
-            yield problem(part.field, "%s has no resistor from %s to %s, so it can draw excessive current. Put %s in series" % (part.id, bare["anode"][1], bare["cathode"][1], fits), "warning")
+        bare = [next((one for one in some if one[1][3] < 1), None) for some in sides(c, part)]              # where nothing limits the current. A closed contact is no resistor
+        if all(bare):
+            (volts, own, least, most, _), row = lit(c, part, *bare), bare[1][2]
+            what, who = ("%s have no resistor in their row" % listed([part.id, *row]), "they") if row else ("%s has no resistor from %s to %s" % (part.id, bare[0][0], bare[1][0]), "it")
+            if not row or volts > min(TOO_MUCH, 1.25 * most) * own:                 # enough of them in a row take all the volts themselves
+                yield problem(part.field, "%s, so %s can draw excessive current. Put %s in series" % (what, who, "220 to 470 ohms" if least <= 220 else resistor(least)), "warning")
         if wrong:
             yield problem(c.field[wrong], "%s is the wrong way round: its %s goes to %s" % (part.id, wrong[1], "plus" if c.role(wrong) == "anode" else "ground"))
         elif glare := too_bright(c, part):
             yield problem(part.field, glare, "warning")
 
 
-def lit(c, part, plus, high, minus, low):
-    """Of an LED between these two: the volts that are left for its resistor, the ohms that are there without one, the amperes that a resistor should let through at most, those that the maker of the board allows for a pin there, and that pin.
+def glow(part, plus, minus):
+    """How many volts an LED takes between these two of its pins"""
+    return GLOW.get("blue" if part.row["type"] == "rgb-led" and {plus, minus} & {"G", "B"} else part.row.get("color"), GLOWS)          # the green one in an RGB LED is made like the blue one
+
+
+def sides(c, part):
+    """What is at the anodes of an LED, and what at its cathodes: two lists of (pin, what arrives() says there, the ids of the LEDs that follow on it in a row). So the first one of a row, at plus, stands for all of them"""
+    plus, minus = ([(pin, got, []) for pin, role in part.roles.items() if role == side and (part.id, pin) in c.field and (got := c.arrives((part.id, pin)))] for side in ("anode", "cathode"))
+    for pin in (pin for pin, role in part.roles.items() if plus and role == "cathode" and (part.id, pin) in c.field):
+        got = c.under and c.under.arrives((part.id, pin), path=(part.id,))
+        row = [id for id in reversed(passed(got)) if "anode" in c.parts[id].roles.values()] if got else []           # from this one on, and not from ground
+        minus += [(pin, (c.under.top - got[0], *got[1:]), row)] if row else []
+    return plus, minus
+
+
+def lit(c, part, above, below):
+    """Of an LED, or a row of them, between two of its sides(): the volts that drive the current, the ohms that are there without a resistor, those that a resistor should have at least, the most amperes that the maker of the board allows for a pin there, and that pin.
     A pin of a board or a chip counts as high at the anode and as low at the cathode, because then the most comes through."""
-    color = "blue" if part.row["type"] == "rgb-led" and {plus, minus} & {"G", "B"} else part.row.get("color")          # the green one in an RGB LED is made like the blue one
-    volts = high[0] - 1.4 * (c.parts[high[1][0]].row["type"] == "ne555") - low[0] * (c.role(low[1]) == "supply" or low[0] < 0) - GLOW.get(color, GLOWS) + INSIDE * 0.01
-    own = INSIDE + PIN * sum(c.role(got[1]) not in ("supply", "ground") for got in (high, low))
+    (plus, high, _), (minus, low, row) = above, below
+    left, many = high[0] - 1.4 * (c.parts[high[1][0]].row["type"] == "ne555") - low[0] * (bool(row) or c.role(low[1]) == "supply" or low[0] < 0) - glow(part, plus, minus), 1 + len(row)
+    own = INSIDE * many + PIN * sum(c.role(got[1]) not in ("supply", "ground") for got in (high, low))
     (least, most), pin = min((c.parts[n[0]].pin_ma if c.role(n) == "io" else (math.inf, math.inf), n) for _, n, *_ in (high, low))
-    return volts, own, min(0.02, least / 1250, 0.2 / max(volts, 1)), most / 1e3, pin             # this is an estimate, so it stays a fifth below. And a usual resistor takes a quarter of a watt
+    best = min(0.02, least / 1250, 0.2 / max(left, 1))                          # a fifth below the limit, because a real LED can need fewer volts than this one. And a usual resistor can take a quarter of a watt
+    return left + INSIDE * 0.01 * many, own, max(left / best, 1), most / 1e3, pin              # the ohms of a pin and an LED are estimates, so what it suggests doesn't rely on them
 
 
 def too_bright(c, part):
-    """An LED whose resistor is too small: what is wrong and what fits, or None"""
-    ends = {side: [(pin, got) for pin, role in part.roles.items() if role == side and (part.id, pin) in c.field and (got := c.arrives((part.id, pin)))] for side in ("anode", "cathode")}
-    for (plus, high), (minus, low) in itertools.product(ends["anode"], ends["cathode"]):
-        there, (volts, own, best, most, pin) = high[3] + low[3], lit(c, part, plus, high, minus, low)
+    """An LED whose resistor is too small, or a row of them: what is wrong and what fits, or None"""
+    for above, below in itertools.product(*sides(c, part)):
+        there, (volts, own, least, most, pin) = above[1][3] + below[1][3], lit(c, part, above, below)
         if there >= 1 and volts > min(TOO_MUCH, 1.25 * most) * (there + own):            # without any resistor that is said already
             amps = volts / (there + own)
-            return "%s gets about %d mA, and %s. Put %s in series instead of %.3g ohms" % (
-                part.id, round(float("%.2g" % (1e3 * amps))), "more than %d ruins a usual LED" % (TOO_MUCH * 1e3) if amps > TOO_MUCH else "%s may give %d at most" % (name(pin), 1e3 * most), resistor(volts / best - own), there)
+            return "%s get%s about %d mA, and %s. Put %s in series instead of %.3g ohms" % (
+                listed([part.id, *below[2]]), "" if below[2] else "s", round(float("%.2g" % (1e3 * amps))), "more than %d ruins a usual LED" % (TOO_MUCH * 1e3) if amps > TOO_MUCH else "%s may give %d at most" % (name(pin), 1e3 * most), resistor(least), there)
     return None
 
 
