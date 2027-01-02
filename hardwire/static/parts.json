@@ -1456,7 +1456,7 @@
       "other": {"RST": "low restarts the board", "IOREF": "tells a shield that this board uses 3.3 V", "AREF": "reference for the analog pins"},
       "also": {"PB8": "D15", "PB9": "D14", "PA5": "D13", "PA6": "D12", "PA7": "D11", "PB6": "D10", "PC7": "D9", "PA9": "D8", "PA8": "D7", "PB10": "D6", "PB4": "D5", "PB5": "D4", "PB3": "D3", "PA10": "D2", "PA2": "D1", "PA3": "D0", "PA0": "A0", "PA1": "A1", "PA4": "A2", "PB0": "A3", "PC1": "A4", "PC0": "A5", "SDA": "D14", "SCL": "D15", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "TX": "D8", "RX": "D2", "RESET": "RST", "LED_BUILTIN": "D13"},
       "i2c": [{"sda": ["D14"], "scl": ["D15"]}], "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}], "uart": [{"tx": ["D8"], "rx": ["D2"]}],
-      "analog": ["A0", "A1", "A2", "A3", "A4", "A5"],
+      "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "D11", "D12", "D13"],
       "careful": {"D0": "is not connected, because the USB chip of the board uses it. For a serial part use D2 and D8", "D1": "is not connected, because the USB chip of the board uses it. For a serial part use D2 and D8"},
       "notes": {"D13": "The board's own LED is on this pin", "D4": "Never takes 5 V, unlike the pins beside it"}
     },

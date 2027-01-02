@@ -93,6 +93,7 @@ ON_PI = ["mcu:PIN2 far:VCC", "mcu:PIN6 far:GND", "mcu:PIN16 far:TRIG"]          
 PI_EAR = ["mcu:3V3 mic:VDD", "mcu:GND mic:GND", "mcu:GPIO18 mic:SCK", "mcu:GPIO19 mic:WS", "mcu:GPIO20 mic:SD", "mcu:GND mic:LR"]
 REG, LOW, ADJ = {"id": "reg", "type": "regulator"}, {"id": "reg", "type": "regulator", "size": "LD1117V33"}, {"id": "reg", "type": "lm317", "volts": 9}
 FROM = lambda volts: {"id": "psu", "type": "supply", "volts": volts}
+NUCLEO = {"id": "mcu", "type": "nucleo-f411re"}
 BLACK, LIGHT, HALVED = {"id": "mcu", "type": "blackpill"}, {"id": "sun", "type": "light-sensor"}, ["psu:- mcu:GND", "psu:+ s:COM", "s:1 r:1", "r:2 mcu:PA1", "mcu:PA1 r2:1", "r2:2 mcu:GND"]
 FEEDS, SETS = ["psu:+ reg:IN", "psu:- reg:GND", "reg:OUT pump:+", "reg:GND pump:-"], ["psu:+ reg:IN", "r:1 reg:OUT", "r:2 reg:ADJ", "r2:1 reg:ADJ", "r2:2 psu:-"]
 KNOB = {"id": "pot", "type": "potentiometer", "value": "5k"}
@@ -154,6 +155,7 @@ FAULTS = {
     "the same from a light sensor": (([BLACK, LIGHT], ["mcu:5V sun:VCC", "mcu:GND sun:GND", "sun:OUT mcu:PA1"], "wires.0", "sun runs on 5 V and puts that on PA1 of mcu, which can take 3.6 V while it measures. Power it from 3.3 V instead"), ([BLACK, LIGHT], ["mcu:3V3 sun:VCC", "mcu:GND sun:GND", "sun:OUT mcu:PA1"])),
     "the same from a phototransistor": (([BLACK, {"id": "q", "type": "phototransistor"}, {**R, "value": "10k"}], ["mcu:5V q:C", "q:E mcu:PA1", "q:E r:1", "r:2 mcu:GND"], "wires.1", "5 V reaches PA1 of mcu, which can take 3.6 V while it measures"), ([BLACK, {"id": "q", "type": "phototransistor"}, {**R, "value": "10k"}], ["mcu:3V3 q:C", "q:E mcu:PA1", "q:E r:1", "r:2 mcu:GND"])),
     "the same from a battery behind its switch, over two resistors": (([BLACK, FROM(8.4), SWITCH, {**R, "value": "10k"}, {**R2, "value": "10k"}], HALVED, "wires.3", "4.2 V reaches PA1 of mcu, which can take 3.6 V while it measures"), ([BLACK, FROM(8.4), SWITCH, {**R, "value": "22k"}, {**R2, "value": "10k"}], HALVED)),
+    "the same at a pin with a D in its name": (([NUCLEO, FROM(8.4), SWITCH, {**R, "value": "10k"}, {**R2, "value": "10k"}], [wire.replace("PA1", "D11") for wire in HALVED], "wires.3", "4.2 V reaches D11 of mcu, which can take 3.6 V while it measures"), ([NUCLEO, KNOB], ["mcu:3V3 pot:VCC", "mcu:GND pot:GND", "pot:OUT mcu:D11"])),
     "5 V from a sensor behind a power switch": (([PICO, SENSOR, SWITCH], SWITCHED + ["far:ECHO mcu:GP2"], "wires.4", "5 V reaches GP2"),
                                                 ([PICO, SENSOR, SWITCH, R, R2], SWITCHED + ["far:ECHO r:1", "r:2 mcu:GP2", "mcu:GP2 r2:1", "r2:2 mcu:GND"])),
     "5 V through two resistors in a row": (([PICO, R, R2], ["mcu:VBUS r:1", "r:2 r2:1", "r2:2 mcu:GP4"], "wires.2", "comes through r and r2"), ([PICO, R, R2], ["mcu:3V3 r:1", "r:2 r2:1", "r2:2 mcu:GP4"])),
