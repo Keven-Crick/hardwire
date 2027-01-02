@@ -1406,12 +1406,13 @@ export class Desk {
     this.draw();
   }
 
-  // Makes the picture as large as its pane, with that share of the pixels along each side
+  // Makes the picture as large as its pane, with that share of the pixels along each side. three.js gets whole pixels and no ratio: with one it rounds the canvas down, but what it draws
+  // in there to the nearest. At a display scale of 150 % that was often one pixel more, and each exposure stretched those before it
   sharpen(share) {
     const { renderer, film, wide, high } = this;
+    const scale = share * Math.min(2, devicePixelRatio);
     this.share = share;
-    renderer.setPixelRatio(share * Math.min(2, devicePixelRatio));
-    renderer.setSize(wide, high, false);
+    renderer.setSize(Math.round(wide * scale), Math.round(high * scale), false);
     film.material.map.dispose();
     film.material.map = filmFor(this.canvas);
   }
