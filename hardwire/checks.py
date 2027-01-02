@@ -180,27 +180,34 @@ def supplied(c):
 
     loads = c.drawn
 
+    def made(board):
+        """The pins where this board gives something while it runs from a battery or another supply, not from USB"""
+        return [(board.id, pin) for pin in board.gives if board.roles.get(pin) == "supply" and board.type.get("without_usb", {}).get(pin, pin)]
+
     def behind(source, been=()):
-        """All that hangs on this supply, as (mA, part), and the parts of which nobody knows it. What a regulator gives it also takes. Resistors, LEDs and diodes count as one, without a part"""
+        """All that hangs on this supply, as (mA, part), and the parts of which nobody knows it. What a regulator gives it also takes, and so does a board with what hangs on its pins. Resistors, LEDs and diodes count as one, without a part"""
         known, un = [(loads[source].ma, None)] if source in loads else [], [*unknown.get(source, ())]
         for ma, part in draw.get(source, ()):                   # asking mustn't add an entry, or the order of the messages changes
             more, others = behind((part.id, "OUT"), (*been, source)) if part.type.get("loses") and source not in been else ((), ())
             known.append((ma + sum(each for each, _ in more), part))
             un += others
+        for board in (part for part in unknown.get(source, ()) if part.kind == "board" and source not in been):
+            share = lambda pin: 1 if "linear" in board.type else min(1, board.gives[pin] / c.parts[source[0]].gives[source[1]])             # a converter takes less with more volts
+            passed = sum(ma * share(out[1]) for out in made(board) for ma, _ in behind(out, (*been, source))[0])
+            known += [(passed, board)] * bool(passed)
         return known, un
 
     for board in (part for part in c.parts.values() if "linear" in part.type):
         (inlet, watts), = board.type["linear"].items()
-        outs = [(board.id, pin) for pin in board.gives if pin != inlet and pin not in board.type.get("without_usb", ())]
-        comes, known = c.powered((board.id, inlet)), [(ma, part, out) for out in outs for ma, part in behind(out)[0]]
-        total, made = sum(ma for ma, *_ in known), max(board.gives[pin] for _, pin in outs)
-        heat = lambda volts: (volts - made) * total / 1000
+        comes, known = c.powered((board.id, inlet)), [(ma, part, out) for out in made(board) for ma, part in behind(out)[0]]
+        total, makes = sum(ma for ma, *_ in known), max(board.gives[pin] for _, pin in made(board))
+        heat = lambda volts: (volts - makes) * total / 1000
         if comes and comes[1][0] != board.id and heat(comes[0]) > watts + 0.05:
             _, part, out = max(known, key=lambda one: one[0])
             who, one = (part.id, True) if part else eased(c, loads[out], 0)[:2]
             fewer = next((volts for volts in (9, 7.5, 6, 5) if needs(board, inlet)[0] <= volts < comes[0] and heat(volts) <= watts), None)
             yield problem(board.field, "The regulator of %s has to turn up to %.2g W into heat, because %.2g V are lost in it with up to %d mA. It can take about %g W, and then it switches itself off. %s %s a supply of %s own and join the grounds"
-                          % (board.id, heat(comes[0]), comes[0] - made, round(total), watts, "Feed %s with %g V, or give" % (inlet, fewer) if fewer else "Give", who, "its" if one else "their"), "warning")
+                          % (board.id, heat(comes[0]), comes[0] - makes, round(total), watts, "Feed %s with %g V, or give" % (inlet, fewer) if fewer else "Give", who, "its" if one else "their"), "warning")
 
     for source in dict.fromkeys((*draw, *unknown, *loads)):
         giver, (known, un) = c.parts[source[0]], behind(source)
@@ -221,7 +228,7 @@ def supplied(c):
             limit = said or gives[1]
             left = limit - total + most
             if total - 0.2 * (source in loads and loads[source].lights) > limit:            # what an LED takes is an estimate
-                who, one, field, ways, note = (part.id, True, part.field, [], "") if part else (*eased(c, loads[source], left), "")
+                who, one, field, ways, note = ("what %s passes on" % part.id if part.kind == "board" else part.id, True, part.field, [], "") if part else (*eased(c, loads[source], left), "")
                 if part and part.type.get("ma_each") and left > 0.05 * most:
                     ways = ["keep its brightness below %d %% in code" % (100 * left / most)]
                 if part and "own" in part.type and len(fed[part.id]) > 1:
