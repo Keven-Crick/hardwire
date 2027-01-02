@@ -211,6 +211,34 @@ function current(supply, ohms, volts, amps = 0.01, thermal = 2 * 0.02585, series
   console.log(`ok   regulators: an L7805 gives ${gives(9, '10', usual).toFixed(2)} V from 9 and ${gives(6, '100', usual).toFixed(2)} from 6, and an LM317 with 240 ohms and 1.5k ${gives(15, '100', ...adjustable('1.5k')).toFixed(2)} V`);
 }
 
+// Op-amps: an amplifier keeps to its two resistors until its output can't get any further, one without feedback compares, and one with feedback to + has two thresholds. With a capacitor it swings.
+{
+  const amp = (size, plus, minus, out) => ({ id: 'amp', type: 'lm358', size, carries: TYPES.lm358.carries[size], pins: { VCC: 'V', GND: 'GND', 'IN1+': plus, 'IN1-': minus, OUT1: out, 'IN2+': 'GND', 'IN2-': 'free', OUT2: 'free' } });
+  const gives = (size, volts, parts) => {
+    const net = { rails: { ...rails, in: volts }, parts: [amp(size, 'in', 'fb', 'out'), ...parts] };
+    const report = isFinite(new AnalogCircuit(net).solve());
+    assert.ok(gap(net, report) < 1e-9, 'the currents at a net add up to 0');
+    return report.nodes.out.v;
+  };
+  const times11 = [r('r1', 'out', 'fb', '10k'), r('r2', 'fb', 'GND', '1k')];
+  for (const volts of [0.02, 0.1, 0.3]) near(gives('LM358', volts, times11), 11 * volts, 0.005, `${volts} V times 11`);
+  for (const [size, least, most] of [['LM358', 3.5, 3.95], ['MCP6002', 4.95, 5]]) assert.ok(gives(size, 1, times11) >= least && gives(size, 1, times11) <= most, `the output of an ${size} with 5 V ends at ${gives(size, 1, times11)} V`);
+  const follower = [transistor('q', 'V', 'base', 'fb'), r('load', 'fb', 'GND', '100')]; // with a transistor for more current. What counts is behind that
+  near(new AnalogCircuit({ rails: { ...rails, in: 2 }, parts: [amp('LM358', 'in', 'fb', 'base'), ...follower] }).solve().nodes.fb.v, 2, 1e-3, 'a follower with a transistor in its loop');
+  const trigger = new AnalogCircuit({ rails: { ...rails, ref: 2 }, parts: [amp('MCP6002', 'p', 'in', 'out'), r('a', 'ref', 'p', '10k'), r('b', 'out', 'p', '47k'), knob('pot', 'V', 'in', 'GND', '1k')] });
+  const high = [30, 48, 56, 48, 38, 30].map((percent) => (trigger.set('pot', percent), trigger.solve().nodes.out.v > 2.5));
+  assert.deepEqual(high, [true, true, false, false, false, true], 'it turns at 2.53 V on the way up and at 1.65 V on the way down');
+  const swings = new AnalogCircuit({ rails, parts: [amp('MCP6002', 'p', 'm', 'out'), r('r1', 'V', 'p', '100k'), r('r2', 'p', 'GND', '100k'), r('r3', 'out', 'p', '100k'), r('r', 'out', 'm', '100k'), c('c', 'm', 'GND', '1uF')] });
+  const turns = [];
+  for (let ms = 0, was = true; ms < 1000; ms++) {
+    const isHigh = swings.solve(1e-3).nodes.out.v > 2.5;
+    if (isHigh !== was) turns.push(ms);
+    was = isHigh;
+  }
+  near(turns.at(-1) - turns.at(-3), 2 * Math.log(2) * 100, 3, 'from a third to two thirds of its supply and back, in ms');
+  console.log(`ok   op-amps: 0.3 V times 11 is ${gives('LM358', 0.3, times11).toFixed(2)} V, an LM358 with 5 V ends at ${gives('LM358', 1, times11).toFixed(2)} and an MCP6002 at ${gives('MCP6002', 1, times11).toFixed(2)}, and one with 100k and 1uF swings with ${(1000 / (turns.at(-1) - turns.at(-3))).toFixed(1)} Hz`);
+}
+
 // ---- Transistors -----------------------------------------------------------------------------
 
 {

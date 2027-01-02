@@ -53,6 +53,14 @@ const BACK = 2; // the same with C and E swapped
 // What a regulator loses between IN and OUT, as a Curve takes it: volts at so many amps, and how that changes. From the datasheets of the L78, the LM317 and the LD1117
 const LOSES = { usual: [2, 1, THERMAL, 0.35], low: [1.1, 0.8, KELVIN, 0.1] };
 const SHARP = 1e-3; // volts
+// How near the output of an op-amp gets to its supply and to ground, each as a Curve takes it: volts at so many amps. An LM358 reaches ground only with the help of what hangs on it, because below
+// 0.6 V nothing but 50 uA are left. From the datasheets of TI and Microchip
+const SWINGS = {
+  LM358: [[1.4, 0.01, THERMAL, 12], [0.9, 0.01, KELVIN, 20]],
+  MCP6002: [[0.26, 0.01, KELVIN / 40, 25], [0.26, 0.01, KELVIN / 40, 25]], // nearly nothing but a resistance
+  TL072: [[1.9, 0.01, THERMAL, 40], [1.9, 0.01, THERMAL, 40]],
+  NE5532: [[1.9, 0.02, THERMAL, 12], [1.9, 0.02, THERMAL, 12]],
+};
 // At how many volts a MOSFET begins to open, and how steep it is then. That gives the ohms in its datasheet: 0.035 at 4 V and 0.025 at 5 V for an IRLZ44N. Any other is like an IRFZ44N.
 const CHANNELS = { IRLZ44N: [1.5, 11.4], IRLB8721: [1.8, 23], IRL540N: [1.5, 5.4], other: [3, 8] };
 
@@ -125,6 +133,26 @@ class Ramp {
   }
 }
 
+// What the input of an op-amp lets through: it grows with the volts between + and -, but a few millivolts are as much as it can do
+class Scale {
+  slope = 0;
+
+  // amps: the most, either way. volts: with so many it is three quarters of that
+  constructor(amps, volts) {
+    Object.assign(this, { amps, volts });
+  }
+
+  at(volts) {
+    const share = Math.tanh(volts / this.volts);
+    this.slope = (this.amps / this.volts) * (1 - share * share);
+    return this.amps * share;
+  }
+
+  near(volts) {
+    return volts;
+  }
+}
+
 // ---- Parts -----------------------------------------------------------------------------------
 
 // Between two nets: amps = siemens * volts + shift, with the volts from a to b.
@@ -189,6 +217,20 @@ const INSIDE = '(B)'; // the base itself, behind the resistance of the way there
 const LOWER = '(IN)'; // inside a regulator, behind what it loses
 const isInside = (end) => end.endsWith(')'); // so no wire gets there
 
+// An op-amp: 20,000 times what is between its inputs is where its output wants to be, above GND. One half brings it up there from VCC, the other one down to GND, each only as far as it gets.
+function amplifier(join, sense, n, [high, low], limit) {
+  const [aim, upper, lower] = ['A', 'H', 'L'].map((letter) => `(${letter}${n})`);
+  const out = `OUT${n}`;
+  const follows = (from, to) => Object.assign(sense(from, to), { curve: new Ramp(0, 0.2) });
+  Object.assign(join(upper, out), { taps: [[follows(aim, out), 1], [follows(aim, upper), -1]], limit });
+  Object.assign(join(out, lower), { taps: [[follows(out, aim), 1], [follows(lower, aim), -1]], limit });
+  join('VCC', upper).curve = new Curve(...high);
+  join(lower, 'GND').curve = new Curve(...low);
+  Object.assign(join('GND', aim), { taps: [[Object.assign(sense(`IN${n}+`, `IN${n}-`), { curve: new Scale(40e-6, 2e-3) }), 1]] });
+  join(aim, 'GND').ohms = 1e6; // so 40 V are the furthest
+  for (const [end, ohms] of [[out, 100e3], [`IN${n}+`, 1e9], [`IN${n}-`, 1e9]]) join(end, 'GND').ohms = ohms; // an input takes next to nothing, but where nothing else is, that decides
+}
+
 // What comes in at IN goes on to OUT, until that is so many volts above another pin. Nothing comes back. With too few volts at IN, OUT gets all that is left.
 function regulator(join, sense, { volts, above, loses, carries }) {
   join('IN', LOWER).curve = new Curve(...loses);
@@ -233,6 +275,7 @@ const PARTS = {
   },
   regulator: ({ volts, size, carries = 1000 }, join, sense) => regulator(join, sense, { volts, above: 'GND', loses: /^(LD|GND)/.test(size) ? LOSES.low : LOSES.usual, carries }),
   lm317: ({ carries = 1500 }, join, sense) => regulator(join, sense, { volts: 1.25, above: 'ADJ', loses: LOSES.usual, carries }), // its two resistors do the rest
+  lm358: ({ size, carries = 40 }, join, sense) => [1, 2].forEach((n) => amplifier(join, sense, n, SWINGS[size] ?? SWINGS.LM358, carries / 1e3)),
   button: (part, join) => {
     const contact = join('1', '2');
     return (isDown = false) => (contact.ohms = isDown ? 0 : Infinity);
@@ -289,7 +332,7 @@ const isLoad = (part) => isDriven(part) || part.type === 'load';
 const isContact = ({ type }) => type === 'button' || type === 'switch';
 const isValve = ({ type }) => type === 'transistor' || type === 'mosfet';
 const isRegulator = ({ type }) => type === 'regulator' || type === 'lm317';
-const isActive = (part) => isValve(part) || isRegulator(part) || part.type === 'ne555'; // it decides what the parts behind it get
+const isActive = (part) => isValve(part) || isRegulator(part) || part.type === 'ne555' || part.type === 'lm358'; // it decides what the parts behind it get
 const isLogic = ({ type }) => type === '74hc595'; // parts.js says what its outputs do. In the circuit they are like pins of the board
 
 // ---- The netlist -----------------------------------------------------------------------------

@@ -9,7 +9,7 @@
     "cable": "for pins that are not 2.54 mm apart, so that jumper wires don't fit: the cable that does, one for each row",
     "cable_colors": "the colours of its wires, counted from GND, if the maker of the board sells such a cable. One from somebody else can have them in another order",
     "plug": "the plug that a battery needs for the socket of this board, as the maker calls it. plus: which of the two contacts there is plus. Batteries are sold both ways round",
-    "by size": "mm, holes, rows, glass, higher, usb, usb_at and the default of a setting can be an object with one value for each size",
+    "by size": "mm, holes, rows, glass, higher, usb, usb_at, takes, ma and the default of a setting can be an object with one value for each size",
     "pins": "role of each pin; the roles are in contracts/wiring.schema.json. Boards don't list them: GND is ground, gives are supplies, takes are power, other are inputs of the board itself, NC is nothing, the rest is io",
     "prefix": "what stands before the number in a pin name, so 8 and IO8 are understood as GPIO8. short: the board prints the name without it, or with this instead, such as G8",
     "numbers": "a header of two rows whose pins are counted across, as on a Raspberry Pi: 1 is the first pin of the first row, 2 that of the second. Nothing is printed beside them, so the build guide says the number, and this is how to find pin 1",
@@ -37,6 +37,7 @@
     "alike": "for each size, what else behaves like it and has its shape. So a part that is called 1N4003 gets the size 1N4007. What it withstands can be different, so a 1N4001 that somebody owns doesn't count as a 1N4007. Their legs are equally far apart in all sizes, because an older plan only has the name",
     "columns, hole": "a breadboard: number of columns, and where hole 1t.j is. Column 3 is 3t.j to 3t.f and 3b.e to 3b.a, named as on a real one that lies with column 1 on the left. rails: y of tp, tn, bp and bn. Their holes are in groups of five, as many as there is room for: tp.1, tp.2 and so on",
     "links": "pins that carry the same signal at different voltages",
+    "listens": "pins that only look at a voltage and take next to nothing, such as the inputs of an op-amp. So anything else can be on the same net",
     "settings": "what a plan can set. A list: only these values, the first is the default. An object: anything that fits the schema. volts sets the voltage that a supply gives, or that a zener diode holds",
     "looks": "the settings that change how it looks. Each has a picture of its own in static/parts/, made by scripts/pictures.mjs",
     "called": "a pattern for what people call such a part, so that the Hardware Explorer can show one that somebody owns. A board goes by its names in the board files",
@@ -1859,6 +1860,17 @@
       "takes": [4.5, 16], "ma": 15, "max": 16, "needs": ["GND", "TRIG", "OUT", "RESET", "THRES", "VCC"], "closes": [["DISCH", "GND"]],
       "notes": {"TRIG": "OUT goes high when this is below a third of VCC", "OUT": "Up to 200 mA", "RESET": "Low stops it. To VCC if nothing uses it", "CONT": "Two thirds of VCC. 10nF from here to GND keep it steady", "THRES": "OUT goes low when this is above two thirds of VCC", "DISCH": "Joined with GND while OUT is low", "VCC": "4.5 to 16 V"},
       "about": ["It blinks or makes a tone without a program: a resistor R1 from VCC to DISCH, a resistor R2 from DISCH to THRES, THRES joined with TRIG, and from there a capacitor C to GND. OUT is high for 0.69 x (R1 + R2) x C and low for 0.69 x R2 x C. With 10k, 68k and 10uF that is about once per second.", "DISCH never goes straight to VCC, because the two would be joined with GND in each round."]
+    },
+    "lm358": {
+      "kind": "module", "name": "Dual op-amp", "chip": "LM358", "called": "^(?!.*(?:module|board|breakout|sensor|kit|sm[dt]|\\bv?s?so[pi]|dfn)).*\\b(?:lm(?:358|2904|258)|mcp6002|tl0[678]2|ne5532|(?:rc|jrc|njm)?4558)[a-z]{0,4}\\b", "mm": [10.16, 10.16], "dip": true,
+      "rows": [[1.27, 1.27, "down", "OUT1 IN1- IN1+ GND"], [8.89, 1.27, "down", "VCC OUT2 IN2- IN2+"]],
+      "pins": {"OUT1": "out", "IN1-": "contact", "IN1+": "contact", "GND": "ground", "VCC": "power", "OUT2": "out", "IN2-": "contact", "IN2+": "contact"},
+      "also": {"1OUT": "OUT1", "1IN-": "IN1-", "1IN+": "IN1+", "2OUT": "OUT2", "2IN-": "IN2-", "2IN+": "IN2+", "OUTA": "OUT1", "INA-": "IN1-", "INA+": "IN1+", "OUTB": "OUT2", "INB-": "IN2-", "INB+": "IN2+", "V+": "VCC", "VDD": "VCC", "V-": "GND", "VSS": "GND", "1": "OUT1", "2": "IN1-", "3": "IN1+", "4": "GND", "5": "IN2+", "6": "IN2-", "7": "OUT2", "8": "VCC"},
+      "settings": {"size": ["LM358", "MCP6002", "TL072", "NE5532"]}, "alike": {"LM358": "LM2904 LM258", "TL072": "TL082 TL062", "NE5532": "RC4558 JRC4558 NJM4558"},
+      "takes": {"LM358": [3, 30], "MCP6002": [1.8, 6], "TL072": [8, 30], "NE5532": [10, 30]}, "ma": {"LM358": 2, "MCP6002": 1, "TL072": 5, "NE5532": 16}, "carries": {"LM358": 40, "MCP6002": 23, "TL072": 26, "NE5532": 38},
+      "needs": ["GND", "VCC"], "listens": ["IN1-", "IN1+", "IN2-", "IN2+"],
+      "notes": {"OUT1": "Of the first op-amp", "IN1-": "The input that turns the signal around", "IN1+": "The other input of the first op-amp", "OUT2": "Of the second op-amp", "IN2-": "The input that turns the signal around", "IN2+": "The other input of the second op-amp", "GND": "Of an LM358 and an MCP6002 to ground", "VCC": "MCP6002: 6 V at most"},
+      "about": ["Two op-amps in one chip. size is what is printed on it: LM358 for 3 to 30 V, MCP6002 for 1.8 to 6 V, TL072 from 8 V on and NE5532 from 10 V on. All have the same legs.", "With 5 V or 3.3 V take an MCP6002 or an LM358. The output of an MCP6002 reaches both ends of its supply. That of an LM358 gets down to 0 V, but stays 1.5 V below its supply, so with 5 V it ends at 3.5 V. A TL072 and an NE5532 stay 1.5 to 2 V away from both ends, and the inputs of a TL072 have to be 4 V above its GND.", "As an amplifier it needs a resistor from OUT to IN-. With 10k there, 1k from IN- to GND and the signal at IN+, it gives 11 times the signal. Without one it compares: OUT is high while IN+ is higher than IN-.", "Of one that isn't needed, join OUT with IN- and IN+ with GND, or it can swing by itself.", "It gives about 20 mA. That is enough for an LED with its resistor, but not for a motor or a relay."]
     },
     "74hc595": {
       "kind": "module", "name": "74HC595 shift register", "chip": "74HC595", "called": "^(?!.*(?:module|board|display|sm[dt]|\\bso[pi])).*\\b(?:sn)?74hc ?595", "mm": [10.16, 20.32], "dip": true,

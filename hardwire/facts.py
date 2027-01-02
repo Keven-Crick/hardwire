@@ -16,7 +16,7 @@ CATEGORIES = [(category, re.compile(r"\b(?:%s)\b" % words, re.I)) for category, 
     ("display", r"oled|amoled|lcds?(?:1602|2004)?|tft|displays?|e-?ink|e-?paper|screen|nixie|(?:7|seven)[ -]?seg\w*|ssd13\d\d|sh110\d|ili9\d{3}|st77\d\d|gc9a01|max7219|tm163\d|hd44780|ht16k33"),
     ("light", r"neo ?pixels?|ws28\d\d\w*|sk68\d\d\w*|apa10\d\w*|leds?|laser|lamp"),
     ("sensor", r"\w*sensors?|bm[ep]\d{3}|dht\d\d|aht\d\d|sht\d\d|am23\d\d|ds18b20|mpu-?\d{4}|icm-?\d{5}|lsm\d\w+|lis\d\w+|adxl\d+|bno0\d\d|hc-?sr04\w*|hc-?sr501|vl53l\w+|vl6180\w*|"
-               r"tcs\d+|tsl\d+|bh1750\w*|veml\d+|ina2\d\d|max3010\d|max6675|max31855|hx711|scd\d\d|sgp\d\d|ccs811|pms\d{4}|mq-?\d{1,3}|tmp\d\d\w*|lm35\w*|apds-?9\d+|mlx90\w+|as5600|"
+               r"tcs\d+|tsl\d+|bh1750\w*|veml\d+|ina2\d\d|max3010\d|max6675|max31855|hx711|scd\d\d|sgp\d\d|ccs811|pms\d{4}|mq-?\d{1,3}|tmp\d\d\w*|lm35(?!\d)\w*|apds-?9\d+|mlx90\w+|as5600|"
                r"rcwl\S*|photoresistors?|ldr|thermistor|ntc|thermocouple|gyro\w*|accelerometer|imu|magnetometer|load cell|pir|reed|hall|camera|ov\d{4}|tof|lidar|ultrasonic|barometer"),
     ("audio", r"speakers?|buzzers?|piezo|microphones?|mic|inmp441|max98\d+\w*|dfplayer|amplifier|pcm51\d\d\w*|audio|mp3|pam8\d+\w*|sound"),
     ("radio", r"lora\w*|sx12\d\d|rfm\d\d\w*|nrf24\w*|cc1101|rfid|rc522|pn532|nfc|gps|gnss|neo-?[678m]\w*|antennas?|sim\d{3,4}\w*|zigbee|hc-?0[56]|rtl-?sdr|transceiver|433 ?mhz|868 ?mhz|915 ?mhz|xbee"),
@@ -25,7 +25,7 @@ CATEGORIES = [(category, re.compile(r"\b(?:%s)\b" % words, re.I)) for category, 
     ("power", r"batter(?:y|ies)|lipo|li-?ion|18650|buck|boost|regulator|ldo|(?:ams|ld|lm)1117\S*|(?:lm?)?78\d\d\w*|lm2596\w*|lm317\w*|mt3608|mp1584\w*|tp40\d\d|charger|power (?:supply|module)|psu|solar|"
               r"adapter|bms|(?:poly|pico)?fuses?|step[ -]?(?:up|down)|dc-?dc|ac-?dc"),
     ("passive", r"res(?:istors?)?|cap(?:acitors?)?|inductors?|crystals?|ferrite|trim ?pots?|\d+(?:\.\d+)? ?[kKM]? ?(?:Ω|ohms?)|\d+(?:\.\d+)? ?(?:[uµμnp]F|[uµμnm]H)"),
-    ("chip", r"ics?|transistors?|mosfets?|diodes?|zeners?|bzx ?\d\d\w*|op-?amps?|ne555\w*|74\w{2,4}\d+\w*|cd4\d{3}\w*|lm3\d\d\w*|2n\d{4}\w*|bc\d{3}\w*|ir[fl]z?\d+\w*|bss138|eeprom|shift register|level (?:shifter|converter)|"
+    ("chip", r"ics?|transistors?|mosfets?|diodes?|zeners?|bzx ?\d\d\w*|op-?amps?|tl0[678]\d\w*|ne5532\w*|ne555\w*|74\w{2,4}\d+\w*|cd4\d{3}\w*|lm3\d\d\w*|2n\d{4}\w*|bc\d{3}\w*|ir[fl]z?\d+\w*|bss138|eeprom|shift register|level (?:shifter|converter)|"
              r"mcp\d{4,5}\w*|pca9\d{3}\w*|pcf8\d{3}\w*|ads1\d{3}\w*|atmega\w+|attiny\w+|uln28\d\d\w*|optocouplers?|1n\d{4}\w*|at24\w+|w25q\w+|rtc|ds3231|ds1307|multiplexer|expander"),
     ("wiring", r"breadboards?|jumpers?|wires?|cables?|dupont|headers?|connectors?|terminals?|jst\S*|sockets?|pcbs?|perf ?board|proto\w*|stripboard|heat ?shrink|stemma|qwiic|grove|ribbon|crocodile clips?"),
     ("board", r"arduino|esp32\S*|esp8266|esp-?(?:01|07|12)\w?|rp2040|rp2350|pico|stm32\S*|gd32\S*|nrf5\d+|ch32[vx]\d+\S*|samd\d\d|microcontroller|raspberry pi"),

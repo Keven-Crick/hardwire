@@ -4149,7 +4149,7 @@ function dip(m) {
   const upper = new Shape([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [1.3, d / 2]].map((p) => new Vector2(...p))).absarc(0, d / 2, 1.3, 0, -Math.PI, true).lineTo(-w / 2, d / 2);
   m.trim(soften(new ExtrudeGeometry(upper, { depth: 0.05, bevelThickness: 1.4, bevelSize: 0.22, bevelOffset: -0.22, bevelSegments: 1, curveSegments: 20 }).rotateX(-Math.PI / 2)), paint(EPOXY, 0.6, 0, { finish: GRAIN }), m.w / 2, m.d / 2, up + 1.75, 0, 0.35);
   m.trim(new CylinderGeometry(1.5, 1.5, 0.04, 32, 1, false, -Math.PI / 2, Math.PI), paint('#5d6168', 0.8), m.w / 2, (m.d - d) / 2 + 0.1, up + 1.81, 0, 0);
-  const name = m.part.name ?? m.type.chip ?? m.type.name;
+  const name = m.part.name ?? m.part.size ?? m.type.chip ?? m.type.name;
   m.decal(m.w / 2, m.d / 2, w - 0.5, d - 0.5, up + 3.2, (ink) => {
     const [cx, cy] = [(w - 0.5) / 2, (d - 0.5) / 2];
     ink.disc(1.1, 1.3, 0.42, '#a5a8ad'); // at pin 1
@@ -4280,5 +4280,5 @@ const ART = {
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
   'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, fuse, capacitor, 'capacitor-ceramic': (m) => disc(m, picofarads(m.part.value), '#b9783a'), diode: (m) => (m.part.size === '1N4148' ? inGlass(m) : ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5))), zener: inGlass,
   transistor, mosfet: (m) => to220(m, markOf(m.part), 'N  526K'), regulator: (m) => to220(m, markOf(m.part), 'CHN 526'), lm317: (m) => to220(m, 'LM317T', 'CHN 526'), 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
-  module: plain, chip: dip, ne555: dip, '74hc595': dip, board: plain,
+  module: plain, chip: dip, ne555: dip, lm358: dip, '74hc595': dip, board: plain,
 };

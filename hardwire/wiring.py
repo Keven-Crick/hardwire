@@ -202,6 +202,9 @@ class Part:
         if t.get("loses"):                          # a regulator needs that much more than it gives
             least, most = sized(t, t["loses"], size)
             t["takes"] = [round(self.gives["OUT"] + least, 2), most]
+        for what in ("takes", "ma"):                 # for each size. Or for each pin, and then they stay like that
+            if isinstance(t.get(what), dict) and t[what].keys() <= {*t.get("settings", {}).get("size", ())}:
+                t[what] = sized(t, t[what], size)
         pins = [*self.places] if "numbers" in t else []
         self.numbers = {str(i): pin for i, pin in enumerate(itertools.chain(*zip(pins[:len(pins) // 2], pins[len(pins) // 2:])), 1)}              # of a header whose pins are counted across: {"11": "GPIO17"}
         self.higher, self.sockets = (sized(t, t.get(what), size) or () for what in ("higher", "usb_at"))
@@ -730,8 +733,8 @@ class Circuit:
         return [n for n in nodes if self.role(n) in roles]
 
     def users(self, nodes):
-        """The pins that make use of a signal. Resistors, shifters and breadboards only pass it on."""
-        return [n for n in nodes if self.parts[n[0]].kind not in ("board", "small", "breadboard") and self.role(n) not in ("power", "ground", "supply", "none")]
+        """The pins that make use of a signal. Resistors, shifters and breadboards only pass it on, and an op-amp only looks at it."""
+        return [n for n in nodes if self.parts[n[0]].kind not in ("board", "small", "breadboard") and self.role(n) not in ("power", "ground", "supply", "none") and n[1] not in self.parts[n[0]].type.get("listens", ())]
 
     def board_pin(self, n):
         """The pin of a board that this pin is connected to, or None"""
@@ -1266,6 +1269,16 @@ def regulated(c):
                               % (part.id, most, volts, said(up[1]), said(down[1]), nearest((volts / ADJUST - 1) * up[1]), most))
 
 
+def amplified(c):
+    """Both inputs of each op-amp that somebody uses lead somewhere"""
+    for part in (p for p in c.parts.values() if p.row["type"] == "lm358"):
+        for n in "12":
+            out, ins = (part.id, "OUT" + n), [(part.id, "IN%s%s" % (n, sign)) for sign in "-+"]
+            loose = [one for one in ins if one not in c.field]
+            if out in c.field and loose:
+                yield problem(part.field, "%s %s connected, so nobody knows what %s gives" % (name(*loose), "isn't" if len(loose) == 1 else "aren't", name(out)), "warning")
+
+
 def lamps(c):
     """A resistor for each LED and at the base of each transistor, and plus at the anode"""
     for part in c.parts.values():
@@ -1373,7 +1386,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, lamps, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, amplified, lamps, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 
