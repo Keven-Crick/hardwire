@@ -23,4 +23,4 @@ export function beside(path, uri) {
 
 // Can every system write a file of this name, and does it hide nothing? guide.py takes no other one out of a shared guide
 const NAME = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))(?![. ])(?: |[^<>:"\\|?*\p{C}\p{Z}])+(?<![. ])$/iu;
-export const isWritable = (path) => path.split('/').every((name) => NAME.test(name));
+export const isWritable = (path) => path.length <= 200 && path.split('/').length <= 8 && path.split('/').every((name) => NAME.test(name));

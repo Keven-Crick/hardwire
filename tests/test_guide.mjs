@@ -50,7 +50,7 @@ new Script(await some({
 assert.deepEqual(told, ['</script>', 2, 3, 5, 4]);
 
 // Only models that guide.py takes back go into a file, and what a .gltf needs is found
-const names = { "models/Kevin's #1 (50%).stl": true, '\u5916\u58f3.stl': true, '../x.stl': false, 'a/.x.stl': false, 'what?.stl': false, 'con.stl': false, 'a /x.stl': false, 'x\u202egpj.stl': false };
+const names = { "models/Kevin's #1 (50%).stl": true, '\u5916\u58f3.stl': true, '../x.stl': false, 'a/.x.stl': false, 'what?.stl': false, 'con.stl': false, 'a /x.stl': false, 'a/b/c/d/e/f/g/h.stl': true, 'a/b/c/d/e/f/g/h/i.stl': false, [`${'x'.repeat(200)}.stl`]: false, 'x\u202egpj.stl': false };
 assert.deepEqual(Object.fromEntries(Object.keys(names).map((name) => [name, isWritable(name)])), names);
 assert.deepEqual([beside('models\\robot.gltf', '../tex/old%20wood.png'), beside('robot.gltf', './100%.png')], ['tex/old wood.png', '100%.png']);
 console.log(`PASS one file of ${(page.length / 1e6).toFixed(1)} MB out of ${blocks[1][1].match(/^'[^']+'\(\) \{$/gm).length} modules`);

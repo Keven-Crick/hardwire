@@ -321,7 +321,7 @@ puts it together:
 - **One stand-in.** `static/js/api.js` is the only module that knows addresses of the server. In the file `static/js/packed.js` takes its place, and that of the catalogue, and gives out what is in the JSON block. What the two views can't do there they leave
   out, because their host has no `ask`, `run` or `share`.
 - **One block of JSON,** `<script type="application/json" id="hardwire-guide">`, as `contracts/guide.schema.json` describes it: the plan with what is unresolved, the types of its parts, the steps and the parts list in words, what the check said, pictures and
-  3D models, and the program and the schematic if the user has ticked them.
+  3D models, and the program and the schematic if the user has ticked them. `gathered()` in `guide.py` offers only files that fit this contract, because one that doesn't come back would keep the whole guide out of Hardwire.
 - **The same once more as plain HTML,** for a program that runs no script. The viewer hides it as soon as it is there itself.
 
 A Content Security Policy in the file lets only that one script run, by its SHA-256, and forbids every connection. So even a text in the plan that got out of its place could neither run nor send anything. All text goes into the page as text.

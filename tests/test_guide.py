@@ -67,6 +67,23 @@ class Guide(unittest.TestCase):
         guide.take(self.folder, "again.html", data)               # a second time it replaces nothing of the first
         self.assertIn("lamp-script-guide-2/src/main.cpp", self.there())
 
+    def test_what_goes_in_comes_back(self):
+        """Under the same name, also if that ends in capital letters. A file that wouldn't come back isn't offered: with it nobody could open the whole guide in Hardwire"""
+        project, taken = self.folder / "project", self.folder / "taken"
+        texts = {"Blink.CPP": "int x;\n", "LAMP.CIR": LAMP, "Old.Ino": "int y;\n", "start.S": "nop\n"}
+        for name, text in {**texts, "large.h": "/" * 1000001, "%s/%s.c" % ("a" * 150, "b" * 50): "int z;\n", "run.SH": "reboot\n"}.items():
+            (project / name).parent.mkdir(parents=True, exist_ok=True)
+            (project / name).write_text(text, encoding="utf-8")
+        taken.mkdir()
+        offered = {what: [{k: row[k] for k in ("name", "text")} for row in guide.gathered(project, what)] for what in ("firmware", "schematic")}
+        whole = lamp(**offered)
+        whole["assets"]["files"].update({"tex/Wood" + ending.upper(): "data:image/png;base64,AAAA" for ending in wiring.MODELS})       # what the page can get for a .gltf
+        guide.take(taken, "x.html", file(whole))
+        home = taken / "lamp-script-guide"
+        there = {path.relative_to(home).as_posix(): path for path in home.rglob("*") if path.is_file()}
+        self.assertEqual(set(there), {*texts, *whole["assets"]["files"]})
+        self.assertEqual({name: there[name].read_text(encoding="utf-8") for name in texts}, texts)
+
     def test_case(self):
         """The case that somebody has drawn comes along, or the plan is without one"""
         whole = lamp()

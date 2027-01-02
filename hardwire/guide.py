@@ -23,8 +23,6 @@ from .schema import problems as misfits
 SCHEMA = json.loads((pathlib.Path(__file__).parent / "contracts" / "guide.schema.json").read_text(encoding="utf-8"))
 OPENS, CLOSES = b'<script type="application/json" id="hardwire-guide">', b"</script>"          # as static/js/pack.js writes it
 DEVICE = re.compile(r"(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)", re.I)          # what Windows takes for one
-PROGRAM = {".ino", ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".s", ".py"}
-DRAWN = {".kicad_sch", ".asc", ".asy", ".cir", ".ckt", ".net", ".sp", ".spice"}
 FOREIGN = {"node_modules", "__pycache__", "build", "dist", "venv", "lib", "libs", "libraries", "managed_components", "third_party", "vendor", "test", "tests", "examples"}         # folders with what others wrote, or what isn't the program itself
 MOST_FILES, MOST_TEXT, DEEPEST, MOST_SEEN = 40, 1 << 20, 4, 20000           # files and bytes of text that can go in; folders in folders and files that are looked at for that
 
@@ -176,15 +174,17 @@ def take(folder, name, data):
 
 # ---- Into the file -------------------------------------------------------------------------
 
-def gathered(folder, kinds):
-    """The files of these kinds that belong to the project in a folder -> [{name, text, hidden: lines in which something was taken out}, ...]"""
-    found, seen, left, home = [], 0, MOST_TEXT, str(pathlib.Path.home())
+def gathered(folder, what):
+    """The files of the project in a folder that can go in as what: firmware or schematic -> [{name, text, hidden: lines in which something was taken out}, ...]. The contract says which these are, so each of them also comes back"""
+    found, seen, left, home, rule = [], 0, MOST_TEXT, str(pathlib.Path.home()), SCHEMA["properties"][what]["items"]["properties"]
     for at, dirs, names in os.walk(folder):
-        depth, seen = len(pathlib.Path(at).relative_to(folder).parts), seen + len(names)
+        here, seen = pathlib.Path(at).relative_to(folder), seen + len(names)
+        depth = len(here.parts)
         dirs[:] = sorted(d for d in dirs if d.lower() not in FOREIGN and writable(d)) if depth < DEEPEST and seen < MOST_SEEN else []
-        found += [(depth, pathlib.Path(at, name)) for name in names if pathlib.PurePath(name).suffix.lower() in kinds and writable(name)]
+        found += [(depth, name) for name in ((here / name).as_posix() for name in names if writable(name)) if not misfits(name, rule["name"])]
     rows = []
-    for _, path in sorted(found)[:MOST_FILES]:
+    for _, name in sorted(found)[:MOST_FILES]:
+        path = pathlib.Path(folder, name)
         try:
             if path.is_symlink() or path.stat().st_size > left:
                 continue
@@ -192,8 +192,9 @@ def gathered(folder, kinds):
         except OSError:
             continue
         left -= len(text)
-        text, hidden = discreet(text, bool(VAULT.fullmatch(path.name))) if kinds is PROGRAM else (text, [])
-        rows.append({"name": path.relative_to(folder).as_posix(), "text": text.replace(home, "~") if len(home) > 3 else text, "hidden": hidden})
+        text, hidden = discreet(text, bool(VAULT.fullmatch(path.name))) if what == "firmware" else (text, [])
+        text = text.replace(home, "~") if len(home) > 3 else text
+        rows += [{"name": name, "text": text, "hidden": hidden}] if not misfits(text, rule["text"]) else []
     return rows
 
 
@@ -201,7 +202,7 @@ def gathered(folder, kinds):
 
 def sharable(request):
     folder = pathlib.Path(request.app.chat(request.query.get("session", "")).row["cwd"])
-    return {"program": gathered(folder, PROGRAM), "schematic": gathered(folder, DRAWN)}
+    return {"program": gathered(folder, "firmware"), "schematic": gathered(folder, "schematic")}
 
 
 def imported(request):
