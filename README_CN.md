@@ -229,7 +229,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 | XIAO CH32X035 | 支持 | 浏览器页面内运行，支持屏幕、按键、LED 和传感器；无 USB，因此串口位于 D6 和 D7 |
 | ESP32-C5、C61、H2、P4 | 支持 | 处理器与串口输出，通过 [QEMU](https://github.com/espressif/qemu/releases) 运行 |
 | STM32F4 Discovery | 支持 | 处理器与串口输出，通过 [Renode](https://renode.io) 运行 |
-| ESP32-S2、S31、C2、H4、ESP8266、Leonardo、Nano Every、SAMD21、Uno R4、STM32F1/F4/G4/L4/H7 与 WB07、micro:bit V2、nRF52840、nRF5340、nRF54L15、Teensy 3 与 4、CH32V | 支持 | 暂不支持 |
+| ESP32-S2、S31、C2、H4、ESP8266、Leonardo、Nano Every、SAMD21、Uno R4 与 Nano R4、STM32F1/F4/G4/L4/H7 与 WB07、micro:bit V2、nRF52840、nRF5340、nRF54L15、Teensy 3 与 4、CH32V | 支持 | 暂不支持 |
 | ATtiny85（Digispark） | 支持编译，需在终端手动烧录 | 暂不支持 |
 | Raspberry Pi 3、4、5 与 Zero 2 W | 支持接线：连线方案、接线检查、3D 视图、组装指南与可打印外壳。它们本身就是电脑，Hardwire 不会往里面写入程序 | 暂不支持 |
 

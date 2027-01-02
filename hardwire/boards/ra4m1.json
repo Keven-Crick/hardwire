@@ -7,13 +7,13 @@
   "build": {"arduino": {"fqbn": "arduino:renesas_uno:minima"}, "platformio": {"platform": "renesas-ra", "board": "uno_r4_minima"}},
   "flash": [{"with": "arduino-cli"}],
   "pins": {"LED": "13", "I2C SDA": "A4", "I2C SCL": "A5", "SPI MOSI": "11", "SPI MISO": "12", "SPI SCK": "13", "SPI CS": "10", "serial TX": "1", "serial RX": "0", "PWM": "3, 5, 6, 9, 10, 11", "analog out": "A0"},
-  "facts": ["5 V logic and the shape of the Uno, with 16 times its RAM. 14-bit analog inputs, a 12-bit analog output on A0, CAN."],
+  "facts": ["5 V logic, and 16 times the RAM of an Uno R3 or a Nano. 14-bit analog inputs, a 12-bit analog output on A0, CAN."],
   "traps": [
-    "A pin gives at most 8 mA, less than half of what the old Uno can.",
+    "Give an LED 1k. Arduino allows 8 mA for a pin, less than half of what the old Uno can. The chip's datasheet allows only 4 mA with the drive strength that Arduino's core sets, and 60 mA for all pins together.",
     "Libraries that write to registers of the ATmega328P don't build here.",
     "Serial is the USB port. Pins 0 and 1 are Serial1."
   ],
-  "sources": ["https://docs.arduino.cc/hardware/uno-r4-minima/", "https://github.com/arduino/ArduinoCore-renesas"],
+  "sources": ["https://docs.arduino.cc/hardware/uno-r4-minima/", "https://github.com/arduino/ArduinoCore-renesas", "https://www.renesas.com/en/document/dst/ra4m1-group-datasheet"],
   "boards": [
     {"id": "uno-r4-minima", "name": "Arduino Uno R4 Minima", "aliases": ["r4 minima", "abx00080"], "usb": [{"id": "2341:0069", "is": "app"}, {"id": "2341:0369", "is": "bootloader"}], "sources": ["https://docs.arduino.cc/resources/schematics/ABX00080-schematics.pdf"]},
     {
@@ -22,6 +22,21 @@
       "facts": ["A 12x8 LED matrix, and an ESP32-S3 for Wi-Fi and Bluetooth."],
       "traps": ["The Qwiic connector is the second I2C bus. Use Wire1 for it, and only 3.3 V parts. It has pull-ups of its own, A4 and A5 have none."],
       "sources": ["https://docs.arduino.cc/resources/schematics/ABX00087-schematics.pdf"]
+    },
+    {
+      "id": "nano-r4", "name": "Arduino Nano R4", "aliases": ["nano r4", "abx00142", "abx00143"], "usb": [{"id": "2341:0074", "is": "app"}, {"id": "2341:0374", "is": "bootloader"}],
+      "build": {"arduino": {"fqbn": "arduino:renesas_uno:nanor4"}, "platformio": {"platform": "renesas-ra", "board": "nano_r4"}},
+      "pins": {"LED": "LED_BUILTIN (22), not 13", "RGB LED": "LEDR, LEDG, LEDB (23 to 25, on when low)", "Qwiic": "Wire1, 3.3 V", "CAN": "TX 4, RX 5", "op-amp": "A1 +, A2 -, out A3"},
+      "facts": ["The shape and the pins of a Nano, with USB-C and a Qwiic socket. A6 and A7 can be digital pins, too."],
+      "traps": [
+        "Its LED isn't on pin 13, as on other Nanos. Write LED_BUILTIN.",
+        "The Qwiic socket is the second I2C bus: Wire1 in code, 3.3 V, with pull-ups. Parts for 3.3 V belong there. A4 and A5 are Wire, with 5 V and without pull-ups, so each needs 4.7k to 5V.",
+        "If an upload fails because the program hangs, press reset twice. BOOT at ground is for something else: the loader in the chip, which only repairs the boot loader.",
+        "Its names are on the back. There AREF is called B0 and BOOT is called B1.",
+        "Take 150 mA at most from the pin 3.3V. With more its regulator gets very hot.",
+        "VRTC on the back keeps the clock running and takes 1.6 to 3.6 V, such as from a CR2032. Arduino's manual also names a LiPo cell, but a full one has 4.2 V."
+      ],
+      "sources": ["https://docs.arduino.cc/hardware/nano-r4/", "https://docs.arduino.cc/resources/datasheets/ABX00142-datasheet.pdf", "https://docs.arduino.cc/resources/schematics/ABX00142-schematics.pdf", "https://docs.arduino.cc/resources/pinouts/ABX00142-full-pinout.pdf", "https://docs.arduino.cc/tutorials/nano-r4/user-manual/"]
     }
   ]
 }

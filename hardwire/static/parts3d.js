@@ -2133,6 +2133,23 @@ function nanoConnect(m) {
   m.grains([5.7, 19.9], [5.7, 21.1], [8.7, 27.2, 1], [10.2, 27.2, 1]);
 }
 
+// Places are from Arduino's board file, heights from its 3D model. Here its names are on the front, so the chip is drawn smaller than 10 x 10, and some pieces further in.
+function nanoR4(m) {
+  m.pcb('#0e2f47', {
+    radius: 0.6, size: 0.95, chip: [8.89, 27, 5.2],
+    silk(ink) {
+      nanoGround(ink);
+      rings(ink, [{ x: 3.81, y: 41.89 }, { x: 13.97, y: 41.89 }]); // the second I2C bus. A third hole, for the battery of its clock, would be on the name GND
+    },
+  }).header();
+  m.ports().push(8.89, 10.8, '#eceded', 3.6).chip(8.89, 27, 7.6, 7.6, { h: 1.6, text: 'R7FA4M1' }).quartz(8.3, 35.2, 3.2, 2.5, 0.8, '16.000').chip(12.1, 35.3, 1.3, 2.9, { legs: 2 });
+  m.diode(11.4, 13.6, 3, 1.9, 1).chip(8.9, 16.9, 1.3, 2.9, { legs: 2 }).chip(12.1, 16.9, 1.4, 2.9, { legs: 2, turn: 90 }).box(5.8, 16.8, 2.4, 2.1, 1, inductor()).chip(5.5, 13.5, 2, 1.5, { legs: 0, h: 0.85 });
+  m.ceramic(5.2, 9.7, 1.6, 0.8, 0.8).ceramic(5.2, 11.1, 1.6, 0.8, 0.8).ceramic(7.3, 13.7, 0.8, 1.6, 0.8).ceramic(8.6, 13.7, 0.8, 1.6, 0.8).ceramic(12.3, 20.3, 1.6, 0.8, 0.8).ceramic(5.2, 20.3, 1.6, 0.8, 0.8, '#3a3d42').ceramic(7.1, 20.3, 1.6, 0.8, 0.8, '#3a3d42');
+  m.rgb(12.3, 8.6, 1, 0.5).lamp(3.3, 1.9, '#ffb454', never).lamp(14.5, 1.9, '#5fe08a', always);
+  m.box(8.9, 40.3, 6, 4.95, 2.95, plastic('#e8e0cb')).box(8.9, 42.7, 4.8, 0.2, 1.6, paint('#1a1917', 0.9), { up: m.top + 0.7, round: 0 }); // for a Qwiic cable, which comes from the near edge
+  m.grains([5.2, 34.4], [5.2, 35.8], [9, 20.1, 1], [10.3, 20.1, 1]);
+}
+
 // Its names are printed on the back only. Some pieces are drawn further in to leave room for them here.
 function mkr(m) {
   if (!m.plugged) m.lift(8.6);
@@ -4562,7 +4579,7 @@ function hcsr04(m) {
 }
 
 const ART = {
-  uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-every': nanoEvery, 'nano-rp2040-connect': nanoConnect, 'nano-33-ble': nano33, 'nano-33-iot': nano33, 'nano-esp32': nanoS3, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32, 'esp32-devkit-v1': devkitV1, 'esp32-cam': espCam,
+  uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-every': nanoEvery, 'nano-r4': nanoR4, 'nano-rp2040-connect': nanoConnect, 'nano-33-ble': nano33, 'nano-33-iot': nano33, 'nano-esp32': nanoS3, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32, 'esp32-devkit-v1': devkitV1, 'esp32-cam': espCam,
   'esp32-s3-devkitc-1': (m) => devkit(m, { module: 'ESP32-S3-WROOM-1', down: 34, keys: ['BOOT', 'RST'] }),
   'esp32-c6-devkitc-1': (m) => devkit(m, { module: 'ESP32-C6-WROOM-1', down: 27.6, keys: ['RST', 'BOOT'] }),
   'esp32-c5-devkitc-1': (m) => devkitNew(m, { module: 'ESP32-C5-WROOM-1', rgb: 27 }).box(14.2, 24.8, 3.4, 3.4, 1.6, inductor(), { round: 0.4 }).chip(18, 25.6, 1.6, 2.8, { legs: 2 }).lamp(17.6, 21.6, '#ff5a5a', always),

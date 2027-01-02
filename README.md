@@ -274,7 +274,7 @@ You also need a USB cable that carries data (not a charge-only cable). For a pla
 | XIAO CH32X035 | yes | in the page, with screens, buttons, LEDs and sensors; no USB, so its serial port is the one on D6 and D7 |
 | ESP32-C5, C61, H2, P4 | yes | processor and serial output, with [QEMU](https://github.com/espressif/qemu/releases) |
 | STM32F4 Discovery | yes | processor and serial output, with [Renode](https://renode.io) |
-| ESP32-S2, S31, C2, H4, ESP8266, Leonardo, Nano Every, SAMD21, Uno R4, STM32F1, F4, G4, L4, H7 and WB07, micro:bit V2, nRF52840, nRF5340, nRF54L15, Teensy 3 and 4, CH32V | yes | no |
+| ESP32-S2, S31, C2, H4, ESP8266, Leonardo, Nano Every, SAMD21, Uno R4 and Nano R4, STM32F1, F4, G4, L4, H7 and WB07, micro:bit V2, nRF52840, nRF5340, nRF54L15, Teensy 3 and 4, CH32V | yes | no |
 | ATtiny85 (Digispark) | to build for; it is flashed from a terminal | no |
 | Raspberry Pi 3, 4, 5 and Zero 2 W | to wire: plan, checks, 3D view, build guide and printed case. They are computers of their own, so Hardwire puts no programs on them | no |
 
