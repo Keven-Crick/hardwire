@@ -162,7 +162,7 @@ class Part:
         pins = [*self.places] if "numbers" in t else []
         self.numbers = {str(i): pin for i, pin in enumerate(itertools.chain(*zip(pins[:len(pins) // 2], pins[len(pins) // 2:])), 1)}              # of a header whose pins are counted across: {"11": "GPIO17"}
         self.higher, self.sockets = (sized(t, t.get(what), size) or () for what in ("higher", "usb_at"))
-        self.drops, self.carries, self.hears_from = (sized(t, t.get(what), size) for what in ("drops", "carries", "hears_from"))        # volts, of a diode. mA, of a transistor. Volts, of an op-amp
+        self.drops, self.carries, self.amplifies, self.hears_from = (sized(t, t.get(what), size) for what in ("drops", "carries", "amplifies", "hears_from"))         # volts, of a diode. mA, of a transistor, and how many times what gets to its base. Volts, of an op-amp
         self.pin_ma = tuple(t["pin_ma"]) if isinstance(t.get("pin_ma"), list) else (t.get("pin_ma", math.inf),) * 2
         self.covers, self.cables = boxes(t, *self.size, size) if self.size else ([], [])
         if self.size and "model_mm" in row:

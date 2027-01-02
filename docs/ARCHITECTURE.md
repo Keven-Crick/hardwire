@@ -522,13 +522,16 @@ With fewer volts it turns slower: behind an NPN transistor as a follower it gets
 A regulator loses as much as its datasheet says: from 6 V an L7805 gives 4.5 V, and an LD1117V33 still 3 V from 4 V. An LM317 gives what its two resistors say, also while somebody turns one of
 them. Nothing comes back through a regulator, and what it gives it takes from its supply. `checks.py` also works out how hot it gets, and so it does for each
 resistor, but the virtual board doesn't. From how many mA on a pin gives too much, `strength()` in there says for an LED, a resistor and a buzzer alike.
-What a supply pin has to give is in `supplied()`: the `ma` of all parts on it, and what goes through resistors, LEDs and diodes, which `flows` in `circuit.py` works out. `carried()` asks the same
-of each transistor. A power supply or a battery can give 2 A, unless its name says another number, such as 5V 10A or 12V 60W.
+What a supply pin has to give is in `supplied()`: the `ma` of all parts on it, and what goes through resistors, LEDs and diodes, which `flows` in `circuit.py` works out.
+A power supply or a battery can give 2 A, unless its name says another number, such as 5V 10A or 12V 60W.
 A 9V block, AA cells and a coin cell give less: in `SIZED` of `names.py` each has the largest current for which a maker still shows a curve. What hangs on the pins of a board also counts at the battery or supply that feeds the board,
 but not at one that only keeps its clock running (`clock` in `parts.json`) or only charges its battery (`charges`).
 Many boards make their 5 V from VIN with a small linear regulator, which turns the rest into heat. In `parts.json` such a board has `linear`: the pin where more volts come in, and how many watts that regulator can take.
 ST allows its Nucleo boards 450 mA at 9 V, so 1.8 W, and that is the number for all of them. Boards with a converter, such as an Uno R4, don't have it.
 For the Nucleos ST also says how much may come in with other volts, only 250 mA above 9 V. These numbers are in `lets_in`, and the lower one counts.
+
+`carried()` asks the same of each transistor, and `opened()` whether enough gets to its base for that. Of one type some amplify two or three times as much as others.
+So there the highest number in the datasheets counts, `amplifies` in `parts.json`, and only what surely is too little gets a warning.
 
 The check of a plan solves the same circuit in Python, in `currents()` of `circuit.py`, because it also has to work where there is no Node.js. There it is only about what goes through LEDs, resistors
 and pins once everything has settled. Both have the same numbers for an LED, a diode and a pin. If you change one, change the other: `test_currents_are_those_of_the_virtual_board` holds them together.

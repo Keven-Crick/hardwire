@@ -358,6 +358,10 @@ WARNINGS = {
     "a transistor that is too small for a digit": ([UNO, {**NPN, "size": "BC547"}, R, DIGIT, *({**one, "value": "120"} for one in SEGMENTS)], [*SEGMENTED, "d:COM q:C", "q:E mcu:GND", "mcu:D10 r:1", "r:2 q:B"], "parts.1", "q carries 100 mA at most, but d takes up to 136. Take 2N3904"),
     "a transistor without a resistor": ([PICO, NPN, FAN], ["mcu:GP2 q:B", *DRIVEN[2:5]], "parts.1", "q has no resistor between its B and GP2 of mcu"),
     "a zener diode with too small a resistor": ([HELD[1], {**R, "value": "47"}, {**HELD[3], "volts": 9.1}], ["psu:+ r:1", "r:2 z:K", "z:A psu:-"], "parts.2", "z would get 0.56 W, and many zener diodes take only 0.5 W: + of psu comes through r. Use a larger resistor there, such as 680 ohms"),
+    "a transistor that is too small for a pump and feeds the base of another one": ([PICO, {**NPN, "size": "2N3904"}, {**NPN, "id": "p"}, TANK[1], PUMP, FAN, R], ["psu:- mcu:GND", *DRIVEN[:2], "q:E p:B", "p:E psu:-", "pump:- q:C", "pump:+ psu:+", "fan:- p:C", "fan:+ psu:+"], "parts.1", "q carries 200 mA at most, but pump takes up to 300"),
+    "a base resistor that is too large for a pump": ([PICO, NPN, TANK[1], PUMP, {**R, "value": "10k"}], ["psu:- mcu:GND", *DRIVEN[:2], "q:E psu:-", "pump:- q:C", "pump:+ psu:+"], "parts.4", "q lets no more than 78 mA through, but pump takes up to 300. Only 0.26 mA get to its base through r, and a 2N2222 makes 300 times as much of that at most. Take 270 ohms instead of 10k"),
+    "a base resistor and a pull-down that are swapped": ([PICO, NPN, TANK[1], PUMP, {**R, "value": "10k"}, {**R2, "value": "1k"}], ["psu:- mcu:GND", *DRIVEN[:2], "r2:1 q:B", "r2:2 mcu:GND", "q:E psu:-", "pump:- q:C", "pump:+ psu:+"], "parts.4", "q never opens, and pump takes up to 300. What comes through r goes on through r2, so nothing gets to its base. Take 220 ohms instead of 10k for r"),
+    "a pin that is too weak for the base of a transistor": ([R4, NPN, TANK[1], PUMP, {**R, "value": "10k"}], ["psu:- mcu:GND", "mcu:D3 r:1", "r:2 q:B", "q:E psu:-", "pump:- q:C", "pump:+ psu:+"], "parts.4", "and a 2N2222 makes 300 times as much of that at most. Take a MOSFET such as an IRLZ44N instead"),
     "too few volts for a regulator": ([FROM(6), REG, PUMP], FEEDS, "wires.0", "IN of reg gets 6 V and needs at least 7 V"),
     "too much heat in a regulator": ([FROM(12), REG, PUMP], FEEDS, "parts.1", "reg has to turn up to 2.1 W into heat, because 7 V are lost in it with up to 300 mA"),
     "too much heat in the regulator of a board": ([UNO, FROM(12), {**PUMP, "ma": 400}], ["psu:+ mcu:VIN", "psu:- mcu:GND", "mcu:5V pump:+", "mcu:GND pump:-"], "parts.0", "The regulator of mcu gets too hot: with 12 V at VIN it can pass on 250 mA, but up to 400 mA are needed, 400 of them for pump. That would be 2.8 W of heat. Feed VIN with 9 V, or give pump a supply of its own and join the grounds"),
@@ -539,6 +543,16 @@ class Checks(unittest.TestCase):
                 self.assertEqual([len(load("%.3g" % (share * edge))) for share in (0.96, 1.04)], [1, 0])
                 value, = re.findall(r"ake ([\d.]+k?)(?: ohms)? or more", load("%.3g" % (edge / 10))[0]["message"])
                 self.assertEqual(load(value), [])
+        for (_, most, board), (size, ma) in itertools.product(boards, (("2N2222", 300), ("2N3904", 80), ("BC547", 50), ("BC327", 200), ("S8550", 30))):            # a base resistor: with the one that it suggests the transistor opens, and the pin can take it
+            pin, isPNP = "mcu:GPIO5" if "pi" in board else "mcu:D5", size in ("BC327", "S8550")
+            load = lambda value: [p for p in look([{"id": "mcu", "type": board}, {**NPN, "size": size}, {**R, "value": value}, {**PUMP, "ma": ma}], [pin + " r:1", "r:2 q:B", *(["q:E mcu:3V3", "q:C pump:+", "pump:- mcu:GND"] if isPNP else ["q:E mcu:GND", "q:C pump:-", "pump:+ mcu:5V"])]) if " mA" in p["message"]]
+            with self.subTest(board, size=size, ma=ma):
+                edge = 1000 * wiring.TYPES["transistor"]["amplifies"][size] * ((3.3 if isPNP else wiring.TYPES[board]["logic"]) - 0.7) / ma - 35
+                if not any(" can give " in p["message"] for p in load("1k")):                # the supply pin is another matter
+                    self.assertEqual([len(load("%d" % (share * edge))) for share in (0.96, 1.04)], [0, 1])
+                    value = re.findall(r"Take ([\d.]+k?)(?: ohms)? instead of", load("%d" % (1.04 * edge))[0]["message"])
+                    self.assertEqual(bool(value), "MOSFET" not in load("%d" % (1.04 * edge))[0]["message"])
+                    self.assertEqual([p for one in value for p in load(one)], [])
         for kind, t in wiring.TYPES.items():                # with too many volts the regulator of a board gets too hot, and with those that it suggests it doesn't
             for (inlet, watts), comes in itertools.product(t.get("linear", {}).items(), (10, 12)):
                 out, made = ("5V", 5) if "5V" in t["gives"] else ("3V3", 3.3)
@@ -656,6 +670,9 @@ class Checks(unittest.TestCase):
                              ([{**CELL, "size": "4xAA", "name": "4xAA NiMH"}, {**PUMP, "ma": 1500}], ["cell:+ pump:+", "cell:- pump:-"]),
                              *(([board, {**CELL, "name": "CR2032"}, {**PUMP, "ma": 100}], ["cell:+ mcu:" + pin, "cell:- mcu:GND", "mcu:%s pump:+" % out, "mcu:GND pump:-"]) for board, pin, out in ((R4, "VRTC", "5V"), (BLACK, "VBAT", "3V3"))),              # that one only keeps the clock running
                              ([{"id": "mcu", "type": "heltec-lora32-v4"}, CELL, {**FROM(5), "name": "Solar panel 5V 1W"}, {**PUMP, "ma": 400}], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-", "psu:+ mcu:SOL+", "psu:- mcu:SOL-", "mcu:3V3 pump:+", "mcu:GND pump:-"]),              # and that one only charges the battery
+                             *(([PICO, TANK[1], NPN, {**NPN, "id": "p", "size": size}, {**R, "value": "100k"}, PUMP], ["psu:- mcu:GND", *DRIVEN[:2], "q:E p:B", "p:E psu:-", "q:C pump:-", "p:C pump:-", "pump:+ psu:+"]) for size in ("2N2222", "BC337")),         # two in a row amplify a lot
+                             ([UNO, TANK[1], {**NPN, "size": "BC547"}, {**NPN, "id": "p", "size": "BC327"}, R, PUMP], ["psu:- mcu:GND", "mcu:D3 r:1", "r:2 q:B", "q:C p:B", "p:E psu:+", "q:E pump:+", "p:C pump:+", "pump:- psu:-"]),             # and so do an NPN and a PNP one. The first one only takes what the base of the other one does
+                             ([UNO, RELAY, NPN, {**R, "value": "10k"}, DIODE], COILED),                                                        # 0.43 mA are enough for 72
                              ([R4, FROM(12), {**PUMP, "ma": 400}], ["psu:+ mcu:VIN", "psu:- mcu:GND", "mcu:5V pump:+", "mcu:GND pump:-"]),                      # a converter makes its 5 V, and that loses next to nothing
                              ([UNO, {"id": "psu", "type": "supply", "name": "5V 20A"}, {**STRIP, "count": 300}], ["psu:+ strip:VCC", "psu:- strip:GND", "mcu:GND psu:-", "mcu:D6 strip:DIN"]),               # its name says that it gives enough
                              ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "150"}, {**R2, "value": "100"}], ["mcu:5V r:1", "r:2 rgb:R", "mcu:5V r2:1", "r2:2 rgb:B", "rgb:COM mcu:GND"]),           # blue takes more of it than red

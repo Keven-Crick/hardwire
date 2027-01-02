@@ -780,6 +780,37 @@ class Driven(Circuit):
         self.bases = {net: (level[0] + (0.7 if part.higher[0] == "C" else -0.7), (part.id, "B")) for net, part, level in some}
         self.levels = {**c.levels, **self.bases}
 
+    def fed(self, id):
+        """The most that gets to the base of this transistor through resistors, or out of it in a PNP, with every pin and every contact on that helps: (mA, how many mA of it others lead away, the ids of these, [a Row for each way, the best one first]).
+        None if nobody knows it, because something else is there as well, such as the output of a chip, a capacitor or another transistor that leads on to a load"""
+        base, isNPN, nets = self.nets.root((id, "B")), self.parts[id].higher[0] == "C", [self.nets.root((id, "B"))]
+
+        def known(m):
+            part, role = self.parts[m[0]], self.role(m)
+            if part.row["type"] in ("transistor", "mosfet", "capacitor", "capacitor-ceramic"):          # each other end of it is at a supply or ground
+                return m[1] in "BG" or all(self.fixed((part.id, pin)) for pin in part.roles if pin not in "BG" and self.nets.root((part.id, pin)) != self.nets.root(m))
+            return part.kind == "breadboard" or part.row["type"] in CALM | PASSIVE or "track" in part.type or role in ("anode", "cathode", *HEARS) or role in SENDS and bool(self.logic(m))
+        for net in nets:                                        # it grows on the way
+            if net != base and net in self.levels:
+                if not self.fixed(net):
+                    return None
+            elif not all(map(known, self.net.get(net, ()))):
+                return None
+            else:
+                nets += [end for link in self.links.get(net, ()) for end in (link.high, link.low) if end not in nets]
+        ways = []
+        for link in self.links.get(base, ()):
+            isTurned = (link.low if isNPN else link.high) != base
+            rows = self.rows(link._replace(high=link.low, low=link.high) if isTurned else link) if not (isTurned and link.curve) else ()
+            ways += [max(rows, key=lambda row: row.alone)] if rows else []
+        ways.sort(key=lambda row: -row.alone)
+        together, best = frozenset().union(*(row.needs for row in ways)), (-math.inf, 0, [], ways)
+        for state in [together] if len(dict(together)) == len(together) else [row.needs for row in ways]:                # a switch can't stand in two ways
+            flows = {link.key: self.into(base, {link.key: self.currents(state, link)[0].get(link.key, 0)}) * (1 if isNPN else -1) for link in self.links.get(base, ()) if not link.stands or link.stands in state}
+            away = {key[0]: -ma for key, ma in flows.items() if ma < 0}
+            best = max(best, (sum(flows.values()), sum(away.values()), [*away], ways), key=lambda one: one[0])
+        return best
+
     def load(self, n):
         """What always lets a current through between pin n and the supplies, ground and bases: ({a key: a link}, [the volts at each end], does the pin surely drive it?). Nothing if the pin only listens, because something else sends to it, somebody operates a contact there, or it lies between a supply and ground"""
         nets, links = [self.nets.root(n)], {}

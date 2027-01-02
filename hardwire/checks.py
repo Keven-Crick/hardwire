@@ -575,26 +575,69 @@ def one_way(c):
                               % (name(plus[1]), part.id, name(ground), part.id))
 
 
+def switches(c, part):
+    """What this transistor switches: ({a module, a motor or a relay: how many mA it takes at most}, a Load of what goes through resistors, LEDs and diodes, its ends that no supply and no ground holds)"""
+    ends = [(part.id, pin) for pin in "CE" if (part.id, pin) in c.field and not c.fixed((part.id, pin))]
+    nets = [c.nets.root(end) for end in ends]
+    behind = [c.parts[m[0]] for net in nets for m in c.net[net] if c.role(m) in ("power", "ground") or c.parts[m[0]].row["type"] == "dc-motor" or "coil" in c.parts[m[0]].type and m[1].startswith("COIL")]
+    load = c.heaviest(nets, lambda ma: max((abs(c.into(net, ma, part.id)) for net in nets), default=0))
+    return {one.id: STARTS if one.row["type"] == "dc-motor" else most_ma(one) or 0 for one in behind}, load, ends
+
+
+def feeds(c, part, other):
+    """Is this the first transistor of a pair, which takes no more than the base of the other one? In a Darlington pair both are of one type, and in a Sziklai pair one is NPN and one PNP"""
+    at, (base, far) = lambda one, pin: c.nets.root((one.id, pin)), "EC" if part.higher == other.higher else "CE"
+    return part is not other and at(part, base) == at(other, "B") and at(part, far) == at(other, "C")
+
+
 def carried(c):
     """No transistor switches more than it can carry"""
-    for part in (p for p in c.parts.values() if p.carries):
-        ends = [(part.id, pin) for pin in "CE" if (part.id, pin) in c.field and not c.fixed((part.id, pin))]
-        behind = {m[0]: c.parts[m[0]] for end in ends for m in c.net[c.nets.root(end)] if c.role(m) in ("power", "ground") or c.parts[m[0]].row["type"] == "dc-motor" or "coil" in c.parts[m[0]].type and m[1].startswith("COIL")}
-        loads = {id: STARTS if one.row["type"] == "dc-motor" else most_ma(one) or 0 for id, one in behind.items()}
-        nets, need = [c.nets.root(end) for end in ends], sum(loads.values())
-        load = c.heaviest(nets, lambda ma: max((abs(c.into(net, ma, part.id)) for net in nets), default=0))             # and what goes through resistors, LEDs and diodes
+    every = [part for part in c.parts.values() if part.row["type"] == "transistor"]
+    for part in (part for part in every if part.carries and not any(feeds(c, part, other) for other in every)):
+        loads, load, ends = switches(c, part)
+        need = sum(loads.values())
         if need + load.ma - 0.2 * load.lights <= part.carries:  # what an LED takes is an estimate
             continue
         who, one, _, ways = eased(c, load, part.carries - need) if need <= part.carries or load.ma > 0.1 * need else ("", True, "", [])             # a small LED beside a motor isn't what takes too much
         need += load.ma * bool(who)
         some = [*sorted(loads), *filter(None, [who])]
-        only = None if some[1:] else behind.get(some[0])        # the one module or motor that takes it all
+        only = c.parts[some[0]] if len(some) == len(loads) == 1 else None             # the one module or motor that takes it all
         takes = "%s may take about %d or more when it starts. That is an estimate for a small motor, and its stall current says it exactly" % (only.id, STARTS) if only and only.row["type"] == "dc-motor" else "%s %s up to %d" % (listed(some), "takes" if one and not some[1:] else "take", round(need))
         better = [size for size, ma in part.type["carries"].items() if ma >= 1.25 * need and sized(part.type, part.type["higher"], size) == part.higher]
         better += ["a MOSFET such as an IRLZ44N"] if part.higher[0] == "C" and (part.id, "C") in ends else [] if better else ["a MOSFET such as an IRLZ44N between its minus and ground"]
         if only and "ma_each" in only.type and part.carries > 0.05 * need:
             ways = ["keep its brightness below %d %% in code" % (100 * part.carries / need)]
         yield problem(part.field, "%s carries %d mA at most, but %s. Take %s instead%s" % (part.id, part.carries, takes, " or ".join(filter(None, (", ".join(better[:-1]), better[-1]))), "".join(", or " + way for way in ways)), "warning")
+
+
+def opened(c):
+    """Enough gets to the base of each transistor for what it switches. Only what surely is too little gets a warning: of each type some amplify two or three times as much as others, and this goes by the best ones"""
+    on, motors = Driven(c), [id for id, one in c.parts.items() if one.row["type"] == "dc-motor"]
+    for part in (p for p in c.parts.values() if p.amplifies and (p.id, "B") in c.field and c.fixed((p.id, "E")) and c.nets.root((p.id, "B")) in on.bases):
+        loads, load, _ = switches(c, part)
+        need = sum(loads.values()) + load.ma
+        least = need - 0.2 * load.lights - sum(ma / 2 for id, ma in loads.items() if id in motors)               # how much an LED and a motor take is an estimate
+        got = on.fed(part.id) if 0 < least <= part.carries else None                     # above that carried() says it
+        if not got or not got[3] or least <= part.amplifies * max(got[0], 0):
+            continue
+        ma, lost, away, (best, *more) = got
+        pins, resistors = [n for n, _ in best.needs if isinstance(n, tuple)], [one for one in c.parts.values() if (one.id, "1", "2") in best.behind]
+        others = [id for id in c.parts if any((id, "1", "2") in row.behind for row in more)]
+        want = min([need / 20, *(min(10, 0.8 * strength(c, n, exact=True)[0]) for n in pins)])           # mA. With a twentieth next to nothing is lost in it, and no pin has to give much
+        through, some = listed(list(dict.fromkeys([*(one.id for one in resistors), *others])) or [best.key[0]]), [id for id, takes in sorted(loads.items()) if takes] + ([eased(c, load, 1)[0]] if load.ma > 0.1 * need else [])
+        takes = "may take about %d when it starts" % STARTS if len(some) == 1 and some[0] in motors else "take%s up to %d" % ("s" * (len(some) == 1 and " and " not in some[0]), round(need))
+        says = lambda number: "%g" % float("%.2g" % number)
+        if ma > 0:
+            why = "lets no more than %s mA through, but %s %s. Only %s mA get to its base through %s, and a %s makes %d times as much of that at most" % (says(part.amplifies * ma), listed(some), takes, says(ma), through, part.row["size"], part.amplifies)
+        else:
+            why = "never opens, and %s %s. What comes through %s goes on through %s, so nothing gets to its base" % (listed(some), takes, through, listed(away))
+        fits = 1e3 * best.left / (want + lost) - PIN * bool(pins)
+        if need > 40 * want or fits < 1:            # a pin can't give so much, or there aren't enough volts
+            fix = "Take a MOSFET such as an IRLZ44N%s instead" % (" between its minus and ground" * (part.higher[0] != "C"))
+        else:
+            fits = resistor(fits)
+            fix = "Take %s instead of %s%s" % (fits, resistors[0].row["value"], " for %s" % resistors[0].id * bool(more or away)) if len(resistors) == 1 else "Take less there, %s in all" % fits
+        yield problem((resistors or [part])[0].field, "%s %s. %s" % (part.id, why, fix), "warning")
 
 
 def zeners(c):
@@ -951,7 +994,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, unplugged, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, shining, loaded, starved, hot, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, unplugged, voltages, sharing, buses, choice, one_way, carried, opened, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, shining, loaded, starved, hot, crowded) for p in rule(c)]
     return sorted(as_wired(c, found), key=lambda p: p["level"] == "warning")
 
 
