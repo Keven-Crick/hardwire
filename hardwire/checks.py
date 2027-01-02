@@ -9,7 +9,7 @@ import re
 
 from .catalogue import QWIIC, Part, clear, listed, sized, split
 from .circuit import CLOSED, DROP, HEARS, PIN, TOO_MUCH, Circuit, Driven, Unplugged, name, node, ohms
-from .names import FINE, STEPS, watts_in
+from .names import FINE, STEPS, most_from, watts_in
 from .schema import problem
 
 HEAT = 1.5                                                                 # W that a TO-220 can take without a heat sink: 50 degrees hotter for each, as the datasheets have it, and 125 at most
@@ -201,12 +201,20 @@ def supplied(c):
                           % (listed([part.id for part in un]), name(source), gives[1], " and put it into the plan as ma" * all("own" in part.type for part in un)), "warning")
         if isinstance(gives, list) and known:
             total, (most, part) = sum(ma for ma, _ in known), max(known, key=lambda p: p[0])
-            if total > gives[1]:
-                share = 100 * (gives[1] - total + most) / most
-                how = "Keep its brightness below %d %% in code, or give" % share if part.type.get("ma_each") and share > 5 else "Give"
-                note = ". If only the logic of %s runs on this pin, its share is much smaller, but everything on the pin together must stay under %d mA" % (part.id, gives[1]) if "own" in part.type and len(fed[part.id]) > 1 else ""
-                yield problem(part.field, "%s can give %d mA, but up to %d mA are needed, %d of them for %s. %s it a supply of its own and join the grounds%s"
-                              % (name(source), gives[1], total, most, part.id, how, note), "warning")
+            own = {"supply": "supplies", "battery": "batteries"}.get(giver.row["type"])          # one that somebody can take a larger one of
+            said = own and most_from(giver.row.get("name", ""), giver.gives.get(source[1]))
+            limit = said or gives[1]
+            left = limit - total + most
+            if total > limit:
+                ways, note, amps = [], "", math.ceil(total / 1e3)
+                if part.type.get("ma_each") and left > 0.05 * most:
+                    ways = ["keep its brightness below %d %% in code" % (100 * left / most)]
+                if "own" in part.type and len(fed[part.id]) > 1:
+                    note = ". If only the logic of %s runs on this pin, its share is much smaller, but everything on the pin together must stay under %d mA" % (part.id, limit)
+                ways.append("take a %s for %d A or more, with %dA in its name" % (giver.row["type"], amps, amps) if own else "give it a supply of its own and join the grounds")
+                how = ", or ".join(ways)
+                can = "%s can give %d mA" % (name(source), limit) if said or not own else "Most %s like %s give %d mA at most" % (own, giver.id, limit)
+                yield problem(part.field, "%s, but up to %d mA are needed, %d of them for %s. %s%s" % (can, total, most, part.id, how[0].upper() + how[1:], note), "warning")
 
 
 def unplugged(c):

@@ -309,6 +309,7 @@ WARNINGS = {
     "a base that takes too much from the pin": ([UNO, {**NPN, "size": "2N3906"}, {**R, "value": "100"}, R2], ["mcu:D3 r:1", "r:2 q:B", "q:E mcu:5V", "q:C r2:1", "r2:2 mcu:GND"], "parts.2", "r lets about 32 mA through while D3 of mcu is low, and D3 of mcu may give 20 at most. Take 220 ohms or more instead of 100"),
     "a diode that leads a pin to ground": ([UNO, DIODE], ["mcu:D3 d:A", "d:K mcu:GND"], "parts.1", "Put 270 ohms in series"),
     "a buzzer that takes more than the pin may give": ([{"id": "mcu", "type": "d1-mini"}, {"id": "b", "type": "buzzer"}], ["mcu:D5 b:+", "mcu:GND b:-"], "wires.0", "b takes up to 30 mA, and D5 of mcu may give 12 at most. Put a transistor in between"),
+    "a power supply whose name says that it gives less": ([{**FROM(5), "name": "5V 1A adapter"}, {**PUMP, "ma": 1500}], ["psu:+ pump:+", "psu:- pump:-"], "parts.1", "+ of psu can give 1000 mA, but up to 1500 mA are needed, 1500 of them for pump. Take a supply for 2 A or more, with 2A in its name"),
     "a coil that takes too much from a pin of a board without a limit of its own": ([PICO, {"id": "k", "type": "module", "name": "Relay coil", "ma": 70, "pins": ["+ in", "- ground"]}], ["mcu:GP2 k:+", "k:- mcu:GND"], "wires.0", "k takes up to 70 mA, and that is too much for GP2 of mcu. Put a transistor in between"),
     "a pin that the board comes with at ground": ([SMALL32, SENSOR], ["mcu:5V far:VCC", "mcu:GND far:GND", "mcu:D2 far:TRIG", "far:ECHO mcu:D12"], "wires.2", "D2 of mcu is joined with GND by a jumper that the board comes with. Pull that off first"),
     "the wire that an upload needs": ([CAM, FTDI], [*UPLOAD, "mcu:IO0 mcu:GND"], "wires.4", "Lead it to ground only for an upload, and leave it open afterwards"),
@@ -617,6 +618,7 @@ class Checks(unittest.TestCase):
                              ([UNO, STRIP, SWITCH], ["mcu:5V s:COM", "s:1 strip:VCC", "mcu:GND strip:GND", "mcu:D6 strip:DIN"]),            # a switch in the power line
                              ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line
                              ([UNO, LED, {**R, "value": "100"}], ["mcu:D2 r:1", "r:2 led:A", "led:C mcu:GND"]),                             # the pin takes a part of the 5 V
+                             ([UNO, {"id": "psu", "type": "supply", "name": "5V 20A"}, {**STRIP, "count": 300}], ["psu:+ strip:VCC", "psu:- strip:GND", "mcu:GND psu:-", "mcu:D6 strip:DIN"]),               # its name says that it gives enough
                              ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "150"}, {**R2, "value": "100"}], ["mcu:5V r:1", "r:2 rgb:R", "mcu:5V r2:1", "r2:2 rgb:B", "rgb:COM mcu:GND"]),           # blue takes more of it than red
                              ([{**part, "value": "220"} if part["id"] == "r3" else part for part in BLINK], BLINKS),                         # an NE555 loses 1.4 V
                              ([PICO, LED, BUTTON, R], ["mcu:3V3 r:1", "r:2 b:1", "b:2 led:A", "led:C mcu:GND"]),                            # an LED that a button switches

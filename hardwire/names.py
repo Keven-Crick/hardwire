@@ -508,6 +508,13 @@ def as_battery(row):
     return {**row, "size": battery_size(name, some[0]), "volts": some[0]}
 
 
+def most_from(name, volts):
+    """How many mA a supply or a battery of this name can give: 2000 for 5V 2A, and 5000 for 12V 60W. The most if it says several, as a charger does. None if it says nothing"""
+    name = facts.head(plainly(name))
+    amps, watts = [amount(word) for word in AMPS.findall(spread(name, AMP))], watts_in(name)
+    return 1e3 * max(amps) if amps else 1e3 * watts / volts if watts and volts else None
+
+
 def watts_in(name):
     """How many watts a part of this name takes, such as 5W, 1/4 W or 250mW, or None"""
     m = re.search(r"(?<![\w.,/])(\d+)(?:/([1-9]\d*)|[.,](\d+))? ?(m?)W(?:atts?)?(?!\w)", name, re.I | re.A)

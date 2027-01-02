@@ -522,6 +522,7 @@ With fewer volts it turns slower: behind an NPN transistor as a follower it gets
 A regulator loses as much as its datasheet says: from 6 V an L7805 gives 4.5 V, and an LD1117V33 still 3 V from 4 V. An LM317 gives what its two resistors say, also while somebody turns one of
 them. Nothing comes back through a regulator, and what it gives it takes from its supply. `checks.py` also works out how hot it gets, and so it does for each
 resistor, but the virtual board doesn't. From how many mA on a pin gives too much, `strength()` in there says for an LED, a resistor and a buzzer alike.
+A power supply or a battery can give 2 A there, unless its name says another number, such as 5V 10A or 12V 60W.
 
 The check of a plan solves the same circuit in Python, in `currents()` of `circuit.py`, because it also has to work where there is no Node.js. There it is only about what goes through LEDs, resistors
 and pins once everything has settled. Both have the same numbers for an LED, a diode and a pin. If you change one, change the other: `test_currents_are_those_of_the_virtual_board` holds them together.
