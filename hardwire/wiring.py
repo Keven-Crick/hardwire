@@ -144,13 +144,15 @@ GLUED = re.compile(r"(?<!\w)(AC|DC|PSU|BAT|LiPo|V?IN|V?OUT|\d\d? ?x) ?(?=\d)", A
 VOLT = "k?V"
 VOLTS = re.compile(r"(?<!\w)(?<!\d[.,])(?:(%s)[ -]?(k?)V(?:olts?)?|(\d+)V(\d))(?=(?:AC|DC)?(?!\w)|x ?\d|%s ?m?A(?!\w))" % (N, N), ANY)           # 12V, 3.3 V, 12-volt, 3V3, 12VDC, 12V2A and 12Vx2A
 # What stands around such volts: input 12V and AC 230V, 230V~ and 12VDC, 12V in and 5V output. And between two of them: 12V -> 5V, 12V to 5V, 0V-30V, 5V or 12V
-BEFORE = re.compile(r"(?:(?:(?P<into>(?<![\w-])(?:V ?IN|IN(?:PUT)?|FROM)(?!\w)|输入)|(?P<out>(?<![\w-])V?OUT(?:PUT)?(?!\w)|输出))(?: (?:voltage|range|of))*[ :=(]*)?(?:(?P<ac>(?<!\w)AC)|(?P<dc>(?<!\w)DC))?[ :]*$", ANY)
+BEFORE = re.compile(r"(?:(?:(?P<into>(?<![\w-])(?:V ?IN|IN(?:PUT)?|FROM)(?!\w)|输入)|(?P<out>(?<![\w-])V?OUT(?:PUT)?(?!\w)|输出))(?: (?:voltage|range|of))*[ :=(]*)?(?:(?P<ac>(?<!\w)AC)|(?P<dc>(?<!\w)(?<!AC[-/ ])DC))?[ :]*$", ANY)
 KIND = re.compile(r"(?: ?(?:(?P<ac>AC(?!\w)(?! ?(?:[-/]|to) ?DC)|~(?! ?%s[ -]?V))|(?P<dc>DC(?!\w))))?" % N, ANY)
 WAY = re.compile(r"(?: ?(?:(?P<into>INPUT(?!\w)|输入|\(IN(?:PUT)?\)|IN(?!\w)(?= ?(?:$|[^\w\s-]|- |\d|V?OUT|AND|OR)))|(?P<out>V?OUT(?:PUT)?(?!\w)|输出|\(V?OUT(?:PUT)?\))))?", ANY)
+NEXT = re.compile(r"(?: (?:voltage|range|of))*[ :=(+\u00b1-]*(?:[AD]C ?)?%s[ -]?k?V" % N, ANY)           # in 220V output 12V, the output are the 12V
 GIVEN = re.compile(r"(?<!\w)V?OUT(?:PUT)?(?!\w)|输出", ANY)
 LINK = re.compile(r" ?(?:AC|DC)? ?(?:(?P<into>->|=>|\u2192|转)|(?P<to>to|到|至)|(?P<up>-|~|\.\.+)|(?P<list>[/&]|or|and|或)) ?(?:AC|DC|USB(?:-C)?|V?OUT(?:PUT)?:?|输出)? ?", ANY)
 ADJUSTABLE = re.compile(r"(?<![a-z])(?:lab|bench|adjustable|variable)(?![a-z])|可调", ANY)
 CONVERTS = re.compile(r"(?<![a-z])(?:boost|buck|step|dc[ /-]?dc|convert\w*)(?![a-z])|[升降]压", ANY)            # is that what goes in, or what comes out?
+INVERTS = re.compile(r"(?<![a-z])(?:inverter|generator)(?![a-z])|逆变", ANY)              # of these 110V/220V come out
 
 CELLS = re.compile(r"(?<!\w)(?:Ni-?(?:MH|Cd)|lead[ -]?acid|AGM|SLA|(?:coin|button)[ -]?cell|(?:car|truck|boat|bike|motorcycle|scooter|drill|laptop|UPS)[ -](?:battery|akku))(?!\w)", ANY)          # how many volts they have depends on how many cells are in them
 # The volts of one cell: by what it is made of, and by its size. 2x18650, 4 AA and AA x 4 also say how many there are, and so do 3S and 3 cells
@@ -252,14 +254,18 @@ def volts_said(one):
 def volts_in(name):
     """-> (the volts that a part of this name gives, those that go into it): ([12], []) for a 12V adapter, ([12, 72], []) for 12V or 72V, ([(0, 30)], []) for 0-30V, ([5], [12]) for 12V to 5V, and ([12], ["230 V AC"]) for AC 230V to DC 12V. A text stands for what no plan can have, such as 2 x 12 V"""
     name, some, first, end = spread(GLUED.sub(r"\1 ", name), VOLT), [], 0, 0                 # first: where the last list begins, as in 12V/24V to 5V
+    inverts = INVERTS.search(name) is not None
+    ends = lambda one: one["is"] if isinstance(one["is"], tuple) else (one["is"],)
+    is_mains = lambda one: not (one["dc"] or one["out"] or inverts) and all(not isinstance(volts, str) and (85 <= volts <= 130 or 180 <= volts <= 265) for volts in ends(one))
     for m in VOLTS.finditer(name):
         ahead, before, volts = name[:m.start()], name[end:m.start()], plain(float(decimal(m[1])) * (1000 if m[2] else 1) if m[1] else float("%s.%s" % m.group(3, 4)))
         told, kind = BEFORE.search(before), KIND.match(name, m.end())
         way = None if told["into"] or told["out"] else WAY.match(name, kind.end())           # either input 12V, output 5V or 12V in, 5V out
-        end, out = (way or kind).end(), told["out"] or way and way["out"]
+        end = (way or kind).end()
+        out = bool(told["out"] or way and way["out"] and not NEXT.match(name, end))
         into = told["into"] or way and way["into"] and (not re.match(r" ?\d", name[end:]) or GIVEN.search(name))             # 5V input 12V: nobody knows which one of them that is about
-        one = {"is": volts, "ac": bool(told["ac"] or kind["ac"]), "dc": bool(told["dc"] or kind["dc"]), "shares": bool(told["into"] or told["ac"])}
-        one["in"] = one["ac"] or bool(into)
+        one = {"is": volts, "ac": bool(told["ac"] or kind["ac"]), "dc": bool(told["dc"] or kind["dc"]), "out": out, "shares": bool(told["into"] or told["out"] or told["ac"])}
+        one["in"] = bool(into) or one["ac"] and not (out or inverts)
         last = link = None
         if times := re.search(r"(?<!\w)(\d\d?) ?x ?$", before, ANY) or re.match(r" ?x ?(\d\d?)(?![\w.,]| ?[AW](?!\w))", name[m.end():], ANY):
             one["is"] = "%s x %g V" % (times[1], volts)
@@ -269,30 +275,31 @@ def volts_in(name):
             one["is"] = -volts
         elif some and (link := LINK.fullmatch(before)):
             last, link = some[-1], link.lastgroup
+        elif some and before == " " and is_mains(one) and is_mains(some[-1]):             # 110V 220V are 110V/220V
+            last, link = some[-1], "list"
         up = link and isinstance(last["is"], (int, float)) and 0 <= last["is"] < volts
         if link == "into" or link == "to" and (not up or out or CONVERTS.search(name)) or link == "up" and not up and CONVERTS.search(name):
             for other in some[first:]:              # 12V to 5V: so that goes in
                 other["in"] = True
+            one.update({"in": bool(into), "out": not into, "shares": True})
             first = len(some)
         elif link in ("to", "up") and up:           # 0-30V, and also 5V to 12V: nobody knows whether that is made of it
             last.update({"is": (last["is"], volts), **{key: last[key] or one[key] for key in ("in", "ac", "dc")}})
             continue
         elif link == "list":                        # what is said about one of them is so for all: 110V/220V AC, input 12V or 24V
+            one.update({"in": last["in"], **{key: one[key] or last[key] for key in ("out", "ac", "shares")}} if last["shares"] and not (out or into and last["out"]) else {})
             for other in some[first:] if one["in"] else ():
-                other.update({} if one["ac"] and other["dc"] else {"in": True, "ac": one["ac"]})
-            one.update({key: last[key] for key in ("in", "ac", "shares")} if last["shares"] and not out else {})
-            if re.search(r"\bor\b|或", before, ANY):
-                one["or"] = some[first]["or"] = True
+                other.update({} if other["out"] or one["ac"] and other["dc"] else {"in": True, "ac": one["ac"]})
         else:
             first = len(some)
-        one["group"] = first
+        either = re.search(r"(?:(?<!\w)or|或) ?$", before, ANY) is not None
+        one.update({"list": first, "or": either, "row": some[-1]["row"] if some and (either or link == "list" or not before.strip(", ")) else len(some)})
         some.append(one)
-    ends = lambda one: one["is"] if isinstance(one["is"], tuple) else (one["is"],)
-    is_mains = lambda one: not one["dc"] and all(not isinstance(volts, str) and (85 <= volts <= 130 or 180 <= volts <= 265) for volts in ends(one))
-    skip = {one["group"] for one in some if not is_mains(one) or one.get("or")}
-    mains = [one for one in some if one["group"] not in skip]
-    for one in mains if len({volts for one in mains for volts in ends(one)}) > 1 else ():               # 100-240V or 115/230V come out of a wall
-        one.update({"in": True, "ac": True})
+    from_a_wall = lambda these: all(map(is_mains, these)) and len({volts for one in these for volts in ends(one)}) > 1          # 100-240V, 115/230V
+    for one in some:                                # in 12V, 110V, 220V and in 12V or 100-240V they are a choice, but not in 12V supply, 110V or 220V
+        beside, row = ([other for other in some if other[key] == one[key]] for key in ("list", "row"))
+        if from_a_wall(row) or from_a_wall(beside) and not any(other["or"] for other in beside):
+            one.update({"in": True, "ac": True})
     gives, takes = ([volts_said(one["is"]) + " AC" if one["ac"] else one["is"] for one in some if one["in"] == goes_in and one["is"] != 0] for goes_in in (False, True))
     return distinct([-volts for volts in gives] if all(isinstance(volts, (int, float)) and volts < 0 for volts in gives) else gives), distinct(takes)
 
