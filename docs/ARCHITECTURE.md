@@ -132,11 +132,11 @@ What a plan leaves out about a part is filled in by `filled()` in `wiring.py`, a
 says counts: a BC547B, a 10k, a 3S LiPo, a common anode, 60 LEDs. Only if it says nothing, the part gets what is usual. If it says two things, or something that
 a plan can't have, such as 120 V, the plan gets what is usual and a line in `unresolved`, which stays until somebody settles it, also if what is usual is one of the two.
 12V to 5V is one thing: what goes in doesn't count. Nor do 110V/220V next to 12V, unless they are in one list with it, or come out, as from an inverter.
-If nothing says that it goes in, neither a word nor a wall range such as 100-240V, the plan takes it for that, but not without a line in `unresolved`. It is the same if the part
-has that range, as in 110V/220V outlets.
-A setting that is given always wins. The import of schematics reads numbers and batteries with the same functions.
+The words in a name only decide that. They never decide whether anybody hears of it: AC and more than 60 V that the plan leaves out always get a line in `unresolved`, so no list of
+words has to be complete. A setting that is given always wins, and then there is no such line. The import of schematics reads numbers and batteries with the same functions.
 
-`plainly()` goes over each name first, because agents like to write narrow spaces and other hyphens. In a Chinese name such as 12V电源 the numbers and a few words count, too.
+`plainly()` goes over each name first, because agents like to write narrow spaces and other hyphens. In a Chinese name such as 12V电源 the numbers and a few words count, too. And quantities get a
+space between them if they have none, as in 12V7Ah.
 A mere guess isn't saved as if somebody had chosen it, so a later version can read more in the same name.
 
 The holes of a breadboard are called in the plan as on a real one that lies with column 1 on the left: the upper half of column 12 has `12t.j` to `12t.f`, the lower one `12b.e` to `12b.a`.
