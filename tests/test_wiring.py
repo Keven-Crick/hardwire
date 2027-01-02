@@ -1392,6 +1392,16 @@ class Checks(unittest.TestCase):
         self.assertEqual(("Connect the LoRa antenna before the radio sends" in antenna, any("SPI.begin()" in line for line in card["planning"]), "planning" in wiring.card("nano-33-iot")), (True, True, False))
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_notes_about_each_part(self):
+        """What protects a part is said with its first wire, also if the guide lists that wire under another part: a motor can have all of its wires at its driver, and a charger at its battery"""
+        done, _ = wiring.complete(plan([UNO, {"id": "motor", "type": "dc-motor"}, {"id": "driver", "type": "drv8833"}, {"id": "charger", "type": "tp4056"}, {"id": "cell", "type": "battery"}],
+                                       ["cell:+ charger:BAT+", "cell:- charger:BAT-", "driver:AOUT1 motor:+", "driver:AOUT2 motor:-", "mcu:5V driver:VM", "mcu:GND driver:GND"]))
+        script = "const [{ buildSteps }, { describe }] = await Promise.all(process.argv.slice(1, 3).map((file) => import(file))); const plan = JSON.parse(process.argv[3]); " \
+                 "console.log(JSON.stringify(buildSteps(plan, describe(plan)).map(({ owner, meets }) => [owner, meets.map(({ id }) => id)])))"
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, *((ROOT / "hardwire" / "static" / name).as_uri() for name in ("build_guide.js", "netlist.js")), json.dumps(done)], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(ran.stdout), [["driver", ["driver"]], ["driver", []], ["driver", ["motor"]], ["driver", []], ["cell", ["cell", "charger"]], ["cell", []]])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_is_yours(self):
         """A search for an LED also finds a ring of 16 LEDs. The build guide doesn't take that for the LED, unless somebody has chosen it. Nor does it look for a 1N4001 if the plan needs a 1N4007, which withstands 1000 V and not 50.
         And a 1N4148W has no legs: what goes onto a circuit board doesn't count for a breadboard. Four gates that do AND are not the same as four that do NAND, although one type stands for both."""

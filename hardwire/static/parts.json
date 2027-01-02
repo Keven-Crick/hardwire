@@ -159,8 +159,8 @@
       "other": {"BOOT": "low at power-up starts the loader in the chip instead of your program", "RST": "low restarts the board", "IOREF": "tells a shield that this board uses 5 V", "AREF": "reference for the analog pins", "OFF": "low switches off the supply from VIN"},
       "careful": {}, "i2c": [{"sda": ["A4"], "scl": ["A5"]}, {"sda": ["QWIIC_SDA"], "scl": ["QWIIC_SCL"]}], "pullups": ["QWIIC_SDA", "QWIIC_SCL"], "levels": {"QWIIC_SDA": 3.3, "QWIIC_SCL": 3.3}, "same": {"QWIIC_GND": "GND", "QWIIC_3V3": "3V3"},
       "notes": {"D13": "The board's own LED is on this pin", "A0": "Can also put out a voltage, as a DAC", "VRTC": "For a small battery that keeps the clock running", "QWIIC_SDA": "Wire1 in code, with 3.3 V", "QWIIC_SCL": "Wire1 in code, with 3.3 V"},
-      "about": ["A pin gives less than on an Uno R3: Arduino allows 8 mA, and the datasheet of its chip only 4. So give an LED 1k.", "The pins take 5 V, but the six pins of the ESP header beside the USB socket belong to the ESP32-S3 and take 3.3 V only."],
-      "planning": ["Its Qwiic socket is a second I2C bus with 3.3 V and pull-ups: QWIIC_SDA and QWIIC_SCL here, Wire1 in code. Parts for 3.3 V belong there, not at A4 and A5.", "The six pins of the ESP header beside the USB socket are not here."]
+      "about": ["A pin gives less than on an Uno R3: Arduino allows 8 mA, and the datasheet of its chip only 4. So give an LED 1k.", "The pins take 5 V, but the six pins of the ESP header beside the USB socket belong to the ESP32-S3 and take 3.3 V only.", "Its Qwiic socket is a second I2C bus with 3.3 V and pull-ups. Parts for 3.3 V belong there, not at A4 and A5."],
+      "planning": ["A4 and A5 have no pull-ups on the board. The pins of its Qwiic socket are QWIIC_SDA and QWIIC_SCL here, and that bus is Wire1 in code.", "The six pins of the ESP header beside the USB socket are not here."]
     },
     "zero": {
       "like": "uno", "usb": "Micro-USB", "usb_at": [["micro", -1.4, 14.9, "left"], ["micro", -1.4, 30.8, "left"]], "name": "Arduino Zero", "chip": "ATSAMD21G18",
@@ -301,8 +301,8 @@
       "also": {"SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "TX": "D1", "RX": "D0", "TX1": "D1", "RX0": "D0", "B0": "AREF", "B1": "BOOT", "RESET": "RST", "3.3V": "3V3", "DAC": "A0"},
       "i2c": [{"sda": ["A4"], "scl": ["A5"]}, {"sda": ["QWIIC_SDA"], "scl": ["QWIIC_SCL"]}], "pullups": ["QWIIC_SDA", "QWIIC_SCL"], "levels": {"QWIIC_SDA": 3.3, "QWIIC_SCL": 3.3}, "same": {"QWIIC_GND": "GND", "QWIIC_3V3": "3V3"},
       "input_only": [], "careful": {}, "notes": {"QWIIC_SDA": "Wire1 in code, with 3.3 V", "QWIIC_SCL": "Wire1 in code, with 3.3 V", "D13": "Without an LED, unlike on other Nanos", "A0": "Can also put out a voltage, as a DAC", "D0": "Serial1 in code. Unlike on a Nano, USB doesn't use it", "D1": "Serial1 in code. Unlike on a Nano, USB doesn't use it"},
-      "about": ["A pin gives less than on a Nano: Arduino allows 8 mA, and the datasheet of its chip only 4. So give an LED 1k.", "Its names are printed on the back only. There AREF is B0 and BOOT is B1."],
-      "planning": ["A4 and A5 have no pull-ups on the board. Its Qwiic socket is a second I2C bus with 3.3 V and pull-ups: QWIIC_SDA and QWIIC_SCL here, Wire1 in code. Parts for 3.3 V belong there."]
+      "about": ["A pin gives less than on a Nano: Arduino allows 8 mA, and the datasheet of its chip only 4. So give an LED 1k.", "Its names are printed on the back only. There AREF is B0 and BOOT is B1.", "Its Qwiic socket is a second I2C bus with 3.3 V and pull-ups. Parts for 3.3 V belong there."],
+      "planning": ["A4 and A5 have no pull-ups on the board. The pins of its Qwiic socket are QWIIC_SDA and QWIIC_SCL here, and that bus is Wire1 in code."]
     },
     "nano-rp2040-connect": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 8.89, -1.7, "far"]], "name": "Arduino Nano RP2040 Connect", "chip": "RP2040", "mm": [17.78, 43.18],
@@ -2213,8 +2213,8 @@
       "takes": {"IN+": [4.5, 5.5]}, "gives": {"OUT+": [3.7, 2500]}, "needs": ["OUT+", "OUT-"], "closes": [["BAT-", "OUT-"]],
       "settings": {"volts": {"default": 3.7}},
       "notes": {"IN+": "Optional 5 V input pad (same as USB-C)", "IN-": "Input ground", "BAT+": "Single-cell 3.7 V LiPo positive", "BAT-": "Single-cell 3.7 V LiPo negative (keep separate from OUT-)", "OUT+": "Protected battery output positive (3.0 to 4.2 V, up to 2.5 A discharge)", "OUT-": "Protected battery output ground"},
-      "about": ["It charges a battery with 1 A by default, so that needs a cell of 1000 mAh or more. The red LED CHRG is on while it charges, and the blue one STDBY when the battery is full.", "Keep BAT- separate from OUT- so the protection MOSFETs stay in circuit. Do not draw heavy motor current while charging without a load-sharing path."],
-      "planning": ["1S LiPo charger breakout with DW01A + FS8205A protection (up to about 2.5 A protected discharge).", "In a printed case it lies at the wall across from the USB socket of the board, with an opening for its own. Its battery needs a place too: keep one free with bays."]
+      "about": ["It charges a battery with 1 A by default, so that needs a cell of 1000 mAh or more. The red LED CHRG is on while it charges, and the blue one STDBY when the battery is full.", "It is for one LiPo cell (1S). Its protection, a DW01A with an FS8205A, lets out about 2.5 A at most.", "Keep BAT- separate from OUT- so the protection MOSFETs stay in circuit. Do not draw heavy motor current while charging without a load-sharing path."],
+      "planning": ["In a printed case it lies at the wall across from the USB socket of the board, with an opening for its own. Its battery needs a place too: keep one free with bays."]
     },
     "ne555": {
       "kind": "module", "name": "NE555 timer", "chip": "NE555", "called": "^(?!.*(?:module|board|generator|sm[dt]|\\bso[pi]|kit)).*(?:\\b(?:ne|lm|na|sa|tlc) ?555|\\b555[ -]timer|\\btimer.*\\b555\\b)", "mm": [10.16, 10.16], "dip": true,

@@ -15,19 +15,23 @@ const PHASES = { power: 'First power and ground', signal: 'Then the signals', so
 
 // How to build it on the breadboard, one thing after the other: the parts go in, then the wires for power and ground, then those for signals, and at the end those of a battery or a power supply,
 // so that nothing is live before. wires: from describe(). id: what the tick of a step is kept under, about: the part or wire that it is about, owner: the part that a wire belongs to, or ''
-// between board and breadboard -> [{ id, about, part } or { id, about, wire, phase, owner }, ...]
+// between board and breadboard, meets: the parts that are no boards and get their first wire there, its owner first -> [{ id, about, part } or { id, about, wire, phase, owner, meets }, ...]
 export function buildSteps({ parts }, wires) {
   const order = new Map(parts.map(({ id }, i) => [id, i]));
   const isBoard = (i) => ['board', 'breadboard'].includes(TYPES[parts[i].type].kind);
   const plugged = wires.map((wire) => {
-    const ends = [wire.from, wire.to].map((end) => order.get(partOf(end)));
+    const ends = [wire.from, wire.to].map((end) => order.get(partOf(end))).sort((a, b) => b - a);
     const phase = ends.some((i) => isBattery(parts[i]) || parts[i].type === 'supply') ? 'source' : ['power', 'ground'].includes(wire.carries) ? 'power' : 'signal';
-    return { id: wire.id, about: wire.id, wire, phase, owner: parts[Math.max(...ends.filter((i) => !isBoard(i)))]?.id ?? '' };
+    const loose = ends.filter((i) => !isBoard(i)).map((i) => parts[i]);
+    return { id: wire.id, about: wire.id, wire, phase, owner: loose[0]?.id ?? '', meets: loose };
   });
   const rank = ({ owner }) => order.get(owner) ?? -1;
+  const met = new Set();
   return [
     ...parts.filter((part) => part.on).map((part) => ({ id: `place ${part.id} ${part.on} ${part.turn ?? 0}`, about: part.id, part })),
-    ...Object.keys(PHASES).flatMap((phase) => plugged.filter((step) => step.phase === phase).sort((a, b) => rank(a) - rank(b))),
+    ...Object.keys(PHASES)
+      .flatMap((phase) => plugged.filter((step) => step.phase === phase).sort((a, b) => rank(a) - rank(b)))
+      .map((step) => ({ ...step, meets: step.meets.filter((part) => !met.has(part) && met.add(part)) })),
   ];
 }
 
@@ -45,6 +49,9 @@ function switchOn(board) {
 // What somebody has to know who has this part in hand
 export const aboutOf = (part) => [part.note, ...(typeOf(part).about ?? [])].filter(Boolean);
 
+// The same of several parts, each beginning with its name. Of two of a kind, the second one only gets what begins with that. own: the part whose name stands there already
+export const aboutAll = (parts, own) => [...new Set(parts.flatMap((part) => aboutOf(part).map((line, i) => (i || part === own ? line : `${nameOf(part)}: ${line}`))))];
+
 // What one has to know before the first wire goes in
 export const beforeWires = ({ parts, wires }) => [
   ...parts.filter((part) => typeOf(part).supply).map((part) => `Shut ${nameOf(part)} down and then unplug its power supply. Leave it out until the last wire is in.`),
@@ -54,8 +61,7 @@ export const beforeWires = ({ parts, wires }) => [
   ...parts.filter((part) => typeOf(part).numbers).map((part) => `Nothing is printed beside the pins of ${nameOf(part)}, so count them. ${typeOf(part).numbers}. Then it goes on from side to side.`),
   ...parts.filter((part) => hasRings(part) && wires.length).map((part) => `Each crocodile clip goes over the edge of ${nameOf(part)} and into one of its rings. It must not touch the clip or the gold beside it. Between 3V and GND that is a short circuit.`),
   ...parts.filter(extraOf).map((part) => `${nameOf(part)} goes into its breakout first, with its front up.`),
-  // Of two boards of one kind, the second one only gets what begins with its name
-  ...new Set(parts.filter(({ type }) => TYPES[type].kind === 'board').flatMap((part) => aboutOf(part).map((line, i) => (i ? line : `${nameOf(part)}: ${line}`)))),
+  ...aboutAll(parts.filter(({ type }) => TYPES[type].kind === 'board')),
   ...new Set(parts.filter(({ type }) => TYPES[type].kind === 'breadboard').flatMap((part) => typeOf(part).about ?? [])),
 ];
 
@@ -509,10 +515,11 @@ class Guide {
   }
 
   placing() {
+    const wired = new Set(this.order.flatMap(({ meets }) => meets ?? [])); // what there is to know about these stands beside their wires
     const steps = this.order.filter(({ part }) => part).map(({ id, part }) => {
       const { way, legs } = seatOf(part);
       const ends = legs.length > 1 ? [legs[0], legs.at(-1)] : legs;
-      const row = this.step(id, capital(inWords(part)), `${way && `${way}. `}${ends.map(({ pin, hole }) => `${pin} in hole ${hole}`).join(', ')}`, part.id, part.note);
+      const row = this.step(id, capital(inWords(part)), `${way && `${way}. `}${ends.map(({ pin, hole }) => `${pin} in hole ${hole}`).join(', ')}`, part.id, wired.has(part) || TYPES[part.type].kind === 'board' ? part.note : aboutOf(part).join(' '));
       row.append(this.cube(part.id, nameOf(part)));
       return row;
     });
@@ -523,7 +530,6 @@ class Guide {
     if (!this.wires.length) return null;
     const phases = Map.groupBy(this.order.filter(({ wire }) => wire), ({ phase }) => phase);
     const supplies = [...new Set(this.wires.filter((w) => w.carries === 'power').map((w) => w.volts))].sort((a, b) => a - b);
-    const said = new Set(); // parts that the table has introduced. Most come again with their signals
     return this.section(
       'Plug in the wires',
       h(
@@ -538,16 +544,15 @@ class Guide {
         h('thead', h('tr', h('th', h('span.sr', 'Done')), h('th', 'Colour'), h('th', 'From'), h('th', 'To'), h('th', 'Carries'), h('th', h('span.sr', 'In 3D')))),
         [...phases].map(([phase, steps]) => [
           phases.size > 1 && h('tbody', h('tr.guide-phase', h('th', { colSpan: 6, scope: 'rowgroup' }, PHASES[phase]))),
-          [...Map.groupBy(steps, ({ owner }) => owner)].map(([id, some]) => this.group(this.parts.get(id), some.map(({ wire }) => wire), said)),
+          [...Map.groupBy(steps, ({ owner }) => owner)].map(([id, some]) => this.group(this.parts.get(id), some)),
         ]),
       ),
     );
   }
 
-  group(part, wires, said) {
-    const isNew = !said.has(part);
-    said.add(part);
-    const about = part && isNew ? aboutOf(part) : [];
+  group(part, steps) {
+    const wires = steps.map(({ wire }) => wire);
+    const about = aboutAll(steps.flatMap(({ meets }) => meets), part); // a motor can have its only wires under its driver
     const isFromBoard = wires.some(({ from, to }) => [from, to].some((end) => TYPES[this.parts.get(partOf(end)).type].kind === 'board'));
     return h(
       'tbody',

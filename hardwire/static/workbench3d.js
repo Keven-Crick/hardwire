@@ -7,7 +7,7 @@ import {
   NearestFilter, NormalBlending, OrbitControls, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Raycaster, RepeatWrapping, Scene, SphereGeometry, SRGBColorSpace,
   TextureLoader, Vector2, Vector3, WebGLRenderer, mergeGeometries,
 } from './vendor/three.js';
-import { aboutOf, beforeWires, buildSteps, inWords, keepTicks, seatOf, ticksKey, ticksOf } from './build_guide.js';
+import { aboutAll, aboutOf, beforeWires, buildSteps, inWords, keepTicks, seatOf, ticksKey, ticksOf } from './build_guide.js';
 import { api, download, fileAt } from './js/api.js';
 import { attempt, button, fill, h, iconButton, notify, openMenu, segmented } from './js/dom.js';
 import { icon } from './js/icons.js';
@@ -1669,8 +1669,6 @@ export class Desk {
       this.sentence = h('span', 'Put the ', h('b', inWords(part)), isEven ? [' with one leg into hole ', mark(legs[0].hole), ' and the other into ', mark(legs[1].hole), on(bread)] : [' into ', isOneOfMany ? `breadboard ${bread}` : 'the breadboard', way && `, with its ${way[0].toLowerCase()}${way.slice(1)}`, ': ', list], '.');
       return [h('p', this.sentence), (typeOf(part).kind === 'board' ? [part.note] : aboutOf(part)).map((line) => line && h('p', line))]; // the notes about a board come with the first wire
     }
-    const its = this.partsById.get(this.step.owner);
-    const isNew = its && !its.on && this.step === this.steps.find(({ owner }) => owner === its.id); // it is in no breadboard, so no step before was about it
     const sides = [wire.from, wire.to].map((end, i) => ({ ...ending(this.partsById, end, wire.ends[i].spot), owner: inWords(this.partsById.get(partOf(end))), bread: wire.ends[i].spot.part }));
     const [from, to] = wire.flip ? sides.toReversed() : sides;
     const say = ({ pin, print, number, hole, owner, bread }, known) =>
@@ -1680,7 +1678,7 @@ export class Desk {
       h('p', h('i', { style: { background: WIRE_COLORS[wire.color] } }), this.sentence, ' ', h('span.pill', this.carriedBy(wire))),
       wire.note && h('p', wire.note),
       this.step === this.steps.find((step) => step.wire) && beforeWires(this.plan).map((line) => h('p', line)),
-      isNew && aboutOf(its).map((line, i) => h('p', i ? line : `${nameOf(its)}: ${line}`)),
+      aboutAll(this.step.meets.filter((one) => !one.on)).map((line) => h('p', line)), // those in a breadboard had a step of their own
       this.step === this.steps.find(({ phase }) => phase === 'source') && h('p', 'This brings the power, so it comes last. Compare all the other wires with the plan first.'),
       this.step === this.steps.at(-1) && h('p', 'This is the last one. The end of the build guide says what to check before you switch it on.'),
     ];
