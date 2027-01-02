@@ -273,6 +273,8 @@ WARNINGS = {
     "a battery at a pin for 5 V, beside a socket for it": ([{**MKR, "type": "waveshare-s3-amoled-1-43"}, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "needs at least 4.5 V. Wire + of cell to BAT+ of mcu instead"),
     "a battery where the board gives its voltage": ([{**MKR, "type": "waveshare-p4-touch-lcd-7b"}, CELL], ["cell:+ mcu:BAT", "cell:- mcu:GND"], "wires.0", "Wire + of cell to BAT+ of mcu instead"),
     "a battery that USB would charge": ([PICO, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:VSYS", "cell:- mcu:GND"], "wires.1", "has 4.7 V, and that flows back into + of cell. It charges a battery without any control"),
+    "an LED at the 5 V of USB, while the board also runs from a battery": ([{**MKR, "type": "xiao-nrf54l15"}, CELL, {**R, "value": "330"}, LED], [*IN_SOCKET, "mcu:5V r:1", "r:2 led:A", "led:C mcu:GND"], "wires.2", "5V of mcu has 5 V only while USB is plugged in, so led gets nothing when mcu runs from cell. Use 3V3 of mcu instead"),
+    "a sensor for 5 V at a pin that only has those of the battery then": ([{**MKR, "type": "lilygo-t-display-s3"}, CELL, SENSOR], [*IN_SOCKET, "mcu:5V far:VCC", "mcu:GND far:GND"], "wires.2", "so far gets only 3.7 V when mcu runs from cell, and needs at least 4.5. Give far 5 V from a converter behind cell instead"),
     "a battery that USB would charge, with too little left behind a diode": ([{**MKR, "type": "esp32-h2-devkitm-1"}, {**CELL, "size": "2xAA"}], ["cell:+ mcu:VBAT", "cell:- mcu:GND"], "wires.0", "can leak. Never plug in USB while cell is connected"),
     "I2C without pull-ups": ([PICO, {"id": "x", "type": "module", "name": "Bare sensor", "takes": [1.8, 3.6], "pins": ["VCC power", "GND ground", "SDA i2c-sda", "SCL i2c-scl"]}],
                              [w.replace("oled", "x") for w in I2C], "wires.2", "no pull-up"),
@@ -437,6 +439,17 @@ class Checks(unittest.TestCase):
                 value, = re.findall(r"[\d.]+k?(?=(?: ohms)? in series with each)", found["message"])
                 self.assertEqual(lights(value), [])
                 self.assertLessEqual(many * 1000 * (volts - 1.8) / wiring.ohms(value), most)
+        alike = {str([t[what] for what in ("gives", "takes", "without_usb")]): (kind, t) for kind, t in wiring.TYPES.items() if "without_usb" in t}
+        for kind, t in alike.values():                      # a part that has its volts from USB, while the board also gets power at another pin
+            (pin, other), = t["without_usb"].items()
+            for inlet, least in itertools.product(t["takes"].keys() - {pin, *t.get("charges", ())}, [volts for volts in (3, 3.3, 4.5) if volts <= t["gives"][pin][0]]):
+                volts, board = 3 if kind == "microbit-v2" else min(6, t["takes"][inlet][1]), {"id": "mcu", "type": kind, **({"size": "V3"} if kind == "nodemcu" else {})}
+                fed = lambda at, *more: [p["message"] for p in look([board, {**SENSOR, "takes": [least, 5.5]}, *more], [*(["psu:+ mcu:" + inlet, "psu:- mcu:GND"] if more else []), at + " far:VCC", "far:GND mcu:GND"]) if "only while USB" in p["message"] or p["level"] == "error"]
+                with self.subTest(kind, fed=inlet, least=least):
+                    found = fed("mcu:" + pin, FROM(volts))
+                    self.assertEqual((len(found), fed("mcu:" + pin)), (other != inlet or volts < least - 0.05, []))              # nothing with USB alone
+                    for of, id in re.findall(r"Use (\S+) of (\w+) instead", str(found)):
+                        self.assertEqual(fed("%s:%s" % (id, of), FROM(volts)), [])
         for value, parts, wires in (("1k", [LED], ["psu:+ r:1", "r:2 led:A", "led:C psu:-"]), ("100", [], ["psu:+ r:1", "r:2 psu:-"]), ("100", [SWITCH], ["psu:+ r:1", "r:2 s:COM", "s:1 psu:-"])):
             hot = lambda **more: look([{"id": "psu", "type": "supply", "volts": 24}, {**R, "value": value, **more}, *parts], wires)
             (watts, larger), = re.findall(r"Take one for [\d.]+ W, with ([\d.]+W) in its name, or one with ([\d.]+k?)(?: ohms)? or more", hot()[0]["message"])
@@ -475,6 +488,11 @@ class Checks(unittest.TestCase):
                              ([PICO, PLUG, {**PLUG, "id": "j2"}], ["mcu:GP4 j:1", "mcu:GP5 j:2", "mcu:GP4 j2:1", "mcu:GP5 j2:2"]),                 # two sockets for one bus
                              ([PICO, {**R, "value": "2M"}, {**R2, "value": "1M"}, {**PLUG, "id": "cell", "pins": ["P contact", "N contact"]}, {"id": "ldo", "type": "chip", "name": "REF35250", "pins": ["VIN contact", "EN in"]}, {"id": "chg", "type": "chip", "name": "CN3065", "pins": ["BAT contact", "FB in", "GND contact"]}],
                               ["mcu:GP26 r:1", "r:2 cell:P", "mcu:GP26 r2:1", "r2:2 cell:N", "ldo:VIN cell:P", "ldo:EN cell:P", "chg:BAT cell:P", "chg:FB cell:P", "chg:GND cell:N"]),          # two resistors that measure a battery behind its protection
+                             *(([{**MKR, "type": kind}, CELL, SENSOR, *more], [*IN_SOCKET, *wires, "far:GND mcu:GND"]) for kind, more, wires in (                            # 5 V beside a battery, also without USB:
+                                 ("waveshare-p4-touch-lcd-7b", [], ["mcu:5V far:VCC"]),                                                     # from a converter on the board
+                                 ("xiao-nrf54l15", [FROM(5)], ["psu:- mcu:GND", "psu:+ mcu:5V", "mcu:5V far:VCC"]),                           # from a supply at the same pin
+                                 ("xiao-esp32-c6", [PLUG], ["j:1 mcu:5V", "j:2 mcu:GND", "mcu:5V far:VCC"]),                                  # or from a socket, for all that anybody knows
+                                 ("xiao-esp32-c6", [FROM(5), DIODE, {**DIODE, "id": "d2"}], ["psu:- mcu:GND", "psu:+ d:A", "d:K far:VCC", "mcu:5V d2:A", "d2:K far:VCC"]))),         # or from there as soon as USB is gone
                              ([PICO], ["mcu:VBUS mcu:VSYS"]),                                                                              # a board that gives itself power
                              ([UNO, STRIP, SWITCH], ["mcu:5V s:COM", "s:1 strip:VCC", "mcu:GND strip:GND", "mcu:D6 strip:DIN"]),            # a switch in the power line
                              ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line
@@ -487,15 +505,7 @@ class Checks(unittest.TestCase):
             self.assertEqual([p for p in look(parts, wires) if "room for" not in p["message"]], [])
         self.assertEqual(look([PORTS, OLED, BUTTON], ["mcu:VDD oled:VCC", "mcu:GND oled:GND", "mcu:P0.26 oled:SDA", "mcu:P0.27 oled:SCL", "mcu:P0.13 b:1", "mcu:GND b:2"]), [])     # P0.13 isn't the 13th pin called P0
         self.assertNotIn("belongs to", str(look([PICO, CHARGER, CELL, DIODE, {**CELL, "id": "sun"}], CHARGED + ["sun:+ chg:OUT+", "sun:- mcu:GND"])))      # another source beside a charger is no battery of its own
-        for board_type in ("waveshare-s3-amoled-1-43", "waveshare-s3-amoled-2-41"):
-            bat = {"id": "bat", "type": "supply", "volts": 3.7}
-            load5 = {"id": "load", "type": "module", "name": "5V load", "takes": [4.75, 5.25], "ma": 50, "pins": ["VCC power", "GND ground"]}
-            p_bat, probs = wiring.complete(plan([{"id": "mcu", "type": board_type}, bat, load5], ["bat:+ mcu:VBAT", "bat:- mcu:GND", "mcu:5V load:VCC", "mcu:GND load:GND"]))
-            self.assertEqual(probs, [])
-            c_bat = wiring.Circuit(p_bat)
-            self.assertEqual(c_bat.parts["mcu"].roles["5V"], "power")
-            self.assertIsNone(c_bat.powered(("load", "VCC")))
-            self.assertTrue(any("VCC of load isn't connected to a supply" in x["message"] for x in wiring.check(p_bat)))
+        self.assertNotIn("only while USB", str(look([PICO, CHARGER, CELL, DIODE], CHARGED + ["mcu:VBUS chg:IN+", "mcu:GND chg:IN-"])))             # a charger has to wait for USB
         for board_type, pin in (("feather-nrf52840", "BAT"), ("waveshare-s3-amoled-1-43", "VBAT"), ("waveshare-s3-amoled-2-41", "VBAT")):    # one line with the socket: it takes a battery as well, or gives what is in there
             board = {**MKR, "type": board_type}
             self.assertEqual(look([board, CELL], ["cell:+ mcu:%s" % pin, "cell:- mcu:GND"]) + look([board, CELL, PUMP], IN_SOCKET + ["mcu:%s pump:+" % pin, "mcu:GND pump:-"]), [])

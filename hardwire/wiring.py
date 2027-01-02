@@ -1574,6 +1574,22 @@ class Flow(Circuit):
         return [(*self.levels[net], "is wired to it", 0)] if net in self.levels else []
 
 
+class Unplugged(Circuit):
+    """The circuit while no USB cable is in this board. usb: its pins that have their volts from there. Now they give nothing, or what comes in at another pin of the board. source: (volts, the pin) that the board runs from now, or None"""
+
+    def __init__(self, c, board):
+        self.__dict__.update(c.__dict__)
+        self.usb = {(board.id, pin): other for pin, other in board.type["without_usb"].items() if board.roles.get(pin) == "supply"}
+        self.power, self.levels = {}, {net: level for net, level in c.levels.items() if level[1] not in self.usb}
+        socket = lambda m: c.role(m) == "contact" and c.parts[m[0]].type.get("own")                # nobody here knows what comes in there
+        for n, other in self.usb.items():
+            beside = next(((c.level(n)[0], m) for m in c.net.get(c.nets.root(n), ()) if m not in self.usb and (c.role(m) == "supply" or socket(m))), None)            # another supply at the same pin
+            level = beside or other and self.powered((board.id, other))
+            self.levels.update({net: level for net, (_, source) in c.levels.items() if level and source == n})
+        inlets = [(board.id, pin) for pin in board.type["takes"] if pin not in board.type.get("charges", ())]
+        self.source = next((got for got in map(self.powered, inlets) if got and got[0] > 0 and got[1][0] != board.id), None)
+
+
 def passed(got):
     """The ids of the parts that it came through, of what arrives() says"""
     return [id for id in got[2].partition("through ")[2].split(" and ") if id]
@@ -1718,9 +1734,8 @@ def supplied(c):
     draw, unknown, fed = collections.defaultdict(list), collections.defaultdict(list), collections.defaultdict(set)     # supply -> [(mA, part)], [part]; part -> supplies
     for part in c.parts.values():
         for pin in (pin for pin, role in part.roles.items() if role == "power" and (part.id, pin) in c.field):
-            n, takes = (part.id, pin), part.type.get("takes")
+            n, takes, (low, high) = (part.id, pin), part.type.get("takes"), needs(part, pin)
             level, field, foot = c.powered(n), c.field[n], c.foot(part.id)
-            low, high = (takes.get(pin, (0, 99)) if isinstance(takes, dict) else takes) or (0, 99)
             if level and foot:                      # what counts is how far it is above its own ground
                 level = (round(level[0] - foot, 3), level[1])
             if level is None:
@@ -1785,6 +1800,45 @@ def supplied(c):
                 note = ". If only the logic of %s runs on this pin, its share is much smaller, but everything on the pin together must stay under %d mA" % (part.id, gives[1]) if "own" in part.type and len(fed[part.id]) > 1 else ""
                 yield problem(part.field, "%s can give %d mA, but up to %d mA are needed, %d of them for %s. %s it a supply of its own and join the grounds%s"
                               % (name(source), gives[1], total, most, part.id, how, note), "warning")
+
+
+def unplugged(c):
+    """What hangs at a pin that has its 5 V from USB, at a board that also runs from a battery or another supply. Without the cable it gets nothing, or too little"""
+    for board in c.parts.values():
+        bare = Unplugged(c, board) if any((board.id, pin) in c.field for pin in board.type.get("without_usb", ())) else None
+        if not bare or not bare.source:
+            continue
+        source, lost = bare.source[1], collections.defaultdict(dict)          # (the pin of the board, the volts that are left) -> {a part: the least that it needs}
+        for part in c.parts.values():
+            feeds, switched = [pin for pin, role in part.roles.items() if role == "power"], {pin for pair in part.type.get("closes", ()) for pin in pair}
+            if part.kind == "power" or part.id in (board.id, source[0]) or not feeds and part.kind in ("board", "breadboard", "small", "input"):          # a charger may wait for USB
+                continue
+            for pin in feeds or [pin for pin, role in part.roles.items() if role in ("anode", "in", "contact") and pin not in switched]:
+                was, now = ((of.powered if feeds else of.arrives)((part.id, pin)) for of in (c, bare))
+                least, left = needs(part, pin)[0], max(now[0], 0) if now else 0
+                if (part.id, pin) in c.field and was and was[1] in bare.usb and (not left or left < least - 0.05 <= was[0]):
+                    lost[was[1], left].setdefault(part, least)
+        for (pin, left), some in lost.items():
+            who, usb, s = listed([part.id for part in some]), c.level(pin)[0], "s" * (len(some) == 1)
+            places = [((board.id, other), volts, board.type["gives"][other]) for other, volts in board.gives.items() if board.roles[other] == "supply" and (board.id, other) not in bare.usb] + [(source, c.level(source)[0], None)]
+            instead = next((n for n, volts, gives in places if all(runs_on(c, part, volts, usb) for part in some) and sum(most_ma(part) or 0 for part in some) <= (gives[1] if isinstance(gives, list) else math.inf)), None)
+            yield problem(c.field[pin], "%s has %g V only while USB is plugged in, so %s get%s %s when %s runs from %s%s. %s instead" % (
+                name(pin), usb, who, s, "only %.3g V" % left if left else "nothing", board.id, source[0], ", and need%s at least %g" % (s, max(some.values())) if left else "",
+                "Use %s" % name(instead) if instead else "Give %s %g V from a converter behind %s" % (who, usb, source[0])), "warning")
+
+
+def needs(part, pin):
+    """[the lowest volts, the highest] that this power pin takes"""
+    takes = part.type.get("takes")
+    return (takes.get(pin) if isinstance(takes, dict) else takes) or (0, 99)
+
+
+def runs_on(c, part, volts, usb):
+    """Does a part that gets the volts of USB also run on these? An LED needs one more than it takes itself, or its resistor lets hardly anything through. Of a motor nobody knows it"""
+    feeds = [needs(part, pin) for pin, role in part.roles.items() if role == "power" and (part.id, pin) in c.field]
+    if feeds:
+        return all(low - 0.05 <= volts <= high for low, high in feeds)
+    return abs(usb - volts) < DROP or "anode" in part.roles.values() and volts < usb and all(drives(c, part, *way)[0] - (usb - volts) > 1 for way in itertools.product(*sides(c, part)))
 
 
 def pixels(row):
@@ -2404,7 +2458,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, hot, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, unplugged, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, hot, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 
