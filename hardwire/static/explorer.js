@@ -748,7 +748,7 @@ class ListPage {
     const { list, explorer } = this;
     const missing = list.items.filter((line) => line.missing > 0);
     const shop = async () => {
-      const items = missing.map(({ name, missing: qty, notes, url }) => ({ name, qty_needed: qty, ...(notes && { notes }), ...(url && { url }) }));
+      const items = missing.map(({ name, missing: qty, notes, url, need }) => ({ name, qty_needed: qty, ...(notes && { notes }), ...(url && { url }), ...(need && { need }) }));
       this.lists.open((await explorer.run('list_save', { name: `To buy for ${list.name}`.slice(0, 120), kind: 'shopping_list', items })).list);
     };
     openMenu(
@@ -790,7 +790,7 @@ class LineRow {
     this.name.textContent = line.name;
     thumb(this.thumb, line, 'parts');
     this.about.replaceChildren(
-      ...[line.part_name && `Yours: ${line.part_name}`, line.notes, line.missing > 0 && line.url && h('a', { href: line.url, target: '_blank', rel: 'noopener noreferrer' }, site(line.url))].filter(Boolean).flatMap((fact, i) => (i ? [' · ', fact] : [fact])),
+      ...[line.wrong ? `Yours ${line.wrong}: ${line.part_name ?? line.name}` : line.part_name && `Yours: ${line.part_name}`, line.notes, line.missing > 0 && line.url && h('a', { href: line.url, target: '_blank', rel: 'noopener noreferrer' }, site(line.url))].filter(Boolean).flatMap((fact, i) => (i ? [' · ', fact] : [fact])),
     );
     if (document.activeElement !== this.need) this.need.value = line.qty_needed;
     const [state, words] = this.verdict();
@@ -799,9 +799,9 @@ class LineRow {
   }
 
   verdict() {
-    const { have, ordered, missing, qty_needed: need, checked, pack } = this.line;
+    const { have, ordered, missing, qty_needed: need, checked, pack, in_use: used } = this.line;
     if (this.page.list.kind === 'shopping_list') return checked ? ['ok', 'Bought'] : ['warn', 'To buy'];
-    if (missing) return ['warn', have || ordered ? `${missing} missing` : 'To get'];
+    if (missing) return ['warn', have || ordered ? `${missing} missing` : used ? 'In use' : 'To get'];
     if (checked || pack || have >= need) return ['ok', pack ? 'Have some' : have ? `Have ${have.toLocaleString()}` : 'Ready'];
     return ['', `${ordered} ordered`];
   }

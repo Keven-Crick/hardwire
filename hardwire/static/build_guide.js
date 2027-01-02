@@ -5,7 +5,7 @@ import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom }
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { isBattery, partsInside } from './enclosure.js';
-import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, inside, isError, isFamily, isNamed, isPrint, isWatts, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, socketsOf, starter, TYPES, typeOf, typeOn, usbOf, usual, wattsIn, WIRE_COLORS } from './netlist.js';
+import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, inside, isError, isWatts, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, socketsOf, starter, TYPES, typeOf, usbOf, usual, wattsIn, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
 
@@ -100,7 +100,7 @@ export function keepTicks(key, ids) {
 
 class Guide {
   plan = null;
-  lines = []; // what you need: { name, title?, detail, type?, drawing?, glyph, count, queries, kits?, item?, packs?, printed?, encases? }. kits: an assortment that can have it. packs: sold by the pack, so nobody counts them. printed: nobody sells it. encases: it is for the printed case
+  lines = []; // what you need: { name, title?, detail, type?, drawing?, glyph, count, queries, kits?, item?, need?, packs?, printed?, encases? }. queries: what to search for, the best first. kits: an assortment that can have it. need: what it has to be, see needOf(). packs: sold by the pack, so nobody counts them. printed: nobody sells it. encases: it is for the printed case
   caseLines = []; // those for the printed case, see linesForCase()
   told = []; // every step in words, in its order: { id, title, detail? }
   fitted = ''; // the plan that they are for, or will be once a case is fitted around it
@@ -448,30 +448,24 @@ class Guide {
 
   // Asks the Hardware Explorer what of it is there already. Without the Explorer the column stays empty.
   async ask() {
-    if (!this.visible || !this.lines.length || !this.host.run) return;
-    const { lines } = this;
-    const [first, ...rest] = lines.filter((line) => !line.printed);
-    if (!first) return;
-    const find = async (line) => {
-      const { item, queries, kits } = line;
-      let mine = null;
-      for (const what of item ? [{ ids: [item] }] : [...queries, ...(kits || [])].map((query) => ({ query, full: true }))) mine ??= mineOf(line, (await this.host.run('inventory_search', what)).parts, what.query);
-      line.mine = mine;
-    };
+    const all = this.lines;
+    const lines = all.filter((line) => !line.printed);
+    if (!this.visible || !lines.length || !this.host.count) return;
     try {
-      await find(first); // if there is no Explorer, one question is enough to know
-      await Promise.all(rest.map(find));
+      const items = await this.host.count(partsList(all));
+      lines.forEach((line, i) => (line.mine = items[i]));
     } catch (error) {
       console.info('The parts you own can\u2019t be looked up:', error.message);
       return;
     }
-    if (lines !== this.lines) return;
-    for (const line of [first, ...rest]) {
+    if (all !== this.lines) return;
+    for (const line of lines) {
       const { cell, mine } = line;
       const [state, words] = stockOf(line);
-      keep(cell, [words, mine?.name, mine?.image], () => {
-        const photo = mine?.image && thumb(h('button.thumb', { type: 'button', title: 'Show it large', onclick: () => zoom(photo.firstChild.src, mine.name) }), mine);
-        return h('div.guide-part', h('div', h('span.pill', { dataset: { state } }, words), mine && h('small', { title: mine.name }, mine.name)), photo);
+      const name = mine.part && (mine.part_name ?? mine.name);
+      keep(cell, [words, name, mine.image], () => {
+        const photo = mine.image && thumb(h('button.thumb', { type: 'button', title: 'Show it large', onclick: () => zoom(photo.firstChild.src, name) }), mine);
+        return h('div.guide-part', h('div', h('span.pill', { dataset: { state } }, words), name && h('small', { title: name }, name)), photo);
       });
     }
   }
@@ -620,83 +614,31 @@ export function lineFor(part, plug) {
     count: 1,
     queries,
     kits,
-    watts,
-    volts: (part.type === 'supply' || isBattery(part)) && part.volts,
+    need: { type: part.type, value: part.value, volts: part.volts, color: part.color, watts, drawing: drawingOf(part) },
     item: part.item,
     called: !t.own && part.name && ![size, name].includes(part.name) && !isBattery(part) && !(watts && isWatts(part.name)) ? [part.name] : [],
     printed: !!part.model && !hasPins(part), // such as a case that an agent drew
   };
 }
 
-const LED_COLORS = new RegExp(`(?<![a-z0-9])(${[...TYPES.led.settings.color, 'amber', 'pink', 'purple', 'violet', 'cyan', 'uv', 'ultraviolet', 'ir', 'infrared'].join('|')})(?![a-z0-9])`, 'gi');
-const ledColors = (name) => [...new Set(String(name ?? '').toLowerCase().match(LED_COLORS) ?? [])];
+// What a part of yours has to be for a line, as part_needed in contracts/inventory-api.json. The Hardware Explorer finds it, see matching.py
+const needOf = ({ need, queries, kits, packs }) => Object.fromEntries(Object.entries({ ...need, queries, kits, packs }).filter(([, value]) => value));
 
-// The cases of surface-mount parts, as makers and shops write them, with the sizes of resistors and LEDs at the end. Such a part has no legs, so it goes into no breadboard.
-const NO_LEGS = /(?<![a-z0-9])(?<!(?:non|not|no)[ -])(?:sm[dt]|surface[ -]?mount|t?so[dt](?![a-z])|sm[abcf]f?(?![a-z])|do-?21\d|(?:mini|micro)?-?melf|ll-?34|d[2\u00b2]?-?pak|to-?(?:236|243|252|26[13]|277)|sc-?(?:59|70|75|8[89])|(?:mini)?so-?\d|[a-z]*(?:soic|sop|[dq]fn|plcc)(?![a-z]))|(?<!\d)(?:0201|0402|0603|0805|1206|1210|2010|2512|2835|3528|5050)(?!\d)/i;
-// How makers go on after the number of a part with legs: how it was sorted, as in BC547B and BC33725, and then how it is packed, as in 2N3904BU, 1N4007RLG and IRLZ44NPBF. With anything else it is
-// another part: a 1N4148W and an IRLZ44NS have no legs. We took that from the order codes of 670 diodes and transistors.
-const SORTED = '(?:[a-d]|16|25|40)?(?:b[uk]|tap|t[afr]r?|[rz]l\\w*|f*g|gp|pb?f)?';
-// The same for regulators in a TO-220, from the data sheets of ST, onsemi, Fairchild and TI: L7805CV, MC7805ABTG, KA7805ETU, UA7805CKCS. An L7805CDT, an MC7805BDTG and a UA7805CKTTR have no legs.
-const REGULATED = '(?:a?e?[bc]?(?:v|p|tg?|kc[st](?:e3)?)?|a?etu)';
-
-// The part of yours for a line, out of what a search has found, or null. Its picture says what a thing is: a ring of 16 LEDs is no LED, and a red LED is no green
-// one. But a kit can have other kinds of parts in it, too, and no picture says what a module of your own is. What somebody has chosen for the line stays, also if there is none of it left.
-// query: what the search was for. It also finds what only begins with that.
-export function mineOf({ type, color, drawing, watts, volts, item, count, packs }, found, query) {
-  if (item) return found[0] ?? null;
-  const needed = TYPES[type]; // a cable has none
-  const want = type === 'led' ? (color || drawing?.match(/^\/static\/parts\/led-([a-z]+)\.webp$/)?.[1] || '').toLowerCase() : '';
-  const isOther = ({ drawing: pic, pack }) => {
-    const is = TYPES[typeOn(pic)];
-    return is && is.name !== needed?.name && !needed?.own && !(pack && is.kind !== needed?.kind);
-  };
-  const wrongColor = ({ name }) => {
-    if (!want) return false;
-    const named = ledColors(name);
-    return named.length > 0 && !named.includes(want);
-  };
-  const needsLegs = needed && !needed.solder && (needed.dip || ['small', 'light', 'input'].includes(needed.kind)); // else it comes on a board of its own, and that can say SMD
-  const caseOf = ({ name, specs }) => [name, ...Object.entries(specs ?? {}).filter(([what]) => /package|case|footprint|mounting|geh\u00e4use/i.test(what)).map(([, words]) => words)].join(' '); // an order has a column for it
-  const number = needed?.kind === 'small' && isPrint(query) && new RegExp(`(?<![a-z0-9])${query.match(/\d+|[a-z]+/gi).join('[ _-]?')}${needed.loses ? REGULATED : SORTED}(?![a-z0-9])`, 'i');
-  const isAnother = (p) => (needsLegs && NO_LEGS.test(caseOf(p))) || (number && !number.test(p.name)) || (/^\d+$/.test(query) && typeOn(p.drawing) !== type); // 7805 alone could be anything
-  const isOtherChip = ({ drawing: pic, pack }) => isFamily(needed) && pic !== drawing && (pic || !pack); // its picture says which of them it is. Without one it is a module with such a chip on it, or a kit
-  const isBoard = needed?.kind === 'board' && !needed.own;
-  const isNotIt = ({ drawing: pic }) => isBoard && typeOn(pic) !== type; // only the board itself has its picture. A shield, a case or a book for it has its name, too
-  const hasVersions = isBoard && needed.looks && !Array.isArray(needed.rows); // with their pins in other places. If the name of yours doesn't say which one it is, nobody knows
-  const isOtherVersion = ({ drawing: pic, name }) => hasVersions && pic !== drawing && needed.settings.size.some((size) => isNamed({ type, size }, name));
-  const isWeak = ({ name }) => watts && !(wattsIn(name) >= watts); // it would get too hot
-  const hasOtherVolts = (mine) => whyNot({ volts, mine });
-  const fits = ({ drawing: pic, name }) => (typeOn(pic) === type ? 1 : 0) + (want && ledColors(name).includes(want) ? 2 : 0);
-  const usable = found.filter((p) => p.status !== 'broken' && ![isOther, isOtherChip, isNotIt, isOtherVersion, wrongColor, isAnother, isWeak, hasOtherVolts].some((is) => is(p))).sort((a, b) => fits(b) - fits(a));
-  return usable.find((p) => p.status === 'in_stock' && p.qty >= (packs || p.pack ? 1 : count)) ?? usable.find((p) => p.qty > 0) ?? null;
+// How much of a line is there already -> [mood, in words]. mine: this line as it would be in a parts list, or nothing if nobody knows
+function stockOf({ mine = {}, packs }) {
+  const { have, qty_needed: needed, pack, ordered, in_use: used, wrong } = mine;
+  if (wrong) return ['warn', `Yours ${wrong}`];
+  if (have) return packs || pack ? ['ok', 'You have some'] : have >= needed ? ['ok', 'You have it'] : ['warn', `You have ${have}`];
+  return ordered ? ['warn', 'Ordered'] : used ? ['warn', 'In use'] : ['', 'To buy'];
 }
 
-// Why this part of yours can't be the one for a line, in words that go on after Yours: it would get too hot, or it has other volts. '' if it can, and also if its name doesn't say so, because somebody has chosen it.
-// Volts are the same if they are about the same, as with meets() in wiring.py
-function whyNot({ watts, volts, mine }) {
-  if (watts && wattsIn(mine?.name) < watts) return `only takes ${wattsIn(mine.name)} W`;
-  const some = (volts && mine?.gives?.map((one) => [one].flat())) || [];
-  return some.length && !some.some(([low, high = low]) => low - 0.15 * volts <= volts && volts <= high + 0.15 * volts) ? `has ${some.map((one) => one.join(' to ')).join(', ')} V` : '';
-}
-
-// How much of a line is there already -> [mood, in words]. mine: the part in the Hardware Explorer, or null
-function stockOf(line) {
-  const { mine, count, packs } = line;
-  const why = whyNot(line);
-  if (why) return ['warn', `Yours ${why}`];
-  if (!mine?.qty || mine.status === 'broken') return ['', 'To buy'];
-  if (mine.status === 'ordered') return ['warn', 'Ordered'];
-  if (packs || mine.pack) return ['ok', 'You have some'];
-  return mine.qty >= count ? ['ok', 'You have it'] : ['warn', `You have ${mine.qty}`];
-}
-
-// The same as the lines of a parts list in the Hardware Explorer. One of yours that is too weak or has other volts isn't in it, so that the list says that one is missing
+// The same as the lines of a parts list in the Hardware Explorer. part: the one that the plan names
 export const partsList = (lines) =>
   lines.filter((line) => !line.printed).map((line) => {
-    const { name, title = name, detail = '', count, packs, mine } = line;
+    const { name, title = name, detail = '', count, packs, item } = line;
     const more = detail.split(', ').filter((one) => !title.includes(one)).join(', ');
     const notes = [packs && count > 1 && `${count} of them`, more].filter(Boolean).join(': '); // one pack is enough
-    return { name: title, qty_needed: packs ? 1 : count, ...(notes && { notes }), ...(mine && !whyNot(line) && { part: mine.id }) };
+    return { name: title, qty_needed: packs ? 1 : count, ...(notes && { notes }), ...(item && { part: item }), need: needOf(line) };
   });
 
 // What you need as a text to paste, in both formats. Without the Explorer nobody knows what is there, so that column is left out.

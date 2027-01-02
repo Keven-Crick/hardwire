@@ -23,8 +23,6 @@ export const nameOf = ({ type, name }) => (isWatts(name) ? `${TYPES[type].name} 
 export const isPrint = (name) => /^(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+$/i.test(name ?? ''); // BC548, but not D12
 // The numbers on parts of this size: its own, and those of others that behave like it
 const numbersOf = ({ type, size }) => [size, ...(TYPES[type].alike?.[size]?.split(' ') ?? [])].filter((one) => /\d/.test(one));
-// Does a name say that it is this size? A NodeMCU from Amica is a V2. As alike() in wiring.py
-export const isNamed = ({ type, size }, name) => [size, ...(TYPES[type].alike?.[size]?.split(' ') ?? [])].some((one) => one && new RegExp(`(?<![a-z0-9])(?:[a-z]{1,2}(?=74))?${one}(?!\\d)`, 'i').test(name ?? ''));
 // Does a type stand for several chips? Then the size of a part says which one it is: a TL072 is of the type lm358
 export const isFamily = ({ chip, settings } = {}) => !!chip && !!settings?.size?.includes(chip);
 export const chipOf = (part) => (isFamily(TYPES[part.type]) ? sizeNamed(part) : TYPES[part.type].chip);
@@ -72,9 +70,6 @@ export function starter(circuit, { id, type }) {
   return starts && [same?.['BAT+'], 'BAT+'].some((pin) => pin && circuit.net(`${id}:${pin}`).length > 1) ? [starts, ...buttons[starts]] : null;
 }
 
-// The type of the part on one of these pictures. pico2-w is no pico, so the longest name that fits is the right one.
-const byLength = Object.keys(TYPES).sort((a, b) => b.length - a.length);
-export const typeOn = (drawing) => byLength.find((type) => ['-', '.'].some((end) => drawing?.startsWith(`/static/parts/${type}${end}`)));
 // Is there anything to wire? A printed case or a stand that comes as a module of the user's own has only pins without a function.
 export const hasPins = (part) => Object.values(typeOf(part).pins ?? { GND: 'ground' }).some((role) => role !== 'none');
 const wireId = (wire) => `${wire.from}-${wire.to}`;

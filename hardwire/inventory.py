@@ -18,7 +18,7 @@ import threading
 import traceback
 import unicodedata
 
-from . import documents, drawings, enricher, facts, inventory_export, programs, wiring
+from . import documents, drawings, enricher, facts, inventory_export, matching, programs
 from .contract import File, Refused
 from .db import Database
 from .media import MAX_FILE, PICTURES
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS part_lists (
 CREATE TABLE IF NOT EXISTS part_list_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT, list_id INTEGER NOT NULL REFERENCES part_lists (id) ON DELETE CASCADE, part_id INTEGER REFERENCES parts (id) ON DELETE SET NULL,
     item_name TEXT NOT NULL, key TEXT NOT NULL, qty_needed INTEGER NOT NULL DEFAULT 1, notes TEXT NOT NULL DEFAULT '', checked INTEGER NOT NULL DEFAULT 0, url TEXT,
-    datasheet_url TEXT, image_sha256 TEXT, enrichment_status TEXT NOT NULL DEFAULT 'wanted', found_as TEXT, found_json TEXT NOT NULL DEFAULT '{}');
+    datasheet_url TEXT, image_sha256 TEXT, enrichment_status TEXT NOT NULL DEFAULT 'wanted', found_as TEXT, found_json TEXT NOT NULL DEFAULT '{}', need_json TEXT);
 CREATE INDEX IF NOT EXISTS items_by_list ON part_list_items (list_id);
 CREATE INDEX IF NOT EXISTS items_by_part ON part_list_items (part_id);
 
@@ -105,8 +105,7 @@ def part(row):
     """A row as the contract describes a part"""
     p = {k: row[k] for k in row.keys() if k not in ("key", "spelled", "found_json")}
     p["image"], p["drawing"] = p.pop("image_sha256"), drawings.drawing(p["name"])
-    volts = p["category"] == "power" and wiring.gives(p["name"])
-    return p | {k: json.loads(p.pop(k + "_json")) for k in ("interfaces", "pinout", "specs")} | ({"pack": True} if facts.is_pack(p["name"]) else {}) | ({"gives": volts} if volts else {})
+    return p | {k: json.loads(p.pop(k + "_json")) for k in ("interfaces", "pinout", "specs")} | ({"pack": True} if facts.is_pack(p["name"]) else {})
 
 
 def columns(change):
@@ -171,8 +170,10 @@ class Inventory:
         self.db, self.media, self.send = Database(folder / "inventory.sqlite3", TABLES), media, send
         self.wake, self.using, self.ended = threading.Event(), threading.Lock(), False
         enricher.allowed = lambda: not self.ended and look_up()
-        with self.db.write() as c:                      # last time there was no connection
-            for table in ("parts", "part_list_items"):
+        with self.db.write() as c:
+            if "need_json" not in [column["name"] for column in c.execute("PRAGMA table_info(part_list_items)")]:         # from version 1.4, or an earlier one
+                c.execute("ALTER TABLE part_list_items ADD COLUMN need_json TEXT")
+            for table in ("parts", "part_list_items"):      # last time there was no connection
                 c.execute("UPDATE %s SET enrichment_status = 'wanted' WHERE enrichment_status = 'failed'" % table)
         threading.Thread(target=self._look_up, daemon=True).start()
 
@@ -229,6 +230,20 @@ class Inventory:
                             (" OR " if models else " AND ").join(words)) if words else []
         scored = [(enricher.fit(name, r["name"]), r) for r in rows]
         return [r for score, r in sorted(scored, key=lambda s: -s[0]) if score]
+
+    def fitting(self, need):
+        """The user's parts that can be this one of a plan, the best first. Each search only counts if those before it have found none that is there"""
+        some, searches, every = [], {}, lambda query: " AND ".join(search_words(query))
+        for query in need["queries"]:
+            searches.setdefault(every(query), query)          # SSD1306 and ssd1306 find the same
+        searches[" OR ".join("(%s)" % words for words in map(every, need.get("kits", ())) if words)] = ""
+        for words, query in searches.items():
+            found = self.db.read("SELECT parts.* FROM parts_fts JOIN parts ON parts.id = parts_fts.rowid WHERE parts_fts MATCH ? ORDER BY %s LIMIT 50" % RANK, words) if words else []
+            fit = matching.usable(need, found, query)
+            if any(p["qty"] for p in fit):
+                return fit
+            some = some or fit
+        return some
 
     def download(self, changes, say):
         """Gets the pictures that have an address -> (the changes with their ids, what went wrong)"""
@@ -363,16 +378,18 @@ class Inventory:
 
     # Lists
 
-    def lines(self, list_id, kind):
-        """The lines of a list, with what the user has for each. A part that two lines need is not counted twice, but a pack is enough
-        for all of them. A shopping list says what to buy, whatever the user has."""
-        owned, left, lines = {}, {}, []
-        # by name, because the same part can also be there as ordered, or in use
-        for p in self.db.read("SELECT i.id AS line, p.id, p.name, p.key, p.qty, p.status, p.url, p.datasheet_url, p.image_sha256 FROM part_list_items i LEFT JOIN parts linked ON linked.id = i.part_id "
-                              "JOIN parts p ON p.key = coalesce(linked.key, i.key) WHERE i.list_id = ? ORDER BY p.id != i.part_id, p.status != 'in_stock', p.id", list_id):
-            owned.setdefault(p["line"], []).append(p)
-        for line in self.db.read("SELECT * FROM part_list_items WHERE list_id = ? ORDER BY id", list_id):
-            mine = owned.get(line["id"]) or self.same_thing(line["item_name"])
+    def count(self, rows, kind):
+        """The lines of a list, with what the user has for each. rows: of the table part_list_items, or the same of a list that nobody has saved yet. A part that two lines need is not counted twice, but a pack is enough
+        for all of them. A shopping list says what to buy, whatever the user has.
+        What the build guide saves knows what it has to be. The part that the plan names counts if it can be that, also if it is used up. If it can't, one that fits takes its place. Without such a one, wrong says why."""
+        left, lines = {}, []
+        for line in rows:
+            plan, named = json.loads(line["need_json"] or "null"), next(iter(self.db.read("SELECT * FROM parts WHERE id = ?", line["part_id"])), None) if line["part_id"] else None
+            wrong = plan and named and matching.misfit(plan, named)
+            if plan and (wrong or not named):
+                mine = self.fitting(plan)
+            else:                               # by name, because the same part can also be there as ordered, or in use
+                mine = self.db.read("SELECT * FROM parts WHERE key = ? ORDER BY id IS NOT ?, status != 'in_stock', id", (named or line)["key"], line["part_id"]) or self.same_thing(line["item_name"])
             need, there, pack = line["qty_needed"], {"in_stock": 0, "ordered": 0}, False
             for p in sorted((p for p in mine if p["status"] in there), key=lambda p: p["status"] == "ordered"):
                 free = left.setdefault(p["id"], p["qty"])
@@ -381,14 +398,15 @@ class Inventory:
                     need, pack = 0, pack or p["status"] == "in_stock"
                 left[p["id"]] -= min(free, need)
                 need -= min(free, need)
-            best, more = mine[0] if mine else None, {"notes": line["notes"], "pack": pack}
+            best, more = mine[0] if mine else None, {"notes": line["notes"], "pack": pack, "in_use": sum(p["qty"] for p in mine if p["status"] == "in_use"), "need": plan, "wrong": not mine and wrong}
             for name, column in (("url", "url"), ("datasheet_url", "datasheet_url"), ("image", "image_sha256")):
                 more[name] = line[column] or best and best[column]
             if not more["image"]:
-                more["drawing"] = drawings.drawing(line["item_name"]) or best and drawings.drawing(best["name"])     # of an assortment, the piece that is needed
-            if best and best["key"] != line["key"]:
-                more["part_name"] = best["name"]
-            lines.append({"id": line["id"], "part": best and best["id"], "name": line["item_name"], "qty_needed": line["qty_needed"], "have": there["in_stock"], "ordered": there["ordered"],
+                more["drawing"] = plan and plan.get("drawing") or drawings.drawing(line["item_name"]) or best and drawings.drawing(best["name"])     # of an assortment, the piece that is needed
+            yours = best or wrong and named          # one that can't be it doesn't say where to buy what is missing, nor how that looks
+            if yours and yours["key"] != line["key"]:
+                more["part_name"] = yours["name"]
+            lines.append({"id": line["id"], "part": yours and yours["id"], "name": line["item_name"], "qty_needed": line["qty_needed"], "have": there["in_stock"], "ordered": there["ordered"],
                           "missing": 0 if line["checked"] else line["qty_needed"] if kind == "shopping_list" else need, "checked": bool(line["checked"]), **{k: v for k, v in more.items() if v}})
         return lines
 
@@ -398,7 +416,7 @@ class Inventory:
         if id is not None and not rows:
             raise Refused("not_found", "There is no parts list %d." % id, 404)
         for row in rows:
-            items = self.lines(row["id"], row["kind"])
+            items = self.count(self.db.read("SELECT * FROM part_list_items WHERE list_id = ? ORDER BY id", row["id"]), row["kind"])
             row.update(lines=len(items), ready=sum(i["checked"] or not i["missing"] and ("pack" in i or i["have"] >= i["qty_needed"]) for i in items), items=items)
         return rows
 
@@ -415,9 +433,13 @@ class Inventory:
             else:
                 put(c, "part_lists", {**head, "updated_at": at}, list)
             for i, item in enumerate(items):
-                fields = {{"part": "part_id", "name": "item_name"}.get(k, k): v for k, v in item.items() if k != "id"}
+                fields = {{"part": "part_id", "name": "item_name"}.get(k, k): v for k, v in item.items() if k not in ("id", "need")}
+                if "need" in item:
+                    fields["need_json"] = json.dumps(item["need"], ensure_ascii=False)
                 mine = c.execute("SELECT name FROM parts WHERE id = ?", (item["part"],)).fetchone() if item.get("part") else None
-                if item.get("part") and mine is None:
+                if item.get("part") and mine is None and "need" in item:
+                    fields["part_id"] = None                # the plan doesn't know that it was deleted
+                elif item.get("part") and mine is None:
                     wrong.append({"field": "items.%d.part" % i, "message": "is not a part of the user; it may have been deleted"})
                 old = c.execute("SELECT * FROM part_list_items WHERE id = ? AND list_id = ?", (item.get("id"), list)).fetchone()
                 if "id" in item and not old:
@@ -431,8 +453,8 @@ class Inventory:
                 if "item_name" in fields and not key(fields["item_name"]):
                     wrong.append({"field": "items.%d.name" % i, "message": "needs a letter or a digit"})
                 elif "item_name" in fields and (not old or old["key"] != key(fields["item_name"])):
-                    if old and not enricher.fit(fields["item_name"], old["item_name"]):
-                        fields = {**forget(old), **fields}
+                    if old:                         # with another name it is another part
+                        fields = {"need_json": None, **(forget(old) if not enricher.fit(fields["item_name"], old["item_name"]) else {}), **fields}
                     fields.update(key=key(fields["item_name"]), enrichment_status="wanted" if may_ask and not mine else "off")
                 if not wrong:
                     saved.add(put(c, "part_list_items", {**fields, **({} if "id" in item else {"list_id": list})}, item.get("id")))
@@ -448,15 +470,15 @@ class Inventory:
         with self.using:
             while not self.ended:
                 self.wake.clear()
-                todo = self.db.read("SELECT 'parts' AS tab, id, name, key, url, found_json FROM parts WHERE enrichment_status = 'wanted' UNION ALL "
-                                    "SELECT 'part_list_items', id, item_name, key, url, found_json FROM part_list_items WHERE enrichment_status = 'wanted' ORDER BY tab DESC, id DESC LIMIT 1")
+                todo = self.db.read("SELECT 'parts' AS tab, id, name, key, url, found_json, NULL AS need_json FROM parts WHERE enrichment_status = 'wanted' UNION ALL "
+                                    "SELECT 'part_list_items', id, item_name, key, url, found_json, need_json FROM part_list_items WHERE enrichment_status = 'wanted' ORDER BY tab DESC, id DESC LIMIT 1")
                 if not todo:
                     self._wait_for(self.wake.wait)
                     continue
                 row, found = todo[0], {}
                 page = row["url"] if row["url"] != json.loads(row["found_json"]).get("url") else None      # one that an earlier look-up found may be the wrong product
                 try:
-                    if row["tab"] == "part_list_items" and self.same_thing(row["name"]):
+                    if row["tab"] == "part_list_items" and (self.fitting(json.loads(row["need_json"])) if row["need_json"] else self.same_thing(row["name"])):
                         status = "off"          # the line shows the picture of the user's part
                     else:
                         found = self._wait_for(self._find, row["name"], page)
@@ -576,14 +598,19 @@ def take_in(call):
     return answer | {k: v for k, v in more.items() if v}
 
 
+def for_whom(call, sheet):
+    """An agent knows the plan, so only the page gets what each line has to be"""
+    return {"list": sheet if call.by == "user" else {**sheet, "items": [{k: v for k, v in line.items() if k != "need"} for line in sheet["items"]]}}
+
+
 def show_lists(call):
     if "list" in call.args:
-        return {"list": call.app.inventory.lists(call.args["list"])[0]}
+        return for_whom(call, call.app.inventory.lists(call.args["list"])[0])
     return {"lists": [{k: v for k, v in row.items() if k != "items"} for row in call.app.inventory.lists()]}
 
 
 def save_list(call):
-    return {"list": call.app.inventory.save_list(call.by, call.session and call.session["id"], **call.args)}
+    return for_whom(call, call.app.inventory.save_list(call.by, call.session and call.session["id"], **call.args))
 
 
 def write_export(call):
@@ -621,7 +648,14 @@ def download_export(r):
     return File(*inventory_export.one_file(files))
 
 
-ROUTES = {"GET /api/inventory/export": download_export}
+def count(r):
+    """The lines that the build guide would save, as they would look then"""
+    row = lambda i, item: {"id": i, "part_id": item.get("part"), "item_name": item.get("name", ""), "key": key(item.get("name", "")), "qty_needed": item.get("qty_needed", 1), "notes": "", "checked": 0,
+                           "need_json": json.dumps(item["need"]) if "need" in item else None, **dict.fromkeys(("url", "datasheet_url", "image_sha256"))}
+    return {"items": r.app.inventory.count([row(i, item) for i, item in enumerate(r.body["items"])], "project_bom")}
+
+
+ROUTES = {"GET /api/inventory/export": download_export, "POST /api/inventory/count": count}
 
 
 def start(app):

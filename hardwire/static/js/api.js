@@ -102,6 +102,9 @@ export const api = {
   resolvePaths: async (id, paths, session) => (await request('POST', `/api/artifacts/${q(id)}/resolve`, { paths, session: session ?? null })).found,
   cancelJob: (id) => request('POST', `/api/jobs/${q(id)}/cancel`),
 
+  // What a parts list with these lines would say, without saving it
+  count: async (items) => (await request('POST', '/api/inventory/count', { items })).items,
+
   // Runs a verb (build, flash, reset, ...) through the same code an agent uses, and returns its result.
   run: async (name, args = {}, session = state.session) => {
     let end = await request('POST', '/api/run', { session, name, arguments: args });

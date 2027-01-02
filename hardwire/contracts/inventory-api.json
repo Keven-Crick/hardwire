@@ -8,7 +8,12 @@
   },
 
   "rest": {
-    "GET /api/inventory/export": {"does": "The whole inventory, or the list ?list=, as a download. ?format= is csv, md or html. With ?images=1 an HTML page has the pictures inside; CSV and Markdown come as a ZIP with a folder of pictures.", "returns": null}
+    "GET /api/inventory/export": {"does": "The whole inventory, or the list ?list=, as a download. ?format= is csv, md or html. With ?images=1 an HTML page has the pictures inside; CSV and Markdown come as a ZIP with a folder of pictures.", "returns": null},
+    "POST /api/inventory/count": {
+      "does": "What a parts list with these lines would say, without saving it. For the shopping list in the build guide.",
+      "body": {"type": "object", "required": ["items"], "additionalProperties": false, "properties": {"items": {"type": "array", "maxItems": 1000, "items": {"$ref": "#/$defs/list_item_change"}}}},
+      "returns": {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "description": "in the same order, each as in items of parts_list"}}}
+    }
   },
 
   "verbs": {
@@ -126,10 +131,21 @@
         "id": {"type": "integer", "description": "never used again for another part"},
         "image_url": {"type": ["string", "null"], "description": "the page or address where the picture came from"},
         "drawing": {"type": ["string", "null"], "description": "address of Hardwire's own picture of such a part, for the page to show if there is no photo"},
-        "gives": {"type": "array", "description": "only if the name of a supply or a battery says its volts: [12], or [[0, 30]] for an adjustable one"},
         "found_as": {"type": ["string", "null"], "description": "the product that the look-up took a picture and links from, so that a mix-up shows"},
         "enrichment_status": {"enum": ["wanted", "found", "not_found", "failed", "off"], "description": "the look-up on the web. wanted: waiting for it. failed: no connection; tried again at the next start. off: not looked up."},
         "created_at": {"type": "integer"}, "updated_at": {"type": "integer"}
+      }
+    },
+    "part_needed": {
+      "type": "object", "required": ["queries"], "additionalProperties": false,
+      "description": "What a part of the user's has to be so that it can be this one of a plan. Only the build guide knows that.",
+      "properties": {
+        "queries": {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 200}, "description": "what to search for, the best first"},
+        "kits": {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1, "maxLength": 200}, "description": "and then these: an assortment that can have it"},
+        "packs": {"type": "boolean", "description": "it is sold by the pack, so one is enough"},
+        "type": {"type": "string", "maxLength": 60, "description": "these as in the plan"}, "value": {"type": "string", "maxLength": 40}, "volts": {"type": "number"}, "color": {"type": "string", "maxLength": 40},
+        "watts": {"type": "number", "description": "if that is more than a usual resistor takes"},
+        "drawing": {"type": "string", "pattern": "^/static/parts/[\\w.-]{1,120}\\.webp$", "description": "address of Hardwire's own picture of it"}
       }
     },
     "list_item_change": {
@@ -142,7 +158,8 @@
         "notes": {"type": "string", "maxLength": 2000, "description": "what it is for"},
         "checked": {"type": "boolean", "description": "bought or put ready"},
         "url": {"$ref": "#/$defs/part_link", "description": "where to buy it"},
-        "datasheet_url": {"$ref": "#/$defs/part_link"}
+        "datasheet_url": {"$ref": "#/$defs/part_link"},
+        "need": {"$ref": "#/$defs/part_needed"}
       }
     },
     "parts_list": {
@@ -157,6 +174,9 @@
           "properties": {
             "part": {"type": ["integer", "null"], "description": "the user's part for this line, linked or found by name or part number"},
             "part_name": {"type": "string", "description": "its name, if it differs from name"},
+            "wrong": {"type": "string", "description": "why the part that a plan names can't be this one, in words that go on after Yours, such as has 48 V. It doesn't count then"},
+            "in_use": {"type": "integer", "description": "built into something, so they don't count"},
+            "need": {"$ref": "#/$defs/part_needed", "description": "only for the page"},
             "have": {"type": "integer", "description": "in stock, less what the lines above it take"}, "ordered": {"type": "integer"},
             "missing": {"type": "integer", "description": "still to get, not counting what is ordered. On a shopping list: all of it, until the line is checked"},
             "pack": {"type": "boolean", "description": "the user has it by the pack, such as an assortment. Nobody counts what is left in it, so it is enough for every line"},

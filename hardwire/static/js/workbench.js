@@ -148,6 +148,7 @@ export class Workbench {
     return {
       attach: api.attach,
       run: api.run,
+      count: api.count,
       on: onMessage,
       select: (item) => this.highlight(item, id),
       open: (tab, item) => this.bring(tab, item),

@@ -187,6 +187,7 @@ export function mountMyTab(element, host) {
 | `host.` | Does |
 |---|---|
 | `run(verb, args)` | runs a verb for the open chat, waits for long ones, returns the result or throws the server's message |
+| `count(items)` | what a parts list with these lines would say, without saving it |
 | `attach(file)` | uploads a file and returns it as `ask()` takes it |
 | `on(type, fn)` | hears WebSocket messages of that type |
 | `ask(text, attachments)` | puts a text, and files that were uploaded, into the message box. The user sends it |

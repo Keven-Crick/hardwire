@@ -3,6 +3,7 @@
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 from __future__ import annotations
 
+import functools
 import re
 
 # The first line that fits decides, so the order matters: a board with a display is a board, a display for a board is a display.
@@ -76,9 +77,11 @@ def head(name):
 
 
 def category(name):
-    return next((c for c, words in CATEGORIES if words.search(head(name))), "other")
+    said = head(name)
+    return next((c for c, words in CATEGORIES if words.search(said)), "other")
 
 
+@functools.cache
 def is_pack(name):
     """Is it sold by the pack, such as an assortment of resistors or 40 wires? Then nobody counts how many are left."""
     return category(name) not in ("board", "tool", "other") and PACK.search(name) is not None

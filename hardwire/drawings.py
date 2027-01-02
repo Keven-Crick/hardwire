@@ -11,9 +11,19 @@ from . import enricher, facts
 from .wiring import TYPES, alike
 
 
-@functools.cache
 def drawing(name):
-    """-> the address of the picture, or None. A wrong picture is worse than none, so a board has to be that board, anything else has to be of the same category, and the number of a chip has to be its own, because that is printed on it. See drawingOf() in static/netlist.js"""
+    """-> the address of the picture, or None"""
+    return "/static/parts/%s.webp" % "-".join(drawn(name)) if drawn(name) else None
+
+
+def kind(name):
+    """-> the type that it shows, or None"""
+    return (drawn(name) or [None])[0]
+
+
+@functools.cache
+def drawn(name):
+    """-> [the type that the picture shows, how it looks, ...], or None. A wrong picture is worse than none, so a board has to be that board, anything else has to be of the same category, and the number of a chip has to be its own, because that is printed on it. See drawingOf() in static/netlist.js"""
     said, category = re.sub(r"(?<=\d)\s*×\s*(?=\d)", "x", unicodedata.normalize("NFKC", facts.head(name)).lower()), facts.category(name)
     kind = enricher.board_of(name)
     if not kind and category != "board":
@@ -27,4 +37,4 @@ def drawing(name):
         letters, number = re.fullmatch(r"([a-z]*)(.+)", (looks or [TYPES[kind]["chip"]])[0].lower()).groups()
         if not re.search(r"(?<![a-z0-9])(?:%s[ -]?)?%s(?!\d)" % (letters or "[a-z]{1,2}", re.sub(r"(?<=[a-z])(?=\d)", "[ -]?", number)), said):
             return None
-    return "/static/parts/%s.webp" % "-".join([kind, *looks])
+    return [kind, *looks]

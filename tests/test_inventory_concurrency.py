@@ -2,6 +2,7 @@
 
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 import concurrent.futures
+import contextlib
 import io
 import itertools
 import json
@@ -9,6 +10,7 @@ import os
 import pathlib
 import shutil
 import socket
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -24,7 +26,7 @@ from unittest import mock
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from hardwire import boards, contract, drawings, enricher, facts, inventory, media, schema  # noqa: E402
+from hardwire import boards, contract, drawings, enricher, facts, inventory, media, schema, wiring  # noqa: E402
 from hardwire.contract import Refused  # noqa: E402
 from hardwire.wiring import TYPES  # noqa: E402
 
@@ -388,8 +390,6 @@ class InventoryTest(unittest.TestCase):
             with self.subTest(query):
                 self.assertEqual(names(query=query), [want])
         self.assertEqual((names(voltage=3.3), names(interface="SPI"), names(category="actuator")), (["Adafruit", "DHT22"], ["Adafruit"], ["SG90"]))
-        run("inventory_upsert", parts=[{"name": "Bench power supply 0-30V"}, {"name": "3S LiPo battery"}, {"name": "Spare battery"}])
-        self.assertEqual([p.get("gives") for p in run("inventory_search", category="power", full=True)["parts"]], [[11.1], [[0, 30]], None])            # the build guide compares that with the volts of a plan
         found = run("inventory_search", query="waterproof humidity sensor")
         self.assertEqual((found["total"], found["parts"], found["similar"][0]["name"][:15]), (0, [], "Adafruit BME280"))
         self.assertEqual(run("inventory_search", query='"unclosed (AND* NEAR')["total"], 0)        # not a query language
@@ -405,6 +405,58 @@ class InventoryTest(unittest.TestCase):
         wrong = self.refused("invalid_arguments", "inventory_upsert", parts=[{"name": "New"}, {"name": "DHT22", "add": -2}, {"id": 999}])
         self.assertEqual([p["field"] for p in wrong["problems"]], ["parts.1.add", "parts.2.id"])
         self.assertEqual(run("inventory_search", query="new")["total"], 0)           # all or nothing
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_guide_and_its_saved_list_say_the_same(self):
+        """Which of the user's parts can be the one that a plan needs? Not one that would get too hot, has other volts, another value or no legs, whoever asks and whoever has chosen it. And what somebody buys later counts at once if it fits"""
+        rows = [(part, mine, chosen, wrong) for part, some in (                # chosen: does the plan name it? wrong: what both say then. None: it fits
+            ({"type": "supply", "volts": 12}, (("Power supply 48V", False, ""), ("Power supply 48V", True, "has 48 V"), ("12V 2A power supply", False, None), ("Lab power supply 30V", False, None), ("Power supply", False, None))),
+            ({"type": "regulator", "size": "IN GND OUT", "volts": 3.3}, (("Voltage regulator L7812", True, "has 12 V"), ("Voltage regulator L7812", False, ""))), ({"type": "zener", "volts": 3.3}, (("Zener diode 12V", True, "has 12 V"),)),
+            ({"type": "regulator", "size": "L7805"}, (("Voltage regulator L7805CDT-TR", False, ""), ("Voltage regulator L7805CDT-TR", True, "has no legs"), ("L7805CV", False, None), ("LM7805CT", False, None))),
+            ({"type": "diode", "size": "1N4148"}, (("1N4148W", False, ""), ("1N4148W", True, "has no legs"), ("1N4148TR", False, None))), ({"type": "diode", "size": "1N4007"}, (("1N4001", False, ""), ("1N4001", True, None), ("1N4007S", True, None))),
+            ({"type": "resistor", "value": "100"}, (("Resistor 100k", False, ""), ("Resistor 100k", True, "has 100k"), ("100 ohm resistor 1/4W", False, None), ("Resistor kit 10 ohm to 1M, 600 pcs", False, None), ("Resistor 100 0805", False, ""))),
+            ({"type": "resistor", "value": "100", "name": "2W"}, (("Resistor 100 ohms 1/4 W", True, "only takes 0.25 W"), ("Resistor 100 ohms 1/4 W", False, ""), ("Resistor 100 ohms", False, ""), ("Resistor 100 ohms", True, None), ("Resistor 100 ohms 3 W", False, None))),
+            ({"type": "fuse", "value": "500mA"}, (("Fuse 10A", True, "has 10A"), ("Glass fuse 0.5A", True, None))), ({"type": "potentiometer", "value": "10k"}, (("Potentiometer 1M", False, ""), ("Potentiometer B10K", False, None))), ({"type": "led", "color": "red"}, (("LED green", False, ""), ("LED green", True, None)))) for mine, chosen, wrong in some]
+        plan, _ = wiring.complete({"schema": "hardwire-wiring/1", "parts": [{"id": "p%d" % i, **part} for i, (part, *_) in enumerate(rows)], "wires": []})
+        script = "const { lineFor, partsList } = await import(process.argv[1]); console.log(JSON.stringify(partsList(JSON.parse(process.argv[2]).parts.map((part) => lineFor(part)))))"
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, (REPO / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(plan)], capture_output=True, text=True, check=True)
+        photo = self.app.media.add(png(1), "photo.png")["id"]
+        for item, (_, mine, chosen, wrong) in zip(json.loads(ran.stdout), rows, strict=True):
+            with self.subTest(item["name"], mine=mine, chosen=chosen):
+                guide = lambda item: inventory.ROUTES["POST /api/inventory/count"](types.SimpleNamespace(app=self.app, body={"items": [item]}))["items"][0]
+                part, = self.app.run("inventory_upsert", parts=[{"name": mine, "qty": 0, "category": "other"}])["parts"]
+                item = {**item, "part": part["id"]} if chosen else item
+                saved = self.app.run("list_save", name="Build", items=[item])["list"]
+                self.assertEqual((saved["ready"], guide(item)["have"]), (0, 0))
+                self.app.run("inventory_upsert", parts=[{"id": part["id"], "qty": 3, "url": "https://shop.example/it", "datasheet_url": "https://shop.example/it.pdf", "image": photo}])
+                line, now = self.app.run("list_show", list=saved["id"])["list"]["items"][0], guide(item)
+                # the one that can't be it doesn't say where to buy what is missing, nor how that looks
+                self.assertEqual([(one["have"], one.get("wrong", ""), [what in one for what in ("url", "datasheet_url", "image")]) for one in (line, now)], [(3, "", [True] * 3) if wrong is None else (0, wrong, [False] * 3)] * 2)
+                self.assertEqual(("need" in line, "need" in now, line.get("drawing")), (False, True, None if wrong is None else item["need"]["drawing"]))           # an agent has the plan
+                if wrong == "only takes 0.25 W":            # then another one that fits takes its place
+                    strong, = self.app.run("inventory_upsert", parts=[{"name": "Resistor 100 ohms 3 W", "qty": 2}])["parts"]
+                    self.assertEqual([(one["part"], one["have"], one.get("wrong")) for one in (self.app.run("list_show", list=saved["id"])["list"]["items"][0], guide(item))], [(strong["id"], 2, None)] * 2)
+                    self.app.run("inventory_remove", parts=[strong["id"]])
+                self.app.run("inventory_remove", parts=[part["id"]])
+                self.assertEqual(self.app.run("list_save", name="Again", items=[item])["list"]["items"][0]["part"], None)         # the plan doesn't know that it was deleted
+        odd, = self.app.run("list_save", name="Odd", items=[{"name": "Odd", "need": {"queries": ['"', "AND ("], "kits": ["(", "*"], "type": "no such type", "volts": -1, "color": "["}}])["list"]["items"]
+        self.assertEqual((odd["have"], odd["missing"]), (0, 1))
+        with self.assertRaises(AssertionError):             # only a picture of Hardwire, none of somebody who wants to know when the page shows it
+            self.app.run("list_save", name="Odd", items=[{"name": "Odd", "need": {"queries": [], "drawing": "https://shop.example/static/parts/led.webp"}}])
+
+    def test_a_list_from_an_older_version(self):
+        """It stays as it is, and a line finds its part by the name. So does one of a build guide that somebody has given another name"""
+        folder = pathlib.Path(tempfile.mkdtemp(prefix="hardwire-test-"))
+        self.addCleanup(shutil.rmtree, folder)
+        with contextlib.closing(sqlite3.connect(folder / "inventory.sqlite3")) as db:
+            db.executescript(inventory.TABLES.replace(", need_json TEXT", "") + "INSERT INTO part_lists VALUES (1, 'Lamp', 'project_bom', '', 'user', NULL, 1, 1); INSERT INTO part_list_items (list_id, item_name, key, qty_needed) VALUES (1, 'Power supply', 'power supply', 1);")
+        app = App(folder)
+        self.addCleanup(lambda: inventory.stop(app))
+        app.run("inventory_upsert", parts=[{"name": "Power supply 48V", "qty": 2}])
+        self.assertEqual([(line["name"], line["have"]) for line in app.run("list_show", list=1)["list"]["items"]], [("Power supply", 2)])
+        line, = app.run("list_save", list=1, items=[{"name": "Power supply, 12 V", "need": {"type": "supply", "volts": 12, "queries": ["Power supply"]}}])["list"]["items"]
+        renamed, = app.run("list_save", list=1, items=[{"id": line["id"], "name": "Power supply 48V"}])["list"]["items"]
+        self.assertEqual((line["have"], renamed["have"]), (0, 1))            # the first line takes the other one
 
     def test_exports_with_and_without_pictures(self):
         run, picture = self.app.run, png(7)

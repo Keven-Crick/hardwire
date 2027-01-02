@@ -52,6 +52,7 @@ This page describes the design. [Status](#status) says what has been run so far.
 | `guide.py` | [a build guide that somebody has saved as one file](#a-build-guide-as-one-file) becomes a plan again, and what of a project may go into such a file |
 | `discreet.py` | takes passwords, keys and the names of networks out of a program before it goes into such a file |
 | `inventory.py` | the parts the user owns, and parts lists |
+| `matching.py` | which of them can be the one that a plan needs: not one that would get too hot, has other volts or has no legs. The build guide asks for it, and so does each parts list that was saved from there |
 | `documents.py`, `pdf_text.py` | open a dropped file and give its tables and text |
 | `importers.py`, `facts.py` | which rows of a file are parts, and what a name says about a part |
 | `enricher.py` | which of our boards a name means, and pictures, datasheets and buses from the web |

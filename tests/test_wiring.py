@@ -34,7 +34,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hardwire import bench, contract, drawings, enricher, facts, headless_render, schema, skills, tool_router, wiring  # noqa: E402
+from hardwire import bench, contract, drawings, facts, headless_render, matching, schema, skills, tool_router, wiring  # noqa: E402
 from hardwire.contract import Refused  # noqa: E402
 
 PICO, UNO, PI = {"id": "mcu", "type": "pico"}, {"id": "mcu", "type": "uno"}, {"id": "mcu", "type": "raspberry-pi-4"}
@@ -1331,42 +1331,32 @@ class Checks(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_shopping_list(self):
-        """What you need, to paste into a chat or a spreadsheet. A name can't break the table, and none is run as a formula. A resistor of yours that would get too hot doesn't count, and neither does a supply of other volts, also if the plan names it. And a saved list
-        goes without it even if there is none of it left: the Hardware Explorer would count it as soon as there is one again. Of a part that was deleted, nobody can save the number"""
-        chosen = [("Resistor 100 ohms 1/4 W", 1, "Yours only takes 0.25 W", False), ("Resistor 100 ohms 1/4 W", 0, "Yours only takes 0.25 W", False), ("Resistor 100 ohms 3 W", 1, "You have it", True), ("Resistor 100 ohms 3 W", 0, "To buy", True),
-                  ("Resistor 100 ohms", 1, "You have it", True), (None, 0, "To buy", False)]
-        lines = [{"name": "Raspberry Pi Pico", "detail": "", "count": 1, "mine": {"id": 3, "qty": 2, "status": "in_stock"}}, {"name": "Resistor", "detail": '10k, "5 %"', "count": 3, "mine": {"id": 4, "qty": 1, "status": "in_stock"}},
-                 {"name": "=HYPERLINK(1)", "detail": "a|b\n<i>", "count": 1, "mine": None}, {"name": "Stand", "count": 1, "printed": True},
-                 {"name": "Power supply", "detail": "12 V", "count": 1, "volts": 12, "item": 8, "found": [{"id": 8, "name": "Power supply 48V", "qty": 1, "status": "in_stock", "gives": [48]}]},
-                 *({"name": "Resistor", "detail": "100, 2 W", "count": 1, "watts": 2, "item": 7, "found": [{"id": 7, "name": name, "qty": qty, "status": "in_stock"}] if name else []} for name, qty, _, _ in chosen)]
-        script = "const { mineOf, partsList, shoppingList } = await import(process.argv[1]); const lines = JSON.parse(process.argv[2]).map((line) => (line.found ? { ...line, mine: mineOf(line, line.found) } : line)); " \
-                 "console.log(JSON.stringify([shoppingList('Clock', lines), shoppingList(undefined, [{ name: 'Pico', count: 1 }]), partsList(lines)]))"
+        """What you need, to paste into a chat or a spreadsheet. A name can't break the table, and none is run as a formula. What is there of it says the Hardware Explorer, as for a parts list"""
+        said = [({"have": 2, "qty_needed": 1}, "You have it"), ({"have": 1, "qty_needed": 3}, "You have 1"), ({"have": 0, "qty_needed": 1}, "To buy"), ({"have": 1, "qty_needed": 9, "pack": True}, "You have some"), ({"have": 0, "qty_needed": 1, "ordered": 1}, "Ordered"),
+                ({"have": 0, "qty_needed": 1, "in_use": 1}, "In use"), ({"have": 0, "qty_needed": 1, "wrong": "only takes 0.25 W"}, "Yours only takes 0.25 W")]
+        lines = [*({"name": "Resistor", "title": "Resistor 10k", "detail": "10k: Pull-up", "count": mine["qty_needed"], "queries": ["Resistor 10k"], "need": {"type": "resistor", "value": "10k", "watts": False}, "item": 7, "mine": mine} for mine, _ in said),
+                 {"name": "=HYPERLINK(1)", "detail": 'a|b\n<i>, "5 %"', "count": 1, "queries": ["x"], "mine": {}}, {"name": "Stand", "count": 1, "printed": True}, {"name": "Jumper wires", "detail": "4 pin to socket", "count": 4, "queries": ["jumper wire"], "packs": True, "mine": {"have": 1, "qty_needed": 1}}]
+        script = "const { partsList, shoppingList } = await import(process.argv[1]); const lines = JSON.parse(process.argv[2]); console.log(JSON.stringify([shoppingList('Clock', lines), shoppingList(undefined, [{ name: 'Pico', count: 1 }]), partsList(lines)]))"
         ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(lines)], capture_output=True, text=True, check=True)
         full, bare, saved = json.loads(ran.stdout)
-        self.assertEqual(full["markdown"], "# Shopping list for Clock\n\n| Qty | Part | Details | Yours |\n|---:|---|---|---|\n| 1 | Raspberry Pi Pico |  | You have it |\n| 3 | Resistor | 10k, \"5 %\" | You have 1 |\n"
-                                           "| 1 | =HYPERLINK(1) | a\\|b &lt;i> | To buy |\n| 1 | Stand |  | To print |\n| 1 | Power supply | 12 V | Yours has 48 V |\n" + "".join("| 1 | Resistor | 100, 2 W | %s |\n" % yours for _, _, yours, _ in chosen))
-        self.assertEqual(list(csv.reader(full["csv"].splitlines()))[:5], [["Qty", "Part", "Details", "Yours"], ["1", "Raspberry Pi Pico", "", "You have it"], ["3", "Resistor", '10k, "5 %"', "You have 1"],
-                                                                   ["1", "'=HYPERLINK(1)", "a|b <i>", "To buy"], ["1", "Stand", "", "To print"]])
+        self.assertEqual(full["markdown"], "# Shopping list for Clock\n\n| Qty | Part | Details | Yours |\n|---:|---|---|---|\n" + "".join("| %d | Resistor | 10k: Pull-up | %s |\n" % (mine["qty_needed"], yours) for mine, yours in said) +
+                                           "| 1 | =HYPERLINK(1) | a\\|b &lt;i>, \"5 %\" | To buy |\n| 1 | Stand |  | To print |\n| 4 | Jumper wires | 4 pin to socket | You have some |\n")
+        self.assertEqual(list(csv.reader(full["csv"].splitlines()))[len(said):], [["1", "Resistor", "10k: Pull-up", "Yours only takes 0.25 W"], ["1", "'=HYPERLINK(1)", 'a|b <i>, "5 %"', "To buy"], ["1", "Stand", "", "To print"],
+                                                                                  ["4", "Jumper wires", "4 pin to socket", "You have some"]])
         self.assertEqual(bare, {"markdown": "# Shopping list\n\n| Qty | Part | Details |\n|---:|---|---|\n| 1 | Pico |  |\n", "csv": "Qty,Part,Details\r\n1,Pico,\r\n"})        # nobody knows yet what is there
-        self.assertEqual(saved, [{"name": "Raspberry Pi Pico", "qty_needed": 1, "part": 3}, {"name": "Resistor", "qty_needed": 3, "notes": '10k, "5 %"', "part": 4}, {"name": "=HYPERLINK(1)", "qty_needed": 1, "notes": "a|b\n<i>"}, {"name": "Power supply", "qty_needed": 1, "notes": "12 V"},
-                                 *({"name": "Resistor", "qty_needed": 1, "notes": "100, 2 W", **({"part": 7} if counts else {})} for _, _, _, counts in chosen)])
+        self.assertEqual(saved[len(said) - 1:], [{"name": "Resistor 10k", "qty_needed": 1, "notes": "10k: Pull-up", "part": 7, "need": {"type": "resistor", "value": "10k", "queries": ["Resistor 10k"]}}, {"name": "=HYPERLINK(1)", "qty_needed": 1, "notes": 'a|b\n<i>, "5 %"', "need": {"queries": ["x"]}},
+                                                 {"name": "Jumper wires", "qty_needed": 1, "notes": "4 of them: 4 pin to socket", "need": {"queries": ["jumper wire"], "packs": True}}])          # one pack is enough
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_a_saved_list_says_which_one(self):
-        """The Hardware Explorer finds by the name of a line what you buy later. So that says which one it is: a bare Fuse would also find one of 10 A for a plan with 500 mA"""
-        rows = [({"type": "resistor", "value": "220"}, "Resistor 220", "Resistor 220 ohm", "Resistor 10k"), ({"type": "resistor", "value": "100", "name": "2W"}, "Resistor 100, 2 W", "Resistor 100 ohms 2 W", "Resistor 0.25W"),
-                ({"type": "fuse", "value": "500mA"}, "Fuse 500mA", "Glass fuse 500mA", "Fuse 10A"), ({"type": "led", "color": "red"}, "LED red", "LED 5mm red", "LED green"), ({"type": "diode", "size": "1N4007"}, "Diode 1N4007", "1N4007", "Diode 1N4001"),
-                ({"type": "zener", "volts": 3.3}, "Zener diode 3.3V", "Zener diode 3.3 V 0.5W", "Zener diode 12V"), ({"type": "regulator", "size": "IN GND OUT", "volts": 3.3}, "Voltage regulator, 3.3 V", "3.3V voltage regulator", "Voltage regulator L7805"),
-                ({"type": "supply", "volts": 12}, "Power supply, 12 V", "12V 2A power supply", "Power supply 48V"), ({"type": "battery", "size": "LiPo"}, "LiPo battery, 3.7 V", "3.7V LiPo battery 1000mAh", "LiPo battery 11.1V 3S"),
-                ({"type": "battery", "size": "pack", "volts": 12, "name": "Battery 1200mAh"}, "Battery 1200mAh, 12 V", "12V battery 1200mAh", "Battery 1200mAh"), ({"type": "battery", "size": "18650"}, "18650 battery", "18650 battery", "Battery 9V"), ({"type": "bme280"}, "BME280 climate sensor", "BME280 module", "BMP280 module")]
+        """Who takes it to a shop has to know that it is a fuse of 500 mA. The note only says what the name doesn't"""
+        rows = [({"type": "resistor", "value": "220"}, "Resistor 220", None), ({"type": "resistor", "value": "100", "name": "2W"}, "Resistor 100, 2 W", None), ({"type": "fuse", "value": "500mA"}, "Fuse 500mA", "glass"), ({"type": "led", "color": "red"}, "LED red", None), ({"type": "diode", "size": "1N4007"}, "Diode 1N4007", None),
+                ({"type": "regulator", "size": "IN GND OUT", "volts": 3.3}, "Voltage regulator, 3.3 V", "IN GND OUT"), ({"type": "supply", "volts": 12}, "Power supply, 12 V", None), ({"type": "battery", "size": "LiPo"}, "LiPo battery, 3.7 V", None), ({"type": "battery", "size": "pack", "volts": 12, "name": "Battery 1200mAh"}, "Battery 1200mAh, 12 V", "pack"),
+                ({"type": "battery", "size": "18650"}, "18650 battery", "3.7 V"), ({"type": "ssd1306"}, "OLED display SSD1306", "128x64, white, I2C 0x3C"), ({"type": "bme280"}, "BME280 climate sensor", "I2C 0x76")]
         done, _ = wiring.complete(plan([{"id": "p%d" % i, **part} for i, (part, *_) in enumerate(rows)], []))
         script = "const { lineFor, partsList } = await import(process.argv[1]); console.log(JSON.stringify(partsList(JSON.parse(process.argv[2]).parts.map((part) => lineFor(part)))))"
         ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(done)], capture_output=True, text=True, check=True)
-        saved = json.loads(ran.stdout)
-        self.assertEqual([line.get("notes") for line in saved[:4]], [None, None, "glass", None])            # only what the name doesn't say
-        for line, (_, name, right, wrong) in zip(saved, rows, strict=True):
-            with self.subTest(name):
-                self.assertEqual((line["name"], enricher.fit(name, right) > 0, enricher.fit(name, wrong)), (name, True, 0))
+        self.assertEqual([(line["name"], line.get("notes")) for line in json.loads(ran.stdout)], [(name, notes) for _, name, notes in rows])
 
     BOARD = {"schema": "hardwire-wiring/1", "title": "Soldered", "parts": [{"id": "mcu", "type": "waveshare-s3-lcd-1-85"}, {"id": "small", "type": "breadboard-mini", "mm": [13, 29, 1.6]}, {"id": "btn", "type": "button"}, {"id": "r", "type": "resistor", "value": "220"}, {"id": "led", "type": "led"}],
              "wires": [{"from": "mcu:GND", "to": "small:1t"}, {"from": "mcu:GPIO43", "to": "small:5t"}, {"from": "mcu:GPIO44", "to": "small:9t"}, {"from": "small:9t", "to": "btn:1"}, {"from": "small:1t", "to": "btn:2"}, {"from": "small:5t", "to": "r:1"}, {"from": "r:2", "to": "led:A"}, {"from": "small:1t", "to": "led:C"}],
@@ -1506,7 +1496,7 @@ class Checks(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_is_yours(self):
         """A search for an LED also finds a ring of 16 LEDs. The build guide doesn't take that for the LED, unless somebody has chosen it. Nor does it look for a 1N4001 if the plan needs a 1N4007, which withstands 1000 V and not 50.
-        And a 1N4148W has no legs: what goes onto a circuit board doesn't count for a breadboard. Four gates that do AND are not the same as four that do NAND, although one type stands for both.
+        And a 1N4148W has no legs: what goes onto a circuit board doesn't count for a breadboard, whoever has chosen it. Four gates that do AND are not the same as four that do NAND, although one type stands for both.
         Nor is a supply of 48 V one of 12 V. But one that says nothing of its volts can be, an adjustable one can give them, and AA cells of 1.2 V are those that one can charge."""
         ring, led, lamp, kit, amp, air = "NeoPixel ring, 16 LEDs", "LED, green", "LEDs out of an old lamp", "LED and resistor assortment", "MAX98357A amplifier", "BME280 sensor"
         red, generic, multi = "LED 5 mm red", "5 mm LED assortment", "LED 5 mm kit (red, green, yellow)"
@@ -1526,7 +1516,7 @@ class Checks(unittest.TestCase):
                  *((re.match(r"[A-Z]+78\d\d|LD1117V33", name)[0], "regulator", [name], name) for name in ("L7805CV", "L7812ABV-DG", "L7805CP", "MC7805CTG", "MC7805ABTG", "UA7805CKCS", "LM7805CT/NOPB", "KA7805ETU", "LD1117V33C")),
                  *((re.match(r"[A-Z]+78\d\d", name)[0], "regulator", [name], None) for name in ("L7805CDT-TR", "L7805ABD2T-TR", "MC7805BDTG", "MC7805CD2TR4G", "UA7805CKTTR", "LM7805MP/NOPB", "LM7805SX/NOPB")), ("1N4148", "diode", [flat], None), ("1N4148", "diode", [tube], tube), ("1N4148", "diode", [strip, tube], tube), ("1N4007", "diode", ["1N4007RLG"], "1N4007RLG"), ("BC547", "transistor", ["BC 547B"], "BC 547B"), ("2N3904", "transistor", ["2N3904BU TRANS NPN TO92-3"], "2N3904BU TRANS NPN TO92-3"),
                  ("S8050", "transistor", ["S8050 J3Y SOT-23"], None), ("IRLZ44N", "mosfet", ["IRLZ44NS", "IRLZ44NPBF"], "IRLZ44NPBF"), ("1N5819", "diode", [("1N5819 Schottky diode", {"Package": "SMA"})], None), ("1N5819", "diode", [("1N5819 Schottky diode", {"Package": "DO-41", "Manufacturer": "SMC"})], "1N5819 Schottky diode")]
-        cases += [({"type": kind, "query": query}, names, right) for query, kind, names, right in codes] + [({"type": "diode", "query": "1N4148", "item": 1}, [flat], flat)]
+        cases += [({"type": kind, "query": query}, names, right) for query, kind, names, right in codes] + [({"type": "diode", "query": "1N4148", "item": 1}, [flat], None)]
         cases += [({"type": kind, "drawing": "/static/parts/%s-%s.webp" % (kind, chip)}, [name], right) for kind, chip, name, right in (
             ("lm358", "TL072", "TL082CP", None), ("lm358", "TL072", "LM358N dual op-amp", None), ("lm358", "TL072", "TL072CP", "TL072CP"), ("lm358", "TL072", "TL072CDR SOIC-8", None), ("lm358", "LM358", "LM358 amplifier module", None),
             ("lm358", "TL072", "Op-amp kit: LM358, TL072, NE5532", "Op-amp kit: LM358, TL072, NE5532"), ("74hc00", "74HC08", "SN74HC00N", None), ("74hc00", "74HC08", "SN74HC08N", "SN74HC08N"))]
@@ -1539,18 +1529,19 @@ class Checks(unittest.TestCase):
             ("supply", 12, ["Power supply 48V"], None), ("supply", 12, ["Power supply 48V", "Power supply, AC 100-240V to DC 12V"], "Power supply, AC 100-240V to DC 12V"), ("supply", 12, ["Lab power supply 30V 10A"], "Lab power supply 30V 10A"), ("supply", 12, ["Power supply"], "Power supply"),
             ("supply", 5, ["USB power supply 5.1V"], "USB power supply 5.1V"), ("battery", 3.7, ["3S LiPo battery"], None), ("battery", 3.7, ["LiPo battery 1000mAh"], "LiPo battery 1000mAh"), ("battery", 1.5, ["AA battery NiMH 1.2V"], "AA battery NiMH 1.2V"), ("battery", 9, ["Battery"], "Battery"))]
         named = [(line, [n if isinstance(n, tuple) else (n, {}) for n in names]) for line, names, _ in cases]
-        found = [(line, [{"name": n, "qty": 1, "status": "in_stock", "specs": specs, "drawing": drawings.drawing(n), "pack": facts.is_pack(n), "gives": wiring.gives(n)} for n, specs in names]) for line, names in named]
+        def found(line, parts):
+            need, rows = {"queries": [line["query"]] if "query" in line else [], **{k: v for k, v in line.items() if k not in ("query", "item")}}, [{"name": n, "status": "in_stock", "specs_json": json.dumps(specs)} for n, specs in parts]
+            return [one["name"] for one in rows if not matching.misfit(need, one)] if "item" in line else [one["name"] for one in matching.usable(need, rows, line.get("query", ""))]
         prints = [({"type": "diode", "size": "1N4007"}, ["1N4007"]), ({"type": "diode", "size": "1N4007", "name": "1N4001"}, ["1N4001"]), ({"type": "diode", "size": "1N4007", "name": "1N4001 flyback diode"}, ["1N4001"]),
                   ({"type": "transistor", "size": "BC547", "name": "BC547B"}, ["BC547B", "BC547"]), ({"type": "transistor", "size": "NPN CBE", "name": "BC548"}, ["BC548"]), ({"type": "transistor", "size": "NPN CBE", "name": "Pump"}, ["BC547", "BC337", "NPN Transistor"]),
                   ({"type": "zener", "volts": 3.3, "name": "BZX55C3V3"}, ["BZX55C3V3"]), ({"type": "resistor", "value": "10k", "name": "10k"}, None), ({"type": "lm358", "size": "TL072", "name": "TL072CP"}, ["TL072CP", "TL072"]),
                   ({"type": "74hc00", "size": "74HC08"}, ["74HC08", "SN74HC08", "CD74HC08", "MC74HC08", "MM74HC08", "TC74HC08", "M74HC08"]), ({"type": "regulator", "size": "L7805"}, ["L7805", "LM7805", "MC7805", "KA7805", "UA7805", "7805"]),
                   ({"type": "regulator", "size": "IN GND OUT", "volts": 3.3}, []), ({"type": "regulator", "size": "GND OUT IN", "volts": 3.3}, ["LD1117V33"])]           # an L7805 has its legs in the same order, but it gives 5 V
         drawn = [({"type": "lm358", "size": "TL072", "name": "TL072CP"}, "lm358-TL072"), ({"type": "lm358", "size": "TL072", "name": "TL082CP"}, None), ({"type": "ne555", "name": "TLC555"}, None), ({"type": "ne555", "name": "Tone"}, "ne555")]            # the same rule as in drawings.py
-        script = "const [{ mineOf }, { drawingOf, printsOf }] = await Promise.all(process.argv.slice(1, 3).map((file) => import(file))); const [found, parts, drawn] = JSON.parse(process.argv[3]); " \
-                 "console.log(JSON.stringify([found.map(([line, some]) => mineOf({ count: 1, ...line }, some, line.query)?.name ?? null), parts.map(printsOf), drawn.map(drawingOf)]))"
-        files = [(ROOT / "hardwire" / "static" / name).as_uri() for name in ("build_guide.js", "netlist.js")]
-        ran = subprocess.run(["node", "--input-type=module", "-e", script, *files, json.dumps([found, [part for part, _ in prints], [part for part, _ in drawn]])], capture_output=True, text=True, check=True)
-        self.assertEqual(json.loads(ran.stdout), [[right for _, _, right in cases], [right for _, right in prints], [right and "/static/parts/%s.webp" % right for _, right in drawn]])
+        self.assertEqual([next(iter(found(line, parts)), None) for line, parts in named], [right for _, _, right in cases])
+        script = "const { drawingOf, printsOf } = await import(process.argv[1]); const [parts, drawn] = JSON.parse(process.argv[2]); console.log(JSON.stringify([parts.map(printsOf), drawn.map(drawingOf)]))"
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "netlist.js").as_uri(), json.dumps([[part for part, _ in prints], [part for part, _ in drawn]])], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(ran.stdout), [[right for _, right in prints], [right and "/static/parts/%s.webp" % right for _, right in drawn]])
 
 
 class OwnShape(unittest.TestCase):
