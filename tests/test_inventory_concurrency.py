@@ -362,11 +362,13 @@ class InventoryTest(unittest.TestCase):
         with mock.patch.object(enricher, "ask", shops):
             self.assertEqual(enricher.in_shops("KY-040 rotary encoder", False)["images"], [product["image"]])
         titles = ["AMS1117 3.3V power supply module for Raspberry Pi", "12V 2A Power Supply with 2.1mm Barrel Jack", "Pololu Basic SPDT Relay Carrier with 5VDC Relay (Assembled)", "Small Lock-style Solenoid 6VDC @ 600mAh with 2-pin JST", "Small Lock-style Solenoid - 12VDC @ 350mAh with 2-pin JST", "DC Motor + Stepper FeatherWing", "Round display with GC9A01",
-                  "24VAC Transformer", "Power supply 18VAC to 5VDC", "Level shifter 3.3V to 5V"]
+                  "24VAC Transformer", "Power supply 18VAC to 5VDC", "Level shifter 3.3V to 5V",
+                  "MB102 Breadboard Power Supply Adapter Power Supply Module 3.3V/5V", "DC-DC Adjustable Voltage Step Down Module LM2596S", "TowerPro Servo Motor - MG996R (Metal Gear)", "Voltage Converter XL4015 DC-DC Step Down Module 5A 8V-36V to 1.25V-32V", "HT7333 module, 5V to 3.3V"]
         offer = json.dumps({"resources": {"results": {"products": [{"title": title, "url": "/products/%d" % i} for i, title in enumerate(titles)]}}}).encode()
         with mock.patch.object(enricher, "ask", lambda url, *_: (offer, url)):           # who follows the link buys that, so the volts have to be the same
             for name, right in {"Power supply 12V": 1, "Power supply 12 VDC, 3 A": 1, "Power supply 9V": None, "Power supply 9-12V": None, "Fan 5VDC": None, "Small lock-style solenoid 12 V": 4, "DC motor": None, "GC9A01": 6,
-                                "Power supply 12VDC": 1, "12VAC power supply": None, "12V AC lock-style solenoid": None, "Transformer 24 VAC": 7, "Transformer 24V": None, "Power supply 18VAC": None, "Power supply 18V": None, "Level shifter 5V 3.3V": 9}.items():
+                                "Power supply 12VDC": 1, "12VAC power supply": None, "12V AC lock-style solenoid": None, "Transformer 24 VAC": 7, "Transformer 24V": None, "Power supply 18VAC": None, "Power supply 18V": None, "Level shifter 5V 3.3V": 9,
+                                "AMS1117 5V power supply module": None, "AMS1117 5V regulator module": None, "AMS1117 3.3V power supply module": 0, "MB102 5V power supply module": 10, "LM2596 5V buck converter": 11, "MG996R 6V servo": 12, "XL4015 5V buck converter": 13, "HT7333 5V module": None, "HT7333 3.3V module": 14}.items():           # with a number only other volts count
                 with self.subTest(name):
                     found = enricher.in_shops(name, drawings.drawing(name) is not None)
                     self.assertEqual(found and titles.index(found["title"].rpartition(", ")[0]), right)

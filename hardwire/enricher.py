@@ -31,7 +31,7 @@ import zlib
 from . import __version__, boards, documents, facts
 from .contract import Refused
 from .media import picture
-from .wiring import TYPES, volts_in
+from .wiring import TYPES, near, volts_in
 
 AGENT = "Hardwire/%s (+https://github.com/Keven-Crick/hardwire)" % __version__
 PAUSE = 1.0                         # seconds between two requests to the same place
@@ -960,6 +960,12 @@ def same_volts(name, title):
     return not (gives or takes) or gives | takes <= its | into and bool(gives & its or gives == its)
 
 
+def other_volts(name, title):
+    """Does this title say that something else comes out than the volts of this part? A module of 3.3 V isn't one of 5 V, also if it takes 5 V, but one from 1.25 to 32 V is. False if one of both says nothing"""
+    mine, its = ([one if isinstance(one, tuple) else (one, one) for one in volts_in(text)[0] if not isinstance(one, str)] for text in (name, title))
+    return bool(mine and its) and not any((low <= most or near(low, most)) and (least <= high or near(least, high)) for low, high in mine for least, most in its)
+
+
 def in_shops(name, drawn):
     """The product that fits best -> what the shop says, or None. If Hardwire has a picture of its own, only the same product is better than that."""
     isBoard = kind_of(name)[0] == "board"
@@ -979,7 +985,8 @@ def in_shops(name, drawn):
         for p in found:
             # What a thing is stands first, and what comes with it doesn't matter. A number can stand anywhere: Round display with GC9A01
             title = p["title"] if isBoard or known or drawn else without_extras(p["title"].split("|")[0])
-            score = fit(name, title) if isBoard or known or same_volts(name, title) else 0
+            # A number can stand for several volts, as AMS1117 does, but it is enough where the title says none
+            score = fit(name, title) if isBoard or (not other_volts(name, title) if known else same_volts(name, title)) else 0
             if score > best[0] and (score >= 1 or not drawn):
                 best = score, (shop, base, p)
         if best[0] > 1.6 or not known and best[0] == 1:     # it can't get much better, so leave the other shops in peace
