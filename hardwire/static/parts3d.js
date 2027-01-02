@@ -2744,10 +2744,17 @@ function nordic(m) {
   m.grains(...[20, 24, 28, 32].flatMap((y) => [[14, y, 1], [16.4, y, 1]]), [24, 13], [27, 13], [30, 13], [24, 16], [27, 16], [41.6, 34, 1], [41.6, 38, 1], [36, 34, 1], [36, 47, 1], [15.4, 60, 1], [17.4, 60, 1], [20, 70, 1], [22, 70, 1], [20, 76, 1], [44, 72, 1], [46, 72, 1], [31, 110], [31, 112], [31, 118], [44, 110, 1], [44, 114, 1], [44, 118, 1], [36, 122], [39, 122]);
 }
 
-// Its outer pins go through the board, and ST says that it also fits on a breadboard with them, but not how long they are. In a model by PCBKit they end 7.2 mm below it, so here they have 8. The small parts on its back
-// are where the drawing in UM1724 shows them: first the solder bridges, then the ends of other pins
+// The outer pins of a large Nucleo go through the board, and ST says that it also fits on a breadboard with them, but not how long they are. In a model by PCBKit they end 7.2 mm below it, so here they have 8.
+// Their places are from the drawings in UM1724 and UM2505
+function morpho(m) {
+  const outer = grid([3.25, 5.79, 64.21, 66.75], Array.from({ length: 19 }, (_, i) => 31.74 + i * 2.54));
+  spare(m, outer);
+  m.many(PIN_SHAPE(8), gold(), outer, m.floor - 4);
+  m.many(JOINT_SHAPE(), tin(), outer, m.floor, null, true);
+}
+
+// The small parts on its back are where the drawing in UM1724 shows them: first the solder bridges, then the ends of other pins
 function nucleo(m) {
-  const outer = grid([1.6, 4.14, 65.86, 68.4], Array.from({ length: 19 }, (_, i) => 33 + i * 2.54));
   if (!m.plugged && !m.boxed) m.lift(8);
   m.pcb('#e6e8ea', {
     radius: 2, chip: [35, 55, 7], print: '#1d2f7a',
@@ -2759,9 +2766,7 @@ function nucleo(m) {
       for (const [x, w] of [[0, 14], [19, 32], [56, 14]]) ink.box(x, 24, w, 0.9, '#0a0b0c');
     },
   }).sockets();
-  spare(m, outer);
-  m.many(PIN_SHAPE(8), gold(), outer, m.floor - 4);
-  m.many(JOINT_SHAPE(), tin(), outer, m.floor, null, true);
+  morpho(m);
   small(m, [17.7, 1.7, 20.5, 10.9, 0.6], [24, 1.7, 26.9, 10.9, 0.6], [18.3, 14.5, 21.1, 15.9, 0.6], [34.9, 18.1, 40, 21.2, 0.6], [45.1, 16.9, 46.4, 20, 0.6], [17.7, 32.3, 20.5, 33.7, 0.6], [46.2, 43.7, 49.1, 61, 0.6],
     [41.7, 43.7, 45.3, 63.5, 0.6], [38.1, 50.7, 39.5, 53.4, 0.6], [42.3, 65.3, 45.3, 73.1, 0.6], [26, 46.3, 31.1, 49, 0.6], [30.5, 62.2, 35.8, 70.6, 0.6], [21.5, 63.4, 24.3, 70.6, 0.6]);
   small(m, [2.2, 2.7, 4.2, 7.3, 1.5], [65.7, 2.7, 67.7, 7.3, 1.5], [7.4, 7.8, 9.4, 22.6, 1.5], [11.2, 18.6, 13.2, 23.2, 1.5], [2.2, 18.1, 4.2, 22.6, 1.5], [21.3, 1.5, 23.3, 11, 1.5], [24.6, 13.1, 26.2, 19.9, 1.5],
@@ -2769,6 +2774,71 @@ function nucleo(m) {
   m.ports().chip(33, 13.6, 7, 7, { text: 'ST-LINK' }).chip(35, 55, 10, 10, { turn: 45, text: 'STM32' });
   m.box(25.6, 29.4, 6, 6, 3.4, steel()).rod(25.6, 29.4, 2.2, 1.4, plastic('#1f63c6'), { up: m.top + 3.3 }).box(43.6, 29.4, 6, 6, 3.4, steel()).rod(43.6, 29.4, 2.2, 1.4, plastic(), { up: m.top + 3.3 });
   m.lamp(52, 30, '#5fe08a', pinIs('D13')).lamp(60, 6, '#ff5a5a', always).regulator(46, 15, 5, 3.4, 1.5).grains([26, 10, 1], [26, 14, 1], [40, 18], [28, 46], [42, 46], [28, 64], [42, 64], [30, 48.4, 1]);
+}
+
+// Those with an STM32G4. Places are from the drawing and the photos in UM2505. On the back are only solder bridges and the ends of pins
+function nucleoG4(m) {
+  const shunt = (x, y, w, d) => m.box(x, y, w, d, 6, plastic(), { up: m.top + 2.5 });
+  if (!m.plugged && !m.boxed) m.lift(8);
+  m.pcb('#eceef1', {
+    radius: 2, chip: [32.5, 58.6, 7], print: '#1c4a94',
+    silk(ink) {
+      const color = '#1c4a94';
+      rings(ink, grid([11.2, 13.74, 16.28, 18.82], [2.3]));
+      for (const [word, x, y, size] of [['USER', 26.8, 33.8, 1.3], ['RESET', 43.3, 33.8, 1.3], ['DEBUG', 10.4, 24, 1.1], ['IDD', 30.6, 43.8, 1.1], ['VREF', 42.5, 39.2, 1.2], ['BOOT0', 18.2, 63.3, 1.1], ['COM', 58.9, 6.6, 1], ['5V_CHGR', 64.2, 13.9, 1], ['E5V', 64.2, 16.4, 1], ['5V_VIN', 64.2, 19, 1], ['5V_STLK', 64.2, 21.5, 1]]) ink.text(word, x, y, size, { color });
+      ink.box(27.2, 72.4, 25.6, 5.4, CHALK);
+      ink.frame(27.2, 72.4, 25.6, 5.4, color);
+      ink.text(m.type.name.replace('STM32 ', '').replace(' ', '-').toUpperCase(), 40, 75.1, 2, { color: '#23262b', weight: 700 });
+    },
+  }).sockets();
+  morpho(m);
+  spare(m, [...grid([3.25, 66.75], [3.8, 6.34]), ...grid([24.7, 27.24], [2.3]), ...grid([56.5, 59.04], [13.9, 16.44, 18.98, 21.52]), ...grid([10.87], [31.8, 34.34]), ...grid([33.1, 35.64, 39.9, 42.44, 44.98], [41.4]), ...grid([18.2], [58.3, 60.84])]);
+  shunt(57.77, 21.52, 5, 2.4); // it takes its 5 V from USB
+  shunt(10.87, 33.07, 2.4, 5);
+  shunt(34.37, 41.4, 5, 2.4);
+  shunt(43.71, 41.4, 5, 2.4);
+  m.box(10.4, 16.4, 4.6, 12.4, 2).many(new BoxGeometry(0.4, 4.6, 0.4), gold(), grid([9.77, 11.03], Array.from({ length: 7 }, (_, i) => 12.59 + i * 1.27)), m.top + 2.4);
+  m.ports().chip(29.7, 14, 10, 10, { legs: 0, h: 1.2, text: 'STLINK-V3E' }).chip(32.5, 58.6, 10, 10, { text: m.type.chip }).regulator(22.8, 39, 3.6, 6.7).chip(32.7, 37.4, 3, 3, { legs: 0, h: 0.9 });
+  m.box(26.8, 29.1, 6, 6, 3.4, steel()).rod(26.8, 29.1, 2.2, 1.4, plastic('#1f63c6'), { up: m.top + 3.3 }).box(43.3, 29.1, 6, 6, 3.4, steel()).rod(43.3, 29.1, 2.2, 1.4, plastic(), { up: m.top + 3.3 });
+  m.rgb(58.9, 3.8, 2.8, 1.2).lamp(36.4, 29.9, '#5fe08a', pinIs('D13')).lamp(62.4, 11.3, '#5fe08a', always).lamp(47.4, 2.7, '#ff5a5a', never);
+  m.quartz(29.6, 23, 2.5, 2, 0.8, '25.000').quartz(28.1, 69.1, 3.2, 1.5, 0.8, '32.768').quartz(34.5, 69, 2, 2.5, 0.8, '24.000').ceramic(21.7, 9.7, 3.2, 1.7, 1.6).ceramic(40.2, 12.7, 3.2, 1.7, 1.6);
+  for (const [x, y, turn] of [[46.4, 61.8, 0], [51.5, 58.8, 0], [48, 37.1, 0], [48.1, 10, 90], [46, 19.7, 90], [16.1, 7.6, 0], [18.4, 14.5, 0]]) m.chip(x, y, 1.4, 2.8, { legs: 2, turn });
+  for (const y of [16.8, 18.7, 20.7]) m.diode(49.8, y, 2.6, 1.4, 1);
+  m.grains([15.3, 14.4, 1], [15.3, 17.2, 1], [22.4, 12.4], [22.4, 15], [22.4, 17.6], [36.6, 13], [36.6, 16], [36.6, 18.8], [24.4, 21], [26.8, 21.2, 1], [33.4, 21, 1], [36.4, 27.2, 1], [33.8, 26.6, 1], [33.8, 29.4, 1], [17.4, 37, 1], [20.5, 44], [36.4, 37.8, 1], [24, 55.6], [24, 64], [25.2, 67], [38, 67.6], [43.4, 54.4, 1], [43.4, 57.4, 1], [46.6, 57.2], [46.6, 59.2], [49.2, 62], [51.6, 62.6], [50.8, 36.8, 1], [50.8, 39.4, 1]);
+  small(m, [52, 28, 54.5, 42, 0.6], [47, 27.5, 49.5, 30.5, 0.6], [12.8, 36, 15.2, 39.5, 0.6], [13.5, 43, 16, 48, 0.6], [37, 35, 39.5, 39.5, 0.6], [17, 42, 25, 46.5, 0.6], [47.2, 52.5, 49.7, 57.5, 0.6], [41.8, 51.5, 45.4, 56.5, 0.6], [33, 50, 40, 69, 0.6], [24, 62, 33, 69, 0.6],
+    [21, 50.5, 24.8, 56, 0.6], [26.3, 57, 31, 60, 0.6], [20, 58, 24, 68.5, 0.6], [14.5, 73.5, 22, 80.5, 0.6], [52.5, 66.5, 55, 71.5, 0.6]);
+  small(m, [55.2, 12.6, 60.3, 22.8, 1.5], [23.4, 1, 28.5, 3.6, 1.5], [2, 2.5, 4.5, 7.6, 1.5], [65.5, 2.5, 68, 7.6, 1.5], [9.6, 30.5, 12.1, 35.6, 1.5], [31.8, 40.1, 46.3, 42.7, 1.5], [16.9, 57, 19.5, 62.1, 1.5], [31, 0.3, 39, 4.5, 1]);
+}
+
+// The small ones go where a Nano was, and their pins come soldered on. Places are from the drawing in UM1956 and from ST's photos in UM2397. On the older one the names are turned by 90 degrees, and on the newer one the solder
+// of the pins hides them. Here they are beside the pins and upright, so some pieces are further in or missing
+function nucleo32(m) {
+  const isNew = m.part.type === 'nucleo-g431kb';
+  m.pcb('#eceef1', {
+    radius: 0.3, size: 0.92, chip: isNew ? [9.27, 35.3, 5.4] : [9.29, 31.6, 4], print: '#1c4a94',
+    silk(ink) {
+      const color = '#1c4a94';
+      rings(ink, [...grid([16.87], [1.44, 3.98, 6.52]), { x: 14.33, y: 3.98 }, ...(isNew ? [] : [{ x: 14.33, y: 6.52 }])]);
+      ink.text('NUCLEO', 9.27, isNew ? 24 : 26, 1.9, { color, weight: 700 });
+      ink.text(m.type.chip.replace('STM32', ''), 9.27, isNew ? 26.4 : 28, 1.4, { color });
+      ink.text('RESET', 9.27, isNew ? 43 : 45.5, 0.9, { color });
+    },
+  }).header();
+  m.ports().rgb(1.85, 3.6, 2.7, 1.2);
+  m.box(9.3, 48.35, 7.6, 3.5, 1.7, steel()).box(9.3, 50.6, 2.1, 1.2, 1.1, plastic('#7a4a36'), { up: m.top + 0.3 }); // its key sticks out
+  if (isNew) {
+    m.chip(9.27, 35.3, 7, 7, { text: 'STM32G431' }).chip(1.9, 48, 1.3, 2.9, { legs: 2 }).quartz(6.4, 14.9, 2, 2.5, 0.8, '25.000').quartz(7.4, 45.1, 1.6, 2, 0.8, '24.000');
+    m.lamp(11, 45.5, '#5fe08a', pinIs('D13')).lamp(14.4, 47.7, '#5fe08a', always).lamp(4.3, 48, '#ff5a5a', never);
+    m.grains([6.1, 7.2], [5.9, 9.2], [8, 9.6, 1], [5.4, 11.4, 1], [12.9, 8.9, 1], [11.5, 8.9, 1], [8.3, 12.2], [10.4, 12.2], [12.5, 12.2], [10.4, 15.7], [12.5, 15.7], [12.7, 21.6], [10.6, 28.9], [12.7, 28.9], [5.8, 29.3], [7.9, 29.3], [5.9, 41.4], [12.9, 42.4, 1], [5.4, 43.6, 1]);
+    for (const [x, y, w, d, h] of [[9.34, 12.8, 10, 10, 1.2], [10.3, 38.3, 6.5, 3.5, 1.8], [10.1, 45.9, 2.7, 5.3, 2.2], [13.4, 46.9, 3, 3, 0.9], [10.4, 24.4, 2.9, 1.6, 1.1], [6.8, 30.5, 2.9, 1.6, 1.1]]) onBack(m, x, y, w, d, h, CHIP());
+    onBack(m, 4.9, 47, 2.6, 6.2, 3, plastic());
+  } else {
+    m.diode(6.8, 6, 3.6, 1.6, 1).diode(6.8, 8, 3.6, 1.6, 1).chip(10.8, 9.7, 1.4, 2.8, { legs: 2, turn: 90 }).chip(9.34, 18.5, 3.9, 4.9, { legs: 2, turn: 90 }).chip(9.29, 31.6, 5, 5, { legs: 0, h: 0.6, text: 'L432KC' }).chip(12, 42.3, 3, 3, { legs: 0, h: 0.9 }).quartz(7.3, 41.4, 3.2, 1.5, 0.8, '32.768');
+    m.lamp(14.35, 47.9, '#5fe08a', pinIs('D13')).lamp(4.43, 47.9, '#ff5a5a', always);
+    m.grains(...[5.4, 6.9, 8.4, 9.9, 11.4, 12.9].flatMap((x) => [[x, 13.3, 1], [x, 38.8, 1]]), ...[5.4, 13.1].flatMap((x) => [[x, 17, 1], [x, 20.2, 1], [x, 23.6, 1]]), [7.2, 23.6, 1], [11.6, 23.6, 1], [13.1, 9.9, 1], [11.6, 6.4, 1], [6.1, 43.5], [8.5, 43.5]);
+    for (const [x, y, w, d, h] of [[9.27, 16.8, 7, 7, 1.6], [11.8, 32.6, 4.5, 3, 2], [10.9, 38.5, 6.7, 3.6, 1.8], [5.9, 44.9, 4.7, 2.6, 2.2], [9.8, 23.9, 3.4, 2.6, 0.9]]) onBack(m, x, y, w, d, h, CHIP());
+    onBack(m, 14, 46.7, 2.6, 5, 3, plastic());
+  }
 }
 
 // A battery at the socket on the back of a board: its wires leave the plug at (x, y). On a desk nobody sees that, so there they come out from under an edge, from (u, v) on, that way
@@ -4702,7 +4772,7 @@ const ART = {
   'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-samd21': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'xiao-nrf54l15': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, 'm5stack-stickc-plus2': stickPlus, 'm5stack-atoms3': atoms3, 'm5stack-cardputer': cardputer, 'm5stack-cardputer-adv': cardputer, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec, 'heltec-lora32-v4': heltec4,
   'waveshare-rp2040-zero': zeroRp2040, 'waveshare-s3-zero': zeroS3, 'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
   'hosyond-es3c35p': es3c35p, 'waveshare-s3-lcd-1-85': roundLcd, 'waveshare-s3-amoled-1-75': roundAmoledLarge, 'waveshare-s3-amoled-1-75c': roundInMetal,
-  'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,
+  'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo, 'nucleo-l476rg': nucleo, 'nucleo-g431rb': nucleoG4, 'nucleo-g474re': nucleoG4, 'nucleo-l432kc': nucleo32, 'nucleo-g431kb': nucleo32,
   ssd1306: oled, sh1106, st7735, 'st7735-large': st7735Large, st7789, ili9341: (m) => touchscreen(m, { glass: [50, 69.2, 41], picture: [43.2, 57.6, 38.1] }), gc9a01, 'gc9a01-touch': roundTouch, ssd1680: epaper, ssd1681: epaper, inmp441: microphone, 'pdm-mic': pdmMicrophone, max98357a: amplifier, speaker, lcd1602: lcd, lcd2004: lcd, 'lcd1602-i2c': lcd, 'lcd2004-i2c': lcd, '7seg-1': sevenSegments, '7seg-4': sevenSegments, tm1637: clockDisplay,
   bme280, 'bme280-6pin': bme280, 'bme280-qwiic': bme280Qwiic, 'ssd1306-stemma-qt': oledStemma, 'ssd1306-small-stemma-qt': oledStemmaSmall,
   bmp280: bme280,

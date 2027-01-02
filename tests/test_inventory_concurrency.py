@@ -313,6 +313,8 @@ class InventoryTest(unittest.TestCase):
                 "Adafruit BME280 I2C or SPI Temperature Humidity Pressure Sensor - STEMMA QT": "bme280-stemma-qt", "SparkFun Atmospheric Sensor Breakout - BME280 (Qwiic)": "bme280-qwiic", "Adafruit Sensirion SHT41 Temperature & Humidity Sensor - STEMMA QT / Qwiic": "sht40-stemma-qt",          # with sockets for a cable they look different
                 "Monochrome 0.96\" 128x64 OLED Graphic Display - STEMMA QT": "ssd1306-stemma-qt", "Monochrome 0.91\" 128x32 I2C OLED Display - STEMMA QT / Qwiic": "ssd1306-small-stemma-qt", "Monochrome 1.3\" 128x64 OLED graphic display - STEMMA QT / Qwiic": None, "SparkFun Qwiic OLED - (1.3in., 128x64)": None,
                 "ADS1115 16-Bit ADC - 4 Channel with Programmable Gain Amplifier - STEMMA QT / Qwiic": "ads1115-stemma-qt", "STEMMA QT / Qwiic JST SH 4-pin Cable - 100mm Long": None, "Adafruit VL53L0X Time of Flight Distance Sensor - ~30 to 1000mm": "vl53l0x", "VL53L0X Time-of-Flight Distance Sensor ToF Laser Range Finder 940nm Laser Detect Module": "vl53l0x",
+                "STM32 Nucleo-32 development board with STM32L432KC MCU, supports Arduino connectivity": "nucleo-l432kc", "Stmicroelectronics Dev Board, Arduino/mbed Nucleo - NUCLEO-L476RG": "nucleo-l476rg",            # ST names the chip
+                "Nucleo-64": None, "STM32 Nucleo-64 Development Board with STM32F103RB MCU, Supports Arduino and ST Morpho connectivity": None, "STMicroelectronics NUCLEO-F446RE STM32F446RET6 MCU STM32F4 NUCLEO Supports Arduino": None,
                 "Arduino Uno R3 with USB cable and power supply": "uno"}.items():
             with self.subTest(name):
                 self.assertEqual(drawings.drawing(name), picture and "/static/parts/%s.webp" % picture)

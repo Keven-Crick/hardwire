@@ -19,7 +19,7 @@
   "sources": ["https://www.st.com/resource/en/datasheet/stm32l476rg.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
   "boards": [
     {
-      "id": "nucleo-l476rg", "name": "Nucleo-L476RG", "aliases": ["nucleo l476", "nucleo l4"], "usb": [{"id": "0483:374b", "is": "probe"}, {"id": "0483:3752", "is": "probe"}],
+      "id": "nucleo-l476rg", "name": "Nucleo-L476RG", "aliases": ["nucleo l476", "nucleo-64 stm32l476rg"], "usb": [{"id": "0483:374b", "is": "probe"}, {"id": "0483:3752", "is": "probe"}],
       "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_64:pnum=NUCLEO_L476RG", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_l476rg"}},
       "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32L476RG"}],
       "debug": {"openocd": ["board/st_nucleo_l4.cfg"]},

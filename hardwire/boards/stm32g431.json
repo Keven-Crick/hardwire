@@ -21,7 +21,7 @@
   "sources": ["https://www.st.com/resource/en/datasheet/stm32g431kb.pdf", "https://www.st.com/resource/en/reference_manual/rm0440-stm32g4-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
   "boards": [
     {
-      "id": "nucleo-g431kb", "name": "Nucleo-G431KB", "aliases": ["nucleo g431", "nucleo-32 g4"], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
+      "id": "nucleo-g431kb", "name": "Nucleo-G431KB", "aliases": ["nucleo-32 g4", "nucleo-32 stm32g431kb"], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
       "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_32:pnum=NUCLEO_G431KB", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_g431kb"}},
       "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32G431KB"}],
       "debug": {"openocd": ["board/st_nucleo_g4.cfg"]},
@@ -34,7 +34,7 @@
       "sources": ["https://www.st.com/resource/en/user_manual/um2397-stm32g4-nucleo32-board-mb1430-stmicroelectronics.pdf"]
     },
     {
-      "id": "nucleo-g431rb", "name": "Nucleo-G431RB", "aliases": [], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
+      "id": "nucleo-g431rb", "name": "Nucleo-G431RB", "aliases": ["nucleo-64 stm32g431rb"], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
       "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_64:pnum=NUCLEO_G431RB", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_g431rb"}},
       "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32G431RB"}],
       "debug": {"openocd": ["board/st_nucleo_g4.cfg"]},

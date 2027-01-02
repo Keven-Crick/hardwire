@@ -21,7 +21,7 @@
       "sources": ["https://github.com/WeActStudio/WeActStudio.MiniSTM32F4x1/blob/master/Hardware/MiniF4x1Cx_V31%20SchDoc.pdf"]
     },
     {
-      "id": "nucleo-f411re", "name": "Nucleo-F411RE", "aliases": ["nucleo f411", "nucleo-64"], "usb": [{"id": "0483:374b", "is": "probe"}],
+      "id": "nucleo-f411re", "name": "Nucleo-F411RE", "aliases": ["nucleo f411", "nucleo-64 stm32f411re"], "usb": [{"id": "0483:374b", "is": "probe"}],
       "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_64:pnum=NUCLEO_F411RE", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_f411re"}},
       "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32F411RE"}],
       "debug": {"openocd": ["board/st_nucleo_f4.cfg"]},

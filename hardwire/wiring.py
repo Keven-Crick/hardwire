@@ -1179,7 +1179,7 @@ class Circuit:
                 bread = part.row["on"].partition(":")[0]
                 holes = part.holes(self.parts[bread])
                 part.clash = part.joined(holes)
-                copper += [((part.id, split(pin)[0]), (bread, split(hole)[0]), part.field + ".on") for pin, hole in holes.items()]
+                copper += [(self.chip_pin("%s:%s" % (part.id, pin)), (bread, split(hole)[0]), part.field + ".on") for pin, hole in holes.items()]
         copper += [(self.chip_pin(wire["from"]), self.chip_pin(wire["to"]), "wires.%d" % i) for i, wire in enumerate(plan["wires"])]
         self.fed_from_outside(copper)
         self.feet = self.standing(copper)
@@ -2163,7 +2163,7 @@ def sharing(c):
 def free(c, board, among=None):
     part = c.parts[board]
     skip = set(part.type.get("careful", ())) | set(part.type.get("input_only", ()))
-    return [pin for pin in (part.roles if among is None else among) if part.roles[pin] == "io" and (board, pin) not in c.field and pin not in skip and not pin.startswith("QWIIC")][:16]
+    return [pin for pin in (part.roles if among is None else among) if part.roles[pin] == "io" and (board, pin) not in c.field and pin not in skip and pin not in part.type.get("same", ()) and not pin.startswith("QWIIC")][:16]
 
 
 def buses(c):
@@ -2618,7 +2618,24 @@ def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
     found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, unplugged, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, shining, starved, hot, crowded) for p in rule(c)]
-    return sorted(found, key=lambda p: p["level"] == "warning")
+    return sorted(as_wired(c, found), key=lambda p: p["level"] == "warning")
+
+
+def as_wired(c, found):
+    """The same with the names that the plan has. Two contacts of a board can be one pin for the circuit, such as D4 and A4 of a small Nucleo, and who has wired the one has nothing at the other"""
+    names = collections.defaultdict(dict)                       # such a pin -> what the plan calls it
+    for end in (wire[k] for wire in c.plan["wires"] for k in ("from", "to")):
+        names[c.chip_pin(end)][node(end)[1]] = None
+    for (id, pin), used in names.items():
+        other = [one for one in used if one != pin]
+        if other and pin not in used:
+            words, said = r"(?<![\w.])%s(?=(?:(?:, | and )[\w.]+)* of %s(?![\w-]))" % (re.escape(pin), re.escape(id)), other[0]
+        elif other and c.parts[id].kind == "board":
+            words, said = r"(?<![\w.])%s of %s(?![\w-])" % (re.escape(pin), re.escape(id)), "%s of %s (joined with %s)" % (pin, id, listed(other))
+        else:
+            continue
+        found = [{**p, "message": re.sub(words, said, p["message"])} for p in found]
+    return found
 
 
 def power(plan):

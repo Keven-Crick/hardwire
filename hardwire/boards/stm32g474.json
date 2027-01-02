@@ -21,7 +21,7 @@
   "sources": ["https://www.st.com/resource/en/datasheet/stm32g474re.pdf", "https://www.st.com/resource/en/reference_manual/rm0440-stm32g4-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf", "https://github.com/stm32duino/Arduino_Core_STM32"],
   "boards": [
     {
-      "id": "nucleo-g474re", "name": "Nucleo-G474RE", "aliases": ["nucleo g474", "nucleo g4"], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
+      "id": "nucleo-g474re", "name": "Nucleo-G474RE", "aliases": ["nucleo g474", "nucleo-64 stm32g474re"], "usb": [{"id": "0483:374e", "is": "probe"}, {"id": "0483:3754", "is": "probe"}],
       "build": {"arduino": {"fqbn": "STMicroelectronics:stm32:Nucleo_64:pnum=NUCLEO_G474RE", "index": "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json"}, "platformio": {"platform": "ststm32", "board": "nucleo_g474re"}},
       "flash": [{"with": "st-flash"}, {"with": "probe-rs", "chip": "STM32G474RE"}],
       "debug": {"openocd": ["board/st_nucleo_g4.cfg"]},

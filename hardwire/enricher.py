@@ -353,7 +353,7 @@ PLAIN = re.compile(r"(?:pre|un)?soldered|pre|headers?|pins?|usb|flash|p?s?ram|me
                    r"lua|micropython|circuitpython|open|source|free|data|detailed|tutorial|learning|projects?|general|flexible|works|great|low|high|cost|power|performance|smallest|tiny|size|micro|mini|max|minimum|system|"
                    r"starter|beginners?|plug|play|super|ultimate|complete|completed|full|basic|most|extreme|barebones|essentials?|kickstarter|go|based|based? on|master|components|"
                    r"original|genuine|genuino|official|clone|new|used|spare|latest|discontinued|eol|version|model|edition|type|my|the|an|of|on|in|by|uk|us|eu|non?|x\d*|black|blue|red|green|white|purple|smd|dip|"
-                   r"arduino|nodemcu|esp|wroom|az|delivery|azdelivery|hiletgo|elegoo|keeyees|makerfocus|diymore|aitrip|canakit|vilros|pcs|pieces?|rev\d?|r[1-3]|20[12]\d|\d+[.,]\d+|\d[\d.,]*(?:[gmk](?:b|hz|bit|bytes?)?|bit|pcs?|pack|pins?|x|[deufs])|(?:a|abx|akx|bbc)?\d{5,}|bcm\d+\w*", re.I)
+                   r"arduino|nodemcu|esp|wroom|stmicroelectronics|mbed|az|delivery|azdelivery|hiletgo|elegoo|keeyees|makerfocus|diymore|aitrip|canakit|vilros|pcs|pieces?|rev\d?|r[1-3]|20[12]\d|\d+[.,]\d+|\d[\d.,]*(?:[gmk](?:b|hz|bit|bytes?)?|bit|pcs?|pack|pins?|x|[deufs])|(?:a|abx|akx|bbc)?\d{5,}|bcm\d+\w*", re.I)
 A_PI = re.compile(r"raspberry|r?pi\d?|zero|model|modbp|\d?b|\d+|plus|[12]?wh?|h", re.I)          # all that the name of a Raspberry Pi says
 SOCKET = re.compile(r"\b(?:(?:micro|mini)[ -]?usb|(?:usb[ -]?)?type[ -]?c|usb[ -][abc])\b", re.I)          # a Nano with mini USB is no Nano Mini
 RADIOS = {"WiFi", "BLE", "LoRa", "Zigbee", "Ethernet"}
