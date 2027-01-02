@@ -3947,13 +3947,18 @@ function buzzer(m) {
   sound(m, 6, 6, 6.2, m.top + 7, (mine) => +(mine?.hz > 0));
 }
 
-// The blue cube alone. It lies on its back if nobody has soldered it in, so its legs are seen
+// The blue cube alone. It stands on its legs, and a wire is soldered to each of them, from the side that is next to it. In a case they are cut short, as legs() does it
 function bareRelay(m) {
   const up = (m.top = 3.6);
   const blue = paint('#1a55b8', 0.36, 0, { finish: GRAIN });
   m.claim(new BoxGeometry(m.w, 15.3, m.d), m.w / 2, m.d / 2, up + 7.65);
   m.trim(slab(m.w - 0.2, m.d - 0.2, 0.9, 0.7), blue, m.w / 2, m.d / 2, up, 0, 0.3).trim(slab(m.w, m.d, 14.4, 0.9, 0.35, 3), blue, m.w / 2, m.d / 2, up + 0.9, 0, 0.2);
-  for (const s of m.spots) m.trim(s.pin.startsWith('COIL') ? new CylinderGeometry(0.3, 0.3, up, 16) : new BoxGeometry(...(s.pin === 'COM' ? [0.4, up, 1.1] : [1, up, 0.4])), tin(), s.x, s.y, up / 2);
+  m.pads = true;
+  for (const s of m.spots) {
+    const [long, [u, v]] = [m.boxed ? 2.4 : up, s.pin === 'COM' ? [-1, 0] : [0, Math.sign(s.y - m.d / 2)]];
+    m.solid(s.pin.startsWith('COIL') ? new CylinderGeometry(0.3, 0.3, long, 16) : new BoxGeometry(...(s.pin === 'COM' ? [0.4, long, 1.1] : [1, long, 0.4])), tin(), s.x, s.y, up - long / 2);
+    m.pins.push({ ...s, ...(m.boxed ? { up: up - 2.2, way: [0, 0] } : { x: s.x + 0.9 * u, y: s.y + 0.9 * v, up: 1.4, way: [u, v] }) });
+  }
   m.decal(m.w / 2, m.d / 2, m.w - 1, m.d - 1, up + 15.3, (ink) => {
     const [cx, color] = [(m.w - 1) / 2, '#dfe8f7'];
     [[`SRD-${String(m.part.volts ?? 5).padStart(2, '0')}VDC-SL-C`, 4, 1.7], ['10A 250VAC   10A 125VAC', 7.4, 1.05], ['10A 30VDC   10A 28VDC', 9.2, 1.05]].forEach(([line, y, size]) => ink.text(line, cx, y, size, { color, font: SANS }));

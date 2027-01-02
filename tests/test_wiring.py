@@ -623,7 +623,7 @@ class Checks(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_page_sees_the_same_pins_and_nets(self):
-        """netlist.js draws what wiring.py checks, so both have to agree on where a pin is and what it is joined to. And no two pins lie on each other in 3D, else nobody can see the wires there."""
+        """netlist.js draws what wiring.py checks, so both have to agree on where a pin is and what it is joined to. And no two pins lie on each other in 3D, else nobody can see the wires there. A pin without a place for its wire would take the whole view with it."""
         rows = [{"id": "x", "type": kind, **({"size": size} if size else {}), **({"count": 16} if "count" in t.get("settings", {}) else {}), **({"volts": 12} if "volts" in t.get("settings", {}) and wiring.usual(t, "volts", size) is None else {})}
                 for kind, t in wiring.TYPES.items() if not t.get("own") for size in t.get("settings", {}).get("size", [None])]
         rows += [{**own, "id": "x"} for own in (SENSOR, OWN, PORTS, CHIP, {**CHIP, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30, 12]})]
@@ -647,15 +647,20 @@ class Checks(unittest.TestCase):
             const { Model } = await import(%s), { BENCHES } = await import(%s);
             const rolesOf = (r) => new Circuit({ parts: [r], wires: [] }).parts.get(r.id).roles;
             const dead = Object.entries(BENCHES).map(([id, b]) => [id, [...rolesOf({ id: 'x', type: b.type ?? id })].filter(([pin, role]) => role === 'io' && !b.pins.includes(pin)).map(([pin]) => pin).join(' ')]);
+            const bare = whole.flatMap((r) => [[], [true], [false, true]].flatMap((how) => { // on the desk, in a breadboard and in a case
+              const there = new Set(new Model(r, ...how).pins.filter(({ x, y, up, way }) => [x, y, up, ...way].every(Number.isFinite)).map(({ pin }) => pin));
+              return places(r).filter(({ pin }) => !there.has(pin)).map(({ pin }) => `${pin} of ${r.type}, ${how}`);
+            }));
             const long = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.up ?? 0) - (b.up ?? 0)); // the sockets of some boards lie above each other
             const close = whole.flatMap((r) => {
               const [{ pins }, there] = [new Model(r), new Map(places(r).filter((p) => p.x !== undefined).map((p) => [p.pin, p]))];
               return pins.flatMap((a, i) => pins.slice(i + 1).filter((b) => there.has(a.pin) && there.has(b.pin) && long(a, b) < Math.min(2.54, long(there.get(a.pin), there.get(b.pin))) - 0.05).map((b) => `${a.pin} and ${b.pin} of ${r.type}`));
             });
-            console.log(JSON.stringify({ close, dead: Object.fromEntries(dead.filter(([, pins]) => pins)), colors: plans.map((plan) => describe(plan, plugs(plan)).map(({ color }) => color)),
+            console.log(JSON.stringify({ close, bare, dead: Object.fromEntries(dead.filter(([, pins]) => pins)), colors: plans.map((plan) => describe(plan, plugs(plan)).map(({ color }) => color)),
               cables: rows.flatMap((r) => places(r).filter((p) => p.color).map((p) => `${p.pin.split('.')[0]} ${p.color}`)), sizes: rows.map((r) => sizeOf(r)), numbers: rows.map((r) => places(r).map((p) => numberOf(r, p.pin) ?? 0)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(rolesOf(r))),
               nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % tuple(json.dumps((ROOT / "hardwire" / "static" / name).as_uri()) for name in ("netlist.js", "parts3d.js", "js/sim/bench.js"))
         page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "whole": whole, "plans": plans})], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(page["bare"], [])
         self.assertEqual((page["close"], page["colors"][-1]), ([], ["red", "red", "red", "black"]))            # plus of a battery stays red behind a switch and a diode
         self.assertEqual(page["colors"][0], ["brown", "black", "yellow", "white", "orange", "black", "blue", "yellow"])   # in the cable SDA is yellow and SCL white. Elsewhere SDA is blue and SCL yellow
         self.assertEqual(page["colors"][1], ["red", "black", "yellow", "green", "white", "blue", "gray", "brown", "purple"])   # no two wires to the same part look the same
