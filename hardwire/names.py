@@ -8,6 +8,7 @@ All of it reads a name that plainly() has gone over. With re.A a word ends befor
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 from __future__ import annotations
 
+import collections
 import functools
 import math
 import re
@@ -61,11 +62,12 @@ CONVERTS = re.compile(r"(?<![a-z])(?:boost|buck|step|dc[ /-]?dc|convert\w*)(?![a
 INVERTS = re.compile(r"(?<![a-z])(?:inverter|generator|(?-i:UPS)|power ?(?:station|bank))(?![a-z])|逆变", ANY)              # of these 110V/220V come out
 
 CELLS = re.compile(r"(?<!\w)(?:Ni-?(?:MH|Cd)|lead[ -]?acid|AGM|SLA|(?:coin|button)[ -]?cell|(?:car|truck|boat|bike|motorcycle|scooter|drill|laptop|UPS)[ -](?:battery|akku))(?!\w)", ANY)          # how many volts they have depends on how many cells are in them
-BLOCK = r"(?<!\w)(?:pp3|6lr61|6l?f22)(?!\w)"          # other names of a 9V battery
-# The volts of one cell: by what it is made of, and by its size. 2x18650, 4 AA and AA x 4 also say how many there are, and so do 3S and 3 cells
-MADE_OF = (3.2, r"li-?fe-?po\w*|lfp|(?-i:LiFe)(?!\w)"), (1.2, r"ni-?(?:mh|cd)"), (3.7, "li-?po|li-?ion")
-SIZED = ((3.7, r"(?<!\d)(?:14500|14650|16340|17500|18350|18500|18650|20700|21700|26650)(?!\d)"), (3, r"cr-?\d{3,4}"), (1.5, r"(?<![a-wyz])a{2,4}s?(?!\w)|(?<![a-z])lr-?\d{1,2}(?!\d)|(?<![\w-])[cd][ -]?cells?(?!\w)"),
-         (9, BLOCK), (6, r"(?<!\w)(?:lantern|4r25|2cr5|cr-?p2)(?!\w)"), (4.5, r"(?<!\w)3r12(?!\w)"))
+# The volts of one cell, how it is written, and what the catalogue calls a battery of such cells, if it has a size for them. First by how large they are, then by what they are made of. 2x18650, 4 AA and AA x 4 also say how many there are, and so do 3S and 3 cells
+SIZED = ((3.7, r"(?<!\d)(?:18650|21700)(?!\d)", "18650"), (3.7, r"(?<!\d)(?:14500|14650|16340|17500|18350|18500|20700|26650)(?!\d)", None), (1.5, r"(?<![a-wyz])aas?(?!\w)", "AA"), (1.5, r"(?<![a-wyz])a{3,4}s?(?!\w)|(?<![a-z])lr-?\d{1,2}(?!\d)|(?<![\w-])[cd][ -]?cells?(?!\w)", None),
+         (9, r"(?<!\w)(?:pp3|6lr61|6l?f22)(?!\w)", "9V"), (3, r"cr-?\d{3,4}", None), (6, r"(?<!\w)(?:lantern|4r25|2cr5|cr-?p2)(?!\w)", None), (4.5, r"(?<!\w)3r12(?!\w)", None))
+MADE_OF = (3.2, r"li-?fe-?po\w*|lfp|(?-i:LiFe)(?!\w)", "LiPo"), (1.2, r"ni-?(?:mh|cd)", None), (3.7, r"li-?po", "LiPo"), (3.7, r"li-?ion", None)
+# volts: of one cell. count: how many are in a row, or 0 if nobody says so. size: what the catalogue calls a battery of them, or None
+Cell = collections.namedtuple("Cell", "volts count size")
 COUNTED = r"(?:(?<!\w)(?<!\d[.,])(\d\d?) ?[x节]%s ?)?(?:%s)(?: ?x ?(\d\d?)(?![\w.,]| ?[cm]m))?"
 IN_A_ROW = re.compile(r"(?<!\w)(?<!\d[.,])(\d\d?)(?:S(?:\d+P)?(?!\w)|[ -]?cells?(?!\w)|串)", ANY)
 
@@ -233,19 +235,19 @@ def volts_in(name):
 
 
 def cells_in(text):
-    """[(the volts of one cell, how many are in a row, or 0 if it doesn't say so)]: [(1.5, 4)] for 4xAA, [(3.7, 2), (3.7, 3)] for 2S or 3S LiPo, and [(1.5, 4), (3.7, 0)] for LiPo or 4xAA"""
+    """The cells of a battery that is called so: [Cell(1.5, 4, "AA")] for 4xAA, [Cell(3.7, 2, "LiPo"), Cell(3.7, 3, "LiPo")] for 2S or 3S LiPo, and [Cell(1.5, 4, "AA"), Cell(3.7, 0, "LiPo")] for LiPo or 4xAA"""
     text = spread(text, r"(?:S(?:\d+P)?|[ -]?cells?|x? ?a{2,4})(?!\w)")
-    made, sized = ([(volts, int(m[1] or m[2] or 0)) for volts, words in kinds for m in re.finditer(COUNTED % (maybe, words), text, ANY)] for kinds, maybe in ((MADE_OF, ""), (SIZED, "?")))
-    found = [(next((one for one, _ in made if near(one, volts) or (one, volts) == (1.2, 1.5)), volts), count) for volts, count in sized]             # an AA made of NiMH has 1.2 V
-    for volts, count in made:
-        same = [i for i, (one, _) in enumerate(found) if near(one, volts)]
-        if not same:
-            found.append((volts, count))
-        elif count and not found[same[0]][1]:       # 2x LiPo 18650
-            found[same[0]] = volts, count
-    if not any(count for _, count in found):
-        found = [((found or [(3.7, 0)])[0][0], int(count)) for count in IN_A_ROW.findall(text)] or found
-    return [cell for cell in found if sized or cell != (1.2, 0)]                # nobody knows how many are in a NiMH
+    made, sized = ([Cell(volts, int(m[1] or m[2] or 0), size) for volts, words, size in kinds for m in re.finditer(COUNTED % (maybe, words), text, ANY)] for kinds, maybe in ((MADE_OF, ""), (SIZED, "?")))
+    found = [cell._replace(volts=next((one.volts for one in made if near(one.volts, cell.volts) or (one.volts, cell.volts) == (1.2, 1.5)), cell.volts)) for cell in sized]             # an AA made of NiMH has 1.2 V
+    for cell in made:
+        same = next((i for i, one in enumerate(found) if near(one.volts, cell.volts)), None)
+        if same is None:
+            found.append(cell)
+        elif cell.count and not found[same].count:          # 2x LiPo 18650
+            found[same] = cell._replace(size=found[same].size)
+    if not any(cell.count for cell in found):
+        found = [(found or [Cell(3.7, 0, None)])[0]._replace(count=int(count)) for count in IN_A_ROW.findall(text)] or found
+    return [cell for cell in found if sized or cell[:2] != (1.2, 0)]            # nobody knows how many are in a NiMH
 
 
 def battery_volts(text):
@@ -254,10 +256,10 @@ def battery_volts(text):
     if re.fullmatch(r"\d{1,3}(?:[.,]\d+)?", text):
         return [plain(float(decimal(text)))]
     said, cells = volts_in(text)[0], cells_in(text)
-    said = [one for one in said if not any(count and meets(one, volts) for volts, count in cells)]              # 3S 18650 3.7V: that is what each of them has
-    wholes, single = [plain(round(volts * count, 2)) for volts, count in cells if count], [volts for volts, count in cells if not count]
+    said = [one for one in said if not any(cell.count and meets(one, cell.volts) for cell in cells)]              # 3S 18650 3.7V: that is what each of them has
+    wholes, single = [plain(round(cell.volts * cell.count, 2)) for cell in cells if cell.count], [cell.volts for cell in cells if not cell.count]
     if not OTHERWISE.search(text):                  # an AA holder, 4xAA: these are the same ones
-        single = [volts for volts in single if volts not in [each for each, count in cells if count]]
+        single = [volts for volts in single if volts not in [cell.volts for cell in cells if cell.count]]
     if wholes:                                      # 4xAA with 4.8 V are NiMH
         closest = lambda whole: next((one for one in said if not isinstance(one, (str, tuple)) and meets(one, whole, 0.25)), whole)
         return distinct([*map(closest, wholes), *(one for one in said if not any(meets(one, whole, 0.25) for whole in wholes)), *single])
@@ -447,7 +449,7 @@ def gives(name):
     """The volts of a supply or a battery that is called so: [12], [5, 9, 12] for one with a switch, and [(0, 30)] for an adjustable one. [] if its name doesn't say them. Cells made of NiMH have 1.2 V and go where others of 1.5 V go, so that is (1.2, 1.5)"""
     name = plainly(name)
     if CALLED_BATTERY.match(name) or CELLS.search(name):
-        isMixed = any(volts == 1.2 for volts, _ in cells_in(name))
+        isMixed = any(cell.volts == 1.2 for cell in cells_in(name))
         return [(one, plain(round(one * 1.25, 2))) if isMixed and not isinstance(one, tuple) else one for one in battery_volts(facts.head(name)) if not isinstance(one, str)]
     some, _, isSure = heard({"type": "supply", "name": name}).get("volts", ([], [], False))
     return [(0, one) if ADJUSTABLE.search(name) and not isinstance(one, tuple) else one for one in some if isSure and not isinstance(one, str)]
@@ -471,25 +473,28 @@ def chip_of(row):
 CALLED_BATTERY = re.compile(r"^(?!.*solar).*(batt?er|akku|18650|21700|(^|[^a-z])(li-?(po|ion|fepo)|(batt?|cells?|aaa?)(?![a-z])))", re.I)
 
 
-def battery_size(said, volts):
-    """The size of a battery that is called so and has so many volts. Any other one is a pack"""
-    cells = re.search(r"(\d*) ?[x\u00d7]? ?(?<!a)aa(?![a-z])", said)
-    if cells:
-        return {1: "AA", 2: "2xAA", 3: "3xAA", 4: "4xAA"}.get(int(cells[1] or round(volts / 1.5)), "pack")
-    if re.search("18650|21700", said):
+def battery_size(text, volts):
+    """The size of a battery that is called so and has so many volts. Any other one is a pack. Of AA or 18650 it is the one that makes these volts"""
+    missing = lambda cell: abs(volts / cell.volts - (cell.count or round(volts / cell.volts)))
+    cell = min((cell for cell in cells_in(text) if cell.size), key=missing, default=Cell(0, 0, None))
+    if cell.size == "AA":
+        return {1: "AA", 2: "2xAA", 3: "3xAA", 4: "4xAA"}.get(cell.count or round(volts / cell.volts), "pack")
+    if cell.size == "18650":
         return "18650" if volts < 5 else "2x18650" if volts < 9 else "pack"
-    return "9V" if re.search(r"(?<!\d)9 ?v|" + BLOCK, said) and volts < 10 else "LiPo" if re.search("li-?(po|fepo)", said) or 3.6 < volts < 3.9 else "pack"
+    if volts < 10 and (cell.size == "9V" or re.search(r"(?<!\d)9 ?v", text, ANY)):          # also a 9V LiPo: that one is a block, too
+        return "9V"
+    return "LiPo" if cell.size == "LiPo" or 3.6 < volts < 3.9 else "pack"
 
 
 def as_battery(row):
     """A battery with the size and the volts that its name says. And a power supply that is called a battery, as the battery that it is: plans had no other way to say it before there was a type for that. Any other part stays as it is."""
-    isSupply, said = row["type"] == "supply", ("%s %s" % (row.get("id", ""), row.get("name", ""))).lower()
+    isSupply, said = row["type"] == "supply", "%s %s" % (row.get("id", ""), row.get("name", ""))
     if not (CALLED_BATTERY.match(said) or "volts" not in row and CELLS.search(said) if isSupply else row["type"] == "battery" and "name" in row and "size" not in row):
         return row
     row, name = {**row, "type": "battery"}, facts.head(row.get("name") or row.get("id", ""))
     if "volts" in row:
         if isSupply or CELLS.search(name) or cells_in(name) or number_in(name):
-            return {**row, "size": battery_size(said if isSupply else name.lower(), row["volts"])}
+            return {**row, "size": battery_size(said if isSupply else name, row["volts"])}
         # An older file leaves the size LiPo out, so that is one unless its name says another kind, such as a pack, or no LiPo has such volts: 6 are four AA, and 9 a block
         known = () if sizes_in(row) else TYPES["battery"]["settings"]["volts"]["default"].items()
         size = next((size for size, volts in known if volts == row["volts"] and "18650" not in size), None)
@@ -499,7 +504,7 @@ def as_battery(row):
         some = [5]                                  # as any other supply
     if len(some) != 1 or misfits(some[0], PART["volts"], SCHEMA):               # filled() says so
         return row
-    return {**row, "size": battery_size(name.lower(), some[0]), "volts": some[0]}
+    return {**row, "size": battery_size(name, some[0]), "volts": some[0]}
 
 
 def watts_in(name):
