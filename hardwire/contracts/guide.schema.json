@@ -39,7 +39,7 @@
       "type": "object", "required": ["pictures", "files"], "additionalProperties": false,
       "properties": {
         "pictures": {"type": "object", "description": "our own pictures of these parts, such as led-red.webp, as data: addresses"},
-        "files": {"type": "object", "description": "Read back: the 3D models that the plan names, with what a .gltf needs beside it, as {name in the folder: data: address}", "propertyNames": {"maxLength": 200, "pattern": "\\.(glb|gltf|stl|bin|png|jpg|jpeg|webp)$"}, "additionalProperties": {"type": "string", "pattern": "^data:[a-z]+/[a-z0-9+.-]+;base64,[A-Za-z0-9+/]*={0,2}$"}}
+        "files": {"type": "object", "maxProperties": 200, "description": "Read back: the 3D models that the plan names, with what a .gltf needs beside it, as {name in the folder: data: address}", "propertyNames": {"maxLength": 200, "pattern": "\\.(glb|gltf|stl|bin|png|jpg|jpeg|webp)$"}, "additionalProperties": {"type": "string", "pattern": "^data:[a-z]+/[a-z0-9+.-]+;base64,[A-Za-z0-9+/]*={0,2}$"}}
       }
     }
   }

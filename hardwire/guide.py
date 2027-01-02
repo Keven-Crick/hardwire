@@ -17,6 +17,7 @@ import unicodedata
 
 from . import __version__, schematic, wiring
 from .contract import Refused
+from .discreet import VAULT, discreet
 from .schema import problems as misfits
 
 SCHEMA = json.loads((pathlib.Path(__file__).parent / "contracts" / "guide.schema.json").read_text(encoding="utf-8"))
@@ -62,6 +63,7 @@ def read(name, data):
     begin = data.index(OPENS) + len(OPENS)
     try:
         guide = json.loads(data[begin:data.index(CLOSES, begin)].decode("utf-8"), object_pairs_hook=once, parse_constant=no_number)
+        json.dumps(guide, ensure_ascii=False).encode("utf-8")               # JSON can hold half of a character, and no file can
     except (ValueError, RecursionError):
         raise wrong(name, "it is damaged")
     found = misfits(guide, SCHEMA)
@@ -94,7 +96,7 @@ def brought(name, guide):
     try:
         some = [(path, base64.b64decode(data.partition(",")[2], validate=True)) for path, data in guide["assets"]["files"].items()]
         some += [(row["name"], row["text"].encode("utf-8")) for row in (*guide.get("firmware", ()), *guide.get("schematic", ()))]
-    except (binascii.Error, UnicodeEncodeError):
+    except binascii.Error:
         raise wrong(name, "a file in it is damaged")
     for path, data in some:
         same = unicodedata.normalize("NFC", path).casefold()               # on some systems these are one file
@@ -169,48 +171,10 @@ def take(folder, name, data):
     problems = wiring.check({k: v for k, v in whole.items() if k != "unresolved"})
     parts = sum("columns" not in wiring.TYPES[row["type"]] for row in whole["parts"])
     summary = ["A build guide that was saved with Hardwire %s: %s and %s." % (guide["made_with"], schematic.count(parts, "part"), schematic.count(len(whole["wires"]), "wire")), *schematic.verdict(problems, review)]
-    return {"path": str(path), "wiring": plan, "summary": " ".join(summary), "review_items": review, "problems": problems}
+    return {"path": str(path), "wiring": whole, "summary": " ".join(summary), "review_items": review, "problems": problems}
 
 
 # ---- Into the file -------------------------------------------------------------------------
-
-SECRET = re.compile(r"(?<!com)(?<!by)pass(?:w(?:or)?[dt]|phrase|key)?(?![a-z])|pwd|psk|secret|token|credential|ssid|(?:api|(?:app|nwk)(?:_?s)?|auth|access|private|wifi|network|device|session|master|shared|aes|hmac|(?:en)?crypt(?:ion)?)[_ -]?key|(?<![a-z])[pl]mk(?![a-z])|(?:mqtt|aio|ota|http|ftp|login)[_ -]?user|user_?name", re.I)        # how people call what only they should know
-JOINS = re.compile(r"\b(?:wi-?fi\w*|wlan|sta(?:tion|_if)?|blynk)\s*\.\s*(?:begin\w*|soft_?ap|add_?ap|connect)\s*\(\s*$", re.I)              # WiFi.begin("name", "password")
-SHOWS = re.compile(r"\b(?:\w*print(?:ln|f)?|esp_log\w|log\w*|draw\w*|write)\s*\([^()]*$", re.I)                # what a program only writes somewhere
-STRING = re.compile(r"""(["'])((?:\\.|(?!\1)[^\\\n])*)\1""")
-REMARK = re.compile(r"(?://|/\*|(?<![\w\"'])#(?!\s*(?:define|include|if|el|en|un|pra|err))|^\s*\*(?!/)).*")
-KEY = re.compile(r"AIza[\w-]{35}|\b(?:sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{30,}|\bgithub_pat_\w{30,}|\bxox[abp]-[\w-]{10,}|\bAKIA[0-9A-Z]{16}|\beyJ[\w-]{10,}\.[\w-]{10,}[\w.-]*|\b\d{8,10}:[\w-]{35}|\bhf_\w{30,}|(?<=://)[^/\s:@\"']+:[^/\s@\"']+(?=@)")         # their form gives these away: keys of well-known services, and name:password in an address
-RANDOM = re.compile(r"(?=[^\d]*\d)(?=[^a-z]*[a-z])(?=[^A-Z]*[A-Z])[\w+/=-]{24,}")          # nobody writes that by hand
-EMPTY = re.compile(r"[\W_]*|[xX]+|.*(?<![a-z])(?:your|example|change_?me|placeholder)(?![a-z]).*|%\w+|<[^<>]*>", re.I)          # there is nothing in it yet
-ARRAY = re.compile(r"((?:%s)\w*\s*(?:\[[^][]*\]\s*)*=\s*\{)([^{}]*)" % SECRET.pattern, re.I)           # the same in bytes, such as the APPKEY of LoRaWAN
-BYTE = re.compile(r"\b(?:0x[0-9a-f]{1,2}|\d{1,3})\b", re.I)
-BLOCK = re.compile(r"(-----BEGIN [A-Z ]*PRIVATE KEY-----)(.*?)(-----END)", re.S)
-GONE = "***"
-
-
-def discreet(text):
-    """The text of a program without what looks like a password, a key or the name of a Wi-Fi -> (the text, the numbers of the lines that have changed)"""
-    whole, goes_on = text.split("\n"), False
-    text = BLOCK.sub(lambda m: m[1] + re.sub(r"[\w+/=]{8,}", GONE, m[2]) + m[3], text)
-    lines = ARRAY.sub(lambda m: m[1] + (BYTE.sub("0x00", m[2]) if len(BYTE.findall(m[2])) > 7 else m[2]), text).split("\n")          # fewer are no key, but pins
-    for i, line in enumerate(lines):
-        if re.match(r"\s*(?:#\s*include|import\b|from\b)", line):
-            continue
-        new, at, was = "", 0, False                 # was: has the string before it gone
-        for m in STRING.finditer(line):
-            before, at = line[at:m.start()], m.end()
-            if re.match(r"\s*:", line[at:]):        # the name of what comes next, as in {"password": "..."}
-                was, goes = bool(SECRET.search(m[2])), False
-            else:
-                named = bool(SECRET.search(before)) and not SHOWS.search(before) or bool(JOINS.search(before)) or goes_on and not new
-                was = goes = not EMPTY.fullmatch(m[2]) and (named or was and not re.search(r"\w", before) or bool(RANDOM.fullmatch(m[2])))
-            new += before + (m[1] + GONE + m[1] if goes else m[0])
-        new = KEY.sub(GONE, new + line[at:])
-        new = REMARK.sub(lambda m: re.sub(r"((?:%s)\w*\s*(?:[:=]|is)\s*)([^\s,;*]+)" % SECRET.pattern, lambda n: n[1] + (n[2] if EMPTY.fullmatch(n[2]) else GONE), m[0], flags=re.I), new)
-        goes_on = bool(re.search(r"[=(]\s*$", line) and SECRET.search(line))            # its string is in the next line
-        lines[i] = new
-    return "\n".join(lines), [i for i, (old, new) in enumerate(zip(whole, lines), 1) if old != new]
-
 
 def gathered(folder, kinds):
     """The files of these kinds that belong to the project in a folder -> [{name, text, hidden: lines in which something was taken out}, ...]"""
@@ -228,7 +192,7 @@ def gathered(folder, kinds):
         except OSError:
             continue
         left -= len(text)
-        text, hidden = discreet(text) if kinds is PROGRAM else (text, [])
+        text, hidden = discreet(text, bool(VAULT.fullmatch(path.name))) if kinds is PROGRAM else (text, [])
         rows.append({"name": path.relative_to(folder).as_posix(), "text": text.replace(home, "~") if len(home) > 3 else text, "hidden": hidden})
     return rows
 

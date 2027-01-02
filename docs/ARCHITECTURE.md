@@ -50,6 +50,7 @@ This page describes the design. [Status](#status) says what has been run so far.
 | `wiring.py`, `contracts/wiring.schema.json` | the wiring plan and what is wrong with it |
 | `schematic.py` | [a schematic becomes a wiring plan](#from-a-schematic-to-holes), with a hole for each leg |
 | `guide.py` | [a build guide that somebody has saved as one file](#a-build-guide-as-one-file) becomes a plan again, and what of a project may go into such a file |
+| `discreet.py` | takes passwords, keys and the names of networks out of a program before it goes into such a file |
 | `inventory.py` | the parts the user owns, and parts lists |
 | `documents.py`, `pdf_text.py` | open a dropped file and give its tables and text |
 | `importers.py`, `facts.py` | which rows of a file are parts, and what a name says about a part |
@@ -325,8 +326,10 @@ puts it together:
 
 A Content Security Policy in the file lets only that one script run, by its SHA-256, and forbids every connection. So even a text in the plan that got out of its place could neither run nor send anything. All text goes into the page as text.
 
-**What stays out:** `item`, which names a part in the inventory, and `sim`, which is JavaScript, are taken out of the plan, and the home folder becomes `~` in every text. `discreet()` in `guide.py` takes what looks like a secret out of a program before the page gets to
-see it. It looks at what a string is assigned to or given to, at the form of well-known keys, at long random words, and at a key that is written as bytes, such as that of LoRaWAN.
+**What stays out:** `item`, which names a part in the inventory, and `sim`, which is JavaScript, are taken out of the plan, and the home folder becomes `~` in every text. `discreet.py` takes what looks like a secret out of a program before the page gets to
+see it. For each string it asks what gets it: a variable, a `#define`, a function such as `WiFi.begin()`, or a name right before it. It also knows the form of common keys, long random words, and a key that is written as bytes, such as that of LoRaWAN. In a file such as
+`arduino_secrets.h` every value goes. What only sounds like a secret has to stay, or the program wouldn't work for anybody else: `getenv("WIFI_PASSWORD")` only names it, and everybody may have a root certificate. Before you change it, try it on programs of others. Their authors
+have left a placeholder wherever a secret goes. In 4,429 files out of 29 open projects it finds all of these.
 
 **The way back** is `take()` in `guide.py`. It looks for the one block in the bytes of the file, and for nothing else in there. No browser opens it. The block has to fit the schema, the plan goes through `complete()` like one that an agent sends, and `check()` works
 out again what is wrong with it. Programs, schematics and models go into a new folder such as `night-lamp-guide`, under names that every system can write. Only source code is taken: a `platformio.ini` or a `CMakeLists.txt` can start programs when

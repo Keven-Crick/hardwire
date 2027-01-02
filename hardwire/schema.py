@@ -81,6 +81,9 @@ def problems(value, schema, root=None, field=""):
         elif key == "minProperties":
             if isinstance(value, dict) and len(value) < rule:
                 wrong("needs at least %d entries" % rule)
+        elif key == "maxProperties":
+            if isinstance(value, dict) and len(value) > rule:
+                wrong("has more than %d entries" % rule)
         elif key == "items":
             if isinstance(value, list):
                 for i, v in enumerate(value):
