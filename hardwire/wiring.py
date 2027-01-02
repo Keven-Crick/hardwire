@@ -1364,10 +1364,16 @@ class Circuit:
         feeds = [pin for pin, role in self.parts[n[0]].roles.items() if role == "power"]
         return (n[0], next((pin for pin in feeds if n[1].startswith(pin)), feeds[0])) if feeds else None     # HV1 belongs to HV
 
+    def bridges(self, n):
+        """Is this an output of an H-bridge, for a motor or a speaker? It has the volts of its supply, whatever the signals of this part have"""
+        return self.role(n) == "contact" and "bridge" in self.parts[n[0]].type
+
     def logic(self, n):
         """Voltage of a high signal at this pin, or None while its part has no power."""
         part, feed = self.parts[n[0]], self.feed(n)
-        if "logic" in part.type:
+        if self.bridges(n):
+            feed = n[0], part.type["bridge"]
+        elif "logic" in part.type:
             return part.type.get("levels", {}).get(n[1], part.type["logic"])
         return (feed and self.powered(feed) or [None])[0]
 
@@ -1395,7 +1401,7 @@ class Circuit:
         for m in self.net.get(net, ()):
             role = self.role(m)
             # the lines of I2C are only ever pulled low, so a board doesn't put its own voltage on them
-            sends = role in SENDS and not (role == "io" and self.role(n).startswith("i2c"))
+            sends = role in SENDS and not (role == "io" and self.role(n).startswith("i2c")) or self.bridges(m)
             if m != n and (sends or m[1] in self.parts[m[0]].type.get("pullups", ())) and self.logic(m):
                 out.append((self.logic(m), m, "sends it" if sends else "is pulled up to it", 0 if sends else 1e4))
         return out
@@ -1808,11 +1814,13 @@ def voltages(c):
             volts, source, how, r = got
             other, here = c.parts[source[0]], how in ("sends it", "is pulled up to it")
             links = [low for low, high in other.type.get("links", ()) if high == source[1]]
-            follows = here and not links and other.kind != "board" and "logic" not in other.type and c.feed(source)     # as high as what it runs on
+            follows = here and not links and other.kind != "board" and "logic" not in other.type and not c.bridges(source) and c.feed(source)     # as high as what it runs on
             if follows and other.type.get("takes", (0,))[0] <= rail(limit):
                 hot[follows, volts].append((n, limit))
                 continue
-            if c.role(source) == "supply":
+            if c.bridges(source):
+                fix = "Take that wire out, because this output is for a motor or a loudspeaker"
+            elif c.role(source) == "supply":
                 lower = [pin for pin, v in other.gives.items() if v + c.foot(other.id) <= limit]
                 last = c.parts.get(how.rpartition(" ")[2])
                 fix = "Use %s instead" % name((other.id, lower[0])) if lower else "Feed %s from %g V instead" % (last.id, rail(limit)) if last and "track" in last.type else "Take that wire out"

@@ -18,6 +18,7 @@ export function typeOf(part) {
   return { ...t, ...part, order: pins.map(([name]) => name), pins: Object.fromEntries(pins) }; // an object alone would put 1 before VCC
 }
 export const isWatts = (name) => /^[\d.,/]+ ?m?W(atts?)?$/i.test(name ?? ''); // 3W says more about a resistor, and is no name for it
+export const inside = (name) => name.replace(/^(?!Schottky|Zener)[A-Z](?=[a-z]+( [a-z]|$))/, (letter) => letter.toLowerCase()); // the name of a type within a sentence: loudspeaker, but DC motor
 export const nameOf = ({ type, name }) => (isWatts(name) ? `${TYPES[type].name} ${name}` : (name ?? TYPES[type].name));
 export const isPrint = (name) => /^(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+$/i.test(name ?? ''); // BC548, but not D12
 // The numbers on parts of this size: its own, and those of others that behave like it
@@ -392,13 +393,19 @@ export class Circuit {
     return [...seen];
   }
 
+  // Is this an output of an H-bridge, for a motor or a speaker? It has the volts of its supply, whatever the signals of this part have
+  bridges(n) {
+    return this.role(n) === 'contact' && !!this.parts.get(partOf(n)).type.bridge;
+  }
+
   // Voltage of a high signal at this pin, or undefined while its part has no power
   logic(n) {
     const { type, roles } = this.parts.get(partOf(n));
-    if (type.logic) return type.levels?.[pinOf(n)] ?? type.logic;
+    if (type.logic && !this.bridges(n)) return type.levels?.[pinOf(n)] ?? type.logic;
     if (type.track) return Math.max(...type.track.map((pin) => this.level(`${partOf(n)}:${pin}`)?.volts ?? 0)) || undefined; // up to the higher one of its ends
     const feeds = [...roles.keys()].filter((pin) => roles.get(pin) === 'power');
-    return this.level(`${partOf(n)}:${feeds.find((pin) => pinOf(n).startsWith(pin)) ?? feeds[0]}`)?.volts;
+    const feed = `${partOf(n)}:${this.bridges(n) ? type.bridge : (feeds.find((pin) => pinOf(n).startsWith(pin)) ?? feeds[0])}`;
+    return (this.level(feed) ?? this.switched(feed))?.volts;
   }
 }
 
@@ -479,7 +486,8 @@ export function describe(plan, spots = []) {
   return plan.wires.map((wire, i) => {
     const { from, to, note } = wire;
     const { level, all, users, role, words, fixed } = signals[i];
-    const chief = users.find((n) => c.role(n) === role);
+    const bridge = users.find((n) => c.bridges(n)); // it says the volts of a motor, and the motor says what the wire is for
+    const chief = users.find((n) => c.role(n) === role && n !== bridge) ?? bridge;
     const pin = all.find((n) => c.role(n) === 'io');
     return {
       id: wireId(wire),
@@ -488,8 +496,8 @@ export function describe(plan, spots = []) {
       flip: (SIDE[c.kind(from)] ?? 2) > (SIDE[c.kind(to)] ?? 2),
       note,
       color: fixed ?? colors.get(all.toSorted()[0]),
-      carries: level ? (level.volts ? 'power' : 'ground') : role === 'contact' ? c.parts.get(partOf(chief)).type.name.toLowerCase() : ((pin ? words : words?.split(',')[0]) ?? 'signal'),
-      volts: level?.volts ?? (role === 'analog' ? c.logic(chief) : ((pin && c.logic(pin)) ?? (chief && c.logic(chief)))),
+      carries: level ? (level.volts ? 'power' : 'ground') : role === 'contact' ? inside(c.parts.get(partOf(chief)).type.name) : ((pin ? words : words?.split(',')[0]) ?? 'signal'),
+      volts: level?.volts ?? (role === 'analog' ? c.logic(chief) : ((pin && c.logic(pin)) ?? (chief && c.logic(bridge ?? chief)))),
       gpio: level ? undefined : pin,
       pullups: role?.startsWith('i2c') ? all.filter((n) => c.parts.get(partOf(n)).type.pullups?.includes(pinOf(n))) : [],
       also: level ? [] : [...users, pin].filter((n) => n && n !== node(from) && n !== node(to)),

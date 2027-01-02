@@ -5,7 +5,7 @@ import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom }
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { isBattery, partsInside } from './enclosure.js';
-import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, isError, isFamily, isNamed, isPrint, isWatts, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, socketsOf, starter, TYPES, typeOf, typeOn, usbOf, wattsIn, WIRE_COLORS } from './netlist.js';
+import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, inside, isError, isFamily, isNamed, isPrint, isWatts, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, socketsOf, starter, TYPES, typeOf, typeOn, usbOf, wattsIn, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
 
@@ -83,7 +83,7 @@ export function inWords(part) {
   const value = ['resistor', 'potentiometer', 'trimmer'].includes(part.type) && part.value ? `${part.value.replace(/r$/i, '')} ohm` : (part.value ?? (part.volts && !TYPES[part.type].loses && `${part.volts} V`));
   const size = sizeNamed(part);
   const look = isLoose && (value ?? part.color ?? (size?.includes(' ') ? null : size)); // NPN ECB is no name that is printed on it
-  const usual = name.replace(/^(?!Schottky|Zener)[A-Z](?=[a-z]+( [a-z]|$))/, (letter) => letter.toLowerCase());
+  const usual = inside(name);
   const isSaid = isLoose && part.name !== look && part.name?.includes(look); // by its name: 4A fast
   return [!isSaid && look, isLoose || !part.name ? usual : part.name, isLoose && ![look, name].includes(part.name) && part.name, /^[A-Za-z]{1,3}\d+$/.test(part.id) && part.id].filter(Boolean).join(' ');
 }

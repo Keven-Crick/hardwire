@@ -18,6 +18,7 @@
     "also": "other names of a pin",
     "logic": "voltage of a high signal. Parts without it use the voltage at their power pin",
     "levels": "{pin: volts} of pins whose high signal has other volts than logic, such as those of a Qwiic socket on a board with 5 V. They take 0.3 more at most",
+    "bridge": "the supply pin whose volts its contacts put out, such as those of an H-bridge to a motor and of an amplifier to a speaker",
     "max": "most volts a signal pin can take. Without it: logic + 0.3. tolerant: pins that can take 5.5",
     "pin_ma": "the most mA that a signal pin may give, if an LED isn't ruined before. Or [the lowest that anybody names, what the maker of the board names]: then the check warns from the second one on, and what it suggests keeps to the first",
     "high": "a signal must reach this share of the part's supply to count as high",
@@ -1946,7 +1947,7 @@
       ],
       "pins": {"VM": "power", "GND": "ground", "nSLEEP": "in", "AIN1": "in", "AIN2": "in", "BIN1": "in", "BIN2": "in", "nFAULT": "out", "AOUT1": "contact", "AOUT2": "contact", "BOUT1": "contact", "BOUT2": "contact"},
       "also": {"VCC": "VM", "VIN": "VM", "VMM": "VM", "5V": "VM", "IN1": "AIN1", "IN2": "AIN2", "IN3": "BIN1", "IN4": "BIN2", "OUT1": "AOUT1", "OUT2": "AOUT2", "OUT3": "BOUT1", "OUT4": "BOUT2", "SLP": "nSLEEP", "SLEEP": "nSLEEP", "EEP": "nSLEEP", "NSLEEP": "nSLEEP", "STBY": "nSLEEP", "FLT": "nFAULT", "FAULT": "nFAULT", "ULT": "nFAULT", "NFAULT": "nFAULT"},
-      "takes": [2.7, 10.8], "ma": 1500, "logic": 3.3, "max": 5.75, "needs": ["VM", "GND"],
+      "takes": [2.7, 10.8], "ma": 1500, "logic": 3.3, "bridge": "VM", "max": 5.75, "needs": ["VM", "GND"],
       "notes": {"VM": "Motor power supply, 2.7 to 10.8 V (use a battery or separate supply, not an MCU 3V3 pin)", "nSLEEP": "Active-low sleep (low puts both bridges in coast; unwired defaults awake like pull-up breakouts)", "AIN1": "Channel A input 1 (PWM or direction)", "AIN2": "Channel A input 2 (PWM or direction)", "BIN1": "Channel B input 1 (PWM or direction)", "BIN2": "Channel B input 2 (PWM or direction)", "nFAULT": "Active-low open-drain fault output (idle high)", "AOUT1": "Channel A output 1 to motor +", "AOUT2": "Channel A output 2 to motor -", "BOUT1": "Channel B output 1 to motor +", "BOUT2": "Channel B output 2 to motor -"},
       "about": ["It takes 2.7 to 10.8 V and gives up to 1.5 A RMS per channel."],
       "planning": ["Dual H-bridge brushed DC motor driver. Accepts 3.3 V or 5 V logic directly.", "Truth table per channel (IN1, IN2): 0,0 coast (Hi-Z); 1,0 forward; 0,1 reverse; 1,1 brake (both outputs low). Works with both fast-decay (PWM + LOW) and slow-decay (PWM + HIGH) speed control.", "The virtual model implements the TI DRV8833 logic truth table and nSLEEP; it does not simulate current chopping, back-EMF, stall current or thermal shutdown."]
@@ -2021,7 +2022,7 @@
       "rows": [[1.27, 16.51, "right", "LRC BCLK DIN GAIN SD GND VIN"], [7.09, 3.56, "right", "- +", 3.5, "screws"]], "labels": {"VIN": "Vin"},
       "pins": {"LRC": "i2s-ws", "BCLK": "i2s-sck", "DIN": "in", "GAIN": "in", "SD": "in", "GND": "ground", "VIN": "power", "-": "contact", "+": "contact"},
       "also": {"WS": "LRC", "LRCLK": "LRC", "SCK": "BCLK", "VCC": "VIN", "VDD": "VIN", "5V": "VIN", "OUT+": "+", "OUT-": "-", "PLUS": "+", "MINUS": "-"},
-      "takes": [2.5, 5.5], "ma": 400, "max": 5.5, "needs": ["LRC", "BCLK", "DIN", "GND", "VIN", "+", "-"], "floats": ["+", "-"],
+      "takes": [2.5, 5.5], "ma": 400, "max": 5.5, "needs": ["LRC", "BCLK", "DIN", "GND", "VIN", "+", "-"], "floats": ["+", "-"], "bridge": "VIN",
       "notes": {"LRC": "Says which channel is on the line, from the board", "BCLK": "The clock of the bits, from the board", "DIN": "The sound, as numbers", "GAIN": "Loudness. Open is 9 dB, GND 12 dB, VIN 6 dB", "SD": "Open plays both channels mixed. Low switches it off", "+": "To the loudspeaker", "-": "To the loudspeaker. It is not ground"},
       "about": ["For a loudspeaker of 4 ohms or more."],
       "planning": ["It needs a chip with I2S or PIO, such as an ESP32 or RP2040. An Uno or Nano has neither.", "It is louder at 5 V than at 3.3 V.", "A microphone with I2S can share LRC and BCLK with it."]

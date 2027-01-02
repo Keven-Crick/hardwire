@@ -67,6 +67,7 @@ WIDE, MINI = {"id": "mcu", "type": "esp32-c6-devkitc-1", "on": "bb"}, {**BREAD, 
 XIAO = {"id": "mcu", "type": "xiao-esp32-c6", "on": "bb:12b.d", "turn": 270}                              # its USB socket points at the free strips on the left
 BUTTONS = [{**BUTTON, "id": "b%d" % i} for i in range(7)]
 MIC, AMP, SPEAKER = {"id": "mic", "type": "inmp441"}, {"id": "amp", "type": "max98357a"}, {"id": "voice", "type": "speaker"}
+BRIDGE = ["psu:+ drv:VM", "psu:- mcu:GND", "mcu:GND drv:GND", "mcu:GP2 drv:AIN1"]
 SOUND = ["mcu:VBUS amp:VIN", "mcu:GND amp:GND", "mcu:GP10 amp:BCLK", "mcu:GP11 amp:LRC", "mcu:GP12 amp:DIN", "amp:+ voice:+", "amp:- voice:-"]
 EARS, EAR = [MIC, {**MIC, "id": "two"}], ["mcu:3V3 mic:VDD", "mcu:GND mic:GND", "mcu:GP10 mic:SCK", "mcu:GP11 mic:WS", "mcu:GP12 mic:SD"]
 STEREO = EAR + [w.replace("mic:", "two:") for w in EAR] + ["mcu:GND mic:LR"]
@@ -147,6 +148,8 @@ FAULTS = {
     "5 V from pull-ups": (([PICO, OLED], ["mcu:VBUS oled:VCC"] + I2C[1:], "wires.0", "puts that on GP4 and GP5 of mcu"), ([PICO, OLED], I2C)),
     "5 V from pull-ups, and the board gives no 3.3 V": (([CARD, OLED], ["mcu:5VOUT oled:VCC", "mcu:GND oled:GND", "mcu:SDA oled:SDA", "mcu:SCL oled:SCL"], "wires.0", "mcu gives no such voltage, so put a regulator in between"),
                                                        ([CARD, OLED, LDO], ["mcu:5VOUT ldo:IN", "mcu:GND ldo:GND", "ldo:OUT oled:VCC", "ldo:GND oled:GND", "mcu:SDA oled:SDA", "mcu:SCL oled:SCL"])),
+    "an output for a motor at a pin": (([PICO, {"id": "drv", "type": "drv8833"}, {"id": "psu", "type": "supply", "volts": 9}], BRIDGE + ["drv:AOUT1 mcu:GP5"], "wires.4", "9 V reaches GP5 of mcu, which can take 3.6 V: AOUT1 of drv sends it. Take that wire out"),
+                                       ([PICO, {"id": "drv", "type": "drv8833"}, {"id": "psu", "type": "supply", "volts": 9}, {"id": "m", "type": "dc-motor"}], BRIDGE + ["drv:AOUT1 m:+", "drv:AOUT2 m:-"])),
     "5 V from pull-ups on another sensor": (([UNO, OLED, {**AIR, "type": "bme280-6pin"}], ["mcu:5V oled:VCC"] + TWO, "wires.0", "puts that on SDA and SCL of air"), ([UNO, OLED, {**AIR, "type": "bme280-6pin"}], ["mcu:3V3 oled:VCC"] + TWO)),
     "3.3 V from pull-ups on a board that works at 1.8 V": (([H4, OLED], ["mcu:3V3 oled:VCC", "mcu:GND oled:GND", "mcu:GPIO26 oled:SDA", "mcu:GPIO27 oled:SCL"], "wires.2", "3.3 V reaches GPIO26 of mcu, which can take 2.1 V"),
                                                            ([H4, {**AIR, "type": "bme280-6pin"}], ["mcu:VIO air:VCC", "mcu:GND air:GND", "mcu:GPIO26 air:SDA", "mcu:GPIO27 air:SCL"])),
@@ -1411,13 +1414,13 @@ class Checks(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_notes_about_each_part(self):
-        """What protects a part is said with its first wire, also if the guide lists that wire under another part: a motor can have all of its wires at its driver, and a charger at its battery"""
+        """What protects a part is said with its first wire, also if the guide lists that wire under another part: a motor can have all of its wires at its driver, and a charger at its battery. And a motor gets the volts of the supply of that driver, not those of its signals"""
         done, _ = wiring.complete(plan([UNO, {"id": "motor", "type": "dc-motor"}, {"id": "driver", "type": "drv8833"}, {"id": "charger", "type": "tp4056"}, {"id": "cell", "type": "battery"}],
                                        ["cell:+ charger:BAT+", "cell:- charger:BAT-", "driver:AOUT1 motor:+", "driver:AOUT2 motor:-", "mcu:5V driver:VM", "mcu:GND driver:GND"]))
         script = "const [{ buildSteps }, { describe }] = await Promise.all(process.argv.slice(1, 3).map((file) => import(file))); const plan = JSON.parse(process.argv[3]); " \
-                 "console.log(JSON.stringify(buildSteps(plan, describe(plan)).map(({ owner, meets }) => [owner, meets.map(({ id }) => id)])))"
+                 "console.log(JSON.stringify(buildSteps(plan, describe(plan)).map(({ owner, meets, wire }) => [owner, meets.map(({ id }) => id).join(' '), wire.carries, wire.volts ?? null])))"
         ran = subprocess.run(["node", "--input-type=module", "-e", script, *((ROOT / "hardwire" / "static" / name).as_uri() for name in ("build_guide.js", "netlist.js")), json.dumps(done)], capture_output=True, text=True, check=True)
-        self.assertEqual(json.loads(ran.stdout), [["driver", ["driver"]], ["driver", []], ["driver", ["motor"]], ["driver", []], ["cell", ["cell", "charger"]], ["cell", []]])
+        self.assertEqual(json.loads(ran.stdout), [["driver", "driver", "power", 5], ["driver", "", "ground", 0], ["driver", "motor", "DC motor (N20)", 5], ["driver", "", "DC motor (N20)", 5], ["cell", "cell charger", "power", 3.7], ["cell", "", "ground", 0]])
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_is_yours(self):
