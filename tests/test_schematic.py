@@ -638,6 +638,7 @@ class Schematic(unittest.TestCase):
             ("RaspberryPi_Pico", "RaspberryPi_Pico", "pico", "GND", "GPIO26_ADC0", "GP26"), ("RaspberryPi_Pico", "Pico 2 W", "pico2-w", "AGND", "GPIO0", "GP0"), ("Pico-W", "Pico-W", "pico-w", "GND_3", "GPIO28_ADC2", "GP28"),
             ("RPi_GPIO", "GPIO", "raspberry-pi-4", "GND", "BCM18_PCM_C", "GPIO18"), ("Pi40", "Raspberry Pi", "raspberry-pi-4", "GND", "GPIO17", "GPIO17"), ("XIAO-ESP32-S3-SMD", "XIAO-ESP32-S3-SMD", "xiao-esp32-s3", "GND", "D0/GPIO1_A0", "D0"),
             ("ESP32-S3-DevKitC", "ESP32-S3-DevKitC", "esp32-s3-devkitc-1", "GND", "GPIO4/ADC1_CH3", "GPIO4"), ("Arduino_UNO_R2", "Arduino_UNO_R2", "uno", "GND", "D7", "D7"), ("Arduino_Nano_Every", "Arduino_Nano_Every", None, "GND", "D7", "D7"),
+            ("113991254", "113991254", "xiao-esp32-c6", "GND", "TX/D6", "D6"), ("ESP32-DEVKITC-32E", "ESP32-DEVKITC-32E", "esp32-devkitc", "GND_1", "SENSOR_VP_2", "GPIO36"),         # by their order numbers, and with the number of the pin behind its name
         ):
             with self.subTest(symbol, value=value):
                 SYMBOLS["My:" + symbol] = [(1, gnd, "power_in", 0, 0), (2, pin, "bidirectional", 5.08, 0), (3, "5V", "power_out", 7.62, 0)]

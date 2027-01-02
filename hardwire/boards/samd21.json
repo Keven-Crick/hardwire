@@ -16,19 +16,19 @@
   "sources": ["https://docs.arduino.cc/hardware/zero/", "https://github.com/arduino/ArduinoCore-samd"],
   "boards": [
     {
-      "id": "zero", "name": "Arduino Zero", "usb": [{"id": "2341:804d", "is": "app"}, {"id": "2341:824d", "is": "app"}, {"id": "2341:004d", "is": "bootloader"}, {"id": "2341:024d", "is": "bootloader"}],
+      "id": "zero", "name": "Arduino Zero", "aliases": ["abx00003"], "usb": [{"id": "2341:804d", "is": "app"}, {"id": "2341:824d", "is": "app"}, {"id": "2341:004d", "is": "bootloader"}, {"id": "2341:024d", "is": "bootloader"}],
       "traps": ["The board has two USB ports. On the native one, print with SerialUSB. Hardwire flashes through the native one.", "Version 4.0 of the board has pull-ups of 10k at SDA and SCL, on version 1.0 they are not fitted."],
       "sources": ["https://docs.arduino.cc/resources/schematics/ABX00003-schematics.pdf", "https://content.arduino.cc/assets/Zero_V1.0.pdf"]
     },
     {
-      "id": "nano-33-iot", "name": "Arduino Nano 33 IoT", "usb": [{"id": "2341:8057", "is": "app"}, {"id": "2341:0057", "is": "bootloader"}],
+      "id": "nano-33-iot", "name": "Arduino Nano 33 IoT", "aliases": ["abx00027", "abx00032"], "usb": [{"id": "2341:8057", "is": "app"}, {"id": "2341:0057", "is": "bootloader"}],
       "build": {"arduino": {"fqbn": "arduino:samd:nano_33_iot"}, "platformio": {"platform": "atmelsam", "board": "nano_33_iot"}},
       "pins": {"I2C SDA": "A4", "I2C SCL": "A5", "SPI MOSI": "11", "SPI MISO": "12", "SPI SCK": "13", "SPI CS": "10"},
       "facts": ["Wi-Fi 2.4 GHz and Bluetooth LE through a NINA-W102 module, motion sensor."],
       "sources": ["https://docs.arduino.cc/resources/schematics/ABX00027-schematics.pdf"]
     },
     {
-      "id": "mkr-wifi-1010", "name": "Arduino MKR WiFi 1010", "aliases": ["mkr1010", "mkrwifi1010"], "usb": [{"id": "2341:8054", "is": "app"}, {"id": "2341:0054", "is": "bootloader"}],
+      "id": "mkr-wifi-1010", "name": "Arduino MKR WiFi 1010", "aliases": ["mkr1010", "mkrwifi1010", "abx00023"], "usb": [{"id": "2341:8054", "is": "app"}, {"id": "2341:0054", "is": "bootloader"}],
       "build": {"arduino": {"fqbn": "arduino:samd:mkrwifi1010"}, "platformio": {"platform": "atmelsam", "board": "mkrwifi1010"}},
       "pins": {"LED": "6", "I2C SDA": "11", "I2C SCL": "12", "SPI MOSI": "8", "SPI MISO": "10", "SPI SCK": "9"},
       "facts": [
@@ -42,7 +42,7 @@
       ]
     },
     {
-      "id": "xiao-samd21", "name": "Seeed XIAO SAMD21", "aliases": ["seeeduino xiao", "xiao m0"], "usb": [{"id": "2886:802f", "is": "app"}, {"id": "2886:002f", "is": "bootloader"}],
+      "id": "xiao-samd21", "name": "Seeed XIAO SAMD21", "aliases": ["seeeduino xiao", "xiao m0", "102010328"], "usb": [{"id": "2886:802f", "is": "app"}, {"id": "2886:002f", "is": "bootloader"}],
       "build": {"arduino": {"fqbn": "Seeeduino:samd:seeed_XIAO_m0", "index": "https://files.seeedstudio.com/arduino/package_seeeduino_boards_index.json"}, "platformio": {"platform": "atmelsam", "board": "seeed_xiao"}},
       "pins": {"I2C SDA": "4", "I2C SCL": "5", "SPI MOSI": "10", "SPI MISO": "9", "SPI SCK": "8", "SPI CS": "any free pin", "serial TX": "6", "serial RX": "7"},
       "facts": ["Plain numbers are the printed ones: 0 is D0 and also A0."],

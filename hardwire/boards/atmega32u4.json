@@ -18,12 +18,12 @@
   "sources": ["https://docs.arduino.cc/hardware/leonardo/", "https://github.com/arduino/ArduinoCore-avr"],
   "boards": [
     {
-      "id": "leonardo", "name": "Arduino Leonardo",
+      "id": "leonardo", "name": "Arduino Leonardo", "aliases": ["a000057"],
       "usb": [{"id": "2341:8036", "is": "app"}, {"id": "2a03:8036", "is": "app"}, {"id": "2341:0036", "is": "bootloader"}, {"id": "2a03:0036", "is": "bootloader"}],
       "sources": ["https://docs.arduino.cc/resources/schematics/A000057-schematics.pdf"]
     },
     {
-      "id": "micro", "name": "Arduino Micro",
+      "id": "micro", "name": "Arduino Micro", "aliases": ["a000053"],
       "usb": [{"id": "2341:8037", "is": "app"}, {"id": "2a03:8037", "is": "app"}, {"id": "2341:8237", "is": "app"}, {"id": "2341:0037", "is": "bootloader"}, {"id": "2a03:0037", "is": "bootloader"}, {"id": "2341:0237", "is": "bootloader"}],
       "build": {"arduino": {"fqbn": "arduino:avr:micro"}, "platformio": {"platform": "atmelavr", "board": "micro"}},
       "sources": ["https://docs.arduino.cc/resources/schematics/A000053-schematics.pdf"]

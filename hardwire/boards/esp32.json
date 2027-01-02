@@ -41,7 +41,7 @@
   "sources": ["https://documentation.espressif.com/esp32_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32"],
   "boards": [
     {
-      "id": "esp32-devkitc", "name": "ESP32-DevKitC", "aliases": ["esp32 devkit", "doit esp32 devkit v1", "nodemcu-32s"],
+      "id": "esp32-devkitc", "name": "ESP32-DevKitC", "aliases": ["esp32 devkit", "doit esp32 devkit v1", "nodemcu-32s", "esp32-devkitc-32e", "esp32-devkitc-32ue", "esp32-devkitc-ve", "esp32-devkitc-vie"],
       "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}, {"id": "1a86:55d4", "is": "bridge"}],
       "facts": ["The original has no LED of its own. Many copies have one on GPIO2."],
       "sources": ["https://dl.espressif.com/dl/schematics/esp32_devkitc_v4_sch.pdf"]

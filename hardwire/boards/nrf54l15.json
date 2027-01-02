@@ -18,7 +18,7 @@
   "sources": ["https://www.nordicsemi.com/Products/nRF54L15", "https://github.com/lolren/nrf54-arduino-core", "https://github.com/zephyrproject-rtos/zephyr/tree/main/dts/vendor/nordic"],
   "boards": [
     {
-      "id": "xiao-nrf54l15", "name": "Seeed XIAO nRF54L15", "aliases": ["xiao nrf54l15 sense", "xiao nrf54"], "usb": [{"id": "2886:0066", "is": "probe"}],
+      "id": "xiao-nrf54l15", "name": "Seeed XIAO nRF54L15", "aliases": ["xiao nrf54l15 sense", "xiao nrf54", "101991421", "101991422"], "usb": [{"id": "2886:0066", "is": "probe"}],
       "build": {
         "arduino": {"fqbn": "nrf54l15clean:nrf54l15clean:xiao_nrf54l15", "index": "https://raw.githubusercontent.com/lolren/nrf54-arduino-core/main/package_nrf54l15clean_index.json"},
         "platformio": {"platform": "https://github.com/Seeed-Studio/platform-seeedboards.git", "board": "seeed-xiao-nrf54l15"}

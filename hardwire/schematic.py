@@ -1138,7 +1138,7 @@ class Bill:
             if chip and len(part["pins"]) != len(there.roles) and (len(part["pins"]) > len(there.roles) or not named and self.by != "KiCad") or isPlain and not (there.numbers and len(part["pins"]) in (26, 40)):
                 continue
             for pin in used:
-                names = [found for word in called(pin["name"]) if (found := there.pin(word))]
+                names = [found for word in called(pin["name"].removesuffix("_" + pin["number"])) if (found := there.pin(word))]           # some symbols end a name that occurs several times like that
                 if chip and pin["name"] in ("+", "-"):           # two inputs of an op-amp, and not its supply
                     names = [own for own in there.roles if own[-1] == pin["name"]]
                 if not names and len(part["pins"]) in (26, 40) and pin["number"] in there.numbers:         # a plain connector says no more. The first models had only 26 pins, and these are the same

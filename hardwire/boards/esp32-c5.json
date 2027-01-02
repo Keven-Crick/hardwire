@@ -36,7 +36,7 @@
       "sources": ["https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c5/esp32-c5-devkitc-1/user_guide.html", "https://dl.espressif.com/dl/schematics/SCH_ESP32-C5-DevkitC-1_V1.2_20250211.pdf"]
     },
     {
-      "id": "xiao-esp32-c5", "name": "Seeed XIAO ESP32-C5", "aliases": ["xiao c5"], "flash_kb": 8192, "psram_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}, {"id": "2886:0067", "is": "app"}],
+      "id": "xiao-esp32-c5", "name": "Seeed XIAO ESP32-C5", "aliases": ["xiao c5", "100010048"], "flash_kb": 8192, "psram_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}, {"id": "2886:0067", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:XIAO_ESP32C5:PSRAM=enabled", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": {"runner": "qemu", "machine": "esp32c5", "build": {"arduino": {"fqbn": "esp32:esp32:XIAO_ESP32C5:CDCOnBoot=default", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}}},
       "pins": {"LED": "27", "I2C SDA": "23", "I2C SCL": "24", "SPI MOSI": "10", "SPI MISO": "9", "SPI SCK": "8", "SPI CS": "7", "battery voltage": "6", "battery measuring on": "26"},

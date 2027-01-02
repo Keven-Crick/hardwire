@@ -245,11 +245,14 @@ def fit(name, title):
 
 
 ABOUT_IT = re.compile(r"(?:gpio|io|d|data)\d*|pins?|num|q?spi|i2[cs]|uart|cs|s?clk|sck|rst|reset|mosi|miso|sda|scl|dc|signals?|init|config\w*|definitions?|assignments?|mapping|mounting|holes?|outline|wiring|"
-                      r"github|com|site|repository|official|sources?|code|examples?|h|v\d[\w.,]*|n\d{1,2}(?:r\d{1,2})?v?", re.I)          # what agents want to know about a board, its version and its memory: N16R8
+                      r"github|com|site|repository|official|sources?|code|examples?|h|v\d[\w.,]*|n\d{1,2}(?:r\d{1,2})?[vsx]?", re.I)          # what agents want to know about a board, its version and its memory: N16R8, N4X
 VARIANT = re.compile(r"pro|plus|mini|lite|long|sense|amoled|se|adv(?:anced?)?|matter|reverse", re.I)            # what makers call another board of the same family
 NO_NAME = re.compile(r"\b(?:%s)\b" % VARIANT.pattern)           # with small letters it is an ordinary word: plus 5V
 WORD = re.compile(r"v?\d+(?:[.,]\d+)+\w*|[^\W_]+", re.I)
 BESIDE_IT = re.compile(r"(?:shield|carrier|shell|case|enclosure|cover|holder|stand|mount|bracket|hat|cable|adapter|expansion)s?", re.I)
+
+
+ORDER = re.compile(r"\d{9}")                    # what Seeed calls a board in its shop: 113991254
 
 
 def known_boards(text):
@@ -260,7 +263,7 @@ def known_boards(text):
     for b in boards.all().values():
         for name in (b["name"], *b["aliases"]) if b["id"] != b["chip"] else ():
             its, those = facts.chip(b["chip"]), words(name)
-            if those <= ours and chip in (None, its, facts.chip(name)) and (models(name) or len(those) > 1 and (name == b["name"] or chip == its)):         # an Arduino Nano ESP32 has an ESP32-S3
+            if those <= ours and chip in (None, its, facts.chip(name)) and (models(name) or ORDER.fullmatch(name) or len(those) > 1 and (name == b["name"] or chip == its)):         # an Arduino Nano ESP32 has an ESP32-S3
                 found[b["id"]] = max(found.get(b["id"], those), those, key=len)
     said = []
     for b in (boards.get(id) for id, those in found.items() if len(those) == max(map(len, found.values()))):           # Pico W, and not Pico too

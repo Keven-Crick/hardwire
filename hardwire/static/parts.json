@@ -390,7 +390,7 @@
       "labels": {"GPIO36": "VP", "GPIO39": "VN", "GPIO1": "TX", "GPIO3": "RX", "GPIO9": "D2", "GPIO10": "D3", "GPIO11": "CMD", "GPIO8": "D1", "GPIO7": "D0", "GPIO6": "CLK"},
       "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6,
       "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "other": {"EN": "low restarts the board"},
-      "also": {"SDA": "GPIO21", "SCL": "GPIO22", "SCK": "GPIO18", "MOSI": "GPIO23", "MISO": "GPIO19", "SS": "GPIO5", "TX": "GPIO1", "RX": "GPIO3", "VP": "GPIO36", "VN": "GPIO39", "CMD": "GPIO11", "RST": "EN", "3.3V": "3V3", "VIN": "5V"},
+      "also": {"SDA": "GPIO21", "SCL": "GPIO22", "SCK": "GPIO18", "MOSI": "GPIO23", "MISO": "GPIO19", "SS": "GPIO5", "TX": "GPIO1", "RX": "GPIO3", "VP": "GPIO36", "VN": "GPIO39", "SENSOR_VP": "GPIO36", "SENSOR_VN": "GPIO39", "TXD0": "GPIO1", "RXD0": "GPIO3", "CMD": "GPIO11", "RST": "EN", "3.3V": "3V3", "VIN": "5V", "EXT_5V": "5V"},
       "uart": [{"tx": ["GPIO1"], "rx": ["GPIO3"]}],
       "analog": ["GPIO32", "GPIO33", "GPIO34", "GPIO35", "GPIO36", "GPIO39", "GPIO0", "GPIO2", "GPIO4", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO25", "GPIO26", "GPIO27"],
       "input_only": ["GPIO34", "GPIO35", "GPIO36", "GPIO39"],

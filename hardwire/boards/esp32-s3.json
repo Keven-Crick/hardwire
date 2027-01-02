@@ -40,7 +40,7 @@
   "sources": ["https://documentation.espressif.com/esp32-s3_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32", "https://github.com/espressif/usb-pids"],
   "boards": [
     {
-      "id": "esp32-s3-devkitc-1", "name": "ESP32-S3-DevKitC-1", "aliases": ["esp32-s3 devkit", "esp32-s3-devkitc"], "flash_kb": 8192,
+      "id": "esp32-s3-devkitc-1", "name": "ESP32-S3-DevKitC-1", "aliases": ["esp32-s3 devkit", "esp32-s3-devkitc", "esp32-s3-devkitc-1u"], "flash_kb": 8192,
       "usb": [{"id": "303a:1001", "is": "app"}, {"id": "10c4:ea60", "is": "bridge"}],
       "pins": {"RGB LED": "48"},
       "facts": ["Two USB connectors: UART goes through a CP2102, USB goes straight to the chip. Both can flash."],
@@ -81,7 +81,7 @@
       "sources": ["https://github.com/Xinyuan-LilyGO/T-Display-S3", "https://github.com/Xinyuan-LilyGO/T-Display-S3/blob/main/schematic/T_Display_S3.pdf"]
     },
     {
-      "id": "xiao-esp32-s3", "name": "Seeed XIAO ESP32-S3", "aliases": ["xiao s3"], "flash_kb": 8192, "psram_kb": 8192,
+      "id": "xiao-esp32-s3", "name": "Seeed XIAO ESP32-S3", "aliases": ["xiao s3", "113991114", "113991115"], "flash_kb": 8192, "psram_kb": 8192,
       "usb": [{"id": "2886:0056", "is": "app"}, {"id": "2886:8056", "is": "app"}, {"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:XIAO_ESP32S3:PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "seeed_xiao_esp32s3"}},
       "sim": {

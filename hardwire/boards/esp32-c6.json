@@ -45,7 +45,7 @@
       "sources": ["https://dl.espressif.com/dl/schematics/esp32-c6-devkitc-1-schematics_v1.4.pdf"]
     },
     {
-      "id": "xiao-esp32-c6", "name": "Seeed XIAO ESP32-C6", "aliases": ["xiao c6"], "usb": [{"id": "303a:1001", "is": "app"}, {"id": "2886:0048", "is": "app"}],
+      "id": "xiao-esp32-c6", "name": "Seeed XIAO ESP32-C6", "aliases": ["xiao c6", "113991254"], "usb": [{"id": "303a:1001", "is": "app"}, {"id": "2886:0048", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:XIAO_ESP32C6", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "seeed_xiao_esp32c6"}},
       "sim": {
         "runner": "browser",

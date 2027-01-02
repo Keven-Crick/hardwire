@@ -15,9 +15,9 @@
   ],
   "sources": ["https://docs.arduino.cc/hardware/uno-r4-minima/", "https://github.com/arduino/ArduinoCore-renesas"],
   "boards": [
-    {"id": "uno-r4-minima", "name": "Arduino Uno R4 Minima", "aliases": ["r4 minima"], "usb": [{"id": "2341:0069", "is": "app"}, {"id": "2341:0369", "is": "bootloader"}], "sources": ["https://docs.arduino.cc/resources/schematics/ABX00080-schematics.pdf"]},
+    {"id": "uno-r4-minima", "name": "Arduino Uno R4 Minima", "aliases": ["r4 minima", "abx00080"], "usb": [{"id": "2341:0069", "is": "app"}, {"id": "2341:0369", "is": "bootloader"}], "sources": ["https://docs.arduino.cc/resources/schematics/ABX00080-schematics.pdf"]},
     {
-      "id": "uno-r4-wifi", "name": "Arduino Uno R4 WiFi", "aliases": ["r4 wifi"], "usb": [{"id": "2341:1002", "is": "app"}, {"id": "2341:006d", "is": "app"}],
+      "id": "uno-r4-wifi", "name": "Arduino Uno R4 WiFi", "aliases": ["r4 wifi", "abx00087"], "usb": [{"id": "2341:1002", "is": "app"}, {"id": "2341:006d", "is": "app"}],
       "build": {"arduino": {"fqbn": "arduino:renesas_uno:unor4wifi"}, "platformio": {"platform": "renesas-ra", "board": "uno_r4_wifi"}},
       "facts": ["A 12x8 LED matrix, and an ESP32-S3 for Wi-Fi and Bluetooth."],
       "traps": ["The Qwiic connector is the second I2C bus. Use Wire1 for it, and only 3.3 V parts. It has pull-ups of its own, A4 and A5 have none."],

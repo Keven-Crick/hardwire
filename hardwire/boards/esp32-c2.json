@@ -24,7 +24,7 @@
   "sources": ["https://documentation.espressif.com/esp8684_datasheet_en.pdf", "https://documentation.espressif.com/esp8684-mini-1_mini-1u_datasheet_en.pdf", "https://github.com/espressif/esp-idf", "https://docs.espressif.com/projects/arduino-esp32/en/latest/getting_started.html"],
   "boards": [
     {
-      "id": "esp8684-devkitm-1", "name": "ESP8684-DevKitM-1", "aliases": ["esp32-c2-devkitm-1", "esp32-c2 devkit"], "flash_kb": 4096, "usb": [{"id": "10c4:ea60", "is": "bridge"}],
+      "id": "esp8684-devkitm-1", "name": "ESP8684-DevKitM-1", "aliases": ["esp32-c2-devkitm-1", "esp32-c2 devkit", "esp8684-devkitm-1-h4", "esp8684-devkitm-1-h4x"], "flash_kb": 4096, "usb": [{"id": "10c4:ea60", "is": "bridge"}],
       "pins": {"red LED": "0", "green LED": "1", "blue LED": "8"},
       "traps": ["The three LEDs are on when their pin is low.", "Version 1.0 of the board has one addressable RGB LED on GPIO8 instead."],
       "sources": ["https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp8684/esp8684-devkitm-1/user_guide.html", "https://dl.espressif.com/dl/schematics/esp8684-devkitm-1-schematics_V1.1.pdf"]

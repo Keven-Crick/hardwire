@@ -71,7 +71,7 @@
       "sources": ["https://www.nologo.tech/product/esp32/esp32c3/esp32c3supermini/esp32C3SuperMini.html", "https://github.com/espressif/arduino-esp32/blob/master/variants/nologo_esp32c3_super_mini/pins_arduino.h", "https://www.nologo.tech/assets/img/esp32/esp32c3supermini/esp32c3schematicdiagram.png"]
     },
     {
-      "id": "xiao-esp32-c3", "name": "Seeed XIAO ESP32-C3", "aliases": ["xiao c3"], "usb": [{"id": "2886:0046", "is": "app"}, {"id": "303a:1001", "is": "app"}],
+      "id": "xiao-esp32-c3", "name": "Seeed XIAO ESP32-C3", "aliases": ["xiao c3", "113991054"], "usb": [{"id": "2886:0046", "is": "app"}, {"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:XIAO_ESP32C3", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "seeed_xiao_esp32c3"}},
       "pins": {"I2C SDA": "6", "I2C SCL": "7", "SPI MOSI": "10", "SPI MISO": "9", "SPI SCK": "8", "SPI CS": "20"},
       "sim": {

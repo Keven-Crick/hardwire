@@ -26,7 +26,7 @@
       "sources": ["https://github.com/adafruit/Adafruit-nRF52-Bluefruit-Feather-PCB", "https://github.com/adafruit/Adafruit-nRF52-Bluefruit-Feather-PCB/blob/master/Adafruit%20nRF52840%20Bluefruit%20Feather%20Express%20Rev%20E.sch"]
     },
     {
-      "id": "xiao-nrf52840", "name": "Seeed XIAO nRF52840", "aliases": ["xiao ble", "xiao nrf52840 sense"],
+      "id": "xiao-nrf52840", "name": "Seeed XIAO nRF52840", "aliases": ["xiao ble", "xiao nrf52840 sense", "102010448", "102010469"],
       "usb": [{"id": "2886:8044", "is": "app"}, {"id": "2886:8045", "is": "app"}, {"id": "2886:0044", "is": "bootloader"}, {"id": "2886:0045", "is": "bootloader"}],
       "build": {"arduino": {"fqbn": "Seeeduino:nrf52:xiaonRF52840", "index": "https://files.seeedstudio.com/arduino/package_seeeduino_boards_index.json"}},
       "facts": ["The pads BAT+ and BAT- on its back take one LiPo cell of 3.7 V, and USB charges it with 50 mA, or with 100 mA while P0.13 is low. On battery the pin 5V has no voltage."],
@@ -34,7 +34,7 @@
       "sources": ["https://wiki.seeedstudio.com/XIAO_BLE/", "https://files.seeedstudio.com/wiki/XIAO-BLE/Res/260828_XIAO_nRF52840.pdf"]
     },
     {
-      "id": "nano-33-ble", "name": "Arduino Nano 33 BLE", "aliases": ["nano 33 ble sense"],
+      "id": "nano-33-ble", "name": "Arduino Nano 33 BLE", "aliases": ["nano 33 ble sense", "abx00030", "abx00034", "abx00031", "abx00069"],
       "usb": [{"id": "2341:805a", "is": "app"}, {"id": "2341:005a", "is": "bootloader"}],
       "image": {"format": "bin", "offset": "0x10000"},
       "build": {"arduino": {"fqbn": "arduino:mbed_nano:nano33ble"}, "platformio": {"platform": "nordicnrf52", "board": "nano33ble"}},

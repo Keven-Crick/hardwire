@@ -20,7 +20,7 @@
   "sources": ["https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf", "https://github.com/raspberrypi/usb-pid", "https://github.com/earlephilhower/arduino-pico"],
   "boards": [
     {
-      "id": "pico", "name": "Raspberry Pi Pico", "aliases": ["pi pico", "rpi pico", "rp2040 pico"], "usb": [],
+      "id": "pico", "name": "Raspberry Pi Pico", "aliases": ["pi pico", "rpi pico", "rp2040 pico", "sc0915", "sc0917"], "usb": [],
       "pins": {"LED": "GP25"},
       "sim": {
         "runner": "browser",
@@ -40,7 +40,7 @@
       "sources": ["https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"]
     },
     {
-      "id": "pico-w", "name": "Raspberry Pi Pico W", "aliases": ["picow", "pico wifi", "pico wh", "raspberry pi pico wh"], "usb": [{"id": "2e8a:f00a", "is": "app"}, {"id": "2e8a:f10a", "is": "app"}],
+      "id": "pico-w", "name": "Raspberry Pi Pico W", "aliases": ["picow", "pico wifi", "pico wh", "raspberry pi pico wh", "sc0918", "sc0919"], "usb": [{"id": "2e8a:f00a", "is": "app"}, {"id": "2e8a:f10a", "is": "app"}],
       "build": {"arduino": {"fqbn": "rp2040:rp2040:rpipicow", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"}, "pico-sdk": {"board": "pico_w"}},
       "sim": {
         "runner": "browser",
@@ -63,7 +63,7 @@
       "sources": ["https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf"]
     },
     {
-      "id": "xiao-rp2040", "name": "Seeed XIAO RP2040", "aliases": ["seeeduino xiao rp2040"], "usb": [],
+      "id": "xiao-rp2040", "name": "Seeed XIAO RP2040", "aliases": ["seeeduino xiao rp2040", "102010428"], "usb": [],
       "build": {"arduino": {"fqbn": "rp2040:rp2040:seeed_xiao_rp2040", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"}, "platformio": {"platform": "https://github.com/maxgerhardt/platform-raspberrypi.git", "board": "seeed_xiao_rp2040"}, "pico-sdk": {"board": "seeed_xiao_rp2040"}},
       "sim": {
         "runner": "browser",

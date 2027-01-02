@@ -18,7 +18,7 @@
   "sources": ["https://docs.arduino.cc/hardware/uno-rev3/", "https://github.com/arduino/ArduinoCore-avr"],
   "boards": [
     {
-      "id": "uno", "name": "Arduino Uno", "aliases": ["uno r3", "arduino uno r3"],
+      "id": "uno", "name": "Arduino Uno", "aliases": ["uno r3", "arduino uno r3", "a000066", "a000073"],
       "usb": [{"id": "2341:0043", "is": "app"}, {"id": "2341:0001", "is": "app"}, {"id": "2a03:0043", "is": "app"}, {"id": "2341:0243", "is": "app"}, {"id": "2341:006a", "is": "app"}, {"id": "1a86:7523", "is": "bridge"}],
       "sim": {
         "runner": "browser",
@@ -36,7 +36,7 @@
       "sources": ["https://docs.arduino.cc/resources/schematics/A000066-schematics.pdf"]
     },
     {
-      "id": "nano", "name": "Arduino Nano", "aliases": ["arduino nano v3"],
+      "id": "nano", "name": "Arduino Nano", "aliases": ["arduino nano v3", "a000005"],
       "usb": [{"id": "1a86:7523", "is": "bridge"}, {"id": "0403:6001", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "arduino:avr:nano:cpu=atmega328"}, "platformio": {"platform": "atmelavr", "board": "nanoatmega328new"}},
       "sim": {

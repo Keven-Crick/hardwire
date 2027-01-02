@@ -19,7 +19,7 @@
   "sources": ["https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf", "https://github.com/raspberrypi/usb-pid", "https://github.com/earlephilhower/arduino-pico"],
   "boards": [
     {
-      "id": "pico2", "name": "Raspberry Pi Pico 2", "aliases": ["pico 2", "rpi pico 2"], "usb": [],
+      "id": "pico2", "name": "Raspberry Pi Pico 2", "aliases": ["pico 2", "rpi pico 2", "sc1631", "sc1632"], "usb": [],
       "pins": {"LED": "GP25"},
       "sim": {
         "runner": "browser",
@@ -61,7 +61,7 @@
       "sources": ["https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf", "https://datasheets.raspberrypi.com/picow/pico-2-w-schematic.pdf"]
     },
     {
-      "id": "xiao-rp2350", "name": "Seeed XIAO RP2350", "aliases": [], "flash_kb": 2048, "usb": [{"id": "2886:0058", "is": "app"}],
+      "id": "xiao-rp2350", "name": "Seeed XIAO RP2350", "aliases": ["102010550"], "flash_kb": 2048, "usb": [{"id": "2886:0058", "is": "app"}],
       "build": {"arduino": {"fqbn": "rp2040:rp2040:seeed_xiao_rp2350", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"}, "platformio": {"platform": "https://github.com/maxgerhardt/platform-raspberrypi.git", "board": "seeed_xiao_rp2350"}, "pico-sdk": {"board": "seeed_xiao_rp2350"}},
       "sim": {
         "runner": "browser",
