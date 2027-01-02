@@ -170,7 +170,7 @@ const prop = (key, value, x, y, hide = false) => `(property ${quote(key)} ${quot
 const stroke = '(stroke (width 0) (type default))';
 const normal = '(in_bom yes) (on_board yes)';
 
-function schematic(title, root, uuid, components, nets) {
+function schematic(title, root, uuid, components, nets, open) {
   const libs = new Map(), items = [];
   const wire = (x,y,x2,y2) => items.push(`(wire (pts (xy ${xy(x,y)}) (xy ${xy(x2,y2)})) ${stroke} (uuid "${uuid()}"))`);
   const label = (text,x,y,side) => items.push(`(label ${quote(text)} (at ${xy(x,y)} ${side < 0 ? 180 : 0}) ${effects(false,side < 0 ? 'right bottom' : 'left bottom')} (uuid "${uuid()}"))`);
@@ -234,7 +234,14 @@ function schematic(title, root, uuid, components, nets) {
     draw(c,14+width*(col+0.5),columns[col]+10);
     columns[col] += c.height;
   }
-  const w = Math.max(297, Math.ceil(mm(28+width*cols))), h = Math.max(210,Math.ceil(mm(Math.max(...columns)+44)));
+  // What nobody has settled yet stands below the parts, where people see it in KiCad. schematic.py reads it back by its first words, and by the id that stands beside the part.
+  let low = Math.max(...columns);
+  for (const {part, message} of open) {
+    const text = quote(`Not settled yet${part ? `, ${part}` : ''}: ${message.replace(/[\s\p{Cc}\p{Cs}]+/gu, ' ').trim()}`).replace(/(.{60,110}) /gu, '$1\\n');
+    items.push(`(text ${text} (at ${xy(14,low+4)} 0) ${effects(false,'left top')} (uuid "${uuid()}"))`);
+    low += 2*text.split('\\n').length + 1;
+  }
+  const w = Math.max(297, Math.ceil(mm(28+width*cols))), h = Math.max(210,Math.ceil(mm(low+44)));
   return `(kicad_sch (version 20231120) (generator "hardwire") (uuid "${root}")
   (paper "User" ${w} ${h}) (title_block (title ${quote(title)}) (comment 1 "Check pad numbering before assigning footprints"))
   (lib_symbols\n    ${[...libs.values()].join('\n    ')})
@@ -261,5 +268,5 @@ export function exportKiCad(plan, problems = []) {
   requireThat(!error, error?.message);
   const circuit = resolve(plan), uuid = ids(circuit.plan), root = uuid(), title = plan.title ?? 'Hardwire';
   const {components,nets} = extract(circuit,uuid);
-  return {schematic: schematic(title,root,uuid,components,nets), netlist: netlist(title,root,components,nets), warnings: problems.map(p => p.message)};
+  return {schematic: schematic(title,root,uuid,components,nets,plan.unresolved ?? []), netlist: netlist(title,root,components,nets), warnings: problems.map(p => p.message)};
 }

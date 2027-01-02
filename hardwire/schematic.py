@@ -88,6 +88,7 @@ class Sheet:
 
 BUS = re.compile(r"\[\d+\.\.\d+\]|(?<![~^_])\{[^}]*\}")        # D[0..7] and USB{DP DM}, but not ~{RESET}
 TOKEN = re.compile(r'[()]|"((?:[^"\\]|\\.)*)"|[^\s()"]+', re.S)
+OPEN = re.compile(r"Not settled yet(?:, ([A-Za-z][\w-]{0,31}))?: (.+)")          # what static/kicad.js writes on the sheet for each line of unresolved, with the id of its part
 
 
 def tree(text):
@@ -166,7 +167,7 @@ def symbols(top):
 
 def kicad(name, read):
     """name: of the file. read(name) -> the text of a file beside it, or None -> the netlist"""
-    nets, parts, names, open, missing, loose, buses, count = Groups(), [], [], set(), [], [], [], itertools.count(1)
+    nets, parts, names, open, missing, loose, buses, asked, count = Groups(), [], [], set(), [], [], [], [], itertools.count(1)
 
     def sheet(file, id, above):
         text = read(file)
@@ -195,6 +196,7 @@ def kicad(name, read):
             on.put(place(dot)[0], along=True)
         for cross in kids(top, "no_connect"):
             open.add((id, place(cross)[0]))
+        asked.extend(found.groups() for text in kids(top, "text") if (found := OPEN.fullmatch(" ".join(str(text[1]).split()))))
         for label in kids(top, "label", "global_label", "hierarchical_label"):
             if label[0] != "label" and BUS.search(label[1]):
                 buses.append(label[1])
@@ -247,13 +249,13 @@ def kicad(name, read):
         return top
     top = tree(read(name) or "")
     top = sheet(name, "/" + kid(top or [], "uuid", [""])[0], (name,))
-    return netlist("KiCad", kid([*kid(top, "title_block")], "title", [""])[0], parts, nets, names, open, missing, loose, buses)
+    return netlist("KiCad", kid([*kid(top, "title_block")], "title", [""])[0], parts, nets, names, open, missing, loose, buses, asked)
 
 
-def netlist(by, title, parts, nets, names, open=(), missing=(), sheets=(), buses=()):
+def netlist(by, title, parts, nets, names, open=(), missing=(), sheets=(), buses=(), asked=()):
     """-> {by, title, parts: [{ref, value, lib, about, fields, fitted, pins: [{number, name, type, unit, spot, net, crossed}]}], names: {net: [its names]}, power: nets with a symbol for
     power or ground, and what is odd: missing: sheets that aren't there, buses: that go from sheet to sheet, loose: [(ref, number)] of pins that lie on a wire without being joined to it, dangling:
-    how many wires do, double: [(ref, number)] of pins that are in two nets}"""
+    how many wires do, double: [(ref, number)] of pins that are in two nets. asked: [(id or None, message)] of what nobody had settled when Hardwire saved it}"""
     called, power = collections.defaultdict(list), set()
     for text, n, strong in names:
         if text not in called[nets.root(n)]:
@@ -279,7 +281,7 @@ def netlist(by, title, parts, nets, names, open=(), missing=(), sheets=(), buses
                 else:
                     pins[pin["number"]] = pin
         part["pins"] = [*pins.values()]
-    return {"by": by, "title": title, "parts": parts, "names": dict(called), "power": power, "missing": [*missing], "buses": [*buses], "loose": loose, "dangling": len(passed) - len(loose), "double": double}
+    return {"by": by, "title": title, "parts": parts, "names": dict(called), "power": power, "missing": [*missing], "buses": [*buses], "loose": loose, "dangling": len(passed) - len(loose), "double": double, "asked": [*asked]}
 
 
 # ---- LTspice -------------------------------------------------------------------------------
@@ -706,6 +708,10 @@ class Bill:
     def __init__(self, drawn, folder=None):
         self.by, self.names, self.folder, self.same = drawn["by"], {net: [*some] for net, some in drawn["names"].items()}, folder, Groups()
         self.rows, self.at, self.legs, self.made, self.review, self.open, self.out, self.differs, self.plugged, self.strange, self.ids = [], {}, {}, {}, [], [], {}, {}, [], [], {"bb", "bb2", "bb3", "bb4"}
+        for id, message in drawn["asked"]:
+            key = next((part["key"] for part in drawn["parts"] if part["fields"].get("Hardwire") == id), None)
+            if key is not None or not id:           # of a part that is gone, nothing is left to settle
+                self.ask(id and {"ref": id, "key": key}, message)
         for file in drawn["missing"]:
             self.ask(None, "The sheet %s isn't here, so its parts are missing. Import the schematic together with all its sheets" % file)
             self.differs["sheet", file] = "sheet", file
@@ -843,7 +849,7 @@ class Bill:
         """What people call it: its value, or else the name of its symbol"""
         name = part["lib"].rpartition(":")[2].rpartition("\\")[2].replace("_", " ")
         name, said = WORDS.get(name, name), re.sub(r"[\x00-\x1f]+", " ", part["value"]).strip()
-        if said != name and re.fullmatch(r"[\d.,]+ ?[^\W\d]{0,3}\d?", said):        # 10k alone says nothing
+        if said != name and "Hardwire" not in part["fields"] and re.fullmatch(r"[\d.,]+ ?[^\W\d]{0,3}\d?", said):        # 10k alone says nothing, but in a file from Hardwire 4511 is the whole name
             said = "%s %s" % (name, said)
         return (said if re.search(r"[A-Za-z]{2}|\d", said) and said.lower() != name.lower() else name)[:120] or part["ref"]
 
@@ -1467,12 +1473,13 @@ class Bill:
             names[pin["number"]] = name = name if re.match(r"[\w+-]", name, re.A) else pin["number"]
             role = self.role(part, pin, name)
             seen[name].add((role != "none" and self.net(pin), role))
+        outputs = {name for name, some in seen.items() if len({net for net, _ in some}) == 1 and {role for _, role in some} == {"supply", "contact"}}             # one pin with several legs: a symbol calls the first power_out and the others passive
         lines, nets = {}, {}
         for pin in pins:
             name = names[pin["number"]]
-            if len(seen[name]) > 1:                 # pins with the same name would be one pin
+            if len(seen[name]) > 1 and name not in outputs:             # pins with the same name would be one pin
                 name = "%s_%s" % (name[:15 - len(pin["number"])], pin["number"])
-            lines[pin["number"]] = "%s %s" % (name, self.role(part, pin, name))
+            lines[pin["number"]] = "%s %s" % (name, "supply" if name in outputs else self.role(part, pin, name))
             nets[pin["number"]] = name, pin
         given = {nets[pin["number"]][0]: level for pin in pins if self.role(part, pin, nets[pin["number"]][0]) == "supply" for level in [self.gives(part, pin)]}
         print_ = part["fields"].get("Footprint", "")
