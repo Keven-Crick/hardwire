@@ -5,7 +5,7 @@ import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom }
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { isBattery, partsInside } from './enclosure.js';
-import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, inside, isError, isFamily, isNamed, isPrint, isWatts, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, socketsOf, starter, TYPES, typeOf, typeOn, usbOf, wattsIn, WIRE_COLORS } from './netlist.js';
+import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, inside, isError, isFamily, isNamed, isPrint, isWatts, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, socketsOf, starter, TYPES, typeOf, typeOn, usbOf, usual, wattsIn, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
 
@@ -100,7 +100,7 @@ export function keepTicks(key, ids) {
 
 class Guide {
   plan = null;
-  lines = []; // what you need: { name, detail, type?, drawing?, glyph, count, queries, kits?, item?, packs?, printed?, encases? }. kits: an assortment that can have it. packs: sold by the pack, so nobody counts them. printed: nobody sells it. encases: it is for the printed case
+  lines = []; // what you need: { name, title?, detail, type?, drawing?, glyph, count, queries, kits?, item?, packs?, printed?, encases? }. kits: an assortment that can have it. packs: sold by the pack, so nobody counts them. printed: nobody sells it. encases: it is for the printed case
   caseLines = []; // those for the printed case, see linesForCase()
   told = []; // every step in words, in its order: { id, title, detail? }
   fitted = ''; // the plan that they are for, or will be once a case is fitted around it
@@ -338,17 +338,10 @@ class Guide {
       else lines.set(key, line);
     };
     for (const part of plan.parts) {
-      const t = typeOf(part); // its name is that of the type; a module, chip or board of the user's own has only its own
-      const name = isBattery(part) ? nameOf(part) : t.name; // what a battery is called says how large it is
-      const [size, chip] = [sizeNamed(part), chipOf(part)];
-      const watts = part.type === 'resistor' && wattsIn(part.name) > 0.25 && wattsIn(part.name); // more than those from a kit take
-      const detail = [...new Set([t.kind !== 'board' && !t.name.includes(chip) && chip, !name.includes(size) && size]), part.color, part.count && `${part.count} pixels`, part.value, watts && `${watts} W`, part.volts && part.size !== `${part.volts}V` && `${part.volts} V`, isBattery(part) && this.boardFor(part) && `${typeOf(this.boardFor(part)).plug} plug`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
-      const value = part.type === 'zener' ? `${part.volts}V` : ['resistor', 'capacitor', 'capacitor-ceramic', 'fuse'].includes(part.type) && part.value;
-      const queries = isBattery(part) ? [part.name ?? `${part.size} battery`] : value ? [...(printsOf(part) ?? []), `${t.name} ${value}`] : t.own ? [t.name] : (printsOf(part) ?? (part.type === 'led' && part.color ? [`${t.name} ${part.color}`, t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')]));
-      const kits = value && ['kit', 'assortment', 'assorted', 'set'].map((word) => `${t.name} ${word}`);
-      const key = JSON.stringify([part.type, name, detail, part.item]);
-      add(key, { ...lookOf(part), color: part.color, name, detail, count: 1, queries, kits, watts, volts: (part.type === 'supply' || isBattery(part)) && part.volts, item: part.item, called: [], printed: !!part.model && !hasPins(part) }); // such as a case that an agent drew
-      if (!t.own && part.name && ![size, name].includes(part.name) && !isBattery(part) && !(watts && isWatts(part.name))) lines.get(key).called.push(part.name);
+      const line = lineFor(part, isBattery(part) && this.boardFor(part) && typeOf(this.boardFor(part)).plug);
+      const key = JSON.stringify([part.type, line.name, line.detail, part.item]);
+      lines.get(key)?.called.push(...line.called);
+      add(key, line);
     }
     for (const line of lines.values()) line.detail = [line.detail, line.called.join(', ')].filter(Boolean).join(': '); // 10k: Horizontal, Vertical
     for (const part of plan.parts) if (typeOf(part).supply) add(typeOf(part).supply, { glyph: 'usb', name: typeOf(part).supply, detail: `for ${nameOf(part)}`, count: 1, queries: [typeOf(part).supply.split(',')[0]] });
@@ -602,6 +595,39 @@ class Guide {
   }
 }
 
+// What to get for a part of the plan, as a line of the list. plug: what the board has for this battery. title: what a saved list calls it. The Hardware Explorer finds by that name what you buy later, and a bare Fuse could be one
+// of 10 A. So it has the words that the guide looks for, such as LED red, and the watts or volts. Those of an 18650 are always the same, but a LiPo can have more cells.
+export function lineFor(part, plug) {
+  const t = typeOf(part); // its name is that of the type; a module, chip or board of the user's own has only its own
+  const name = isBattery(part) ? nameOf(part) : t.name; // what a battery is called says how large it is
+  const [size, chip] = [sizeNamed(part), chipOf(part)];
+  const watts = part.type === 'resistor' && wattsIn(part.name) > 0.25 && wattsIn(part.name); // more than those from a kit take
+  const volts = part.volts && `${part.volts} V`;
+  const detail = [...new Set([t.kind !== 'board' && !t.name.includes(chip) && chip, !name.includes(size) && size]), part.color, part.count && `${part.count} pixels`, part.value, watts && `${watts} W`, part.size !== `${part.volts}V` && volts, plug && `${plug} plug`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
+  const value = part.type === 'zener' ? `${part.volts}V` : ['resistor', 'capacitor', 'capacitor-ceramic', 'fuse'].includes(part.type) && part.value;
+  const queries = isBattery(part) ? [part.name ?? (part.size === 'pack' ? 'Battery pack' : `${part.size} battery`)] : value ? [...(printsOf(part) ?? []), `${t.name} ${value}`] : t.own ? [t.name] : (printsOf(part) ?? (part.type === 'led' && part.color ? [`${t.name} ${part.color}`, t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')]));
+  const kits = value && ['kit', 'assortment', 'assorted', 'set'].map((word) => `${t.name} ${word}`);
+  const [first = name] = queries;
+  const has = (words, some) => words.toLowerCase().includes(some.toLowerCase());
+  const full = has(name, first) ? name : has(first, name) ? first : `${name} ${first}`;
+  const isSaid = volts && (full.replaceAll(' ', '').includes(`${part.volts}V`) || (part.size && part.size !== 'LiPo' && usual(part, 'volts') === part.volts));
+  return {
+    ...lookOf(part),
+    color: part.color,
+    name,
+    title: [full, watts && `${watts} W`, !isSaid && volts].filter(Boolean).join(', '),
+    detail,
+    count: 1,
+    queries,
+    kits,
+    watts,
+    volts: (part.type === 'supply' || isBattery(part)) && part.volts,
+    item: part.item,
+    called: !t.own && part.name && ![size, name].includes(part.name) && !isBattery(part) && !(watts && isWatts(part.name)) ? [part.name] : [],
+    printed: !!part.model && !hasPins(part), // such as a case that an agent drew
+  };
+}
+
 const LED_COLORS = new RegExp(`(?<![a-z0-9])(${[...TYPES.led.settings.color, 'amber', 'pink', 'purple', 'violet', 'cyan', 'uv', 'ultraviolet', 'ir', 'infrared'].join('|')})(?![a-z0-9])`, 'gi');
 const ledColors = (name) => [...new Set(String(name ?? '').toLowerCase().match(LED_COLORS) ?? [])];
 
@@ -665,9 +691,10 @@ function stockOf(line) {
 // The same as the lines of a parts list in the Hardware Explorer. One of yours that is too weak or has other volts isn't in it, so that the list says that one is missing
 export const partsList = (lines) =>
   lines.filter((line) => !line.printed).map((line) => {
-    const { name, detail, count, packs, mine } = line;
-    const notes = [packs && count > 1 && `${count} of them`, detail].filter(Boolean).join(': '); // one pack is enough
-    return { name, qty_needed: packs ? 1 : count, ...(notes && { notes }), ...(mine && !whyNot(line) && { part: mine.id }) };
+    const { name, title = name, detail = '', count, packs, mine } = line;
+    const more = detail.split(', ').filter((one) => !title.includes(one)).join(', ');
+    const notes = [packs && count > 1 && `${count} of them`, more].filter(Boolean).join(': '); // one pack is enough
+    return { name: title, qty_needed: packs ? 1 : count, ...(notes && { notes }), ...(mine && !whyNot(line) && { part: mine.id }) };
   });
 
 // What you need as a text to paste, in both formats. Without the Explorer nobody knows what is there, so that column is left out.

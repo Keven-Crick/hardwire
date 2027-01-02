@@ -34,7 +34,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hardwire import bench, contract, drawings, facts, headless_render, schema, skills, tool_router, wiring  # noqa: E402
+from hardwire import bench, contract, drawings, enricher, facts, headless_render, schema, skills, tool_router, wiring  # noqa: E402
 from hardwire.contract import Refused  # noqa: E402
 
 PICO, UNO, PI = {"id": "mcu", "type": "pico"}, {"id": "mcu", "type": "uno"}, {"id": "mcu", "type": "raspberry-pi-4"}
@@ -1304,6 +1304,23 @@ class Checks(unittest.TestCase):
         self.assertEqual(bare, {"markdown": "# Shopping list\n\n| Qty | Part | Details |\n|---:|---|---|\n| 1 | Pico |  |\n", "csv": "Qty,Part,Details\r\n1,Pico,\r\n"})        # nobody knows yet what is there
         self.assertEqual(saved, [{"name": "Raspberry Pi Pico", "qty_needed": 1, "part": 3}, {"name": "Resistor", "qty_needed": 3, "notes": '10k, "5 %"', "part": 4}, {"name": "=HYPERLINK(1)", "qty_needed": 1, "notes": "a|b\n<i>"}, {"name": "Power supply", "qty_needed": 1, "notes": "12 V"},
                                  *({"name": "Resistor", "qty_needed": 1, "notes": "100, 2 W", **({"part": 7} if counts else {})} for _, _, _, counts in chosen)])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_saved_list_says_which_one(self):
+        """The Hardware Explorer finds by the name of a line what you buy later. So that says which one it is: a bare Fuse would also find one of 10 A for a plan with 500 mA"""
+        rows = [({"type": "resistor", "value": "220"}, "Resistor 220", "Resistor 220 ohm", "Resistor 10k"), ({"type": "resistor", "value": "100", "name": "2W"}, "Resistor 100, 2 W", "Resistor 100 ohms 2 W", "Resistor 0.25W"),
+                ({"type": "fuse", "value": "500mA"}, "Fuse 500mA", "Glass fuse 500mA", "Fuse 10A"), ({"type": "led", "color": "red"}, "LED red", "LED 5mm red", "LED green"), ({"type": "diode", "size": "1N4007"}, "Diode 1N4007", "1N4007", "Diode 1N4001"),
+                ({"type": "zener", "volts": 3.3}, "Zener diode 3.3V", "Zener diode 3.3 V 0.5W", "Zener diode 12V"), ({"type": "regulator", "size": "IN GND OUT", "volts": 3.3}, "Voltage regulator, 3.3 V", "3.3V voltage regulator", "Voltage regulator L7805"),
+                ({"type": "supply", "volts": 12}, "Power supply, 12 V", "12V 2A power supply", "Power supply 48V"), ({"type": "battery", "size": "LiPo"}, "LiPo battery, 3.7 V", "3.7V LiPo battery 1000mAh", "LiPo battery 11.1V 3S"),
+                ({"type": "battery", "size": "pack", "volts": 12, "name": "Battery 1200mAh"}, "Battery 1200mAh, 12 V", "12V battery 1200mAh", "Battery 1200mAh"), ({"type": "battery", "size": "18650"}, "18650 battery", "18650 battery", "Battery 9V"), ({"type": "bme280"}, "BME280 climate sensor", "BME280 module", "BMP280 module")]
+        done, _ = wiring.complete(plan([{"id": "p%d" % i, **part} for i, (part, *_) in enumerate(rows)], []))
+        script = "const { lineFor, partsList } = await import(process.argv[1]); console.log(JSON.stringify(partsList(JSON.parse(process.argv[2]).parts.map((part) => lineFor(part)))))"
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(done)], capture_output=True, text=True, check=True)
+        saved = json.loads(ran.stdout)
+        self.assertEqual([line.get("notes") for line in saved[:4]], [None, None, "glass", None])            # only what the name doesn't say
+        for line, (_, name, right, wrong) in zip(saved, rows, strict=True):
+            with self.subTest(name):
+                self.assertEqual((line["name"], enricher.fit(name, right) > 0, enricher.fit(name, wrong)), (name, True, 0))
 
     BOARD = {"schema": "hardwire-wiring/1", "title": "Soldered", "parts": [{"id": "mcu", "type": "waveshare-s3-lcd-1-85"}, {"id": "small", "type": "breadboard-mini", "mm": [13, 29, 1.6]}, {"id": "btn", "type": "button"}, {"id": "r", "type": "resistor", "value": "220"}, {"id": "led", "type": "led"}],
              "wires": [{"from": "mcu:GND", "to": "small:1t"}, {"from": "mcu:GPIO43", "to": "small:5t"}, {"from": "mcu:GPIO44", "to": "small:9t"}, {"from": "small:9t", "to": "btn:1"}, {"from": "small:1t", "to": "btn:2"}, {"from": "small:5t", "to": "r:1"}, {"from": "r:2", "to": "led:A"}, {"from": "small:1t", "to": "led:C"}],
