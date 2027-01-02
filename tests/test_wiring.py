@@ -246,7 +246,7 @@ WARNINGS = {
     "a board without a USB socket that nothing feeds": ([CAM, BUTTON], ["mcu:GPIO13 b:1", "b:2 mcu:GND"], "parts.0", "mcu has no USB socket, and nothing gives it power. Wire a supply to 5V of it"),
     "a battery that nobody knows at a pin that has to be low": ([CAM, {"id": "psu", "type": "supply"}, {**R, "value": "2M"}, {**R2, "value": "1M"}, {**PLUG, "pins": ["BAT+ contact", "BAT- contact"]}],
                                                                  ["psu:+ mcu:5V", "psu:- mcu:GND", "mcu:GPIO12 r:1", "r:2 j:BAT+", "mcu:GPIO12 r2:1", "r2:2 j:BAT-"], "wires.2", "GPIO12 of mcu must be low at power-up"),
-    "an LED that gets more than the pin may give": ([{"id": "mcu", "type": "nano-r4"}, LED, {**R, "value": "220"}], ["mcu:D3 r:1", "r:2 led:A", "led:C mcu:GND"], "parts.1", "led gets about 12 mA, and D3 of mcu may give 8 at most. Put 820 ohms in series"),
+    "an LED that gets more than the pin may give": ([{"id": "mcu", "type": "nano-r4"}, LED, {**R, "value": "220"}], ["mcu:D3 r:1", "r:2 led:A", "led:C mcu:GND"], "parts.1", "led gets about 12 mA, and D3 of mcu may give 8 at most. Put 1k in series"),
     "a buzzer that takes more than the pin may give": ([{"id": "mcu", "type": "d1-mini"}, {"id": "b", "type": "buzzer"}], ["mcu:D5 b:+", "mcu:GND b:-"], "wires.0", "b takes up to 30 mA, and D5 of mcu may give 12 at most. Put a transistor in between"),
     "the wire that an upload needs": ([CAM, FTDI], [*UPLOAD, "mcu:IO0 mcu:GND"], "wires.4", "Lead it to ground only for an upload, and leave it open afterwards"),
     "a reset that looks like a ground": ([CAM, {"id": "psu", "type": "supply"}, BUTTON], ["psu:+ mcu:5V", "psu:- mcu:GND", "mcu:GPIO13 b:1", "b:2 mcu:GND/R"], "wires.3", "GND/R of mcu is the reset on newer boards"),
@@ -388,11 +388,16 @@ class Checks(unittest.TestCase):
                         row.update(next(({end: "mcu:" + other} for end in ("to", "from") if row[end].startswith("mcu:")), {}))
                     with self.subTest(title, suggestion=other):
                         self.assertEqual(says(tried) - says(done), set())
-        for source, plus, minus in (*(({"id": "psu", "type": "supply", "volts": volts}, "psu:+", "psu:-") for volts in (5, 9, 12, 24)), *(({"id": "mcu", "type": board}, "mcu:D5", "mcu:GND") for board in ("uno", "nano-r4", "d1-mini", "teensy40"))):
-            (bare,) = look([source, LED], [plus + " led:A", "led:C " + minus])
-            for ohms in re.findall(r"[\d.]+k?(?= to | ohms in| in series)", bare["message"]):
-                with self.subTest(source, resistor=ohms):
-                    self.assertEqual(look([source, LED, {**R, "value": ohms}], [plus + " r:1", "r:2 led:A", "led:C " + minus]), [])
+        boards = ((5, 20, "uno"), (5, 4, "nano-r4"), (3.3, 12, "d1-mini"), (3.3, 4, "teensy40"), (3.3, 16, "raspberry-pi-4"))             # the lowest limit that any maker names
+        for volts, most, source, plus, minus in (*((volts, 20, {"id": "psu", "type": "supply", "volts": volts}, "psu:+", "psu:-") for volts in (5, 9, 12, 24)), *((volts, most, {"id": "mcu", "type": board}, "mcu:GPIO5" if "pi" in board else "mcu:D5", "mcu:GND") for volts, most, board in boards)):
+            for led, own in ((LED, 1.8), *(({**LED, "color": color}, wiring.GLOW[color]) for color in ("green", "blue", "white"))):
+                (bare,) = look([source, led], [plus + " led:A", "led:C " + minus])
+                values = re.findall(r"[\d.]+k?(?= to | ohms in| in series)", bare["message"])
+                self.assertTrue(values, bare)
+                for value in values:
+                    with self.subTest(source, led=led, resistor=value):
+                        self.assertEqual(look([source, led, {**R, "value": value}], [plus + " r:1", "r:2 led:A", "led:C " + minus]), [])
+                        self.assertLessEqual(1000 * (volts - own) / wiring.ohms(value), most)
 
     def test_no_false_alarms(self):
         self.assertEqual(look([BREAD, PICO, {**OLED, "on": "bb:3b.a"}, {**AIR, "on": "bb:12t.j"}], BUS), [])     # two parts share a bus

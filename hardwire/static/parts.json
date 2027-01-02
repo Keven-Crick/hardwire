@@ -18,6 +18,7 @@
     "also": "other names of a pin",
     "logic": "voltage of a high signal. Parts without it use the voltage at their power pin",
     "max": "most volts a signal pin can take. Without it: logic + 0.3. tolerant: pins that can take 5.5",
+    "pin_ma": "the most mA that a signal pin may give, if an LED isn't ruined before. Or [the lowest that anybody names, what the maker of the board names]: then the check warns from the second one on, and what it suggests keeps to the first",
     "high": "a signal must reach this share of the part's supply to count as high",
     "takes": "lowest and highest voltage at the power pin. For a board: per pin",
     "gives": "[volts, most mA] of each supply pin. One that is in takes, too, gives the volts of USB until a supply comes to it from outside. Then it takes that",
@@ -130,7 +131,7 @@
       "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A12", "A13", "A14", "A15"]
     },
     "uno-r4-minima": {
-      "like": "uno", "usb": "USB-C", "usb_at": [["c", -1.3, 14.9, "left"]], "name": "Arduino Uno R4 Minima", "chip": "RA4M1", "pin_ma": 8,
+      "like": "uno", "usb": "USB-C", "usb_at": [["c", -1.3, 14.9, "left"]], "name": "Arduino Uno R4 Minima", "chip": "RA4M1", "pin_ma": [4, 8],
       "rows": [
         [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5"],
         [27.94, 50.8, "right", "BOOT IOREF RST 3V3 5V GND GND VIN"],
@@ -144,7 +145,7 @@
       "about": ["A pin gives less than on an Uno R3: Arduino allows 8 mA, and the datasheet of its chip only 4. So give an LED 1k."]
     },
     "uno-r4-wifi": {
-      "like": "uno", "usb": "USB-C", "usb_at": [["c", -1.3, 14.9, "left"]], "name": "Arduino Uno R4 WiFi", "chip": "RA4M1 with ESP32-S3", "pin_ma": 8,
+      "like": "uno", "usb": "USB-C", "usb_at": [["c", -1.3, 14.9, "left"]], "name": "Arduino Uno R4 WiFi", "chip": "RA4M1 with ESP32-S3", "pin_ma": [4, 8],
       "rows": [
         [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5"],
         [27.94, 50.8, "right", "BOOT IOREF RST 3V3 5V GND GND VIN"],
@@ -291,7 +292,7 @@
       "planning": ["In Arduino code a plain number is the one on the board: 2 is D2, which is GPIO5.", "The board has no pull-ups for I2C."]
     },
     "nano-r4": {
-      "like": "nano", "usb": "USB-C", "usb_at": [["c", 8.89, -0.91, "far"]], "name": "Arduino Nano R4", "chip": "RA4M1", "pin_ma": 8, "mm": [17.78, 43.18], "holes": [[1.27, 1.27, 1.65], [16.51, 1.27, 1.65], [1.27, 41.91, 1.65], [16.51, 41.91, 1.65]],
+      "like": "nano", "usb": "USB-C", "usb_at": [["c", 8.89, -0.91, "far"]], "name": "Arduino Nano R4", "chip": "RA4M1", "pin_ma": [4, 8], "mm": [17.78, 43.18], "holes": [[1.27, 1.27, 1.65], [16.51, 1.27, 1.65], [1.27, 41.91, 1.65], [16.51, 41.91, 1.65]],
       "rows": [[1.27, 3.81, "down", "D13 3V3 AREF A0 A1 A2 A3 A4 A5 A6 A7 5V BOOT GND VIN"], [16.51, 3.81, "down", "D12 D11 D10 D9 D8 D7 D6 D5 D4 D3 D2 GND RST D0 D1"]], "labels": {"D0": "RX0", "D1": "TX1", "3V3": "3.3V", "AREF": "B0", "BOOT": "B1"},
       "gives": {"5V": [5, 450], "3V3": [3.3, 150]}, "takes": {"VIN": [6, 21]},
       "other": {"RST": "low restarts the board", "BOOT": "low at power-up starts the loader in the chip instead of your program", "AREF": "reference for the analog pins"},
