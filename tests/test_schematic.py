@@ -45,6 +45,13 @@ SYMBOLS = {
     "Device:D_TVS": [(1, "A1", "passive", 0, 3.81), (2, "A2", "passive", 0, -3.81)],
     "Connector:Raspberry_Pi_4": [(1, "3V3", "power_out", -7.62, 10.16), (6, "GND", "power_out", -7.62, -10.16), (9, "GND", "passive", -5.08, -10.16), (11, "GPIO17/SPI1_~{CE1}", "bidirectional", 10.16, 0)],
     "Connector_Generic:Conn_02x20_Odd_Even": [(i, "Pin_%d" % i, "passive", 7.62 - 12.7 * (i % 2), 22.86 - 2.54 * ((i - 1) // 2)) for i in range(1, 41)],
+    "Connector:Barrel_Jack": [(1, "~", "passive", 7.62, 2.54), (2, "~", "passive", 7.62, -2.54)],
+    "Device:D": [(1, "K", "passive", -3.81, 0), (2, "A", "passive", 3.81, 0)],
+    "Regulator_Linear:L7805": [(1, "IN", "power_in", -7.62, 0), (2, "GND", "power_in", 0, -7.62), (3, "OUT", "power_out", 7.62, 0)],
+    "Amplifier_Operational:TL072": [(1, "~", "output", 7.62, 0), (2, "-", "input", -7.62, -2.54), (3, "+", "input", -7.62, 2.54), (4, "V-", "power_in", -2.54, -7.62), (8, "V+", "power_in", -2.54, 7.62)],
+    "Device:Q_Photo_NPN": [(1, "C", "passive", 2.54, 5.08), (2, "E", "passive", 2.54, -5.08)],
+    "Relay:Relay_SPDT": [(11, "~", "passive", 5.08, -7.62), (12, "~", "passive", 2.54, 7.62), (14, "~", "passive", 7.62, 7.62), ("A1", "~", "passive", -5.08, 7.62), ("A2", "~", "passive", -5.08, -7.62)],
+    "Device:R_Potentiometer_Trim": [(1, "1", "passive", 0, 3.81), (2, "2", "passive", 3.81, 0), (3, "3", "passive", 0, -3.81)],
     "power:VCC": [(1, "VCC", "power_in", 0, 0)],
     "power:GND": [(1, "GND", "power_in", 0, 0)],
 }
@@ -533,10 +540,10 @@ class Schematic(unittest.TestCase):
         """A socket for USB and a regulator give power, though a netlist only names their pins. From there it goes on through a switch, a fuse and a diode, so no other power supply stands beside them"""
         lit = "R1 VCC A 1k\nD1 A 0 LED red\n"
         for what, text, given, at in (
-            ("a socket, and behind it a switch, a fuse and a regulator", "XJ1 VBUS:VBUS D-:NC1 D+:NC2 GND:0 usb\nXS1 COM:VBUS 1:SW 2:NC3 switch\nF1 SW VCC 500mA\nXU1 ADJ:AD OUT:3V3 IN:VCC LM317\nR2 3V3 AD 240\nR3 AD 0 390\n", {"J1": {"VBUS": 5}, "U1": {"OUT": 3.3}}, "J1.VBUS S1.COM"),
+            ("a socket, and behind it a switch, a fuse and a regulator", "XJ1 VBUS:VBUS D-:NC1 D+:NC2 GND:0 usb\nXS1 COM:VBUS 1:SW 2:NC3 switch\nF1 SW VCC 500mA\nXU1 GND:0 OUT:3V3 IN:VCC AMS1117\n", {"J1": {"VBUS": 5}, "U1": {"OUT": 3.3}}, "J1.VBUS S1.COM"),
             ("a battery before a diode", "V1 VBAT 0 9\nD9 VBAT VCC 1N5817\n", {"V1": 9}, "D9.A V1.+"),
             ("two names, and only a diode in between", "D9 VIN VCC 1N5817\n", {"PSU": 5}, "D9.A PSU.+"),
-            ("a regulator with a diode back to its input", "XU1 IN:VIN GND:0 OUT:VCC LM7805\nD9 VCC VIN 1N4001\n", {"U1": {"OUT": 5}, "PSU": 5}, "D9.K PSU.+ U1.IN"),
+            ("a regulator with a diode back to its input", "XU1 IN:VIN GND:0 OUT:VCC LM7805\nD9 VCC VIN 1N4001\n", {"U1": 5, "PSU": 9}, "D9.K PSU.+ U1.IN"),
             ("a header with one pin", "V1 VCC 0 5\nXJP1 1:VCC header\n", {"V1": 5}, "JP1.1 R1.1 V1.+"),
         ):
             r = made("* t\n" + text + lit, "x.cir")
@@ -576,6 +583,51 @@ class Schematic(unittest.TestCase):
         r = made(s.text())
         self.assertEqual((next(p["type"] for p in r["wiring"]["parts"] if p["id"] == "A1"), nets(r["wiring"])[0]), ("uno", ["A1.A4", "J1.GPIO", "J1.SDA"]))
         self.assertIn("Its symbol has SDA/A4 2 times on different nets. Inside it is one pin, so these are one net", str(r["review_items"]))
+        self.assertEqual((r["equivalence"]["ok"], [p["message"] for p in r["problems"] if p["level"] == "error"]), (True, []))
+
+    def test_regulators(self):
+        """The number on one says how many volts it gives, and of an LM317 its two resistors say it. One that doesn't go into a breadboard is no such part"""
+        for name, pins, want in (("LM7812", "VI:IN GND:0 VO:OUT", {"type": "regulator", "size": "L7812", "volts": 12}), ("L7808CV", "IN:IN GND:0 OUT:OUT", {"type": "regulator", "size": "IN GND OUT", "volts": 8, "name": "L7808"}),
+                                 ("LM317", "VI:IN ADJ:A VO:OUT", {"type": "lm317", "volts": 9.06}), ("78L05", "VI:IN GND:0 VO:OUT", {"type": "module", "name": "78L05"})):
+            r = made("* t\nV1 IN 0 18\nXU1 %s %s\nR1 OUT A 240\nR2 A 0 1.5k\n" % (pins, name), "x.cir")
+            row = next(p for p in r["wiring"]["parts"] if p["id"] == "U1")
+            self.assertEqual(({key: row.get(key) for key in want}, [p for p in r["problems"] if p["level"] == "error"]), (want, []), name)
+
+    def test_op_amps_and_gates(self):
+        """What is printed on a chip says which one it is. A netlist has the five nodes of an op-amp in the order of its makers' models, or it names the legs, and then it can leave some out"""
+        for name, pins, want, legs in (("LM358", "IN FB VCC 0 OUT", ("lm358", "LM358"), "IN1+ IN1- OUT1"), ("LM358", "1:OUT 2:FB 3:IN 4:0 8:VCC", ("lm358", None), "IN1+ IN1- OUT1"), ("TL072CP", "IN+:IN IN-:FB V+:VCC V-:0 OUT:OUT", ("lm358", "TL072"), "IN1+ IN1- OUT1"),
+                                       ("SN74HC02N", "1:OUT 2:FB 3:IN 7:0 14:VCC", ("74hc02", "74HC02"), "1B 1A 1Y"), ("74HC08", "1A:FB 1B:IN 1Y:OUT GND:0 VCC:VCC", ("74hc00", "74HC08"), "1B 1A 1Y"), ("SN74AHCT125N", "1:0 2:IN 3:OUT 4:0 5:FB 7:0 14:VCC", ("74ahct125", "74AHCT125"), "1A 2A 1Y"),
+                                       ("74HC00", "A1:FB B1:IN Y1:OUT GND:0 VCC:VCC", ("module", None), "B1 A1 Y1")):
+            r = made("* t\nV1 VCC 0 %d\nR1 IN VCC 100k\nR2 FB 0 1k\nR3 OUT FB 10k\nXU1 %s %s\n" % (5 if "74" in name else 12, pins, name), "x.cir")
+            row, c = next(p for p in r["wiring"]["parts"] if p["id"] == "U1"), wiring.Circuit(r["wiring"])
+            there = [c.nets.root(("U1", leg)) == c.nets.root((id, "1")) for leg, id in zip(legs.split(), ("R1", "R2", "R3"))]
+            self.assertEqual(((row["type"], row.get("size")), there, r["equivalence"]["ok"], [p for p in r["problems"] if p["level"] == "error"]), (want, [True] * 3, True, []), "%s %s" % (name, pins))
+
+    def test_parts_that_are_drawn(self):
+        """Power that comes in through a jack, a regulator behind a diode, a relay, a trimmer and an op-amp of which only one half is drawn. A chip with the symbol of another one is what its value says"""
+        s = Drawing()
+        s.part("Connector:Barrel_Jack", "J1", "Barrel_Jack", 50.8, 50.8)
+        s.part("Device:D", "D1", "1N4007", 62.23, 48.26, 180)
+        s.part("Regulator_Linear:L7805", "U1", "L7805", 73.66, 48.26, print_="Package_TO_SOT_THT:TO-220-3_Vertical")
+        s.part("Relay:Relay_SPDT", "K1", "SRD-05VDC-SL-C", 101.6, 101.6)
+        s.part("Device:R", "R1", "1k", 109.22, 90.17)
+        s.part("Device:R_Potentiometer_Trim", "RV1", "10k", 127, 127, print_="Potentiometer_THT:Potentiometer_Bourns_3296W_Vertical")
+        s.part("Device:Q_Photo_NPN", "Q1", "Q_Photo_NPN", 175.26, 101.6)
+        s.part("Device:R", "R2", "10k", 177.8, 110.49)
+        s.part("Amplifier_Operational:TL072", "U2", "LM358", 152.4, 50.8)
+        s.part("Amplifier_Operational:TL072", "U3", "DRV134", 190.5, 50.8)
+        s.power("GND", (58.42, 53.34), (73.66, 55.88), (96.52, 109.22), (109.22, 86.36), (127, 130.81), (149.86, 58.42), (187.96, 58.42), (177.8, 114.3))
+        s.power("+5V", (81.28, 48.26), (96.52, 93.98), (106.68, 109.22), (127, 123.19), (149.86, 43.18), (187.96, 43.18), (177.8, 96.52))
+        s.label("SET", (130.81, 127), (144.78, 48.26))
+        s.label("OUT", (160.02, 50.8), (144.78, 53.34), (182.88, 48.26))
+        r = made(s.text())
+        parts, c = {p["id"]: p for p in r["wiring"]["parts"]}, wiring.Circuit(r["wiring"])
+        self.assertEqual({id: (parts[id]["type"], parts[id].get("size"), parts[id].get("volts")) for id in ("J1", "U1", "K1", "RV1", "U2", "Q1")},
+                         {"J1": ("supply", None, 9), "U1": ("regulator", "L7805", 5), "K1": ("bare-relay", None, 5), "RV1": ("trimmer", "3296W", None), "U2": ("lm358", "LM358", None), "Q1": ("phototransistor", None, None)})
+        self.assertEqual((parts["U3"]["name"], parts["U3"]["type"] in ("chip", "module")), ("DRV134", True))
+        for a, b in ((("U2", "IN1+"), ("RV1", "OUT")), (("U2", "IN1-"), ("U2", "OUT1")), (("K1", "NO"), ("R1", "2")), (("K1", "COIL1"), ("K1", "COM"))):
+            self.assertEqual(c.nets.root(a), c.nets.root(b), (a, b))
+        self.assertIn("Power comes in here, but the schematic doesn't say how many volts. Taken as 9 V", str(r["review_items"]))
         self.assertEqual((r["equivalence"]["ok"], [p["message"] for p in r["problems"] if p["level"] == "error"]), (True, []))
 
     def test_symbols_of_the_makers(self):
@@ -635,7 +687,7 @@ class Schematic(unittest.TestCase):
         self.assertEqual(len(items), 7, items)
         self.assertIn("Not on it: R5.", r["summary"])
 
-        r = made("R1 VCC N1 1M\nQ1 N1 B 0 BC547B\nD1 VCC N2 1N4148\nR2 N2 0 1k\nXU1 O1:A I-:A I+:B GND:0 P5:N5 P6:N6 O2:N7 VCC:VCC LM358\nV1 VCC 0 9\n", "x.net")
+        r = made("R1 VCC N1 1M\nQ1 N1 B 0 BC547B\nD1 VCC N2 1N4148\nR2 N2 0 1k\nXU1 O1:A I-:A I+:B GND:0 P5:N5 P6:N6 O2:N7 VCC:VCC LM393\nV1 VCC 0 9\n", "x.net")
         self.assertEqual([item.get("part") for item in r["review_items"]], ["R1", "U1", None])
         parts = {p["id"]: p for p in r["wiring"]["parts"]}
         self.assertTrue(r["equivalence"]["ok"])
@@ -716,8 +768,8 @@ class Schematic(unittest.TestCase):
         """The netlists in the skill are ones that an agent copies"""
         text = skills.open_skill("schematic-to-breadboard", "netlist")
         some = re.findall(r"```\n(.*?)```", text, re.S)
-        self.assertEqual(len(some), 3)
-        for example, parts, unknown in zip(some, (8, 5, 5), (0, 0, 5)):
+        self.assertEqual(len(some), 4)
+        for example, parts, unknown in zip(some, (8, 7, 4, 4), (0, 0, 1, 2)):
             r = made(example, "circuit.cir")
             self.assertEqual((len([p for p in r["wiring"]["parts"] if p["type"] != "breadboard"]), r["equivalence"]["ok"], len(r["review_items"])), (parts, True, unknown))
             self.assertEqual([p for p in r["problems"] if p["level"] != "warning"], [])

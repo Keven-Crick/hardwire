@@ -60,28 +60,37 @@ XOLED VCC:3V3 GND:0 SDA:SDA SCL:SCL ssd1306 size=128x64
 XS1 BTN 0 button
 XRV1 GND:0 OUT:POT VCC:3V3 potentiometer value=10k
 XBAT +:VCC -:0 battery size=9V
+XK1 COIL1:VCC COIL2:SW COM:12V NO:FAN bare-relay volts=5
+```
+
+Of a voltage regulator, an op-amp or a logic chip, write what is printed on it: L7805, LD1117V33, LM317, LM358, MCP6002, TL072, NE5532, 74AHCT125 or 74HC00, 02, 04, 08, 14, 32 and 86. Only the legs that are used, by their names:
+
+```
+XU2 IN:VIN GND:0 OUT:5V L7805
+XU3 IN1+:SIG IN1-:FB OUT1:OUT VCC:5V GND:0 LM358
+XU4 1A:A 1B:B 1Y:Y VCC:5V GND:0 74HC08
 ```
 
 **A Raspberry Pi** is one of these parts, too: raspberry-pi-3, raspberry-pi-4, raspberry-pi-5 or raspberry-pi-zero-2-w. Their headers are all the same, so if the drawing doesn't say which one it is, take the 4 and say so. Each pin has two numbers: PIN11 is the eleventh of the header, and programs call the same pin GPIO17. A number alone can mean either. The other lines mostly tell which: in the header 2 and 4 are 5 V, 6 and 9 are GND. If they don't, ask. One line of such a netlist: `XPI PIN1:3V3 PIN6:0 PIN11:BTN raspberry-pi-4`
 
 For a part that Hardwire doesn't know, the last word says where it goes:
 
-- its own name, in one word: into the breadboard, with its legs in one row. That is for a phototransistor, a trimmer or a voltage regulator
+- its own name, in one word: into the breadboard, with its legs in one row. That is for a Hall sensor or a thermistor in a case
 - chip: across the gap, with two rows of legs
 - module or board: beside the breadboard, with wires
 
-Behind that goes what else you know: name, logic (volts of its signals), takes (volts at its supply pin) and ma. With logic the check finds 5 V at a pin of a board for 3.3 V. Of a module or chip it knows only the supply pin, SDA and SCL, so review_items says how many volts reach the others:
+Behind that goes what else you know: name, logic (volts of its signals), takes (volts at its supply pin) and ma. With logic the check finds 5 V at a pin of a board for 3.3 V, and at one of a module or chip whose name says that it is a signal, such as SDA, TX, DIN, IN1 or SIG. Of its other pins review_items says how many volts reach them:
 
 ```
 XMB 3V:3V3 P0:SOIL P1:LIGHT GND:0 board name="micro:bit V2" logic=3.3
 XQ1 C:3V3 E:LIGHT phototransistor
+R1 LIGHT 0 10k
 XS2 VCC:3V3 GND:0 DO:SOIL module name="Soil sensor" takes=3-5.5 ma=20
-XK1 COIL1:+9V COIL2:SW COM:NC1 NO:NC2 NC:NC3 module name="Relay 9V"
 ```
 
-**Mains and anything above 60 V never go onto a breadboard.** Call such nets LINE and NEUT, or by their volts, such as +170V. Then Hardwire leaves out what is connected to them, of a relay module only the contacts, and review_items says which parts these are. Tell the user that in your first sentence, and don't explain how to wire that side.
+**Mains and anything above 60 V never go onto a breadboard.** Call such nets LINE and NEUT, or by their volts, such as +170V. Then Hardwire leaves out what is connected to them, of a relay only the contacts, and review_items says which parts these are. Tell the user that in your first sentence, and don't explain how to wire that side.
 
-The relay that Hardwire knows is a module with a driver. One with nothing but a coil and contacts is a module of your own, as in the last line. Every line can end with note="...", a short sentence of 120 characters at most. The Build Guide shows it beside the part, such as what you chose yourself or what isn't in the drawing.
+The type relay is a module with a driver, and bare-relay is the blue cube alone, with nothing but a coil and contacts. Every line can end with note="...", a short sentence of 120 characters at most. The Build Guide shows it beside the part, such as what you chose yourself or what isn't in the drawing.
 
 Then `run("wiring", {"import_file": "circuit.cir"})`. Where each part sits is Hardwire's job, so don't import variants of the same circuit to get a nicer layout.
 
