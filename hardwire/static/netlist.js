@@ -393,7 +393,7 @@ export function describe(plan, spots = []) {
       flip: (SIDE[c.kind(from)] ?? 2) > (SIDE[c.kind(to)] ?? 2),
       note,
       color: fixed ?? colors.get(all.toSorted()[0]),
-      carries: level ? (level.volts ? 'power' : 'ground') : role === 'contact' ? c.parts.get(partOf(chief)).type.name.toLowerCase() : (words ?? 'signal'),
+      carries: level ? (level.volts ? 'power' : 'ground') : role === 'contact' ? c.parts.get(partOf(chief)).type.name.toLowerCase() : ((pin ? words : words?.split(',')[0]) ?? 'signal'),
       volts: level?.volts ?? (role === 'analog' ? c.logic(chief) : ((pin && c.logic(pin)) ?? (chief && c.logic(chief)))),
       gpio: level ? undefined : pin,
       pullups: role?.startsWith('i2c') ? all.filter((n) => c.parts.get(partOf(n)).type.pullups?.includes(pinOf(n))) : [],

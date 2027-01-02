@@ -38,7 +38,7 @@ export function partsOf(drawn, id) {
   const isRail = (wire) => circuit.net(wire).some((end) => circuit.role(end) === 'supply' || (circuit.role(end) === 'ground' && partOf(end) === board.id));
 
   function goesTo(part, pin) {
-    const lead = leads.get(`${part.id}:${pin}`); // what is there is calculated, for example because a transistor switches it
+    const lead = netlist.passes[`${part.id}:${pin}`] ?? leads.get(`${part.id}:${pin}`); // what is there is calculated, for example because a transistor switches it
     if (lead) return lead;
     const ends = wired.get(part.id)[pin];
     const io = !isRail(`${part.id}:${pin}`) && ends.find((end) => partOf(end) === board.id && chip.has(pinOf(end)));

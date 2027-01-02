@@ -66,8 +66,9 @@ const SWINGS = {
 // high, and as low again. Of a 74HC14 these are far apart
 const GATES = {
   '74HC00': (a, b) => !(a && b), '74HC02': (a, b) => !(a || b), '74HC04': (a) => !a, '74HC08': (a, b) => a && b, '74HC14': (a) => !a, '74HC32': (a, b) => a || b, '74HC86': (a, b) => a !== b,
+  '74AHCT125': (a) => a, '74HCT125': (a) => a,
 };
-const [EDGES, OUTPUT] = [{ '74HC14': [0.55, 0.35] }, 45];
+const [EDGES, OUTPUT] = [{ '74HC14': [0.55, 0.35], '74AHCT125': [0.3, 0.3], '74HCT125': [0.3, 0.3] }, 45]; // the last two take 2 V as high and 0.8 V as low, with 5 V at VCC
 // At how many volts a MOSFET begins to open, and how steep it is then. That gives the ohms in its datasheet: 0.035 at 4 V and 0.025 at 5 V for an IRLZ44N. Any other is like an IRFZ44N.
 const CHANNELS = { IRLZ44N: [1.5, 11.4], IRLB8721: [1.8, 23], IRL540N: [1.5, 5.4], other: [3, 8] };
 
@@ -262,12 +263,14 @@ function regulator(join, sense, { volts, above, loses, carries }) {
   Object.assign(join(LOWER, 'OUT'), { taps: [[lacks('OUT'), 1], [lacks(LOWER), -1]], limit: carries / 1e3 });
 }
 
-// The gates of a logic chip. An output is joined with VCC or with GND, and with neither while the chip has no power.
-function gates({ size, carries = 25 }, join, sense) {
+// The gates of a logic chip. An output is joined with VCC or with GND, and with neither while the chip has no power or its OE is high.
+function gates({ size, carries = 25, pins }, join) {
   const [gives, [rise, fall]] = [GATES[size], EDGES[size] ?? [0.5, 0.5]];
-  const [supply, volts] = [sense('VCC', 'GND'), (x, { a, b }) => x[a] - x[b]];
-  for (const n of gives.length < 2 ? '123456' : '1234') {
-    const legs = [...'AB'.slice(0, gives.length)].map((letter) => Object.assign(join(n + letter, 'GND'), { ohms: 1e9 }));
+  const [supply, volts] = [join('VCC', 'GND'), (x, { a, b }) => x[a] - x[b]]; // it takes next to nothing for itself
+  for (const n of '123456') {
+    if (!(`${n}Y` in pins)) continue;
+    const input = (name) => Object.assign(join(n + name, 'GND'), { ohms: 1e9 });
+    const [legs, off] = [[...'AB'.slice(0, gives.length)].map(input), size.endsWith('125') && input('OE')];
     const [up, down] = [join('VCC', `${n}Y`), join(`${n}Y`, 'GND')];
     Object.assign(up, { ohms: Infinity, limit: carries / 1e3 });
     Object.assign(down, { ohms: Infinity, limit: carries / 1e3 });
@@ -275,8 +278,9 @@ function gates({ size, carries = 25 }, join, sense) {
       const [full, was] = [volts(x, supply), [up.siemens, down.siemens]];
       const isHigh = gives(...legs.map((leg) => volts(x, leg) > (down.is === false ? fall : rise) * full));
       if (rise !== fall) down.is = isHigh; // an inverter: while it gives low, its input is high
-      up.ohms = full >= AWAKE && isHigh ? OUTPUT : Infinity;
-      down.ohms = full >= AWAKE && !isHigh ? OUTPUT : Infinity;
+      const isOn = full >= AWAKE && !(off && volts(x, off) > rise * full);
+      up.ohms = isOn && isHigh ? OUTPUT : Infinity;
+      down.ohms = isOn && !isHigh ? OUTPUT : Infinity;
       return up.siemens !== was[0] || down.siemens !== was[1];
     };
   }
@@ -329,6 +333,7 @@ const PARTS = {
   '74hc00': gates,
   '74hc02': gates,
   '74hc04': gates,
+  '74ahct125': gates,
   button: (part, join) => {
     const contact = join('1', '2');
     return (isDown = false) => (contact.ohms = isDown ? 0 : Infinity);
@@ -404,7 +409,7 @@ const isRelay = ({ type }) => type === 'bare-relay';
 const isContact = (part) => ['button', 'switch', 'contacts'].includes(part.type) || isRelay(part);
 const isValve = ({ type }) => type === 'transistor' || type === 'mosfet';
 const isRegulator = ({ type }) => type === 'regulator' || type === 'lm317';
-const isActive = (part) => isValve(part) || isRegulator(part) || ['ne555', 'lm358', '74hc00', '74hc02', '74hc04', 'phototransistor'].includes(part.type); // it decides what the parts behind it get
+const isActive = (part) => isValve(part) || isRegulator(part) || ['ne555', 'lm358', '74hc00', '74hc02', '74hc04', '74ahct125', 'phototransistor'].includes(part.type); // it decides what the parts behind it get
 const isLogic = ({ type }) => type === '74hc595';
 const isSender = (part) => isLogic(part) || ['hcsr04', 'module', 'chip'].includes(part.type); // parts.js says what its outputs do. In the circuit they are like pins of the board
 
@@ -417,6 +422,7 @@ const LISTENS = new Set(['in', 'none', 'spi-sck', 'spi-mosi', 'spi-cs', 'uart-rx
 //      parts: [{ id, type, value, color, common, size, volts, flow, carries, print, pins: { pin: net } }], and { id, type: 'load', ohms, full, pins } for one that gets its power through a transistor or a switch
 //      rails: { net: volts },          nets with a fixed voltage: supplies and ground
 //      pins: { D9: net },              of the chip, and what parts.js calls '@knob:OUT' or '@q:C', a voltage that another part gets from here
+//      passes: { 'ring:DIN': 'D9' },   pins that hear a pin of the chip through a level shifter as if they were wired to it
 //      outs: { '@sr:QA': volts },      those of the pins that are outputs of another chip, and how many volts high is there
 //      nets: { net: [part:pin, ...] }, all pins on each net
 //      shorts: [[from, to]],           wires between two different voltages
@@ -437,6 +443,23 @@ export function netlistOf(circuit, { board, pins, volts }) {
     const hasPower = [...roles.values()].includes('power'); // without that it lives from its signal, like a buzzer
     return !hasPower || !LISTENS.has(circuit.role(end)) || !!type.pullups?.includes(end.slice(end.indexOf(':') + 1));
   };
+
+  // A level shifter whose OE is at ground passes a pin of the chip on. What only listens behind it hears that pin itself: so it gets what the SPI unit of the chip sends, which makes no edges here,
+  // and a strip of LEDs with its million of edges costs nothing. If nobody else is there, that gate isn't calculated, and neither is one whose output leads nowhere.
+  const chip = new Set(pins.map((pin) => `${board}:${pin}`));
+  const [passes, idle] = [{}, new Set()];
+  for (const { part: { id, type }, roles } of circuit.parts.values()) {
+    for (const pin of PARTS[type] === gates ? roles.keys() : []) {
+      if (roles.get(pin) !== 'out') continue;
+      const [out, n] = [`${id}:${pin}`, pin[0]];
+      const [supply, off] = ['VCC', `${n}OE`].map((name) => circuit.level(`${id}:${name}`)?.volts);
+      const from = type === '74ahct125' && supply > 0 && off === 0 && circuit.reach(`${id}:${n}A`).find((end) => chip.has(end));
+      const others = circuit.reach(out).filter((end) => end !== out && partOf(end).part.type !== 'resistor' && circuit.kind(end) !== 'breadboard' && !circuit.level(end));
+      const hearing = others.filter((end) => from && LISTENS.has(circuit.role(end)) && !(partOf(end).part.type in PARTS));
+      for (const end of hearing) passes[end] = from.slice(board.length + 1);
+      if (circuit.net(out).length < 2 || (others.length && hearing.length === others.length)) for (const name of ['A', 'B', 'OE', 'Y']) idle.add(`${id}:${n}${name}`);
+    }
+  }
 
   // A net is called after the pin on it that says most: one of a supply, then of the board, then of a part. A strip of a breadboard only if nothing else is there.
   const rank = (end) => (circuit.role(end) === 'supply' ? 0 : ({ board: 1, power: 2, breadboard: 4 }[circuit.kind(end)] ?? 3));
@@ -498,7 +521,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
     const settings = ['value', 'color', 'common', 'size', 'volts'].map((name) => [name, setting(name)]).filter(([, value]) => value !== undefined);
     const flow = type.closes && type.higher?.[setting('size')]; // of a transistor
     const { carries, print } = circuit.rating(part.id, setting('size'));
-    return { id: part.id, type: part.type, ...Object.fromEntries(settings), ...(flow && { flow }), ...(carries && { carries, print }), pins: Object.fromEntries([...roles.keys()].map((pin) => [pin, netOf(`${part.id}:${pin}`)])) };
+    return { id: part.id, type: part.type, ...Object.fromEntries(settings), ...(flow && { flow }), ...(carries && { carries, print }), pins: Object.fromEntries([...roles.keys()].filter((pin) => !idle.has(`${part.id}:${pin}`)).map((pin) => [pin, netOf(`${part.id}:${pin}`)])) };
   });
   // Inside a character display five resistors lead from its supply to V0. The datasheet of the C1602A has 0.6 mA with 4.5 V for them.
   const isContrast = (end) => end.endsWith(':V0') && partOf(end).type.chip === 'HD44780';
@@ -514,9 +537,8 @@ export function netlistOf(circuit, { board, pins, volts }) {
 
   const used = new Set(netsOf({ parts }));
   const switched = new Set(islands.filter((island) => island.parts.some((part) => isActive(part) || isLoad(part))).flatMap(netsOf));
-  const isHeard = (end) => (partOf(end).part.type in PARTS ? isLoad(partOf(end).part) : partOf(end).type.kind !== 'breadboard');
+  const isHeard = (end) => (partOf(end).part.type in PARTS ? isLoad(partOf(end).part) : partOf(end).type.kind !== 'breadboard' && !(end in passes));
   const only = (all) => Object.fromEntries(Object.entries(all).filter(([net]) => used.has(net)));
-  const chip = new Set(pins.map((pin) => `${board}:${pin}`));
   const outs = {};
   const ends = [...used].filter((net) => !(net in rails)).flatMap((net) => {
     const mine = nets[net].filter((end) => chip.has(end)).map((end) => end.slice(board.length + 1));
@@ -543,7 +565,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
     motors: (motors.get(net) ?? []).map(({ part, type }) => ({ id: part.id, ma: type.ma ?? START, isGuess: !type.ma })),
   }));
   return {
-    board, volts, parts, rails: only(rails), pins: Object.fromEntries(ends), outs, nets: only(nets), unknown,
+    board, volts, parts, rails: only(rails), pins: Object.fromEntries(ends), passes, outs, nets: only(nets), unknown,
     supplies: supplies.filter(({ most }) => most > 0), // ground has no rating, and that of some boards nobody knows
     shorts: circuit.plan.wires.filter(isShort).map(({ from, to }) => [from, to]),
   };

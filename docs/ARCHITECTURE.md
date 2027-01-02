@@ -428,7 +428,7 @@ What can be wired to a board in the page, by its driver chip:
 | Other displays | OLEDs with SSD1306 or SH1106, e-paper with SSD1680 or SSD1681, character LCDs with 16x2 or 20x4 letters, TM1637, plain 7-segment digits |
 | Light and sound | LEDs, NeoPixels, relay, SG90 servo, DRV8833 dual H-bridge, N20 DC motor, buzzer, the amplifier MAX98357A, the microphones INMP441 and PDM |
 | Power and wiring | bench power supply, batteries (LiPo, 18650, AA and 9 V), TP4056 1S LiPo charger breakout (with DW01A/FS8205A protection), voltage regulators in a TO-220 case (L7805, L7809, L7812, LD1117V33 and the adjustable LM317), resistors, fuses (glass and polyfuse), electrolytic and ceramic capacitors, diodes (1N5817, 1N4148, 1N4007 and zener diodes), BSS138 level shifter, breadboards with 170, 400 and 830 points |
-| Switching and logic | NPN and PNP transistors, N-channel MOSFETs, the timer NE555, the shift register 74HC595, logic gates (74HC00, 02, 04, 08, 14, 32 and 86), dual op-amps (LM358, MCP6002, TL072 and NE5532) |
+| Switching and logic | NPN and PNP transistors, N-channel MOSFETs, the timer NE555, the shift register 74HC595, logic gates (74HC00, 02, 04, 08, 14, 32 and 86), the level shifters 74AHCT125 and 74HCT125, dual op-amps (LM358, MCP6002, TL072 and NE5532) |
 | Input | buttons, switches, knobs, trimmers (3362P and 3296W), light sensor, phototransistor (TEPT5600), soil moisture sensor, TMP36, BME280, BMP280, MPU-6050, ADS1115, VL53L0X, HC-SR04, SHT40 |
 
 Boards with a screen of their own bring what is soldered to them: an ILI9342C, a GC9107, a CO5300 or RM690B0 on four data lines, an ST7789 on SPI or eight data lines, the touch chips
@@ -468,6 +468,9 @@ ends. So amplifiers, comparators, triggers and oscillators work, also with a tra
 
 An output of a logic gate has 45 ohms, as in the datasheet, and it turns when an input passes half of the supply. That of a 74HC14 turns at 55 % on the way up and at 35 % on the way down. So
 adders, latches, flip-flops and oscillators work. How long a signal needs through a gate is not part of that.
+
+A 74AHCT125 makes 5 V out of 3.3 V and lets go of its wire while `OE` is high. As long as `OE` is at ground, what only listens behind it counts as wired to the pin of the board itself: so it gets
+what the SPI unit sends, too, and a strip of LEDs takes no more time than without the chip.
 
 A character display without a backpack is as readable as its `V0` makes it: clear at 0.3 to 0.6 V, with empty boxes at 0 V, and with nothing on it from about 1.3 V on. That follows from the 4.5 V
 that most datasheets have between its supply and `V0`, and how fast it fades is an estimate. If nobody can read it, the text for agents says so, and also what the program has written.

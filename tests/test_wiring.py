@@ -94,6 +94,8 @@ COILED = ["mcu:5V k:COIL1", "k:COIL2 q:C", "q:E mcu:GND", "mcu:D7 r:1", "r:2 q:B
 EYE = {"id": "eye", "type": "phototransistor"}
 ANDS = {"id": "g", "type": "74hc00", "size": "74HC08"}
 GATED = ["mcu:5V g:VCC", "mcu:GND g:GND", "mcu:D2 g:1A", "mcu:D3 g:1B", "mcu:D2 g:2A", "mcu:D3 g:2B", "g:1Y r:1", "r:2 led:A", "led:C mcu:GND"]         # two gates at the same pins
+SHIFT, RING = {"id": "ls", "type": "74ahct125"}, {"id": "ring", "type": "neopixel-ring", "count": 8}
+SHIFTED = ["mcu:VBUS ls:VCC", "mcu:GND ls:GND", "mcu:VBUS ring:VCC", "mcu:GND ring:GND", "mcu:GP2 ls:1A", "mcu:GND ls:1OE", "ls:1Y ring:DIN"]                         # 3.3 V from a Pico become 5 V for a ring
 OPAMP, WARM = {"id": "amp", "type": "lm358"}, {"id": "t", "type": "tmp36"}
 TIMES = ["mcu:5V amp:VCC", "mcu:GND amp:GND", "mcu:5V t:VCC", "mcu:GND t:GND", "t:OUT amp:IN1+", "t:OUT mcu:A1", "amp:OUT1 mcu:A0", "amp:OUT1 r:1", "r:2 amp:IN1-", "r2:1 amp:IN1-", "r2:2 mcu:GND"]              # an amplifier
 CHIPS = [{"id": id, "type": "module", "name": id, "ma": 20, "pins": ["VCC power", "GND ground", *pins]} for id, *pins in (("lan", "SCLK in", "MOSI in", "MISO out", "CS in"), ("radio", "SCK in", "SDI in", "SDO out", "CSN in"), ("wet", "DO out"), ("hot", "DO out"))]
@@ -150,6 +152,8 @@ FAULTS = {
                                               ([PICO, {**RADIO, "id": "rel", "takes": [4.5, 5.5], "logic": 3.3, "pins": ["VCC power", "GND ground", "IN1 contact", "COM contact"]}, FROM(12)], ["mcu:VBUS rel:VCC", "mcu:GND rel:GND", "mcu:GP2 rel:IN1", "psu:- mcu:GND", "psu:+ rel:COM"])),            # its contact takes what it switches
     "two outputs on one wire": (([UNO, ANDS, R, LED], [*GATED, "mcu:D4 g:3A", "mcu:D3 g:3B", "g:3Y g:1Y"], "wires.11", "1Y of g and 3Y of g are joined"), ([UNO, ANDS, R, LED], [*GATED, "g:2Y g:1Y"])),                # two that do the same help each other
     "an output at ground": (([UNO, ANDS, R, LED], [*GATED, "mcu:GND g:4Y"], "wires.9", "4Y of g is an output and is wired to GND of mcu"), ([UNO, ANDS, R, LED], [*GATED, "mcu:GND g:4A", "mcu:GND g:4B"])),
+    "I2C through a chip that only sends": (([PICO, SHIFT, OLED], [*SHIFTED[:2], "mcu:VBUS oled:VCC", "mcu:GND oled:GND", "mcu:GP4 ls:1A", "mcu:GND ls:1OE", "ls:1Y oled:SDA", "mcu:GP5 oled:SCL"], "wires.6", "1Y of ls only sends, and SDA goes both ways. So oled can never answer"), ([PICO, SHIFT, RING], SHIFTED)),
+    "two outputs that are always on": (([PICO, SHIFT, RING], [*SHIFTED, "mcu:GP3 ls:2A", "mcu:GP5 ls:2OE", "ls:2Y ring:DIN"], "wires.9", "1Y of ls and 2Y of ls are joined"), ([PICO, SHIFT, RING], [*SHIFTED[:5], "mcu:GP4 ls:1OE", SHIFTED[6], "mcu:GP3 ls:2A", "mcu:GP5 ls:2OE", "ls:2Y ring:DIN"])),                # with an OE each they can take turns
     "a phototransistor the wrong way round": (([UNO, EYE, R], ["mcu:5V eye:E", "eye:C mcu:A0", "r:1 eye:C", "r:2 mcu:GND"], "parts.1", "eye is the wrong way round: its E gets 5 V"), ([UNO, EYE, R], ["mcu:5V r:1", "r:2 eye:C", "eye:C mcu:A0", "eye:E mcu:GND"])),
     "a motor at a pin": (([UNO, FAN], ["mcu:D7 fan:+", "fan:- mcu:GND"], "wires.0", "D7 of mcu is far too weak for fan and can burn out. Put a DRV8833 or a transistor with a diode in between"), ([PICO, NPN, FAN, DIODE, R], DRIVEN)),
     "a relay at an output of a chip": (([UNO, ANDS, RELAY], [*GATED[:4], "g:1Y k:COIL1", "k:COIL2 mcu:GND"], "wires.4", "1Y of g gives 25 mA at most, which is far too weak for k"), ([UNO, ANDS, RELAY, NPN, R, DIODE], [*GATED[:4], *(w.replace("mcu:D7", "g:1Y") for w in COILED)])),
@@ -234,6 +238,7 @@ WARNINGS = {
     "a character display with too much at V0": ([UNO, {"id": "lcd", "type": "lcd1602"}, {**R, "value": "10k"}], ["mcu:5V lcd:VDD", "mcu:GND lcd:VSS", "lcd:V0 r:1", "r:2 mcu:GND"], "wires.2", "V0 of lcd gets 2.9 V, so nothing can be seen on lcd. It needs about 0.5 V. Put 1k between V0 of lcd and ground"),
     "a button at a gate without a resistor": ([UNO, ANDS, BUTTON, R, LED], [*GATED[:2], "mcu:D2 g:1A", "b:1 g:1B", "b:2 mcu:GND", *GATED[6:]], "wires.3", "While b is open, nothing decides what is at 1B of g, so nobody knows what 1Y of g gives. Put 10k between 1B of g and VCC of g"),
     "an op-amp that needs more volts": ([UNO, {**OPAMP, "size": "TL072"}, WARM, R, R2], TIMES, "wires.0", "VCC of amp gets 5 V and needs at least 8 V"),
+    "an output that is switched off": ([PICO, SHIFT, RING], [*SHIFTED[:5], "mcu:VBUS ls:1OE", SHIFTED[6]], "wires.5", "1OE of ls is always high, and that switches 1Y of ls off. Join it with ground instead"),
     "an op-amp with only one input": ([UNO, OPAMP, WARM], TIMES[:7], "parts.1", "IN1- of amp isn't connected, so nobody knows what OUT1 of amp gives"),
     "a regulator that needs a capacitor": ([FROM(5), LOW, PUMP], FEEDS, "parts.1", "reg has no capacitor at OUT. It needs 10uF from there to ground"),
     "a knob that turns an LM317 higher than the plan says": ([FROM(12), {**ADJ, "volts": 5}, {**R, "value": "240"}, KNOB], SETS[:3] + ["pot:OUT reg:ADJ", "pot:GND psu:-"], "parts.1", "Turned up all the way, reg gives 9 V, and the plan says 5 V"),

@@ -278,6 +278,8 @@ function current(supply, ohms, volts, amps = 0.01, thermal = 2 * 0.02585, series
     was = isHigh;
   }
   near(turns.at(-1) - turns.at(-3), 100 * Math.log((0.65 / 0.45) * (0.55 / 0.35)), 2, 'from 35 to 55 % of its supply and back, in ms');
+  const shift = (a, oe) => new AnalogCircuit({ rails: { ...rails, a, oe }, parts: [gate('74AHCT125', { '1A': 'a', '1OE': 'oe', '1Y': 'y' }), r('up', 'V', 'y', '10k'), r('down', 'y', 'GND', '10k')] }).solve().nodes.y.v.toFixed(1);
+  assert.deepEqual([[3.3, 0], [2, 0], [0.8, 0], [0, 0], [3.3, 3.3], [0, 3.3]].map((some) => shift(...some)), ['5.0', '5.0', '0.0', '0.0', '2.5', '2.5'], 'a level shifter: 2 V are high, and with OE high it lets go');
   console.log(`ok   gates: seven chips give what their tables say, two NORs remember, and a 74HC14 with 100k and 1uF takes ${turns.at(-1) - turns.at(-3)} ms for each turn`);
 }
 
@@ -716,6 +718,26 @@ const registers = file(BENCHES.uno.engine.registers);
   const [[, falls], [, rises]] = edges.slice(edges.findIndex(([level]) => !level));
   near((rises - falls) / 1e6, (2 * 0.5e3) / 343, 0.01, 'an echo from 0.5 m, in ms');
   console.log(`ok   Arduino Uno: a motion sensor switches a transistor beside it, and behind an inverter an echo from 0.5 m is low for ${((rises - falls) / 1e6).toFixed(3)} ms`);
+}
+
+// A level shifter in front of a ring of eight LEDs: the Uno sends 192 ones and a pause, again and again, and holds D12 low. The ring lights up, and an LED on the same wire is on for half of the time,
+// whether OE is at ground or at D12. At ground the ring counts as wired to the pin itself, so it would hear the SPI unit, too. With OE at 5 V both stay dark.
+{
+  const words = [0x9a25, 0x9a24, 0xec80, 0x9a2d, ...Array(9).fill(0), 0x982d, 0x958a, 0xf799, 0x958a, 0, 0xf7e9, 0xcfee];
+  const shows = ['mcu:GND', 'mcu:D12', 'mcu:5V'].map((end) => {
+    const parts = [{ id: 'mcu', type: 'uno' }, { id: 'ls', type: '74ahct125' }, { id: 'ring', type: 'neopixel-ring', count: 8 }, { id: 'r', type: 'resistor', value: '330' }, { id: 'lamp', type: 'led', color: 'red' }];
+    const plan = { schema, parts, wires: wires('mcu:5V ls:VCC', 'mcu:GND ls:GND', 'mcu:5V ring:VCC', 'mcu:GND ring:GND', 'mcu:D13 ls:1A', `${end} ls:1OE`, 'ls:1Y ring:DIN', 'ls:1Y r:1', 'r:2 lamp:A', 'lamp:C mcu:GND') };
+    const board = new Avr(BENCHES.uno, Uint8Array.from(words.flatMap((word) => [word & 255, word >> 8])), { registers: JSON.parse(registers) });
+    board.circuit = new LiveCircuit(circuitOf(plan, 'uno'), board);
+    const { parts: specs, missing } = partsOf(plan, 'uno');
+    assert.deepEqual(missing, []);
+    const { ring, lamp } = Object.fromEntries(specs.map((spec) => [spec.id, connect(board, spec)]));
+    board.run(0.003, Infinity);
+    board.circuit.look(board.nanos);
+    return [specs.find(({ id }) => id === 'ring').pins.DIN, ring.look(board.nanos).colors.every((value) => value === 255), lamp.look(board.nanos).ma > 4];
+  });
+  assert.deepEqual(shows, [['D13', true, true], ['@ls:1Y', true, true], ['@ls:1Y', false, false]]);
+  console.log('ok   Arduino Uno: a ring behind a level shifter lights up, and stays dark while OE is high');
 }
 
 // Eight NANDs are a flip-flop that changes over each time its clock rises. It has to count right also where the same cases come again 39,000 times a second and aren't calculated any more.

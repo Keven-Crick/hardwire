@@ -4337,5 +4337,5 @@ const ART = {
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, trimmer, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb, phototransistor: bulb,
   'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, 'bare-relay': bareRelay, resistor, fuse, capacitor, 'capacitor-ceramic': (m) => disc(m, picofarads(m.part.value), '#b9783a'), diode: (m) => (m.part.size === '1N4148' ? inGlass(m) : ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5))), zener: inGlass,
   transistor, mosfet: (m) => to220(m, markOf(m.part), 'N  526K'), regulator: (m) => to220(m, markOf(m.part), 'CHN 526'), lm317: (m) => to220(m, 'LM317T', 'CHN 526'), 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
-  module: plain, chip: dip, ne555: dip, lm358: dip, '74hc00': dip, '74hc02': dip, '74hc04': dip, '74hc595': dip, board: plain,
+  module: plain, chip: dip, ne555: dip, lm358: dip, '74hc00': dip, '74hc02': dip, '74hc04': dip, '74ahct125': dip, '74hc595': dip, board: plain,
 };

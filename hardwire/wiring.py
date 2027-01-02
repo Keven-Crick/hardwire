@@ -1097,6 +1097,23 @@ def spi_line(c, n):
     return lines[n[1]] if lines[n[1]] != "cs" and {"sck", "cs"} <= {*lines.values()} and {"mosi", "miso"} & {*lines.values()} else None
 
 
+def enable(c, out):
+    """The pin of a chip that switches this output of it off while it is high, such as 1OE for 1Y, or None. QHS of a 74HC595, which feeds the next one, always stays on"""
+    part = c.parts[out[0]]
+    return next(((part.id, pin) for pin in (out[1][0] + "OE", "OE") if pin in part.roles and not part.type.get("own") and out[1] != "QHS"), None)
+
+
+def enabled(c):
+    """An output that somebody uses is switched on"""
+    off = collections.defaultdict(list)
+    for out in (n for n in c.field if c.role(n) == "out"):
+        pin = enable(c, out)
+        if pin in c.field and (c.level(pin) or [0])[0]:
+            off[pin].append(out)
+    for pin, outs in off.items():
+        yield problem(c.field[pin], "%s is always high, and that switches %s off. Join it with ground instead" % (name(pin), name(*outs)), "warning")
+
+
 def sharing(c):
     """One user for each pin of the board, except on a bus, and no two outputs on one wire"""
     for nodes in c.net.values():
@@ -1104,7 +1121,11 @@ def sharing(c):
         level = outs and c.level(outs[0])
         if level:
             yield problem(c.field[outs[0]], "%s is an output and is wired to %s. Each time it goes %s that is a short circuit, which can destroy %s. Leave an output open if nothing needs it" % (name(outs[0]), name(level[1]), "low" if level[0] else "high", outs[0][0]))
+        for sda in c.with_role(nodes, "i2c-sda") if outs else ():
+            yield problem(c.field[sda], "%s only sends, and SDA goes both ways. So %s can never answer. Put a level-shifter there instead" % (name(outs[0]), sda[0]))
         for n in outs[1:]:
+            if all(pin in c.field and (c.level(pin) or [1])[0] for pin in (enable(c, outs[0]), enable(c, n))):        # they take turns, and the program says whose it is
+                continue
             sees = [{c.nets.root(m) for m in inputs(c, one)} for one in (outs[0], n)]                # two gates of a chip that do the same may help each other
             if n[0] != outs[0][0] or not sees[0] or sees[0] != sees[1]:
                 yield problem(c.field[n], "%s and %s are joined. If one is high while the other is low, both can burn out" % (name(outs[0]), name(n)))
@@ -1460,7 +1481,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, seeing, coils, contrast, lamps, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 

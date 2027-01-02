@@ -1923,6 +1923,16 @@
       "notes": {"1A": "1A goes in, and 1Y is the opposite of it. It is the same with 2 to 6", "GND": "Leg 7", "VCC": "Leg 14, 2 to 6 V"},
       "about": ["Six inverters: 1Y is high while 1A is low. size is what is printed on it. Take a 74HC14 for anything that changes slowly, such as a button with a capacitor or a light sensor. Its output only turns when the input gets above 55 % of its supply, and back when it gets below 35 %.", "One inverter of a 74HC14 blinks without a program: a resistor from 1Y to 1A, and a capacitor from 1A to GND. It takes about 0.8 x R x C for each round, so 100k and 10uF give 0.8 s.", "No input may hang in the air, or nobody knows what comes out. A button needs a 10k resistor beside it: from the input to GND if the button leads to plus, and to VCC if it leads to GND. Join the inputs that you don't use with GND, and leave their outputs open.", "An output gives a few mA, and 25 at most. That is enough for an LED with its resistor, but a motor or a relay needs a transistor."]
     },
+    "74ahct125": {
+      "like": "74hc00", "name": "Chip with four level shifters", "chip": "74AHCT125", "called": "^(?!.*(?:module|board|breakout|kit|assort|sm[dt]|\\bso[pi]|\\bt?ssop)).*\\b(?:[a-z]{1,2})?74a?hct ?125(?:a?[nep](?:e4)?)?\\b",
+      "rows": [[1.27, 1.27, "down", "1OE 1A 1Y 2OE 2A 2Y GND"], [8.89, 1.27, "down", "VCC 4OE 4A 4Y 3OE 3A 3Y"]],
+      "pins": {"1OE": "in", "1A": "in", "2OE": "in", "2A": "in", "3OE": "in", "3A": "in", "4OE": "in", "4A": "in", "1Y": "out", "2Y": "out", "3Y": "out", "4Y": "out", "GND": "ground", "VCC": "power"},
+      "also": {"1": "1OE", "2": "1A", "3": "1Y", "4": "2OE", "5": "2A", "6": "2Y", "7": "GND", "8": "3Y", "9": "3A", "10": "3OE", "11": "4Y", "12": "4A", "13": "4OE", "14": "VCC"},
+      "settings": {"size": ["74AHCT125", "74HCT125"]}, "alike": {"74AHCT125": "", "74HCT125": ""},
+      "takes": [4.5, 5.5], "ma": 6, "max": 5.5, "high": 0.4, "carries": {"74AHCT125": 25, "74HCT125": 35}, "listens": ["1OE", "1A", "2OE", "2A", "3OE", "3A", "4OE", "4A"],
+      "notes": {"1OE": "Low switches 1Y on. To GND if it always is", "1A": "From a board of 3.3 V. It comes out at 1Y, with 5 V. It is the same with 2, 3 and 4", "GND": "Leg 7", "VCC": "Leg 14, to 5 V"},
+      "about": ["Turns the signals of a board of 3.3 V into signals of 5 V, for NeoPixels and for chips that run from 5 V. What goes in at 1A comes out at 1Y, and it is the same with 2, 3 and 4. size is what is printed on it. A 74HC125 looks the same, but wants 3.5 V at its inputs.", "Join 1OE with GND, or nothing comes out at 1Y. While 1OE is high, 1Y lets go of its wire.", "It only goes one way, so it can't be used for SDA of I2C. Take the type level-shifter there.", "Of those that you don't use, join A and OE with GND and leave Y open."]
+    },
     "74hc595": {
       "kind": "module", "name": "74HC595 shift register", "chip": "74HC595", "called": "^(?!.*(?:module|board|display|sm[dt]|\\bso[pi])).*\\b(?:sn)?74hc ?595", "mm": [10.16, 20.32], "dip": true,
       "rows": [[1.27, 1.27, "down", "QB QC QD QE QF QG QH GND"], [8.89, 1.27, "down", "VCC QA SER OE RCLK SRCLK SRCLR QHS"]], "labels": {"QHS": "QH′"},
