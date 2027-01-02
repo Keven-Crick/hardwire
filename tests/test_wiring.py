@@ -309,7 +309,11 @@ WARNINGS = {
     "a base that takes too much from the pin": ([UNO, {**NPN, "size": "2N3906"}, {**R, "value": "100"}, R2], ["mcu:D3 r:1", "r:2 q:B", "q:E mcu:5V", "q:C r2:1", "r2:2 mcu:GND"], "parts.2", "r lets about 32 mA through while D3 of mcu is low, and D3 of mcu may give 20 at most. Take 220 ohms or more instead of 100"),
     "a diode that leads a pin to ground": ([UNO, DIODE], ["mcu:D3 d:A", "d:K mcu:GND"], "parts.1", "Put 270 ohms in series"),
     "a buzzer that takes more than the pin may give": ([{"id": "mcu", "type": "d1-mini"}, {"id": "b", "type": "buzzer"}], ["mcu:D5 b:+", "mcu:GND b:-"], "wires.0", "b takes up to 30 mA, and D5 of mcu may give 12 at most. Put a transistor in between"),
+    "a resistor that takes too much from a supply pin": ([UNO, {**R, "value": "33", "name": "1W"}], ["mcu:3V3 r:1", "r:2 mcu:GND"], "parts.1", "3V3 of mcu can give 50 mA, but up to 100 mA are needed, 100 of them for r. Take 68 ohms or more instead of 33, or give it a supply of its own and join the grounds"),
+    "a heater behind a transistor that takes too much from a supply pin": ([UNO, GATE, {**R, "value": "4.7", "name": "10W"}], ["mcu:D3 q:G", "mcu:5V r:1", "r:2 q:D", "q:S mcu:GND"], "parts.2", "5V of mcu can give 450 mA, but up to 1062 mA are needed, 1062 of them for r. Take 12 ohms or more instead of 4.7"),
+    "a digit and a module that only together take too much from a supply pin": ([UNO, {**DIGIT, "common": "anode"}, *SEGMENTS, {**PUMP, "ma": 20}], [*SEGMENTED, "mcu:3V3 d:COM", "mcu:3V3 pump:+", "pump:- mcu:GND"], "parts.2", "3V3 of mcu can give 50 mA, but up to 63 mA are needed, 43 of them for d. Take 330 ohms or more instead of 220"),
     "a power supply whose name says that it gives less": ([{**FROM(5), "name": "5V 1A adapter"}, {**PUMP, "ma": 1500}], ["psu:+ pump:+", "psu:- pump:-"], "parts.1", "+ of psu can give 1000 mA, but up to 1500 mA are needed, 1500 of them for pump. Take a supply for 2 A or more, with 2A in its name"),
+    "a power supply that nobody has said a current of": ([FROM(12), {**R, "value": "4", "name": "50W"}], ["psu:+ r:1", "r:2 psu:-"], "parts.1", "Most supplies like psu give 2000 mA at most, but up to 3000 mA are needed, 3000 of them for r. Take 6.8 ohms or more instead of 4, or a supply for 3 A or more, with 3A in its name"),
     "a coil that takes too much from a pin of a board without a limit of its own": ([PICO, {"id": "k", "type": "module", "name": "Relay coil", "ma": 70, "pins": ["+ in", "- ground"]}], ["mcu:GP2 k:+", "k:- mcu:GND"], "wires.0", "k takes up to 70 mA, and that is too much for GP2 of mcu. Put a transistor in between"),
     "a pin that the board comes with at ground": ([SMALL32, SENSOR], ["mcu:5V far:VCC", "mcu:GND far:GND", "mcu:D2 far:TRIG", "far:ECHO mcu:D12"], "wires.2", "D2 of mcu is joined with GND by a jumper that the board comes with. Pull that off first"),
     "the wire that an upload needs": ([CAM, FTDI], [*UPLOAD, "mcu:IO0 mcu:GND"], "wires.4", "Lead it to ground only for an upload, and leave it open afterwards"),
@@ -516,6 +520,14 @@ class Checks(unittest.TestCase):
                 value, = re.findall(r"Take (?:ones with )?([\d.]+k?)(?: ohms)? or more", found["message"])
                 self.assertEqual(load(value), [])
                 self.assertLessEqual(many * 1000 * (volts if rail == "GND" else 3.3) / wiring.ohms(value), most)
+        for (most, volts, parts, wires, plus, minus), many in itertools.product(((50, 3.3, [UNO], [], "mcu:3V3", "mcu:GND"), (450, 5, [UNO, BUTTON], ["mcu:5V b:1"], "b:2", "mcu:GND"),               # at a supply pin, also behind a button,
+                                                                                 (3000, 12, [{**FROM(12), "name": "12V 3A"}], [], "psu:+", "psu:-")), (1, 3)):                    # or at a power supply
+            load = lambda value: [p for p in look([*parts, *({**R, "id": "r%d" % i, "value": value, "name": "200W"} for i in range(many))], [*wires, *(wire for i in range(many) for wire in ("%s r%d:1" % (plus, i), "r%d:2 %s" % (i, minus)))]) if "room for" not in p["message"]]
+            with self.subTest(plus, most=most, many=many):
+                edge = many * 1000 * volts / most               # with so many ohms it is just what the pin gives
+                self.assertEqual([len(load("%.3g" % (share * edge))) for share in (0.96, 1.04)], [1, 0])
+                value, = re.findall(r"ake ([\d.]+k?)(?: ohms)? or more", load("%.3g" % (edge / 10))[0]["message"])
+                self.assertEqual(load(value), [])
         alike = {str([t[what] for what in ("gives", "takes", "without_usb")]): (kind, t) for kind, t in wiring.TYPES.items() if "without_usb" in t}
         for kind, t in alike.values():                      # a part that has its volts from USB, while the board also gets power at another pin
             (pin, other), = t["without_usb"].items()
@@ -547,7 +559,7 @@ class Checks(unittest.TestCase):
         here = []
         for one in plans:
             c = wiring.Circuit(wiring.complete(one)[0])
-            rows, ma, pins = max(c.scenes, key=lambda scene: len(scene[0]))                           # with the most LEDs on
+            rows, ma, pins, _ = max(c.scenes, key=lambda scene: len(scene[0]))                           # with the most LEDs on
             here.append(({pin: high for (_, pin), high in frozenset().union(*(row.needs for row in rows))}, {**{"%s:%s" % (id, minus if plus == "COM" else plus): ma[id, plus, minus] for id, plus, minus in c.leds}, **{"mcu:" + pin: one for (_, pin), one in pins.items()}}))
         script = """import { readFileSync } from 'node:fs'; import { circuitOf } from %s; import { AnalogCircuit } from %s;
             console.log(JSON.stringify(JSON.parse(readFileSync(0, 'utf8')).map(([plan, [drive]]) => { const c = new AnalogCircuit(circuitOf(plan, 'uno')); for (const pin in drive) c.drive(pin, drive[pin]); const { branches } = c.solve();
@@ -618,6 +630,7 @@ class Checks(unittest.TestCase):
                              ([UNO, STRIP, SWITCH], ["mcu:5V s:COM", "s:1 strip:VCC", "mcu:GND strip:GND", "mcu:D6 strip:DIN"]),            # a switch in the power line
                              ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line
                              ([UNO, LED, {**R, "value": "100"}], ["mcu:D2 r:1", "r:2 led:A", "led:C mcu:GND"]),                             # the pin takes a part of the 5 V
+                             ([UNO, *ROW, *({**R, "id": "r%d" % i, "value": "100"} for i in range(3))], [wire for i, one in enumerate(ROW) for wire in ("mcu:3V3 r%d:1" % i, *in_row("r%d:2" % i, [one], "mcu:GND"))]),          # 43 of the 50 mA that this pin gives
                              ([UNO, {"id": "psu", "type": "supply", "name": "5V 20A"}, {**STRIP, "count": 300}], ["psu:+ strip:VCC", "psu:- strip:GND", "mcu:GND psu:-", "mcu:D6 strip:DIN"]),               # its name says that it gives enough
                              ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "150"}, {**R2, "value": "100"}], ["mcu:5V r:1", "r:2 rgb:R", "mcu:5V r2:1", "r2:2 rgb:B", "rgb:COM mcu:GND"]),           # blue takes more of it than red
                              ([{**part, "value": "220"} if part["id"] == "r3" else part for part in BLINK], BLINKS),                         # an NE555 loses 1.4 V

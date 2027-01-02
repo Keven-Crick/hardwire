@@ -178,16 +178,18 @@ def supplied(c):
         if "links" in part.type and (c.level((part.id, "LV")) or [0])[0] > (c.level((part.id, "HV")) or [99])[0]:
             yield problem(part.field, "LV of %s must get the lower voltage and HV the higher one" % part.id)
 
+    loads = c.drawn
+
     def behind(source, been=()):
-        """All that hangs on this supply, as (mA, part), and the parts of which nobody knows it. What a regulator gives it also takes"""
-        known, un = [], [*unknown[source]]
+        """All that hangs on this supply, as (mA, part), and the parts of which nobody knows it. What a regulator gives it also takes. Resistors, LEDs and diodes count as one, without a part"""
+        known, un = [(loads[source].ma, None)] if source in loads else [], [*unknown[source]]
         for ma, part in draw[source]:
             more, others = behind((part.id, "OUT"), (*been, source)) if part.type.get("loses") and source not in been else ((), ())
             known.append((ma + sum(each for each, _ in more), part))
             un += others
         return known, un
 
-    for source in dict.fromkeys((*draw, *unknown)):
+    for source in dict.fromkeys((*draw, *unknown, *loads)):
         giver, (known, un) = c.parts[source[0]], behind(source)
         gives = giver.type["gives"][source[1]]
         if giver.type.get("loses"):
@@ -195,7 +197,7 @@ def supplied(c):
             lost = comes[0] - giver.gives["OUT"] if comes else 0
             if lost * total / 1000 > HEAT + 0.05:
                 yield problem(giver.field, "%s has to turn up to %.2g W into heat, because %.2g V are lost in it with up to %d mA. Without a heat sink it can take about %g W, and then it switches itself off. Feed it with fewer volts, or take a step-down converter"
-                              % (giver.id, lost * total / 1000, lost, total, HEAT), "warning")
+                              % (giver.id, lost * total / 1000, lost, round(total), HEAT), "warning")
         if isinstance(gives, list) and giver.kind == "board" and un:                # a supply of its own is the way out of this
             yield problem(un[0].field, "Hardwire doesn't know how much current %s can draw, and %s can give only %d mA. Look it up in the datasheet%s, or use another supply"
                           % (listed([part.id for part in un]), name(source), gives[1], " and put it into the plan as ma" * all("own" in part.type for part in un)), "warning")
@@ -205,16 +207,28 @@ def supplied(c):
             said = own and most_from(giver.row.get("name", ""), giver.gives.get(source[1]))
             limit = said or gives[1]
             left = limit - total + most
-            if total > limit:
-                ways, note, amps = [], "", math.ceil(total / 1e3)
-                if part.type.get("ma_each") and left > 0.05 * most:
+            if total - 0.2 * (source in loads and loads[source].lights) > limit:            # what an LED takes is an estimate
+                who, one, field, ways, note = (part.id, True, part.field, [], "") if part else (*eased(c, loads[source], left), "")
+                if part and part.type.get("ma_each") and left > 0.05 * most:
                     ways = ["keep its brightness below %d %% in code" % (100 * left / most)]
-                if "own" in part.type and len(fed[part.id]) > 1:
+                if part and "own" in part.type and len(fed[part.id]) > 1:
                     note = ". If only the logic of %s runs on this pin, its share is much smaller, but everything on the pin together must stay under %d mA" % (part.id, limit)
-                ways.append("take a %s for %d A or more, with %dA in its name" % (giver.row["type"], amps, amps) if own else "give it a supply of its own and join the grounds")
+                amps = math.ceil(total / 1e3)
+                ways.append("take " * (not ways or part is not None) + "a %s for %d A or more, with %dA in its name" % (giver.row["type"], amps, amps) if own else "give %s a supply of %s own and join the grounds" % (("it", "its") if one else ("them", "their")))
                 how = ", or ".join(ways)
                 can = "%s can give %d mA" % (name(source), limit) if said or not own else "Most %s like %s give %d mA at most" % (own, giver.id, limit)
-                yield problem(part.field, "%s, but up to %d mA are needed, %d of them for %s. %s%s" % (can, total, most, part.id, how[0].upper() + how[1:], note), "warning")
+                yield problem(field, "%s, but up to %d mA are needed, %d of them for %s. %s%s" % (can, round(total), round(most), who, how[0].upper() + how[1:], note), "warning")
+
+
+def eased(c, load, left):
+    """What takes a Load, and how no more than so many mA are left of it: (its names, is it only one, its first field, [a way to do it])"""
+    some = [c.parts[id] for id in load.ids if "closes" not in c.parts[id].type] or [c.parts[id] for id in load.ids]
+    resistors = [part for part in some if part.row["type"] == "resistor"]
+    ids, sizes = [part.id for part in resistors or some], list(dict.fromkeys(part.row["value"] for part in resistors))
+    who, one = called(c, load.rows) if 2 * load.lights > load.ma else (listed(ids), len(ids) == 1)
+    times = 1.03 * load.ma / max(left, 1e-3)               # a little more, because contacts and LEDs have some ohms, too, and these stay
+    way = "take %s or more instead of %s" % (resistor(times * ohms(sizes[0])), sizes[0]) if len(sizes) == 1 else "take resistors with %.2g times as many ohms" % (math.ceil(10 * times) / 10)
+    return who, one, c.parts[ids[0]].field, [way] * bool(sizes and times < 20)
 
 
 def unplugged(c):
@@ -720,7 +734,7 @@ def shining(c):
         """Of the same thing in several scenes only the worst"""
         if much > found.get(key, (-1,))[0]:
             found[key] = much, problem(c.parts[row.leds[0][0]].field, words, "warning")
-    for rows, ma, pins in c.scenes:
+    for rows, ma, pins, _ in c.scenes:
         limits = [(n, *strength(c, n)) for n in pins]
         over = [(n, harm, [row for row in rows if n in dict(row.needs) and ma[row.key] > 0.01 * pins[n]]) for n, _, limit, harm in limits if pins[n] > limit]
         weak = next(((n, harm, some) for n, harm, some in over if some and sum(ma[leds[0]] for leds in {row.leds for row in some}) > 0.5 * pins[n]), None)
@@ -769,7 +783,7 @@ def loaded(c):
         (high, ma), here = worst, c.nets.root(n)
         volts = max(abs(c.pushes(n, high) - end) for end in ends)
         need, has = 1e3 * volts / min(20, least), 1e3 * volts / most - PIN          # ohms. What it suggests doesn't count on those in the pin
-        first = list(dict.fromkeys(key[0] for key, one in links.items() if here in (one.high, one.low) and ma.get(key, 0) > 0.01 * most))
+        first = list(dict.fromkeys(key[0] for key, one in links.items() if here in (one.high, one.low) and abs(ma.get(key, 0)) > 0.01 * most))
         sizes = [c.parts[id].row["value"] for id in first if c.parts[id].row["type"] == "resistor"]
         if len(sizes) < len(first):
             fix = "Put %s in series" % resistor(need - has)
@@ -784,7 +798,7 @@ def loaded(c):
 def starved(c):
     """No LED takes the current from the others on the same resistor, because it needs fewer volts"""
     found, usual = {}, {row.key: row for row in c.lit}
-    for rows, ma, _ in c.scenes:
+    for rows, ma, *_ in c.scenes:
         dim = collections.defaultdict(list)                     # the one that takes it -> those that get less than a third, of that and of what they would get alone
         for row in rows:
             rivals = [other for other in rows if other.behind & row.behind and other.volts < row.volts - 0.01 and ma[other.key] > 3 * ma[row.key]]
@@ -802,7 +816,7 @@ def hot(c):
     """No resistor turns more into heat than it can take for long. That is a quarter of a watt, unless its name says more. Most buttons are pressed for a moment only, so it says if somebody has to hold one down for that"""
     levels, (timers, buttons) = [volts for volts, _ in c.levels.values()], ({id for id, part in c.parts.items() if part.row["type"] == kind} for kind in ("ne555", "button"))
     still = {*c.half_open, *timers}
-    bright = {key for _, ma, _ in c.scenes for key in ma if key in c.leds and ma[key] > 1e3 * TOO_MUCH}               # shining() says that already, and what it suggests stays cool
+    bright = {key for scene in c.scenes for key, ma in scene.ma.items() if key in c.leds and ma > 1e3 * TOO_MUCH}               # shining() says that already, and what it suggests stays cool
     for part in (part for part in c.parts.values() if part.row["type"] == "resistor"):
         (link,), said = c.linked(part), watts_in(part.row.get("name", ""))
         most = said or 0.25

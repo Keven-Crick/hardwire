@@ -98,6 +98,10 @@ class Groups:
 Link = collections.namedtuple("Link", "key high low ohms curve stands")
 # A way for a current through the link with this key, from a supply or a pin to another one. leds, behind: the keys of the LEDs and the resistors on it. volts: what the LEDs take. left: what is left for resistors. ohms: what these have. alone: about how many mA that makes if nothing else takes any. needs: what has to be so: {(a pin, is it high) or (a part, how it stands), ...}
 Row = collections.namedtuple("Row", "key leds behind volts left ohms alone needs")
+# What is on at once. rows: a Row for each LED that is. ma: {a key: how many mA go there from high to low, less than 0 if they go the other way}. pins: {a pin: mA}. state: what is so, as needs of a Row
+Scene = collections.namedtuple("Scene", "rows ma pins state")
+# What a supply gives through resistors, LEDs and diodes. ma: in all. lights: how much of that goes through LEDs. rows: a Row for each of these. ids: of all parts that it goes through, the first one first
+Load = collections.namedtuple("Load", "ma lights rows ids")
 
 
 class Circuit:
@@ -420,7 +424,7 @@ class Circuit:
         return [row for link in self.leds.values() for row in sorted(self.rows(link), key=lambda row: row.alone)]
 
     def currents(self, state, link):
-        """How many mA go through all that hangs together with this link, and through the pins there, while this is so and nothing else: ({a key: mA}, {a pin: mA}). state: as needs of a Row.
+        """How many mA go through all that hangs together with this link, and through the pins there, while this is so and nothing else: (ma, pins) of a Scene. state: as needs of a Row.
         It is nodal analysis with Newton's method, as in js/sim/analog-mna.js: each LED and each diode counts as a voltage with a resistor, which are right for the current that came out before"""
         nets, links = [link.high, link.low], {link.key: link}
         for net in nets:                                        # it grows on the way
@@ -467,11 +471,11 @@ class Circuit:
             amps.update({key: max(amps[key], 0.1 * was[key], 1e-12) for key, one in links.items() if one.curve})          # nothing goes back through an LED
             if all(abs(amps[key] - was[key]) < 1e-4 * abs(was[key]) + 1e-9 for key in amps):
                 break
-        return {key: 1e3 * abs(one) for key, one in amps.items()}, {n: 1e3 * abs(volts - rows[i][-1]) / r for n, (i, volts, r) in held.items()}
+        return {key: 1e3 * one for key, one in amps.items()}, {n: 1e3 * abs(volts - rows[i][-1]) / r for n, (i, volts, r) in held.items()}
 
     @functools.cached_property
     def scenes(self):
-        """What is on at once, for each pin and each transistor that LEDs hang at: [(a Row for each LED that is on then, {a key: mA}, {a pin: mA}), ...]. Of LEDs at different pins or transistors nobody knows if they ever are. But those in one part that share a pin of it are, such as the colours of an RGB LED. Behind a transistor that never closes all the way it says 0 mA, because how much that lets through isn't worked out here"""
+        """What is on at once, for each pin and each transistor that LEDs hang at: [Scene, ...]. Of LEDs at different pins or transistors nobody knows if they ever are. But those in one part that share a pin of it are, such as the colours of an RGB LED. Behind a transistor that never closes all the way it says 0 mA, because how much that lets through isn't worked out here"""
         best = {row.key: row for row in self.lit}
         asked, found, seen = [(row.needs, row.key) for row in (*best.values(), *self.lit)], [], set()
         for id in dict.fromkeys(id for id, *_ in best):
@@ -486,8 +490,67 @@ class Circuit:
                 seen |= {(state, key) for key in rows}
                 if {id for id, _ in state} & {*self.half_open}:
                     ma, pins = dict.fromkeys(ma, 0), {}
-                found.append(([*rows.values()], ma, pins))
+                found.append(Scene([*rows.values()], ma, pins, state))
         return found
+
+    @functools.cached_property
+    def flows(self):
+        """What goes through resistors, LEDs and diodes: {what is so, as needs of a Row: {a key: mA, as in a Scene}}. First what always flows, and then that together with what a pin, a contact or a transistor switches on. Of two of them nobody knows if they are ever on together.
+        What gets far too much, such as an LED without a resistor or anything in a short circuit, counts as nothing: that is wrong in itself, and other rules say so"""
+        flows, scenes, on = collections.defaultdict(dict, {frozenset(): {}}), self.scenes, Driven(self)
+        ruins = lambda key: 1e3 * TOO_MUCH if key in self.leds else 1e3 if self.parts[key[0]].drops else 200 if self.parts[key[0]].row["type"] == "zener" else 3e4
+        settle = lambda state, ma: flows[state].update(dict.fromkeys(ma, 0) if any(abs(one) > ruins(key) for key, one in ma.items()) else ma)
+
+        def ask(state, link):
+            if link.key not in flows[state]:
+                settle(state, {link.key: 0, **on.currents(state, link)[0]})
+        for link in (link for nets in self.supplies.values() for net in nets for link in self.links.get(net, ()) if not link.stands and "closes" not in self.parts[link.key[0]].type):              # what is behind a fuse has the same volts, or that is a short circuit
+            ask(frozenset(), link)
+        for scene in scenes:
+            settle(scene.state, scene.ma)
+        for state, row in itertools.product([*flows], self.lit):                    # what has only the supply in common, such as the segments of a digit
+            if row.needs and row.needs <= state:
+                ask(state, self.leds[row.key])
+        volts, still = [0, *(volts for volts, _ in self.levels.values())], {*self.half_open, *(id for id, part in self.parts.items() if part.row["type"] == "ne555")}
+        gives = [self.parts[id].type["gives"][pin] for id, pin in self.supplies]
+        little = min([*(most for _, most in filter(lambda one: isinstance(one, list), gives)), *(part.carries for part in self.parts.values() if part.carries)], default=math.inf) / 20
+        for link in (self.linked(part)[0] for part in self.parts.values() if part.row["type"] == "resistor"):
+            for row in (row for one in (link, link._replace(high=link.low, low=link.high)) for row in on.rows(one, still)) if 1e3 * (max(volts) - min(volts)) > little * link.ohms else ():
+                if row.needs and not any(isinstance(n, tuple) for n, _ in row.needs):
+                    ask(row.needs, link)
+        return {state: {**flows[frozenset()], **ma} for state, ma in flows.items()}
+
+    @functools.cached_property
+    def supplies(self):
+        """{a supply pin: [the nets that have its volts, ...]}, also behind a fuse. Nothing that lies below ground"""
+        found = collections.defaultdict(list)
+        for net, (volts, n) in self.levels.items():
+            if volts > 0 and self.role(n) == "supply":
+                found[n].append(net)
+        return found
+
+    @functools.cached_property
+    def drawn(self):
+        """What goes out of each supply pin through resistors, LEDs and diodes: {the pin: a Load}"""
+        loads = {n: self.heaviest(nets, lambda ma, nets=nets: -sum(self.into(net, ma) for net in nets)) for n, nets in self.supplies.items()}
+        return {n: load for n, load in loads.items() if load.ids}
+
+    def into(self, net, ma, but=None):
+        """How many mA of such a flow come into this net. but: a part that doesn't count"""
+        return sum(ma.get(key, 0) * (1 if link.low == net else -1) for key, link in {link.key: link for link in self.links.get(net, ())}.items() if key[0] != but)
+
+    def heaviest(self, nets, count):
+        """The Load of that flow where the most goes through, and what takes it, from these nets on. count: how much of {a key: mA} that is"""
+        state, ma = max(self.flows.items(), key=lambda flow: count(flow[1]))
+        total, ways, near = count(ma), {}, [*nets]
+        most = max((abs(ma.get(link.key, 0)) for net in nets for link in self.links.get(net, ())), default=0)
+        for net in near if total > 0.01 else ():                # it grows on the way
+            for link in self.links.get(net, ()):
+                if abs(ma.get(link.key, 0)) > 0.01 * most and link.key not in ways:
+                    ways[link.key] = link
+                    near += [end for end in (link.high, link.low) if end not in near and end not in self.levels]
+        rows = [row for row in self.lit if row.needs <= state and row.key in ways]
+        return Load(total, sum(ma[leds[0]] for leds in {row.leds for row in rows}), rows, list(dict.fromkeys(id for id, *_ in ways)))
 
     def foot(self, id):
         """At how many volts a part has its ground. Less than 0 for an op-amp with a supply below ground"""
