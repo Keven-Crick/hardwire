@@ -51,7 +51,7 @@ PLAIN_THINGS = tuple((re.compile(r"\b(?:%s)(?!.*\b(?:driver|controller|tester|ch
     (r"fuse", "Fuse (electrical)"), (r"solid.state relay|ssr\b", "Solid-state relay"), (r"servo", "Servo (radio control)"), (r"reed\b", "Reed switch"), (r"dip.switch", "DIP switch"), (r"voltage regulator", "Voltage regulator"),
     (r"(?:jumper|dupont) (?:wire|cable|lead)", "Jump wire"), (r"header", "Pin header"), (r"screw terminal", "Screw terminal"), (r"crocodile|alligator", "Crocodile clip"), (r"ribbon cable", "Ribbon cable"),
     (r"(?:usb|type)[ -]?c\b.*cable", "USB-C"), (r"heat.?shrink", "Heat-shrink tubing"), (r"perf ?board|proto(?:typing)? ?board", "Perfboard"), (r"strip ?board|vero ?board", "Stripboard"),
-    (r"battery (?:holder|case|box)", "Battery holder"), (r"18650", "18650 battery"), (r"9 ?v.*batter", "Nine-volt battery"), (r"aa\b.*batter", "AA battery"), (r"(?:coin|button) cell|cr\d{4}|lr\d\d", "Button cell"),
+    (r"battery (?:holder|case|box)", "Battery holder"), (r"18650", "18650 battery"), (r"9 ?v.*batter", "Nine-volt battery"), (r"aa\b.*batter", "AA battery"), (r"(?:coin|button) cell", "Button cell"),
     (r"soldering iron", "Soldering iron"), (r"solder\b(?! (?:paste|wick|mask|sucker|ball))", "Solder"), (r"(?:micro ?)?sd card", "SD card"), (r"electret", "Electret microphone"),
 ))
 
@@ -1020,17 +1020,11 @@ def commons(model):
 
 
 def in_wikipedia(name):
-    known, late = [m.upper() for m in models(name)[:2]], None
-    try:
-        found = known and (article(*known, numbers=True) or next(commons(known[0]), None))
-    except Later as e:
-        found, late = None, e
-    if not found and kind_of(name)[0] != "board":
-        kind = next((title for said, title in PLAIN_THINGS if said.search(facts.head(name))), None)
-        found = kind and article(kind)
-    if late and not found:
-        raise late
-    return found or None
+    """A photo that carries the number of the part, or none: on that of any voltage regulator is 7812, and people wire by what they see. Without a number, one of such a thing"""
+    if known := [m.upper() for m in models(name)[:2]]:
+        return article(*known, numbers=True) or next(commons(known[0]), None)
+    kind = kind_of(name)[0] != "board" and next((title for said, title in PLAIN_THINGS if said.search(facts.head(name))), None)
+    return article(kind) if kind else None
 
 
 def look_up(name, url=None, drawn=False):

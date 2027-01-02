@@ -333,9 +333,10 @@ class InventoryTest(unittest.TestCase):
         busy = json.dumps({"error": {"info": "Search is currently too busy. Please try again later."}}).encode()           # Wikimedia says that with the status 200
         servo = json.dumps({"query": {"pages": [{"title": "Servo", "fullurl": "https://en.wikipedia.org/wiki/Servo", "thumbnail": {"source": "https://wiki.example/servo.jpg"}}]}}).encode()
         with mock.patch.object(enricher, "ask", lambda url, *_: (servo if "titles=Servo" in url else b'{"query": {}}' if "en.wikipedia" in url else busy, url)):
-            self.assertEqual(enricher.in_wikipedia("MG996R servo")["images"], ["https://wiki.example/servo.jpg"])
-            with self.assertRaises(enricher.Later):         # and not "there is none"
-                enricher.in_wikipedia("KY-040 rotary encoder")
+            self.assertEqual(enricher.in_wikipedia("Servo motor")["images"], ["https://wiki.example/servo.jpg"])
+            for name in ("KY-040 rotary encoder", "MG996R servo"):
+                with self.assertRaises(enricher.Later):         # and not "there is none", and no photo of just any servo
+                    enricher.in_wikipedia(name)
         # Much else has the number of a part, too. Its title or a category says whether it is electronics, and the photo has to be of that number: an LM337 has other pins than an LM317
         pages = {"en": [("Boeing 777", "Twinjets"), ("2SB649", "Bipolar transistors")], "commons": [("File:Baden-Baden-B772-Lilienmattstr.jpg", "Houses in Lilienmattstra\u00dfe (Baden-Baden)"), ("File:Nokia B772 - LM358 on motherboard.jpg", "Integrated circuits|Disassembled Nokia B772"), ("File:SGS B772.jpg", "Bipolar transistors")]}
         photo = {"imageinfo": [{"thumburl": "https://wiki.example/b772.jpg", "mime": "image/jpeg", "descriptionurl": "https://wiki.example/b772"}], "thumbnail": {"source": "https://wiki.example/plane.jpg"}, "pageimage": "Plane.jpg", "fullurl": "https://wiki.example/777"}
@@ -343,7 +344,7 @@ class InventoryTest(unittest.TestCase):
         with mock.patch.object(enricher, "ask", said):
             self.assertEqual(enricher.in_wikipedia("B772")["title"], "SGS B772.jpg, Wikimedia Commons")
             pages["commons"].pop()
-            self.assertIsNone(enricher.in_wikipedia("B772"))
+            self.assertEqual([enricher.in_wikipedia(name) is None for name in ("Transistor B772", "Transistor")], [True, False])           # on the photo of any transistor is another number
             photo["pageimage"] = "B772_front.jpg"                  # the name of the picture can say it, too
             self.assertEqual(enricher.in_wikipedia("B772")["title"], "2SB649, Wikipedia")
             with mock.patch.object(enricher, "in_shops", lambda *_: None):
