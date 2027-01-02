@@ -536,6 +536,7 @@ For the Nucleos ST also says how much may come in with other volts, only 250 mA 
 
 `carried()` asks the same of each transistor, and `opened()` whether enough gets to its base for that. Of one type some amplify two or three times as much as others.
 So there the highest number in the datasheets counts, `amplifies` in `parts.json`, and only what surely is too little gets a warning.
+If a resistor from the base to E takes so much that the pin has too little left for the base, that one has to be larger, too.
 
 Some chips also name a limit for all pins together, 50 mA for that of a Pico. `TOGETHER` in `checks.py` has the numbers, and `shining()` compares them with what surely is on at once, such as the segments of a digit.
 A chip that is a part of its own, such as a 74HC595, has `together` in `parts.json`.

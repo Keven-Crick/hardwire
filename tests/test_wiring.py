@@ -566,7 +566,8 @@ class Checks(unittest.TestCase):
                     self.assertEqual((len(found[1:]), [said for one in found for said in digit(re.search(r"Put ([\d.]+k?)(?: ohms)? in series", one)[1])]), (0, []))               # one message, and what it suggests is enough
         for (_, most, board), (size, ma) in itertools.product(boards, (("2N2222", 300), ("2N3904", 80), ("BC547", 50), ("BC327", 200), ("S8550", 30))):            # a base resistor: with the one that it suggests the transistor opens, and the pin can take it
             pin, isPNP = "mcu:GPIO5" if "pi" in board else "mcu:D5", size in ("BC327", "S8550")
-            load = lambda value: [p for p in look([{"id": "mcu", "type": board}, {**NPN, "size": size}, {**R, "value": value}, {**PUMP, "ma": ma}], [pin + " r:1", "r:2 q:B", *(["q:E mcu:3V3", "q:C pump:+", "pump:- mcu:GND"] if isPNP else ["q:E mcu:GND", "q:C pump:-", "pump:+ mcu:5V"])]) if " mA" in p["message"]]
+            load = lambda value, low="": [p for p in look([{"id": "mcu", "type": board}, {**NPN, "size": size}, {**R, "value": value}, {**PUMP, "ma": ma}, *[{**R2, "value": low}] * bool(low)], [pin + " r:1", "r:2 q:B", *(["q:E mcu:3V3", "q:C pump:+", "pump:- mcu:GND"] if isPNP else ["q:E mcu:GND", "q:C pump:-", "pump:+ mcu:5V"]),
+                                                   *["r2:1 q:B", "r2:2 mcu:3V3" if isPNP else "r2:2 mcu:GND"] * bool(low)]) if re.search(" mA|opens", p["message"])]
             with self.subTest(board, size=size, ma=ma):
                 edge = 1000 * wiring.TYPES["transistor"]["amplifies"][size] * ((3.3 if isPNP else wiring.TYPES[board]["logic"]) - 0.7) / ma - 35
                 if not any(" can give " in p["message"] for p in load("1k")):                # the supply pin is another matter
@@ -574,6 +575,10 @@ class Checks(unittest.TestCase):
                     value = re.findall(r"Take ([\d.]+k?)(?: ohms)? instead of", load("%d" % (1.04 * edge))[0]["message"])
                     self.assertEqual(bool(value), "MOSFET" not in load("%d" % (1.04 * edge))[0]["message"])
                     self.assertEqual([p for one in value for p in load(one)], [])
+                    for sizes in ({"r": value, "r2": low} for value, low in itertools.product(("56", "100k"), ("33", "220"))):             # with another one from the base to E nobody is sent in circles
+                        for _ in range(2):
+                            sizes.update({id or "r": new for p in load(*sizes.values()) for new, id in re.findall(r"([\d.]+k?)(?: ohms)?(?: or more)? instead of [\d.]+k?(?: for (r2?))?", p["message"])})
+                        self.assertEqual([p["message"] for p in load(*sizes.values()) if "MOSFET" not in p["message"]], [], sizes)
         for kind, t in wiring.TYPES.items():                # with too many volts the regulator of a board gets too hot, and with those that it suggests it doesn't
             for (inlet, watts), comes in itertools.product(t.get("linear", {}).items(), (10, 12)):
                 out, made = ("5V", 5) if "5V" in t["gives"] else ("3V3", 3.3)

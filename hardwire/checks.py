@@ -627,7 +627,14 @@ def opened(c):
         ma, lost, away, (best, *more) = got
         pins, resistors = [n for n, _ in best.needs if isinstance(n, tuple)], [one for one in c.parts.values() if (one.id, "1", "2") in best.behind]
         others = [id for id in c.parts if any((id, "1", "2") in row.behind for row in more)]
-        want = min([need / 20, *(min(10, 0.8 * strength(c, n, exact=True)[0]) for n in pins)])           # mA. With a twentieth next to nothing is lost in it, and no pin has to give much
+        most, inside = min([20, *(0.8 * strength(c, n, exact=True)[0] for n in pins)]) if pins else math.inf, PIN * bool(pins)            # mA that the pin should give at most
+
+        def base(lost):
+            """The resistor with which enough gets to the base while so many mA go away from there. None if a pin can't give that much, or if there aren't enough volts"""
+            mine = min(need / 20, 10 if pins else math.inf, most - lost)             # mA. With a twentieth next to nothing is lost in the transistor, and no pin has to give much
+            fits = 1e3 * best.left / (mine + lost) - inside
+            size = resistor(fits) if fits >= 1 else ""
+            return size if size and need <= min(40 * mine, 50 * (1e3 * best.left / (ohms(size.split()[0]) + inside) - lost)) else None
         through, some = listed(list(dict.fromkeys([*(one.id for one in resistors), *others])) or [best.key[0]]), [id for id, takes in sorted(loads.items()) if takes] + ([eased(c, load, 1)[0]] if load.ma > 0.1 * need else [])
         takes = "may take about %d when it starts" % STARTS if len(some) == 1 and some[0] in motors else "take%s up to %d" % ("s" * (len(some) == 1 and " and " not in some[0]), round(need))
         says = lambda number: "%g" % float("%.2g" % number)
@@ -635,13 +642,14 @@ def opened(c):
             why = "lets no more than %s mA through, but %s %s. Only %s mA get to its base through %s, and a %s makes %d times as much of that at most" % (says(part.amplifies * ma), listed(some), takes, says(ma), through, part.row["size"], part.amplifies)
         else:
             why = "never opens, and %s %s. What comes through %s goes on through %s, so nothing gets to its base" % (listed(some), takes, through, listed(away))
-        fits = 1e3 * best.left / (want + lost) - PIN * bool(pins)
-        if need > 40 * want or fits < 1:            # a pin can't give so much, or there aren't enough volts
-            fix = "Take a MOSFET such as an IRLZ44N%s instead" % (" between its minus and ground" * (part.higher[0] != "C"))
-        else:
-            fits = resistor(fits)
-            fix = "Take %s instead of %s%s" % (fits, resistors[0].row["value"], " for %s" % resistors[0].id * bool(more or away)) if len(resistors) == 1 else "Take less there, %s in all" % fits
-        yield problem((resistors or [part])[0].field, "%s %s. %s" % (part.id, why, fix), "warning")
+        usual = 0.07 * len(away)                    # mA that 10k each would lead away
+        steps = ["10k instead of %s for %s" % (c.parts[id].row["value"], id) for id in away if c.parts[id].row["type"] == "resistor"] if base(usual) and not base(lost) else []                # so much goes through these that the rest is too little
+        size = base(usual if steps else lost)
+        if not size:
+            steps = ["a MOSFET such as an IRLZ44N%s instead" % (" between its minus and ground" * (part.higher[0] != "C"))]
+        elif not steps or least > part.amplifies * (best.alone - usual):
+            steps.append("%s instead of %s%s" % (size, resistors[0].row["value"], " for %s" % resistors[0].id * bool(more or away)) if len(resistors) == 1 else "less there, %s in all" % size)
+        yield problem((resistors or [part])[0].field, "%s %s. Take %s" % (part.id, why, ", and ".join(steps)), "warning")
 
 
 def zeners(c):
