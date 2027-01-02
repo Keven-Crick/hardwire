@@ -67,6 +67,9 @@ def fixtures():
                     dict(id='custom',type='chip',name='Ω',pins=['P0.13 io','P0.14 io','GND ground','VCC power'])],
         [('a:3V3','bb:tp.2'),('bb:tp','bb:3t.i'),('bb:7t','custom:P0.13'),('a:GND.2','bb:tn'),
          ('bb:tn.1','custom:GND'),('b:3V3','mini:2b.d'),('b:GND','mini:3b'),('a:GP4','b:GP4')])
+    add('qwiic', [dict(id='mcu',type='board',name='Board',pins=['3V3 supply','GND ground','SDA io','SCL io'],gives={'3V3': 3.3},qwiic=1),
+                  dict(id='sht',type='sht40-stemma-qt'),dict(id='co2',type='module',name='SCD41',qwiic=2)],
+        [(f'{a}:QWIIC_{pin}', f'{b}:QWIIC_{pin}') for a, b in (('mcu','sht'),('sht','co2')) for pin in ('GND','3V3','SDA','SCL')])
     add('large', [dict(id=f'm{i}',type='board',name=f'Rack {i}',pins=[f'S{j} io' for j in range(120)]) for i in range(12)],
         [(f'm{i}:S{j}', f'm{i+1}:S{j}') for j in range(45) for i in range(11)])
     return cases

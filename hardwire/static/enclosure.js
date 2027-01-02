@@ -1445,7 +1445,7 @@ export function checked(made, bed = null) {
 export function soldered(plan, pins, on = new Map()) {
   const c = new Circuit(plan);
   const wires = [];
-  const nameIn = ({ part, pin }) => c.parts.get(part).type.same?.[pin] ?? nameOnly(pin); // pins with the same name are joined in the part, and so are those that are the same
+  const nameIn = ({ part, pin }) => c.parts.get(part).type.same?.[nameOnly(pin)] ?? nameOnly(pin); // pins with the same name are joined in the part, and so are those that are the same
   const asked = new Set(plan.wires.flatMap(({ from, to }) => [`${from} ${to}`, `${to} ${from}`]));
   const toPad = (a, b) => (a.pad || b.pad ? (asked.has(`${a.part}:${a.pin} ${b.part}:${b.pin}`) ? -1e3 : 1e3) : 0);
   const ended = new Set(plan.wires.flatMap(({ from, to }) => [from, to]));

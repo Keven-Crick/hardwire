@@ -76,11 +76,11 @@
     "pin": {"type": "string", "pattern": "^[A-Za-z0-9_+-][A-Za-z0-9_+./-]{0,15}$"},
     "end": {
       "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}:[A-Za-z0-9_+-][A-Za-z0-9_+./-]{0,15}$",
-      "description": "part:pin, such as mcu:GPIO8 or oled:SDA. Pins that share the name before the dot are one pin inside the part: mcu:GND is any free ground pin, mcu:GND.2 the second one."
+      "description": "part:pin, such as mcu:GPIO8 or oled:SDA. Pins that share the name before the dot are one pin inside the part: mcu:GND is any free ground pin, mcu:GND.2 the second one. mcu:QWIIC is a whole socket for a Qwiic or STEMMA QT cable, and mcu:QWIIC_GND, mcu:QWIIC_3V3, mcu:QWIIC_SDA and mcu:QWIIC_SCL are its contacts."
     },
     "wire": {
       "type": "object", "required": ["from", "to"], "additionalProperties": false,
-      "description": "One jumper wire. Its id is <from>-<to>, such as mcu:GPIO8-oled:SDA.",
+      "description": "One jumper wire. Its id is <from>-<to>, such as mcu:GPIO8-oled:SDA. From QWIIC to QWIIC it is a whole cable with two plugs, such as {\"from\": \"mcu:QWIIC\", \"to\": \"air:QWIIC\"}, and Hardwire makes its four wires of it. A part with two such sockets passes the bus on, so the next one is plugged into that: from air:QWIIC to oled:QWIIC.",
       "properties": {
         "from": {"$ref": "#/$defs/end"},
         "to": {"$ref": "#/$defs/end"},
@@ -115,7 +115,8 @@
         "turn": {"enum": [0, 90, 180, 270], "description": "degrees clockwise"},
         "model": {"type": "string", "maxLength": 200, "pattern": "\\.(glb|gltf|stl)$", "description": "your own 3D model, a file in the project folder, .glb or .gltf in metres, or .stl in millimetres with Z up. Enclosure leaves room for the whole STL"},
 
-        "pins": {"type": "array", "minItems": 1, "maxItems": 120, "items": {"$ref": "#/$defs/own_pin"}, "description": "module, chip and board only: name and role of each pin, in the order on the part, such as [\"VCC power\", \"TRIG in\", \"ECHO out\", \"GND ground\"]. A name can occur more than once. A board has the first half on its left and the rest on its right, both from the top. A chip is counted around as in its datasheet: down its left side, then up its right side"},
+        "pins": {"type": "array", "maxItems": 120, "items": {"$ref": "#/$defs/own_pin"}, "description": "module, chip and board only: name and role of each pin, in the order on the part, such as [\"VCC power\", \"TRIG in\", \"ECHO out\", \"GND ground\"]. A name can occur more than once. A board has the first half on its left and the rest on its right, both from the top. A chip is counted around as in its datasheet: down its left side, then up its right side"},
+        "qwiic": {"type": "integer", "minimum": 1, "maximum": 2, "description": "module and board only: how many sockets for a Qwiic or STEMMA QT cable it has. Their contacts are QWIIC_GND, QWIIC_3V3, QWIIC_SDA and QWIIC_SCL, so pins only needs what else is wired, and a module can do without. It counts as one for 3.3 V, or for 3 to 5 V if its name says Adafruit or STEMMA QT. If that is wrong, say takes, logic and max"},
         "takes": {"$ref": "#/$defs/range", "description": "module, chip and board only: lowest and highest voltage of its power pin"},
         "gives": {"type": "object", "propertyNames": {"$ref": "#/$defs/pin"}, "additionalProperties": {"type": "number", "minimum": 0.5, "maximum": 60}, "description": "module, chip and board only: volts of each supply pin, such as {\"5V\": 5}"},
         "ma": {"type": "number", "minimum": 0, "maximum": 50000, "description": "module, chip and board only: the most current it draws, in mA. For a motor or a servo that is its stall current"},

@@ -284,6 +284,12 @@ class Schematic(unittest.TestCase):
                 said = [{"message": "bb: " + row["message"]} if row.get("part") == "bb" else row for row in raw.get("unresolved", [])]             # a breadboard isn't in the schematic
                 self.assertEqual((r["equivalence"]["ok"], back.get("unresolved", [])), (True, said))
                 self.assertEqual(r["review_items"], [{**row, "unresolved": True} for row in said])
+        row = ["mcu", "sht", "co2"]                           # a row of Qwiic cables. On a breadboard each pin gets one wire, although it is in the header and in both sockets
+        plan, found = wiring.complete({"schema": "hardwire-wiring/1", "parts": [{"id": "mcu", "type": "feather-rp2040"}, {"id": "sht", "type": "sht40-stemma-qt"}, {"id": "co2", "type": "module", "name": "SparkFun SCD41", "address": "0x62", "ma": 20, "qwiic": 2, "mm": [25.4, 25.4, 7]}],
+                                       "wires": [{"from": a + ":QWIIC", "to": b + ":QWIIC"} for a, b in zip(row, row[1:])]})
+        r = made(exported(plan))
+        self.assertEqual((found, r["problems"], plain(wiring.complete(r["wiring"])[0])), ([], [], plain(plan)))
+        self.assertEqual(sorted(wire[end].partition(".")[0] for wire in r["wiring"]["wires"] for end in ("from", "to") if not wire[end].startswith("bb")), sorted(["%s:%s" % (id, pin) for id, pins in zip(row, ("GND 3V3 SDA SCL", "GND VIN SDA SCL", "QWIIC_GND QWIIC_3V3 QWIIC_SDA QWIIC_SCL")) for pin in pins.split()]))
 
     def test_a_raspberry_pi(self):
         """Its header is known by its name, or by where a plain connector with 40 pins has ground and power. A number alone could also be that of a GPIO, so that is a question. Saved for KiCad, each pin has its number in the header"""

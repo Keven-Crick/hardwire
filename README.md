@@ -261,7 +261,7 @@ You don't need to buy anything to start: try any of the virtual boards right in 
 - **Pocket board with screen and keyboard (~$21 to $30):** **M5Stack Cardputer-Adv** (the current ~$29.90 model with a `TCA8418` I2C keyboard; `sim:m5stack-cardputer-adv`) or the original **M5Stack Cardputer (M5StampS3)** (often marked EOL in shops; `74HC138` matrix, `sim:m5stack-cardputer`). Both run in Hardwire's browser virtual screen with their 240x135 display and 56-key keyboard (virtual only so far, not tested on physical Cardputer or Cardputer-Adv hardware here; on Cardputer-Adv, the `ES8311` audio codec and `BMI270` IMU are not simulated).
 - **To hear satellites (~$5 to $6):** **Seeed Studio XIAO ESP32-C6**. Runs in Hardwire's virtual screen (`sim:xiao-esp32-c6`, radio not simulated) and is the recommended board in [ESP32 Space Observatory](https://github.com/Keven-Crick/esp32-space-observatory#what-you-need). Satellite reception only works where a mobile carrier offers Direct to Cell: [check your country first](https://github.com/Keven-Crick/esp32-space-observatory#can-i-hear-satellites-where-i-live).
 
-You also need a USB cable that carries data (not a charge-only cable). For a plain devkit, add a breadboard, jumper wires and something to connect, such as a BME280 sensor or a small SSD1306 OLED (both have virtual versions in Hardwire, too).
+You also need a USB cable that carries data (not a charge-only cable). For a plain devkit, add a breadboard, jumper wires and something to connect, such as a BME280 sensor or a small SSD1306 OLED (both have virtual versions in Hardwire, too). If your board and your sensors have sockets for Qwiic or STEMMA QT cables, you need no breadboard: a cable leads from each to the next.
 
 
 | | Real | Virtual |

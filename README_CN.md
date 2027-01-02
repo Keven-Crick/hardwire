@@ -217,7 +217,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 - **自带屏幕与键盘的掌上板（约 21 到 30 美元）：** **M5Stack Cardputer-Adv**（当前约 29.90 美元在售款，采用 `TCA8418` I2C 键盘，`sim:m5stack-cardputer-adv`）或初版 **M5Stack Cardputer（M5StampS3）**（店铺常标注为停产/EOL，采用 `74HC138` 矩阵键盘，`sim:m5stack-cardputer`）。两款现均可在 Hardwire 浏览器虚拟屏幕中运行 240x135 屏幕和 56 键键盘（目前仅在虚拟环境验证，我们暂未在实体 Cardputer 或 Cardputer-Adv 上实测；Cardputer-Adv 的 `ES8311` 音频编解码器与 `BMI270` 运动传感器暂不仿真）。
 - **接收卫星信号（约 5 到 6 美元）：** **Seeed Studio XIAO ESP32-C6**。支持 Hardwire 虚拟屏幕（`sim:xiao-esp32-c6`，不仿真无线射频），也是 [ESP32 Space Observatory](https://github.com/Keven-Crick/esp32-space-observatory#what-you-need) 的推荐开发板。卫星直连仅在当地移动运营商提供 Direct to Cell 服务的地区可用，购买前请先[查看你所在国家或地区的覆盖情况](https://github.com/Keven-Crick/esp32-space-observatory#can-i-hear-satellites-where-i-live)。
 
-你还需要一根支持数据传输的 USB 线（不要用纯充电线）。如果买的是普通裸板开发板，建议再配一块面包板、杜邦线和一两个外设，比如 BME280 传感器或小块 SSD1306 OLED 屏幕（这两款在 Hardwire 里也都有虚拟版）。
+你还需要一根支持数据传输的 USB 线（不要用纯充电线）。如果买的是普通裸板开发板，建议再配一块面包板、杜邦线和一两个外设，比如 BME280 传感器或小块 SSD1306 OLED 屏幕（这两款在 Hardwire 里也都有虚拟版）。如果开发板和传感器都带 Qwiic 或 STEMMA QT 接口，就不需要面包板：用一根线把它们一个接一个连起来就行。
 
 | 开发板 / 芯片家族 | 实体板支持 | 虚拟板支持 |
 |---|---|---|

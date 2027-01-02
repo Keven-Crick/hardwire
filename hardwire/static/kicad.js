@@ -10,7 +10,7 @@ const electrical = {
   anode: 'passive', cathode: 'passive', contact: 'passive', none: 'no_connect',
 };
 const prefixes = { resistor: 'R', fuse: 'F', capacitor: 'C', 'capacitor-ceramic': 'C', transistor: 'Q', mosfet: 'Q', diode: 'D', zener: 'D', relay: 'K', 'bare-relay': 'K', button: 'SW', switch: 'SW', led: 'D', 'rgb-led': 'D', supply: 'J', battery: 'BT' };
-const OWN = ['pins', 'takes', 'gives', 'ma', 'logic', 'max', 'pullups', 'mm']; // what a plan says about a module, chip or board of its own
+const OWN = ['pins', 'qwiic', 'takes', 'gives', 'ma', 'logic', 'max', 'pullups', 'mm']; // what a plan says about a module, chip or board of its own
 function requireThat(ok, why) {
   if (!ok) throw new Error(`KiCad: ${why}`);
 }
@@ -46,9 +46,9 @@ function resolve(input) {
       requireThat(!Array.isArray(options) || options.includes(row[key]), `${p.id}: invalid ${key}`);
     }
     if (t.own) {
-      requireThat(p.name && p.pins?.length, `${p.id}: provide name and pins`);
+      requireThat(p.name && (p.pins?.length || p.qwiic), `${p.id}: provide name and pins`);
       const roles = new Map();
-      for (const line of p.pins) {
+      for (const line of p.pins ?? []) {
         const [pin, role] = line.split(' '), key = base(pin);
         requireThat(/^[\w+-][\w+./-]{0,15} [\w-]+$/.test(line) && Object.hasOwn(electrical, role) &&
           (!roles.has(key) || roles.get(key) === role), `${p.id}: invalid or conflicting pin ${line}`);

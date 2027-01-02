@@ -2,7 +2,7 @@
   "schema": "hardwire-parts/1",
   "about": {
     "file": "Every kind of part a wiring plan can use. The 3D view, the build guide, the virtual boards and the checks in wiring.py all read this file, so they can't disagree. To add a part, add an entry; if it needs a look of its own, add that in parts3d.js.",
-    "like": "starts from another entry and says only what differs",
+    "like": "starts from another entry and says only what differs. null takes away what that one has",
     "about": "what somebody has to know who has this part in hand: what can break it, where its pins are and what fits them, and what comes first. The build guide shows it above the wires or beside them, and an agent hears it, too",
     "planning": "what only matters for the plan, the program, the case or the virtual board, so the build guide leaves it out. What protects a part or a person never belongs here, also if the plan takes care of it: how much a part takes or gives, what has to stand beside it, and in what the versions of it differ",
     "mm": "width and depth of the part. x goes right and y towards you, from its far left corner, as seen from above",
@@ -1648,7 +1648,7 @@
     },
 
     "ssd1306": {
-      "kind": "display", "name": "OLED display", "chip": "SSD1306", "called": "^(?!.*(?:sh110\\d|ssd13(?!06)|1[.,]3\\b|1[.,]5|2[.,]4)).*(?:ssd1306|\\boled\\b.*(?:0[.,]96|128x64)|(?:0[.,]96|128x64).*\\boled\\b)", "looks": ["size"],
+      "kind": "display", "name": "OLED display", "chip": "SSD1306", "called": "^(?!.*(?:sh110\\d|ssd13(?!06)|1[.,]3\\b|1[.,]5|2[.,]4|stemma|qwiic)).*(?:ssd1306|\\boled\\b.*(?:0[.,]96|128x64)|(?:0[.,]96|128x64).*\\boled\\b)", "looks": ["size"],
       "mm": {"128x64": [27.3, 27.8], "128x32": [38, 12]},
       "holes": {"128x64": [[1.95, 2.2, 2.1], [25.35, 2.2, 2.1], [1.95, 25.6, 2.1], [25.35, 25.6, 2.1]]},
       "rows": {"128x64": [[9.84, 1.6, "right", "GND VCC SCL SDA"]], "128x32": [[1.5, 2.1, "down", "SDA SCL VCC GND"]]},
@@ -1657,8 +1657,32 @@
       "settings": {"size": ["128x64", "128x32"], "color": ["white", "blue", "yellow-blue"], "address": ["0x3C", "0x3D"]},
       "about": ["Some of these modules have VCC and GND the other way round. Go by the print on yours."]
     },
+    "ssd1306-stemma-qt": {
+      "like": "ssd1306", "name": "OLED display with STEMMA QT", "called": "^(?!.*(?:sh110\\d|ssd13(?!06)|1[.,]3\\b|1[.,]5|2[.,]4|128x32|0[.,]91))(?=.*stemma).*(?:ssd1306|\\boled\\b)", "looks": [],
+      "mm": [29.21, 31.75], "holes": [[2.54, 2.54, 2.5], [26.67, 2.54, 2.5], [2.54, 29.21, 2.5], [26.67, 29.21, 2.5]],
+      "rows": [[5.71, 2.54, "right", "SDA SCL DC RST CS 3VO VIN GND"], [0.44, 13.74, "down", "QWIIC_SCL QWIIC_SDA QWIIC_3V3 QWIIC_GND", 1, "qwiic"], [28.77, 13.74, "down", "QWIIC_GND QWIIC_3V3 QWIIC_SDA QWIIC_SCL", 1, "qwiic"]],
+      "labels": {"SDA": "Data", "SCL": "Clk", "RST": "Rst", "3VO": "3Vo"},
+      "pins": {"SDA": "i2c-sda", "SCL": "i2c-scl", "DC": "in", "RST": "in", "CS": "none", "3VO": "none", "VIN": "power", "GND": "ground"}, "also": {"VCC": "VIN"},
+      "takes": [3, 5],
+      "settings": {"size": ["128x64"], "color": ["white"], "address": ["0x3D", "0x3C"]},
+      "about": ["This one of Adafruit with 0.96 inch has the address 0x3D, and not 0x3C as most other displays. Those of SparkFun with the same sockets look different and take 3.3 V only."],
+      "planning": ["The smaller one with 128x32 pixels is ssd1306-small-stemma-qt."],
+      "notes": {"3VO": "3.3 V from the regulator. Leave it open", "DC": "Sets the address: open is 0x3D, GND is 0x3C", "RST": "Low restarts it. It does that by itself when it gets power, so leave it open"}
+    },
+    "ssd1306-small-stemma-qt": {
+      "like": "ssd1306", "name": "OLED display, 0.91 inch, with STEMMA QT", "called": "^(?=.*stemma)(?=.*(?:128x32|0[.,]91)).*(?:ssd1306|\\boled\\b)", "looks": [],
+      "mm": [33.02, 21.59], "holes": [[2.54, 2.54, 2.5], [30.48, 2.54, 2.5], [2.54, 19.05, 2.5], [30.48, 19.05, 2.5]],
+      "rows": [[10.16, 18.92, "right", "SDA SCL RST GND 3VO VIN"], [0.57, 9.04, "down", "QWIIC_SCL QWIIC_SDA QWIIC_3V3 QWIIC_GND", 1, "qwiic"]],
+      "labels": {"RST": "Reset", "3VO": "3Vo"},
+      "pins": {"SDA": "i2c-sda", "SCL": "i2c-scl", "RST": "in", "GND": "ground", "3VO": "none", "VIN": "power"}, "also": {"VCC": "VIN"},
+      "takes": [3, 5],
+      "settings": {"size": ["128x32"], "color": ["white"], "address": ["0x3C"]},
+      "about": ["It has only one socket for a cable, so it is the last one in a row."],
+      "planning": ["The larger one with 128x64 pixels is ssd1306-stemma-qt."],
+      "notes": {"3VO": "3.3 V from the regulator. Leave it open", "RST": "Low restarts it. It does that by itself when it gets power, so leave it open"}
+    },
     "sh1106": {
-      "like": "ssd1306", "name": "OLED display, 1.3 inch", "chip": "SH1106", "called": "sh1106|\\boled\\b.*1[.,]3\\b|1[.,]3\\b.*\\boled\\b", "mm": [35.4, 33.5], "holes": [[2.5, 2.5, 3], [32.9, 2.5, 3], [2.5, 31, 3], [32.9, 31, 3]],
+      "like": "ssd1306", "name": "OLED display, 1.3 inch", "chip": "SH1106", "called": "^(?!.*(?:stemma|qwiic)).*(?:sh1106|\\boled\\b.*1[.,]3\\b|1[.,]3\\b.*\\boled\\b)", "mm": [35.4, 33.5], "holes": [[2.5, 2.5, 3], [32.9, 2.5, 3], [2.5, 31, 3], [32.9, 31, 3]],
       "rows": [[13.89, 2, "right", "GND VCC SCL SDA"]],
       "ma": 30, "settings": {"size": ["128x64"], "color": ["white", "blue"], "address": ["0x3C", "0x3D"]},
       "about": ["Some of these modules have VCC and GND the other way round. Go by the print on yours."],
@@ -1809,7 +1833,7 @@
     },
 
     "bme280": {
-      "kind": "sensor", "name": "BME280 climate sensor", "chip": "BME280", "called": "bme280", "mm": [15.5, 11.6], "holes": [[12.8, 3, 2.8]], "solder": "headers",
+      "kind": "sensor", "name": "BME280 climate sensor", "chip": "BME280", "called": "^(?!.*(?:stemma|qwiic)).*bme280", "mm": [15.5, 11.6], "holes": [[12.8, 3, 2.8]], "solder": "headers",
       "rows": [[3.94, 10, "right", "VIN GND SCL SDA"]],
       "pins": {"VIN": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda"}, "also": {"VCC": "VIN"},
       "takes": [3, 5.5], "ma": 1, "pullups": ["SCL", "SDA"],
@@ -1825,8 +1849,29 @@
       "settings": {"address": ["0x76", "0x77"]},
       "notes": {"CSB": "Open or high for I2C", "SDO": "Sets the address: open or GND is 0x76, VCC is 0x77"}
     },
+    "bme280-stemma-qt": {
+      "like": "bme280-6pin", "name": "BME280 climate sensor with STEMMA QT", "called": "^(?=.*stemma).*bme280", "mm": [25.4, 17.78], "holes": [[2.54, 2.54, 2.5], [22.86, 2.54, 2.5], [2.54, 15.24, 2.5], [22.86, 15.24, 2.5]],
+      "rows": [[5.08, 15.24, "right", "VIN 3VO GND SCL SDO SDA CSB"], [0.44, 7.39, "down", "QWIIC_GND QWIIC_3V3 QWIIC_SDA QWIIC_SCL", 1, "qwiic"], [24.96, 7.39, "down", "QWIIC_SCL QWIIC_SDA QWIIC_3V3 QWIIC_GND", 1, "qwiic"]],
+      "labels": {"3VO": "3Vo", "SCL": "SCK", "SDA": "SDI", "CSB": "CS"},
+      "pins": {"VIN": "power", "3VO": "none", "GND": "ground", "SCL": "i2c-scl", "SDO": "in", "SDA": "i2c-sda", "CSB": "in"}, "also": {"VCC": "VIN", "SCK": "SCL", "SDI": "SDA", "CS": "CSB"},
+      "takes": [3, 5], "max": null, "levels": {"SDO": 3.3},
+      "settings": {"address": ["0x77", "0x76"]},
+      "about": ["This one of Adafruit has the address 0x77, and not 0x76 as most other modules.", "It takes 3 to 5 V. The one of SparkFun with the same sockets has no regulator and takes 3.3 V only."],
+      "planning": ["Measures temperature, humidity and air pressure.", "The one of SparkFun is bme280-qwiic."],
+      "notes": {"3VO": "3.3 V from the regulator. Leave it open", "SDO": "Sets the address: open is 0x77, GND is 0x76. It takes 3.3 V only", "CSB": "Open or high for I2C"}
+    },
+    "bme280-qwiic": {
+      "like": "bme280-6pin", "name": "BME280 climate sensor with Qwiic", "called": "^(?!.*stemma)(?=.*qwiic).*bme280", "mm": [25.4, 25.4], "holes": [[2.54, 2.54, 3.3], [22.86, 2.54, 3.3], [22.86, 22.86, 3.3]],
+      "rows": [[6.35, 24.13, "right", "GND 3V3 SDA SCL CSB SDO"], [0.48, 11.2, "down", "QWIIC_GND QWIIC_3V3 QWIIC_SDA QWIIC_SCL", 1, "qwiic"], [24.92, 11.2, "down", "QWIIC_SCL QWIIC_SDA QWIIC_3V3 QWIIC_GND", 1, "qwiic"]],
+      "labels": {"CSB": "CS", "SDO": "ADR"},
+      "pins": {"GND": "ground", "3V3": "power", "SDA": "i2c-sda", "SCL": "i2c-scl", "CSB": "in", "SDO": "in"}, "also": {"VCC": "3V3", "VIN": "3V3", "3.3V": "3V3", "CS": "CSB", "ADR": "SDO"},
+      "settings": {"address": ["0x77", "0x76"]},
+      "about": ["It has no regulator, so it takes 3.3 V only. 5 V can destroy it. The one of Adafruit with the same sockets takes both."],
+      "planning": ["Measures temperature, humidity and air pressure.", "The one of Adafruit is bme280-stemma-qt."],
+      "notes": {"CSB": "Open or high for I2C", "SDO": "Sets the address: open is 0x77, GND is 0x76"}
+    },
     "bmp280": {
-      "kind": "sensor", "name": "BMP280 pressure sensor", "chip": "BMP280", "called": "bmp280", "mm": [15.3, 11.5], "holes": [[12.6, 3, 2.8]], "solder": "headers",
+      "kind": "sensor", "name": "BMP280 pressure sensor", "chip": "BMP280", "called": "^(?!.*(?:stemma|qwiic)).*bmp280", "mm": [15.3, 11.5], "holes": [[12.6, 3, 2.8]], "solder": "headers",
       "rows": [[1.3, 10, "right", "VCC GND SCL SDA CSB SDO"]],
       "pins": {"VCC": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda", "CSB": "in", "SDO": "in"}, "also": {"VIN": "VCC"},
       "takes": [1.8, 3.6], "ma": 1, "max": 3.6, "pullups": ["SCL", "SDA"],
@@ -1834,8 +1879,18 @@
       "planning": ["Measures air pressure and temperature. It is like the BME280, but without humidity.", "Its chip id is 0x58, so a library for the BME280, which looks for 0x60, does not take it."],
       "notes": {"CSB": "Open or high for I2C", "SDO": "Sets the address: open or GND is 0x76, VCC is 0x77"}
     },
+    "bmp280-stemma-qt": {
+      "like": "bmp280", "name": "BMP280 pressure sensor with STEMMA QT", "called": "^(?=.*stemma).*bmp280", "mm": [25.4, 17.78], "holes": [[2.54, 2.54, 2.5], [22.86, 2.54, 2.5], [2.54, 15.24, 2.5], [22.86, 15.24, 2.5]],
+      "rows": [[5.08, 15.24, "right", "VIN 3VO GND SCL SDO SDA CSB"], [0.44, 7.39, "down", "QWIIC_GND QWIIC_3V3 QWIIC_SDA QWIIC_SCL", 1, "qwiic"], [24.96, 7.39, "down", "QWIIC_SCL QWIIC_SDA QWIIC_3V3 QWIIC_GND", 1, "qwiic"]],
+      "labels": {"3VO": "3Vo", "SCL": "SCK", "SDA": "SDI", "CSB": "CS"},
+      "pins": {"VIN": "power", "3VO": "none", "GND": "ground", "SCL": "i2c-scl", "SDO": "in", "SDA": "i2c-sda", "CSB": "in"}, "also": {"VCC": "VIN", "SCK": "SCL", "SDI": "SDA", "CS": "CSB"},
+      "takes": [3, 5], "max": null, "levels": {"SDO": 3.3},
+      "settings": {"address": ["0x77", "0x76"]},
+      "about": ["This one of Adafruit has the address 0x77, and not 0x76 as most other modules."],
+      "notes": {"3VO": "3.3 V from the regulator. Leave it open", "SDO": "Sets the address: open is 0x77, GND is 0x76. It takes 3.3 V only", "CSB": "Open or high for I2C"}
+    },
     "sht40": {
-      "kind": "sensor", "name": "SHT40 temperature and humidity sensor", "chip": "SHT40", "called": "sht-?4[015x]?", "mm": [25.4, 18], "solder": "headers",
+      "kind": "sensor", "name": "SHT40 temperature and humidity sensor", "chip": "SHT40", "called": "^(?!.*(?:stemma|qwiic)).*sht-?4[015x]?", "mm": [25.4, 18], "solder": "headers",
       "rows": [[6.16, 1.6, "right", "VIN 3VO GND SCL SDA"]],
       "pins": {"VIN": "power", "3VO": "none", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda"}, "also": {"VCC": "VIN", "3V3": "VIN", "3V": "3VO"},
       "takes": [3, 5], "ma": 1, "pullups": ["SCL", "SDA"],
@@ -1843,8 +1898,13 @@
       "planning": ["Measures temperature and humidity. SHT41 and SHT45 work the same way, with a different accuracy.", "A command starts a measurement: 0xFD, 0xF6 or 0xE0 for high, medium or low repeatability. While it measures, it answers a read with a NACK. Then it sends six bytes: temperature, CRC, humidity, CRC.", "Virtual sensor: noise scale defaults to 1x the noise in the datasheet, a third of the repeatability (0 disables noise, 2 doubles it). The heater commands are accepted, but the readings stay at the set values."],
       "notes": {"VIN": "3 to 5 V, through the regulator on the board", "3VO": "3.3 V from the regulator. Leave it open", "SDA": "I2C data", "SCL": "I2C clock"}
     },
+    "sht40-stemma-qt": {
+      "like": "sht40", "name": "SHT40 temperature and humidity sensor with STEMMA QT", "called": "^(?=.*stemma).*sht-?4[015x]?", "mm": [25.4, 17.78], "holes": [[2.54, 2.54, 2.5], [22.86, 2.54, 2.5], [2.54, 15.24, 2.5], [22.86, 15.24, 2.5]],
+      "rows": [[7.62, 15.24, "right", "VIN 3VO GND SCL SDA"], [0.57, 7.39, "down", "QWIIC_GND QWIIC_3V3 QWIIC_SDA QWIIC_SCL", 1, "qwiic"], [24.83, 7.39, "down", "QWIIC_SCL QWIIC_SDA QWIIC_3V3 QWIIC_GND", 1, "qwiic"]],
+      "labels": {"3VO": "3Vo"}
+    },
     "mpu6050": {
-      "kind": "sensor", "name": "MPU-6050 motion sensor", "chip": "MPU-6050", "called": "mpu-?6050|gy-?521", "mm": [21.2, 16.4], "holes": [[3, 13.4, 3], [18.2, 13.4, 3]], "solder": "headers",
+      "kind": "sensor", "name": "MPU-6050 motion sensor", "chip": "MPU-6050", "called": "^(?!.*(?:stemma|qwiic)).*(?:mpu-?6050|gy-?521)", "mm": [21.2, 16.4], "holes": [[3, 13.4, 3], [18.2, 13.4, 3]], "solder": "headers",
       "rows": [[1.71, 1.6, "right", "VCC GND SCL SDA XDA XCL AD0 INT"]],
       "pins": {"VCC": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda", "XDA": "none", "XCL": "none", "AD0": "in", "INT": "out"},
       "takes": [3, 5.5], "ma": 4, "logic": 3.3, "max": 3.6, "pullups": ["SCL", "SDA"],
@@ -1852,16 +1912,30 @@
       "planning": ["Measures how it is held, how fast it turns, and when it is moved or shaken."],
       "notes": {"AD0": "Sets the address: open or GND is 0x68, 3.3 V is 0x69", "INT": "A pulse when new data is ready", "XDA": "For a compass behind the sensor. Leave it open", "XCL": "For a compass behind the sensor. Leave it open"}
     },
+    "mpu6050-stemma-qt": {
+      "like": "mpu6050", "name": "MPU-6050 motion sensor with STEMMA QT", "called": "^(?=.*stemma).*mpu-?6050", "mm": [25.4, 17.78], "holes": [[2.54, 2.54, 2.5], [22.86, 2.54, 2.5], [2.54, 15.24, 2.5], [22.86, 15.24, 2.5]],
+      "rows": [[6.35, 15.24, "right", "VIN 3VO GND SCL SDA INT"], [6.35, 2.54, "right", "AD0 FSYNC XCL XDA CLKIN GND"], [0.44, 7.39, "down", "QWIIC_GND QWIIC_3V3 QWIIC_SDA QWIIC_SCL", 1, "qwiic"], [24.96, 7.39, "down", "QWIIC_SCL QWIIC_SDA QWIIC_3V3 QWIIC_GND", 1, "qwiic"]],
+      "labels": {"3VO": "3Vo", "FSYNC": "FS", "XCL": "SCE", "XDA": "SDE"},
+      "pins": {"VIN": "power", "3VO": "none", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda", "INT": "out", "AD0": "in", "FSYNC": "none", "XCL": "none", "XDA": "none", "CLKIN": "none"}, "also": {"VCC": "VIN"},
+      "takes": [3, 5], "logic": null, "max": null, "levels": {"AD0": 3.3, "INT": 3.3},
+      "notes": {"3VO": "3.3 V from the regulator. Leave it open", "AD0": "Sets the address: open or GND is 0x68, 3.3 V is 0x69. It takes 3.3 V only", "INT": "A pulse when new data is ready", "XDA": "For a compass behind the sensor. Leave it open", "XCL": "For a compass behind the sensor. Leave it open"}
+    },
     "ads1115": {
-      "kind": "sensor", "name": "ADS1115 voltage meter", "chip": "ADS1115", "called": "ads1115", "mm": [28, 17.5], "holes": [[3, 14.4, 3], [25, 14.4, 3]], "solder": "headers",
+      "kind": "sensor", "name": "ADS1115 voltage meter", "chip": "ADS1115", "called": "^(?!.*(?:stemma|qwiic)).*ads1115", "mm": [28, 17.5], "holes": [[3, 14.4, 3], [25, 14.4, 3]], "solder": "headers",
       "rows": [[2.57, 1.6, "right", "VDD GND SCL SDA ADDR ALRT A0 A1 A2 A3"]],
       "pins": {"VDD": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda", "ADDR": "in", "ALRT": "out", "A0": "in", "A1": "in", "A2": "in", "A3": "in"}, "also": {"VCC": "VDD"},
       "takes": [2, 5.5], "ma": 1, "pullups": ["SCL", "SDA"],
       "settings": {"address": ["0x48", "0x49", "0x4A", "0x4B"]},
       "notes": {"ADDR": "Sets the address: open or GND is 0x48, VDD 0x49, SDA 0x4A, SCL 0x4B", "ALRT": "Low when a limit is passed", "A0": "Measures up to the voltage at VDD", "A1": "Measures up to the voltage at VDD", "A2": "Measures up to the voltage at VDD", "A3": "Measures up to the voltage at VDD"}
     },
+    "ads1115-stemma-qt": {
+      "like": "ads1115", "name": "ADS1115 voltage meter with STEMMA QT", "called": "^(?=.*stemma).*ads1115", "mm": [25.4, 17.78], "holes": [[2.54, 2.54, 2.5], [22.86, 2.54, 2.5], [2.54, 15.24, 2.5], [22.86, 15.24, 2.5]],
+      "rows": [[6.35, 15.24, "right", "VDD GND SCL SDA ADDR ALRT"], [6.35, 2.54, "right", "AVDD A3 A2 A1 A0 AGND"], [0.57, 7.39, "down", "QWIIC_GND QWIIC_3V3 QWIIC_SDA QWIIC_SCL", 1, "qwiic"], [24.83, 7.39, "down", "QWIIC_SCL QWIIC_SDA QWIIC_3V3 QWIIC_GND", 1, "qwiic"]],
+      "labels": {"VDD": "VIN", "AVDD": "A+", "AGND": "A-"},
+      "pins": {"VDD": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda", "ADDR": "in", "ALRT": "out", "AVDD": "power", "A3": "in", "A2": "in", "A1": "in", "A0": "in", "AGND": "ground"}, "also": {"VCC": "VDD", "VIN": "VDD"}, "same": {"AVDD": "VDD", "AGND": "GND"}
+    },
     "vl53l0x": {
-      "kind": "sensor", "name": "VL53L0X laser distance sensor", "chip": "VL53L0X", "called": "vl53l0x|gy-?530|gy-?vl53l0x", "mm": [24.9, 12.8], "holes": [[7, 6.4, 3.3], [17.9, 6.4, 3.3]], "solder": "headers",
+      "kind": "sensor", "name": "VL53L0X laser distance sensor", "chip": "VL53L0X", "called": "^(?!.*(?:stemma|qwiic)).*(?:vl53l0x|gy-?530|gy-?vl53l0x)", "mm": [24.9, 12.8], "holes": [[7, 6.4, 3.3], [17.9, 6.4, 3.3]], "solder": "headers",
       "rows": [[6.1, 1.5, "right", "VIN GND SCL SDA GPIO1 XSHUT"]],
       "pins": {"VIN": "power", "GND": "ground", "SCL": "i2c-scl", "SDA": "i2c-sda", "GPIO1": "out", "XSHUT": "in"}, "also": {"VCC": "VIN"},
       "takes": [2.8, 5.5], "ma": 20, "logic": 3.3, "max": 3.6, "pullups": ["SCL", "SDA"],
@@ -1869,6 +1943,12 @@
       "about": ["It comes on boards of several shapes. This one has two holes beside the chip. More common are 25 x 10.7 mm with a hole in an ear at each end, 19.3 mm apart, and 10.7 x 13.7 mm with one hole. So look which one it is before you print a case."],
       "planning": ["Measures distance from 30 mm to 1200 mm with an infrared time-of-flight laser.", "Virtual sensor: offset defaults to 0 mm. Real units vary by several mm (two boards differed by 13 mm at 200 mm), so set offset to match your board. Noise scale defaults to 1× the measured distance-dependent noise (0 disables noise, 2 doubles it).", "Default I2C address is 0x29; firmware can change it at runtime via register 0x8A while XSHUT holds other units in reset."],
       "notes": {"GPIO1": "Interrupt output when a new range sample is ready", "XSHUT": "Active-low shutdown/reset. Drive LOW to hold in reset, release to INPUT for normal operation"}
+    },
+    "vl53l0x-stemma-qt": {
+      "like": "vl53l0x", "name": "VL53L0X laser distance sensor with STEMMA QT", "called": "^(?=.*stemma).*vl53l0x", "mm": [25.4, 17.78], "holes": [[2.54, 2.54, 2.5], [22.86, 2.54, 2.5], [2.54, 15.24, 2.5], [22.86, 15.24, 2.5]],
+      "rows": [[6.35, 15.24, "right", "VIN GND SCL SDA GPIO1 XSHUT"], [0.57, 7.39, "down", "QWIIC_GND QWIIC_3V3 QWIIC_SDA QWIIC_SCL", 1, "qwiic"], [24.83, 7.39, "down", "QWIIC_SCL QWIIC_SDA QWIIC_3V3 QWIIC_GND", 1, "qwiic"]],
+      "labels": {"GPIO1": "GPIO"}, "about": [],
+      "takes": [3, 5], "logic": null, "max": null, "levels": {"GPIO1": 2.8}
     },
     "hcsr04": {
       "kind": "sensor", "name": "HC-SR04 ultrasonic distance sensor", "chip": "HC-SR04", "called": "hc[ -]?sr-?04|ultrasonic (distance )?sensor", "mm": [45, 20], "holes": [[1.3, 1.3, 1.6], [43.7, 1.3, 1.6], [1.3, 18.7, 1.6], [43.7, 18.7, 1.6]], "solder": "headers",

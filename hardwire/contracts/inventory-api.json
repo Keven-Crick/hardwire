@@ -145,6 +145,7 @@
         "packs": {"type": "boolean", "description": "it is sold by the pack, so one is enough"},
         "type": {"type": "string", "maxLength": 60, "description": "these as in the plan"}, "value": {"type": "string", "maxLength": 40}, "volts": {"type": "number"}, "color": {"type": "string", "maxLength": 40},
         "watts": {"type": "number", "description": "if that is more than a usual resistor takes"},
+        "plugs": {"enum": [1, 2], "description": "of a Qwiic or STEMMA QT cable: 2 for one between two sockets, 1 for one with loose ends"},
         "drawing": {"type": "string", "pattern": "^/static/parts/[\\w.-]{1,120}\\.webp$", "description": "address of Hardwire's own picture of it"}
       }
     },

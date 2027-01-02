@@ -27,6 +27,10 @@ REGULATED = r"(?:a?e?[bc]?(?:v|p|tg?|kc[st](?:e3)?)?|a?etu)"
 FLAT = {"diode": r"h?w\w*", "mosfet": r"s(?:t[rl]\w*|pbf)?", "regulator": r"(?:a?e?[bc]?(?:d2?t|ktt|dcy|rt[fm])\w*|mpx?|sx?)"}
 
 
+# What makers call the end of a Qwiic cable that has no plug. And those with another plug there, which goes into no such socket
+LOOSE, OTHER_PLUG = re.compile(r"male|jumper|header|dupont|breadboard|loose|bare", re.I), re.compile(r"grove|\bph\b", re.I)
+
+
 def number_of(query, endings):
     """This number in a name, with nothing behind it but one of these endings"""
     return re.compile(r"(?<![a-z0-9])%s%s(?![a-z0-9])" % ("[ _-]?".join(re.findall(r"\d+|[a-z]+", query, re.I)), endings), re.I)
@@ -92,6 +96,8 @@ def misfit(need, part, query=None):
     if query in queries:
         isOther = isOther or not number_of(query, REGULATED if t.get("loses") else SORTED).search(name)
     isOther = isOther or query.isdecimal() and drawn != kind          # 7805 alone could be anything
+    if need.get("plugs"):                                     # a Qwiic cable with one plug can't join two sockets
+        isOther = isOther or OTHER_PLUG.search(name) or bool(LOOSE.search(name)) != (need["plugs"] == 1)
     colors = colors_of(name) if kind == "led" else []
     return "is another part" if isOther or colors and color_of(need) not in ["", *colors] else None
 

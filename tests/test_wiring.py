@@ -103,6 +103,11 @@ GATED = ["mcu:5V g:VCC", "mcu:GND g:GND", "mcu:D2 g:1A", "mcu:D3 g:1B", "mcu:D2 
 SHIFT, RING = {"id": "ls", "type": "74ahct125"}, {"id": "ring", "type": "neopixel-ring", "count": 8}
 SHIFTED = ["mcu:VBUS ls:VCC", "mcu:GND ls:GND", "mcu:VBUS ring:VCC", "mcu:GND ring:GND", "mcu:GP2 ls:1A", "mcu:GND ls:1OE", "ls:1Y ring:DIN"]                         # 3.3 V from a Pico become 5 V for a ring
 QWIIC = ["mcu:QWIIC_3V3 air:VIN", "mcu:QWIIC_GND air:GND", "mcu:QWIIC_SDA air:SDA", "mcu:QWIIC_SCL air:SCL"]
+R4, SHT, SCREEN, CO2 = {"id": "mcu", "type": "uno-r4-wifi"}, {"id": "sht", "type": "sht40-stemma-qt"}, {"id": "oled", "type": "ssd1306-stemma-qt"}, {"id": "co2", "type": "module", "name": "SparkFun SCD41", "address": "0x62", "ma": 20, "qwiic": 2}
+SMALL, INDOOR = {"id": "small", "type": "ssd1306-small-stemma-qt"}, {"id": "air", "type": "bme280-stemma-qt"}            # this display has only one socket
+PLUS = {"id": "mcu", "type": "board", "name": "Board with a socket", "logic": 3.3, "gives": {"3V3": 3.3}, "pins": ["3V3 supply", "GND ground", "SDA io", "SCL io", "D5 io"], "qwiic": 1}
+chain = lambda *row: ["%s:QWIIC %s:QWIIC" % pair for pair in zip(row, row[1:])]                         # from one to the next
+loose = lambda id, plus="mcu:5V", ground="mcu:GND": [plus + " %s:QWIIC_3V3" % id, ground + " %s:QWIIC_GND" % id, "mcu:A4 %s:QWIIC_SDA" % id, "mcu:A5 %s:QWIIC_SCL" % id]            # a cable with a plug at one end only
 NINES, DOIT = [{"id": id, "type": "battery", "size": "9V"} for id in ("b1", "b2")], {"id": "mcu", "type": "esp32-devkit-v1"}
 SPLIT = ["mcu:GND bb:tn", "b1:- bb:tn", "b2:+ bb:tn", "b1:+ bb:tp", "b2:- bb:bn", "bb:tp amp:VCC", "bb:bn amp:GND", "bb:tn amp:IN1+", "amp:OUT1 bb:30t", "bb:30t amp:IN1-", "bb:30t r:1"]              # one gives 9 V above ground and the other one 9 V below it
 OPAMP, WARM = {"id": "amp", "type": "lm358"}, {"id": "t", "type": "tmp36"}
@@ -127,6 +132,11 @@ FAULTS = {
                                                                               ([{"id": "mcu", "type": "uno-r4-wifi"}, {"id": "lcd", "type": "lcd1602-i2c"}], ["mcu:5V lcd:VCC", "mcu:GND lcd:GND", "mcu:A4 lcd:SDA", "mcu:A5 lcd:SCL"])),
     "one address in the Qwiic socket of a Feather and beside it": (([{"id": "mcu", "type": "feather-rp2040"}, AIR, {**AIR, "id": "b"}], [*QWIIC, "mcu:3V3 b:VIN", "mcu:GND b:GND", "mcu:SDA b:SDA", "mcu:SCL b:SCL"], "parts.2", "air and b both have the I2C address 0x76"),        # the same pins
                                                                  ([{"id": "mcu", "type": "nano-r4"}, AIR, {**AIR, "id": "b"}], [*QWIIC, "mcu:3V3 b:VIN", "mcu:GND b:GND", "mcu:A4 b:SDA", "mcu:A5 b:SCL"])),           # two buses
+    "one address twice in a row of Qwiic cables": (([R4, INDOOR, {"id": "b", "type": "bmp280-stemma-qt"}], chain("mcu", "air", "b"), "parts.2", "air and b both have the I2C address 0x77"), ([R4, INDOOR, {"id": "b", "type": "bmp280-stemma-qt", "address": "0x76"}], chain("mcu", "air", "b"))),
+    "5 V at a board of SparkFun, which has the same socket": (([UNO, {**INDOOR, "type": "bme280-qwiic"}], loose("air"), "wires.0", "gets 5 V and takes 3.6 V at most"), ([UNO, INDOOR], loose("air"))),
+    "5 V at a module with such a socket that nobody here knows": (([UNO, CO2], loose("co2"), "wires.0", "QWIIC_3V3 of co2 gets 5 V and takes 3.6 V at most"), ([UNO, {**CO2, "name": "Adafruit SCD41"}], loose("co2"))),
+    "5 V at the end of a row": (([UNO, SHT, CO2], [*loose("sht"), *chain("sht", "co2")], "wires.5", "QWIIC_3V3 of co2 gets 5 V"), ([UNO, SHT, CO2], [*loose("sht", "mcu:3V3"), *chain("sht", "co2")])),
+    "5 V at the pin for the address, which leads to the chip": (([UNO, BREAD, INDOOR], [*loose("air", "bb:tp"), "mcu:5V bb:tp", "bb:tp air:SDO"], "wires.5", "5 V reaches SDO of air, which can take 3.6 V"), ([UNO, BREAD, {**INDOOR, "address": "0x76"}], [*loose("air", ground="bb:tn"), "mcu:GND bb:tn", "bb:tn air:SDO"])),
     "12 V through a fuse": ((FUSED, ["psu:+ f:1", "f:2 f2:1", "f2:2 mcu:D2", "psu:- mcu:GND"], "wires.2", "12 V reaches D2 of mcu"), (FUSED, ["psu:+ f:1", "f:2 f2:1", "f2:2 mcu:VIN", "psu:- mcu:GND"])),
     "a fuse between two voltages": ((FUSED[:3], ["psu:+ f:1", "f:2 mcu:5V", "psu:- mcu:GND"], "parts.2", "f joins two different voltages: + of psu (12 V) and 5V of mcu (5 V). Wire + of psu to VIN of mcu instead"), (FUSED[:3], ["psu:+ mcu:VIN", "psu:- f:1", "f:2 mcu:GND"])),
     "a fuse from plus to ground": ((FUSED[:3], ["psu:+ f:1", "f:2 mcu:GND", "psu:- mcu:GND"], "parts.2", "a short circuit through f: + of psu (12 V) meets"), (FUSED[:3], ["psu:+ f:1", "f:2 mcu:VIN", "psu:- mcu:GND"])),
@@ -256,6 +266,8 @@ CAM = {"id": "mcu", "type": "esp32-cam"}
 FTDI = {"id": "ftdi", "type": "module", "name": "USB to serial", "logic": 3.3, "ma": 0, "gives": {"5V": 5}, "pins": ["5V supply", "GND ground", "TXD uart-tx", "RXD uart-rx"]}
 UPLOAD = ["ftdi:5V mcu:5V", "ftdi:GND mcu:GND", "ftdi:TXD mcu:U0R", "ftdi:RXD mcu:U0T"]
 WARNINGS = {
+    "two Qwiic cables for one socket": ([R4, SHT, SCREEN], [*chain("mcu", "sht"), *chain("mcu", "oled")], "wires.4", "mcu has 1 socket for a Qwiic cable, and 2 cables. A part with two sockets passes the bus on, so plug oled into sht instead"),
+    "three cables for the two sockets of a sensor": ([R4, SHT, SCREEN, CO2], [*chain("mcu", "sht", "oled"), *chain("sht", "co2")], "wires.8", "sht has 2 sockets for a Qwiic cable, and 3 cables. A part with two sockets passes the bus on, so plug co2 into oled instead"),
     "a board without a USB socket that nothing feeds": ([CAM, BUTTON], ["mcu:GPIO13 b:1", "b:2 mcu:GND"], "parts.0", "mcu has no USB socket, and nothing gives it power. Wire a supply to 5V of it"),
     "a battery that nobody knows at a pin that has to be low": ([CAM, {"id": "psu", "type": "supply"}, {**R, "value": "2M"}, {**R2, "value": "1M"}, {**PLUG, "pins": ["BAT+ contact", "BAT- contact"]}],
                                                                  ["psu:+ mcu:5V", "psu:- mcu:GND", "mcu:GPIO12 r:1", "r:2 j:BAT+", "mcu:GPIO12 r2:1", "r2:2 j:BAT-"], "wires.2", "GPIO12 of mcu must be low at power-up"),
@@ -399,6 +411,7 @@ class Checks(unittest.TestCase):
     def finds(self, parts, wires, field, words, level):
         found = look(parts, wires)
         self.assertTrue(any(p["field"].startswith(field) and words in p["message"] and p["level"] == level for p in found), found)
+        self.assertEqual(len({(p["field"], p["message"]) for p in found}), len(found), found)           # and nobody hears the same twice
 
     def test_faults(self):
         for title, (wrong, right) in FAULTS.items():
@@ -437,6 +450,11 @@ class Checks(unittest.TestCase):
                         row.update(next(({end: "mcu:" + other} for end in ("to", "from") if row[end].startswith("mcu:")), {}))
                     with self.subTest(title, suggestion=other):
                         self.assertEqual(says(tried) - says(done), set())
+        for some in itertools.chain(*(itertools.permutations([SHT, SMALL, CO2, INDOOR], many) for many in (2, 3, 4))):              # all at the one socket of the board: who follows that gets a row
+            star = look([R4, *some], [wire for part in some for wire in chain("mcu", part["id"])])
+            into = dict(re.findall(r"(\w+) into (\w+)", star[0]["message"]))
+            with self.subTest([part["id"] for part in some]):
+                self.assertEqual((len(star), look([R4, *some], [wire for part in some for wire in chain(into.get(part["id"], "mcu"), part["id"])])), (1, []))
         boards = ((5, 20, "uno"), (5, 4, "nano-r4"), (3.3, 12, "d1-mini"), (3.3, 4, "teensy40"), (3.3, 16, "raspberry-pi-4"))             # the lowest limit that any maker names
         for volts, most, source, plus, minus in (*((volts, 20, {"id": "psu", "type": "supply", "volts": volts}, "psu:+", "psu:-") for volts in (5, 9, 12, 24)), *((volts, most, {"id": "mcu", "type": board}, "mcu:GPIO5" if "pi" in board else "mcu:D5", "mcu:GND") for volts, most, board in boards)):
             for (color, own), many, (small, beside) in itertools.product((("red", 1.8), *((color, wiring.GLOW[color]) for color in ("green", "blue", "white"))), (1, 2, 3), ((None, 1), ("10", 1), ("10", 2))):
@@ -534,7 +552,11 @@ class Checks(unittest.TestCase):
                               ["mcu:D3 uln:IN1", "uln:GND mcu:GND", "uln:COM mcu:5V", "mcu:5V r:1", *in_row("r:2", ROW[:1], "uln:OUT1"), *in_row("r:2", ROW[1:2], "uln:OUT1")]),          # 27 mA. Nobody here knows what a chip of the user's own can take
                              ([FROM(9), R, {**R2, "value": "220"}, *ROW], ["psu:+ r2:1", *in_row("r2:2", ROW[:1], "psu:-"), *in_row("r2:2", ROW[1:2], "psu:-"), "psu:+ r:1", *in_row("r:2", ROW[2:], "psu:-")]),     # each of the two gets half of 32 mA
                              ([FROM(12), *({**one, "color": "white"} for one in ROW), {**R, "value": "150"}], ["psu:+ r:1", *in_row("r:2", ROW, "psu:-")]),                # white ones take 9 V of it, and red ones would take 5
-                             *(([{"id": "mcu", "type": board}, AIR], QWIIC) for board in ("uno-r4-wifi", "nano-r4", "feather-rp2040", "feather-esp32-s3", "lilygo-t-display-s3")),
+                             *(([{"id": "mcu", "type": board}, *some], wires) for board in ("uno-r4-wifi", "nano-r4", "feather-rp2040", "feather-esp32-s3", "lilygo-t-display-s3") for some, wires in (([AIR], QWIIC), ([SHT, SCREEN, CO2], chain("mcu", "sht", "oled", "co2")))),
+                             ([PLUS, SHT, INDOOR], chain("mcu", "sht", "air")),
+                             ([UNO, SHT, SCREEN], [*loose("sht"), *chain("sht", "oled")]),                     # an Uno R3 has no such socket, and these take 5 V
+                             ([BREAD, {**PICO, "on": "bb"}, {**SHT, "on": "bb"}, SCREEN], [*(wire.replace("oled:VCC", "sht:VIN").replace("oled:", "sht:") for wire in I2C), *chain("sht", "oled")]),          # one in a breadboard, and the next at its socket
+                             ([R4, {"id": "adc", "type": "ads1115-stemma-qt"}, KNOB], [*chain("mcu", "adc"), "adc:AVDD pot:VCC", "adc:AGND pot:GND", "adc:A0 pot:OUT"]),
                              ([BREAD, {"id": "mcu", "type": "nano-r4", "on": "bb"}, {**AIR, "on": "bb"}], QWIIC),                                 # the socket stays out of the breadboard
                              ([UNO, {"id": "b", "type": "buzzer"}], ["mcu:D8 b:+", "mcu:GND b:-"]),                                         # its chip may give 40 mA
                              ([CAM, FTDI], UPLOAD),                                                                                        # where its programs come in
@@ -759,6 +781,10 @@ class Checks(unittest.TestCase):
             wires = ["mcu:%s %s:%s" % (pin, row["id"], own) for row in rows for pin, own in (("3V3", "VCC"), ("GND", "GND"), ("GPIO17", "SDA"), ("GPIO18", "SCL"))]
             for some in (rows, rows[::-1]):
                 self.assertEqual([(p.get("accepted"), "so give it other pins" in p["message"]) for p in look([{"id": "mcu", "type": "heltec-lora32-v4"}, *some], wires) if "I2C address" in p["message"]], [(unused, not unused)])
+        for parts, wires, words in (([UNO, SHT], chain("mcu", "sht"), "mcu has no socket for a Qwiic cable. Take a cable with loose ends"), ([R4, {"id": "p", "type": "bmp280"}], chain("mcu", "p"), "If this one has, its type is bmp280-stemma-qt"), ([R4, GYRO], chain("mcu", "imu"), "With qwiic it says how many it has"),
+                                    ([R4, SHT], ["mcu:QWIIC sht:SDA"], "mcu:QWIIC is a whole socket, and the other end isn't one"), ([R4, SHT], ["mcu:QWIIC.2 sht:QWIIC"], "mcu has no pin QWIIC.2"), ([{**CO2, "pins": ["QWIIC_SDA i2c-sda"]}], [], "comes along with qwiic"), ([{**CO2, "type": "chip", "pins": ["1 in"]}], [], "A chip has no such socket"),
+                                    ([BREAD, {**CO2, "on": "bb"}], [], "Nothing of co2 goes into a breadboard"), ([{"id": "x", "type": "module", "name": "Bare", "pins": []}], [], "is missing. A module needs it")):
+            self.assertIn(words, str(wiring.complete(plan(parts, wires))))
         node = {"id": "mcu", "type": "nodemcu"}                                                     # in Arduino code a plain 5 is GPIO5, and that is not D5. Only one version has the pin VU, and that one covers a whole breadboard
         self.assertIn("5 isn't clear for mcu. Write D5 or GPIO5, which is D1 there", str(wiring.complete(plan([node, BUTTON], ["mcu:5 b:1"]))))
         self.assertIn("13 isn't clear for mcu. Write D13 or GPIO13, which is A5 there", str(wiring.complete(plan([{"id": "mcu", "type": "nano-rp2040-connect"}, BUTTON], ["mcu:13 b:1"]))))
@@ -785,6 +811,13 @@ class Checks(unittest.TestCase):
         self.assertEqual([w["from"] for w in done["wires"]], ["mcu:GPIO8", "mcu:GPIO9", "mcu:GND"])
         self.assertEqual(done["parts"][1], {**OLED, "size": "128x64", "color": "white", "address": "0x3C"})
         self.assertEqual(wiring.parts(done), {"oled": "SSD1306 128x64 white, I2C 0x3C: SCL GPIO9, SDA GPIO8"})
+        for wires, ends in ((chain("mcu", "sht", "oled"), ["mcu", "sht.1", "sht.2", "oled.1"]), (["mcu:QWIIC sht:QWIIC.2", "oled:QWIIC sht:QWIIC"], ["mcu", "sht.2", "oled.1", "sht.1"]),          # a cable is its four wires, and all of them go into one socket
+                            ([wire.replace("QWIIC", contact) for contact in ("QWIIC_SDA", "QWIIC_GND", "QWIIC_SCL", "QWIIC_3V3") for wire in chain("oled", "sht", "mcu")], ["oled.1", "sht.1", "sht.2", "mcu"])):
+            done = wiring.complete(plan([R4, SHT, SCREEN], wires))[0]["wires"]
+            self.assertEqual({tuple(re.sub(r":QWIIC_\w+", "", wire[end]) for end in ("from", "to")) for wire in done}, {tuple(ends[:2]), tuple(ends[2:])})
+            self.assertEqual(sorted(("QWIIC" + re.search(r"_\w+", wire[end])[0]) for wire in done for end in ("from", "to")), sorted([*wiring.QWIIC] * 4))
+        split = wiring.complete(plan([UNO, BREAD, SHT, AIR], ["bb:tp sht:QWIIC_3V3", "sht:QWIIC_3V3 air:VIN", "mcu:A4 sht:QWIIC_SDA", "sht:QWIIC_SDA air:SDA", "bb:tn sht:QWIIC_GND"]))[0]           # with loose ends, too, also if they lead to several parts
+        self.assertEqual([wire[end].partition(":")[2] for wire in split["wires"] for end in ("from", "to") if wire[end].startswith("sht")], ["QWIIC_3V3.1", "QWIIC_3V3.2", "QWIIC_SDA.1", "QWIIC_SDA.2", "QWIIC_GND.1"])
         stick = wiring.Part({"id": "mcu", "type": "m5stack-stickc-plus2"}, 0)                  # two pins of its chip share one contact, and two contacts are called 5V
         self.assertEqual([stick.pin(name) for name in ("G36", "25", "G36/G25", "5V_IN", "5V_OUT")], ["GPIO25", "GPIO25", "GPIO25", "VIN", "5V"])
 
@@ -940,7 +973,7 @@ class Checks(unittest.TestCase):
         """netlist.js draws what wiring.py checks, so both have to agree on where a pin is and what it is joined to. And no two pins lie on each other in 3D, else nobody can see the wires there. A pin without a place for its wire would take the whole view with it."""
         rows = [{"id": "x", "type": kind, **({"size": size} if size else {}), **({"count": 16} if "count" in t.get("settings", {}) else {}), **({"volts": 12} if "volts" in t.get("settings", {}) and wiring.usual(t, "volts", size) is None else {})}
                 for kind, t in wiring.TYPES.items() if not t.get("own") for size in t.get("settings", {}).get("size", [None])]
-        rows += [{**own, "id": "x"} for own in (SENSOR, OWN, PORTS, CHIP, {**CHIP, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30, 12]})]
+        rows += [{**own, "id": "x"} for own in (SENSOR, OWN, PORTS, CHIP, {**CHIP, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30, 12]}, CO2, {**CO2, "name": "Adafruit SCD41", "qwiic": 1, "pins": [*GYRO["pins"], "RDY out"]}, PLUS, {**OWN, "qwiic": 2})]
         whole = [wiring.complete(plan([{key: value for key, value in row.items() if key not in ("on", "turn")}], []))[0]["parts"][0] for row in rows]       # with all their settings, as the 3D view gets them
         # JavaScript would put pins that are numbers first and in order, if it could
         odd = {**CHIP, "id": "odd", "type": "board", "mm": [10.16, 10], "on": "bb:20t.f", "turn": 90, "pins": ["IN in", "4 in", "3 out", "GND ground", "2 in", "1 in"]}
@@ -958,6 +991,8 @@ class Checks(unittest.TestCase):
                  wiring.complete(plan([PICO, DIODE, R, BUTTON], ["mcu:GP2 d:A", "d:K r:1", "r:2 b:1", "b:2 mcu:GND"]))[0],          # one signal, also behind a diode
                  wiring.complete(plan([DOIT, NINES[0], SWITCH, DIODE], ["b1:+ s:COM", "s:1 d:A", "d:K mcu:VIN", "b1:- mcu:GND", "mcu:3V3 mcu:EN"]))[0],            # VIN takes that, and gives nothing any more
                  *(wiring.complete(plan([{"id": "mcu", "type": board}, AIR], QWIIC))[0] for board in ("uno-r4-wifi", "feather-rp2040")),             # a socket with 3.3 V on a board with 5 V, and one with the same pins as SDA and SCL
+                 *(wiring.complete(plan([board, *some], chain("mcu", *(part["id"] for part in some))))[0] for board, some in ((R4, [SHT, SCREEN, CO2]), ({"id": "mcu", "type": "feather-rp2040"}, [CO2, SMALL]), (PLUS, [INDOOR, SHT]))),
+                 wiring.complete(plan([UNO, SHT, {"id": "imu", "type": "mpu6050-stemma-qt"}], [*loose("sht"), *chain("sht", "imu"), "mcu:D2 imu:INT"]))[0],
                  wiring.complete(plan([PICO, CELL, SWITCH, DIODE], GUARDED))[0]]
         script = """import { chipOf, Circuit, describe, numberOf, places, plugs, sizeNamed, sizeOf, TYPES, wattsIn } from %s; const { rows, named, whole, plans, watts } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
@@ -1033,8 +1068,9 @@ class Checks(unittest.TestCase):
         builds["with a battery in the socket of its board"] = [MKR, CELL]
         builds["with a cable in the socket of its board"] = [{"id": "mcu", "type": "cyd"}, AIR]
         builds["with a Qwiic cable in the socket of its board"] = [{"id": "mcu", "type": "uno-r4-wifi"}, AIR]
+        builds["with a row of Qwiic cables"] = [R4, SHT, SCREEN, {**CO2, "mm": [25.4, 25.4, 7]}]
         builds["with two USB sockets side by side"] = [{"id": "mcu", "type": "cyd", "size": "2 USB sockets"}]
-        wires = {"with a Qwiic cable in the socket of its board": QWIIC, "with a relay for a motor and a battery": ["bat:+ vent:COM", "vent:NO fan:+", "fan:- bat:-"], "with a battery in the socket of its board": IN_SOCKET, "with a cable in the socket of its board": ["mcu:3V3 air:VIN", "mcu:GND air:GND", "mcu:GPIO27 air:SDA", "mcu:GPIO22 air:SCL"],
+        wires = {"with a Qwiic cable in the socket of its board": QWIIC, "with a row of Qwiic cables": chain("mcu", "sht", "oled", "co2"), "with a relay for a motor and a battery": ["bat:+ vent:COM", "vent:NO fan:+", "fan:- bat:-"], "with a battery in the socket of its board": IN_SOCKET, "with a cable in the socket of its board": ["mcu:3V3 air:VIN", "mcu:GND air:GND", "mcu:GPIO27 air:SDA", "mcu:GPIO22 air:SCL"],
                  "with a battery on the back of its board": ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]}
         cables = {"with two cables": ["basil", "mint"], "with a relay and a power supply": ["vent", "psu"], "with a relay for a motor and a battery": ["fan"], "with a pump and a strip outside": ["pump", "strip"],
                   "with a charger, a display and a cable, but no place for a battery": ["basil"]}
@@ -1382,21 +1418,27 @@ class Checks(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_is_soldered_to_a_board_needs_no_wire(self):
         """Only the cable of the board is left: one wire for each pin, also for the light behind its resistor. All come from one socket, though another ground is nearer.
-        A Qwiic cable keeps its four wires, too, with the same pins nearer beside it, and also if they went over a breadboard, which isn't there any more."""
+        A Qwiic cable keeps its four wires, too, with the same pins nearer beside it, and also if they went over a breadboard, which isn't there any more. In a row of them the header of a sensor needs no wire to its own sockets, and where a cable ends there is room for its plug."""
         script = """const [at, plan] = process.argv.slice(1);
-            const { soldered } = await import(`${at}/enclosure.js`);
+            const [{ soldered, wishes }, { places }] = await Promise.all(['enclosure', 'netlist'].map((name) => import(`${at}/${name}.js`)));
             const pin = (part, pin, x) => ({ part, pin, x, y: 0, z: 0 });
             const socket = (row, ...rest) => ({ ...pin('mcu', ...rest), row });
             const pins = [socket(1, 'GND', 30), socket(2, 'GND.2', 0), socket(2, 'GPIO43', 1), socket(2, 'GPIO44', 2), pin('small', '1t', 40), pin('small', '5t', 41), pin('small', '9t', 42), pin('btn', '1', 39), pin('btn', '2', 39), pin('led', 'A', 38), pin('led', 'C', 38)];
             const names = (wires) => wires.map((ends) => ends.map(({ part, pin }) => `${part}:${pin}`).join(' ')).sort();
             const beside = [pin('mcu', '3V3', 30), pin('mcu', 'GND.1', 31), socket(5, 'QWIIC_GND', 0), socket(5, 'QWIIC_3V3', 1), socket(5, 'QWIIC_SDA', 2), socket(5, 'QWIIC_SCL', 3), ...['VIN', 'GND', 'SDA', 'SCL'].map((name, i) => pin('air', name, 40 + i)), pin('oled', 'VCC', 20), pin('oled', 'GND', 21)];
-            console.log(JSON.stringify([names(soldered(JSON.parse(plan), pins, new Map([['btn', 'small'], ['led', 'small']]))), ...JSON.parse(more).map((one) => names(soldered(one, beside.filter((at) => one.parts.some(({ id }) => id === at.part)))))]));"""
-        script, mcu, both = script.replace("[at, plan]", "[at, plan, more]"), {"id": "mcu", "type": "uno-r4-wifi"}, ["mcu:3V3 oled:VCC", "mcu:GND oled:GND"]
+            console.log(JSON.stringify([names(soldered(JSON.parse(plan), pins, new Map([['btn', 'small'], ['led', 'small']]))), ...JSON.parse(more).map((one) => names(soldered(one, beside.filter((at) => one.parts.some(({ id }) => id === at.part))))), ...JSON.parse(row).flatMap((one) => {
+              const wires = soldered(one, one.parts.flatMap((part, i) => places(part).map(({ pin, x, y, row, cable }) => ({ part: part.id, pin, x: x - 70 * i, y, z: 0, row: cable && row }))));
+              return [names(wires), [...new Set(wires.flat().filter(({ row }) => row !== undefined).map(({ part, row }) => `${part}, ${row}`))].sort(), wishes(one).plugged.sort()];
+            })]));"""
+        script, mcu, both = script.replace("[at, plan]", "[at, plan, more, row]"), {"id": "mcu", "type": "uno-r4-wifi"}, ["mcu:3V3 oled:VCC", "mcu:GND oled:GND"]
+        row = wiring.complete(plan([mcu, SHT, SCREEN], chain("mcu", "sht", "oled")))[0]
         more = [wiring.complete(plan(parts, wires))[0] for parts, wires in (([mcu, AIR], QWIIC), ([mcu, AIR, OLED], [*QWIIC, *both]), ([mcu, BREAD, AIR], ["mcu:QWIIC_3V3 bb:1t", "bb:1t air:VIN", "mcu:QWIIC_GND bb:2t", "bb:2t air:GND", *QWIIC[2:]]))]
-        ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static").as_uri(), json.dumps(self.BOARD), json.dumps(more)], capture_output=True, text=True)
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static").as_uri(), json.dumps(self.BOARD), json.dumps(more), json.dumps([row])], capture_output=True, text=True)
         self.assertEqual(ran.returncode, 0, ran.stderr)
         cable = sorted(["mcu:QWIIC_3V3 air:VIN", "mcu:QWIIC_GND air:GND", "mcu:QWIIC_SDA air:SDA", "mcu:QWIIC_SCL air:SCL"])
-        self.assertEqual(json.loads(ran.stdout), [["mcu:GND.2 small:1t", "mcu:GPIO43 small:5t", "mcu:GPIO44 small:9t"], cable, sorted([*cable, "mcu:3V3 oled:VCC", "mcu:GND.1 oled:GND"]), cable])
+        *known, found, used, roomy = json.loads(ran.stdout)
+        self.assertEqual(known, [["mcu:GND.2 small:1t", "mcu:GPIO43 small:5t", "mcu:GPIO44 small:9t"], cable, sorted([*cable, "mcu:3V3 oled:VCC", "mcu:GND.1 oled:GND"]), cable])
+        self.assertEqual((found, used), (sorted("%(from)s %(to)s" % wire for wire in row["wires"]), roomy))
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_a_board_with_holes_goes_into_the_case_with_all_that_is_on_it(self):
@@ -1500,6 +1542,10 @@ class Checks(unittest.TestCase):
         script = "const [{ buildSteps }, { describe }] = await Promise.all(process.argv.slice(1, 3).map((file) => import(file))); const plan = JSON.parse(process.argv[3]); " \
                  "console.log(JSON.stringify(buildSteps(plan, describe(plan)).map(({ owner, meets, wire }) => [owner, meets.map(({ id }) => id).join(' '), wire.carries, wire.volts ?? null])))"
         ran = subprocess.run(["node", "--input-type=module", "-e", script, *((ROOT / "hardwire" / "static" / name).as_uri() for name in ("build_guide.js", "netlist.js")), json.dumps(done)], capture_output=True, text=True, check=True)
+        script = script.replace("[owner, meets.map(({ id }) => id).join(' '), wire.carries, wire.volts ?? null]", "[owner, meets.length, wires.length, phase]").replace("({ owner, meets, wire })", "({ owner, meets, wires, phase })")
+        row, _ = wiring.complete(plan([R4, SHT, SCREEN, LED, R], ["mcu:D5 r:1", "r:2 led:A", "led:C mcu:GND", *chain("mcu", "sht", "oled")]))
+        steps = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, *((ROOT / "hardwire" / "static" / name).as_uri() for name in ("build_guide.js", "netlist.js")), json.dumps(row)], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(steps, [["led", 1, 1, "power"], ["sht", 1, 4, "signal"], ["oled", 1, 4, "signal"], ["r", 1, 1, "signal"], ["r", 0, 1, "signal"]])         # a cable with two plugs is one step
         self.assertEqual(json.loads(ran.stdout), [["driver", "driver", "power", 5], ["driver", "", "ground", 0], ["driver", "motor", "DC motor (N20)", 5], ["driver", "", "DC motor (N20)", 5], ["cell", "cell charger", "power", 3.7], ["cell", "", "ground", 0]])
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
@@ -1740,6 +1786,12 @@ class Verb(unittest.TestCase):
         self.assertEqual(json.loads(self.file.read_text())["parts"], [PICO, OLED])     # defaults stay out of the file
         self.run_verb(remove=["oled"])
         self.assertEqual(json.loads(self.file.read_text())["wires"], [])
+        cable = {"from": "sht:QWIIC", "to": "co2:QWIIC"}                                      # it comes and goes as a whole
+        self.run_verb(add={"parts": [SHT, CO2], "wires": [cable]})
+        self.assertEqual(len(json.loads(self.file.read_text())["wires"]), 4)
+        self.run_verb(remove=["sht:QWIIC-co2:QWIIC"])
+        self.assertEqual(json.loads(self.file.read_text())["wires"], [])
+        self.run_verb(remove=["sht", "co2"])
         for change, left in (({"wall": 3, "ring": True}, {"wall": 3, "ring": True}), ({"wall": None}, {"ring": True}), ({"ring": None}, {}), (None, None), ({}, {})):       # its case. An empty one still says that there is one
             self.run_verb(enclosure=change)
             self.assertEqual(json.loads(self.file.read_text()).get("enclosure"), left)

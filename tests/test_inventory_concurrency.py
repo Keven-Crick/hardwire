@@ -309,6 +309,9 @@ class InventoryTest(unittest.TestCase):
                 "AITRIP 2 Pieces ESP32-CAM WiFi Board ESP32-CAM-MB Micro USB to Serial Port CH340G with OV2640 2MP Camera Module": "esp32-cam", "Songhe ESP32-CAM WiFi + Bluetooth Development Board Module ESP32 with OV2640 2MP Camera Module (3pcs)": "esp32-cam", "1PCS ESP32-CAM-MB, ESP32-CAM WiFi Bluetooth Board ESP32-CAM-MB Micro USB to Serial Port CH340G": "esp32-cam",
                 "ACROBOTIC ESP32-CAM USB Programmer ESP32 CAM": None, "FREENOVE ESP32-WROVER CAM Board (Compatible with Arduino IDE), Onboard Camera Wireless": None, "Geekstory ESP32-S2 Saola -1 Dev Kit ESP32-S2 WROVER Development Board": "esp32-s2-saola-1",
                 "Arduino Nano mini USB": "nano", "Arduino Nano 33": None, "Arduino Uno MAX30102": None, "NodeMCU base board": None, "Arduino Mega2560 Rev3 (CH340G), 2 pcs": "mega",
+                "Adafruit BME280 I2C or SPI Temperature Humidity Pressure Sensor - STEMMA QT": "bme280-stemma-qt", "SparkFun Atmospheric Sensor Breakout - BME280 (Qwiic)": "bme280-qwiic", "Adafruit Sensirion SHT41 Temperature & Humidity Sensor - STEMMA QT / Qwiic": "sht40-stemma-qt",          # with sockets for a cable they look different
+                "Monochrome 0.96\" 128x64 OLED Graphic Display - STEMMA QT": "ssd1306-stemma-qt", "Monochrome 0.91\" 128x32 I2C OLED Display - STEMMA QT / Qwiic": "ssd1306-small-stemma-qt", "Monochrome 1.3\" 128x64 OLED graphic display - STEMMA QT / Qwiic": None, "SparkFun Qwiic OLED - (1.3in., 128x64)": None,
+                "ADS1115 16-Bit ADC - 4 Channel with Programmable Gain Amplifier - STEMMA QT / Qwiic": "ads1115-stemma-qt", "STEMMA QT / Qwiic JST SH 4-pin Cable - 100mm Long": None, "Adafruit VL53L0X Time of Flight Distance Sensor - ~30 to 1000mm": "vl53l0x", "VL53L0X Time-of-Flight Distance Sensor ToF Laser Range Finder 940nm Laser Detect Module": "vl53l0x",
                 "Arduino Uno R3 with USB cable and power supply": "uno"}.items():
             with self.subTest(name):
                 self.assertEqual(drawings.drawing(name), picture and "/static/parts/%s.webp" % picture)
@@ -449,6 +452,13 @@ class InventoryTest(unittest.TestCase):
                     self.app.run("inventory_remove", parts=[strong["id"]])
                 self.app.run("inventory_remove", parts=[part["id"]])
                 self.assertEqual(self.app.run("list_save", name="Again", items=[item])["list"]["items"][0]["part"], None)         # the plan doesn't know that it was deleted
+        for plugs, right in ((2, "Qwiic Cable - 100mm"), (1, "Qwiic Cable - Breadboard Jumper (4-pin)")):           # two sockets need one with a plug at each end, and a usual sensor one with loose ends
+            need, mine = {"name": "Qwiic cable", "need": {"queries": ["qwiic cable", "stemma qt cable"], "plugs": plugs}}, []
+            for name in ("Qwiic Cable - 100mm", "Qwiic Cable - Breadboard Jumper (4-pin)", "Qwiic Cable - Grove Adapter", "STEMMA QT / Qwiic JST SH 4-pin to Premium Male Headers Cable", "STEMMA QT / Qwiic JST SH 4-pin Cable - 50mm"):
+                part, = self.app.run("inventory_upsert", parts=[{"name": name, "qty": 1}])["parts"]
+                mine += [name] * bool(self.app.run("list_save", name="Row", items=[need])["list"]["items"][0]["have"])
+                self.app.run("inventory_remove", parts=[part["id"]])
+            self.assertEqual((mine[0], len(mine)), (right, 2))
         odd, = self.app.run("list_save", name="Odd", items=[{"name": "Odd", "need": {"queries": ['"', "AND ("], "kits": ["(", "*"], "type": "no such type", "volts": -1, "color": "["}}])["list"]["items"]
         self.assertEqual((odd["have"], odd["missing"]), (0, 1))
         with self.assertRaises(AssertionError):             # only a picture of Hardwire, none of somebody who wants to know when the page shows it

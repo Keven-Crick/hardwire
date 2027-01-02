@@ -5,17 +5,37 @@ import PARTS from './parts.json.js';
 
 export const PITCH = 2.54;
 const QWIIC = 'black red blue yellow'; // the wires of a Qwiic or STEMMA QT cable, from GND on
+const CONTACTS = { QWIIC_GND: 'ground', QWIIC_3V3: 'power', QWIIC_SDA: 'i2c-sda', QWIIC_SCL: 'i2c-scl' }; // those of a socket for one in the same order, and what they do for a part that isn't a board
+const MOUTH = 0.45; // mm from the edge of a part to the mouth of such a socket
 const COLUMN = 'jihgf  edcba'; // one column of a breadboard from above, with its gap. Where column 1 is on the left, row a is at the bottom
 const RAILS = { tp: 'top + rail', tn: 'top − rail', bp: 'bottom + rail', bn: 'bottom − rail' };
 
-export const TYPES = Object.fromEntries(Object.entries(PARTS.types).map(([name, t]) => [name, { ...PARTS.types[t.like], ...t }]));
+export const TYPES = Object.fromEntries(Object.entries(PARTS.types).map(([name, t]) => [name, plugIn({ ...PARTS.types[t.like], ...t })]));
 
 // All that is known about a part. A module or board of the user's own brings its pins along in the plan, each as "name role".
 export function typeOf(part) {
   const t = TYPES[part.type];
   if (!t.own) return t;
-  const pins = part.pins.map((pin) => pin.split(' ')).map(([name, role]) => [base(name), role]);
-  return { ...t, ...part, order: pins.map(([name]) => name), pins: Object.fromEntries(pins) }; // an object alone would put 1 before VCC
+  const pins = (part.pins ?? []).map((pin) => pin.split(' ')).map(([name, role]) => [base(name), role]);
+  return plugIn({ ...t, ...part, order: pins.map(([name]) => name), pins: Object.fromEntries(pins) }); // an object alone would put 1 before VCC
+}
+
+// Puts the contacts of its sockets for a Qwiic cable among the pins of a part. Inside they are the same as those of its header for power, ground and I2C, if it has some. As plug_in() in wiring.py
+function plugIn(t) {
+  if (!t.pins || !(t.qwiic || (Array.isArray(t.rows) ? t.rows : Object.values(t.rows ?? {}).flat()).some((row) => row[5] === 'qwiic'))) return t;
+  const first = (role) => Object.keys(t.pins).find((pin) => t.pins[pin] === role);
+  const isBoard = t.kind === 'board';
+  const own = { QWIIC_GND: first('ground'), QWIIC_3V3: isBoard ? Object.keys(t.gives ?? {}).find((pin) => t.gives[pin] === 3.3) : first('power'), QWIIC_SDA: isBoard ? 'SDA' : first('i2c-sda'), QWIIC_SCL: isBoard ? 'SCL' : first('i2c-scl') };
+  const same = Object.fromEntries(Object.entries(own).filter(([, pin]) => pin in t.pins));
+  const roles = isBoard ? { ...CONTACTS, QWIIC_3V3: 'supply', QWIIC_SDA: 'io', QWIIC_SCL: 'io' } : CONTACTS;
+  return {
+    ...t,
+    ...(isBoard && !same.QWIIC_3V3 && { gives: { ...t.gives, QWIIC_3V3: 3.3 } }),
+    order: t.order && [...t.order, ...Object.keys(CONTACTS)],
+    pins: { ...t.pins, ...roles },
+    same: { ...same, ...t.same },
+    pullups: t.pullups ?? Object.keys(CONTACTS).slice(2).flatMap((pin) => [pin, same[pin] ?? []].flat()),
+  };
 }
 export const isWatts = (name) => /^[\d.,/]+ ?m?W(atts?)?$/i.test(name ?? ''); // 3W says more about a resistor, and is no name for it
 export const inside = (name) => name.replace(/^(?!Schottky|Zener)[A-Z](?=[a-z]+( [a-z]|$))/, (letter) => letter.toLowerCase()); // the name of a type within a sentence: loudspeaker, but DC motor
@@ -126,9 +146,10 @@ export function sizeOf(part) {
   const t = typeOf(part);
   if (t.mm) return bodyOf(part).slice(0, 2);
   if (!t.own) return pixelsOf(part).mm;
-  const n = t.order.length;
+  const n = part.pins?.length ?? 0;
   if (t.dip) return [n >= 24 ? 17.78 : 10.16, Math.ceil(n / 2) * PITCH];
-  return t.kind === 'board' ? [25.4, Math.ceil(n / 2) * PITCH + 8] : [Math.max(n * PITCH + 3, 14), 16];
+  if (t.kind === 'board') return [25.4, Math.ceil(n / 2) * PITCH + 8];
+  return t.qwiic ? [Math.max(n * PITCH + 3, 25.4), 17.78] : [Math.max(n * PITCH + 3, 14), 16];
 }
 
 // [{ pin, x, y, row, bare, screw, ring, cable, pad }] in mm from the far left corner, as seen from above. Pins that share a name are numbered: GND.1, GND.2.
@@ -153,7 +174,7 @@ export function places(part) {
   }
   let rows = sized(t.rows, part);
   if (!rows && t.own) {
-    const names = t.order;
+    const names = t.order.slice(0, part.pins?.length ?? 0);
     const [w, d] = sizeOf(part);
     const half = t.kind === 'board' || t.dip ? Math.ceil(names.length / 2) : names.length;
     const right = t.dip ? names.slice(half).reverse() : names.slice(half); // a chip is counted around
@@ -161,7 +182,10 @@ export function places(part) {
     rows =
       half < names.length
         ? [[(w - across) / 2, (d - (half - 1) * PITCH) / 2, 'down', names.slice(0, half).join(' ')], [(w + across) / 2, (d - (half - 1) * PITCH) / 2, 'down', right.join(' ')]]
-        : [[(w - (half - 1) * PITCH) / 2, 1.7, 'right', names.join(' ')]];
+        : names.length ? [[(w - (half - 1) * PITCH) / 2, 1.7, 'right', names.join(' ')]] : [];
+    const [many, there] = [t.qwiic ?? 0, Object.keys(CONTACTS)];
+    if (t.kind === 'board') for (let i = 1; i <= many; i++) rows.push([(w * i) / (many + 1) - 1.5, d - MOUTH, 'right', there.join(' '), 1, 'qwiic']);
+    else rows.push(...[[MOUTH, d / 2 - 1.5, 'down', there.join(' '), 1, 'qwiic'], [w - MOUTH, d / 2 - 1.5, 'down', there.toReversed().join(' '), 1, 'qwiic']].slice(0, many));
   }
   if (!rows) return Object.keys(t.pins).map((pin) => ({ pin }));
   const colorOf = (names, i, kind) => (kind === 'qwiic' ? QWIIC : t.cable_colors)?.split(' ').at(/^(QWIIC_)?GND/.test(names) ? i : -1 - i);
@@ -213,6 +237,9 @@ function rolesOf(part) {
 }
 
 const thousandths = (volts) => Math.round(1000 * volts) / 1000;
+
+// The id of the cable with a plug at each end that this wire is part of, such as air:QWIIC.1-mcu:QWIIC, or undefined. The plan has the four wires of one
+export const cableOf = ({ from, to }) => ([from, to].every((end) => base(pinOf(end)) in CONTACTS) ? [from, to].map((end) => end.replace(/QWIIC_\w+/, 'QWIIC')).sort().join('-') : undefined);
 
 // A plan as a circuit. A net is all pins that copper joins. Its pins are written as in the plan, without a place: mcu:GND.
 export class Circuit {
@@ -396,7 +423,7 @@ export class Circuit {
   // Voltage of a high signal at this pin, or undefined while its part has no power
   logic(n) {
     const { type, roles } = this.parts.get(partOf(n));
-    if (type.logic && !this.bridges(n)) return type.levels?.[pinOf(n)] ?? type.logic;
+    if ((type.logic || type.levels?.[pinOf(n)]) && !this.bridges(n)) return type.levels?.[pinOf(n)] ?? type.logic;
     if (type.track) return Math.max(...type.track.map((pin) => this.level(`${partOf(n)}:${pin}`)?.volts ?? 0)) || undefined; // up to the higher one of its ends
     const feeds = [...roles.keys()].filter((pin) => roles.get(pin) === 'power');
     const feed = `${partOf(n)}:${this.bridges(n) ? type.bridge : (feeds.find((pin) => pinOf(n).startsWith(pin)) ?? feeds[0])}`;
@@ -484,6 +511,8 @@ export function describe(plan, spots = []) {
     const bridge = users.find((n) => c.bridges(n)); // it says the volts of a motor, and the motor says what the wire is for
     const chief = users.find((n) => c.role(n) === role && n !== bridge) ?? bridge;
     const pin = all.find((n) => c.role(n) === 'io');
+    const inner = (n) => (c.kind(n) === 'board' ? n : `${partOf(n)}:${c.parts.get(partOf(n)).type.same?.[pinOf(n)] ?? pinOf(n)}`); // SDA in the header of a sensor and in its sockets is one pin
+    const others = Map.groupBy([...users, pin].filter((n) => n && ![node(from), node(to)].some((end) => inner(end) === inner(n))), inner);
     return {
       id: wireId(wire),
       from,
@@ -495,7 +524,7 @@ export function describe(plan, spots = []) {
       volts: level?.volts ?? (role === 'analog' ? c.logic(chief) : ((pin && c.logic(pin)) ?? (chief && c.logic(bridge ?? chief)))),
       gpio: level ? undefined : pin,
       pullups: role?.startsWith('i2c') ? all.filter((n) => c.parts.get(partOf(n)).type.pullups?.includes(pinOf(n))) : [],
-      also: level ? [] : [...users, pin].filter((n) => n && n !== node(from) && n !== node(to)),
+      also: level ? [] : [...others.values()].map(([n]) => n),
     };
   });
 }
@@ -548,7 +577,7 @@ export function ending(parts, end, spot) {
 export const footprint = (part) => sizeOf(part).map((n, i) => Math.max(n, part.model_mm?.size[i] ?? 0));
 
 const GAP = 13; // mm between parts, so that wires and names have room. Twice as much where plugs stick out at the side, and four times as much where crocodile clips do
-const gapOf = (part) => (hasRings(part) ? 4 : TYPES[part.type].sideways ? 2 : 1) * GAP;
+const gapOf = (part) => (hasRings(part) ? 4 : TYPES[part.type].sideways || typeOf(part).pins?.QWIIC_GND ? 2 : 1) * GAP;
 
 // Where every part lies: Map(id -> { part, x, y, w, d, turn, on }). x and y are its middle in mm, right and towards you; w and d
 // its size as it lies. A part without a place of its own goes where its wires are shortest.
@@ -652,9 +681,39 @@ function spotFor(part, links, desk) {
   return [best.x, best.y];
 }
 
+// The parts whose two sockets for Qwiic cables change places: inside they are the same, and the number in the plan only says which wires belong to one cable. So each cable goes into the nearer one
+function swapped(plan, desk) {
+  const [those, parts] = [new Set(), [...desk.values()].filter(({ part }) => typeOf(part).same?.QWIIC_GND || typeOf(part).qwiic).map((o) => [o.part.id, places(o.part).map((p) => ({ ...spotOf(o, p), pin: p.pin }))])];
+  const pairs = parts.filter(([, spots]) => spots.some(({ pin }) => pin === 'QWIIC_GND.2')).map(([id]) => id);
+  if (!pairs.length) return those;
+  const known = new Map(parts);
+  const at = (end) => {
+    const o = desk.get(partOf(end));
+    const pin = inSocket(end, those);
+    const some = (known.get(o.part.id) ?? places(o.part).map((p) => ({ ...spotOf(o, p), pin: p.pin }))).filter((p) => p.pin === pin || base(p.pin) === pin);
+    return middle(some.length ? some : [o]);
+  };
+  const wires = plan.wires.filter(({ from, to }) => [from, to].some((end) => base(pinOf(end)) === 'QWIIC_GND')); // one of each cable says enough
+  const long = () => wires.reduce((sum, { from, to }) => sum + away(at(from), at(to)), 0);
+  const turn = (id) => those.delete(id) || those.add(id);
+  for (let isShorter = true; isShorter; ) {
+    isShorter = false;
+    for (const id of pairs) {
+      const before = long();
+      turn(id);
+      if (long() < before - 0.01) isShorter = true;
+      else turn(id);
+    }
+  }
+  return those;
+}
+// The pin that this end is at, if its part is one of those
+const inSocket = (end, those) => (those.has(partOf(end)) ? pinOf(end).replace(/^(QWIIC_\w+\.)([12])$/, (_, name, n) => name + (3 - n)) : pinOf(end));
+
 // For each wire the two places where it is plugged in: [{ end, part, pin, x, y, row, bare, screw, ring, cable }, ...]. A wire to a part on a breadboard goes into
 // a free hole of the same strip, so part is then the breadboard and pin the hole. x and y are missing for a solder pad.
-export function plugs(plan, desk = arrange(plan)) {
+export function plugs(plan, lying = null) {
+  const desk = lying ?? arrange(plan);
   const taken = new Set(); // holes and pins that hold something
   const holes = new Map();
   for (const part of plan.parts) {
@@ -662,8 +721,9 @@ export function plugs(plan, desk = arrange(plan)) {
     holes.set(part.id, holesOf(part));
     for (const hole of holes.get(part.id).values()) taken.add(`${partOf(part.on)}:${hole}`);
   }
-  const lying = [...desk.values()].filter((o) => o.on);
-  const [bodies, rooms] = [lying.flatMap(covers), lying.flatMap(cables)];
+  const turnedRound = lying ? swapped(plan, desk) : new Set();
+  const seated = [...desk.values()].filter((o) => o.on);
+  const [bodies, rooms] = [seated.flatMap(covers), seated.flatMap(cables)];
   const under = (s, boxes) => boxes.some((o) => Math.abs(s.x - o.x) < o.w / 2 + 0.6 && Math.abs(s.y - o.y) < o.d / 2 + 0.6);
   // The strips that a wire to this end can use: the one that it names, or those that this pin and its twins are plugged into. Beside a breadboard, a pin and its twins count as one strip.
   const stripsOf = (end) => {
@@ -686,7 +746,7 @@ export function plugs(plan, desk = arrange(plan)) {
     const roomy = strips.filter((strip) => all.filter((s) => stripOf(s) === strip).length > waiting.filter((some) => some.every((one) => one === strip)).length);
     const spare = all.filter((s) => roomy.includes(stripOf(s)));
     const open = spare.length ? spare : all;
-    const named = open.filter((s) => (home.part !== part ? base(s.pin) === base(holes.get(part.id).get(pinOf(end)) ?? '') : s.pin === pinOf(end))); // GND.2 or hole 5t.c: what the plan names, if there is room
+    const named = open.filter((s) => (home.part !== part ? base(s.pin) === base(holes.get(part.id).get(pinOf(end)) ?? '') : s.pin === inSocket(end, turnedRound))); // GND.2 or hole 5t.c: what the plan names, if there is room
     const easy = (some) => some.filter((s) => !under(s, rooms)); // not in front of a USB socket
     return [easy(named), named, easy(open), open, free, spots].find((some) => some.length);
   };

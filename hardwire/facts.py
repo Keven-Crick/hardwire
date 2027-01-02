@@ -15,11 +15,12 @@ CATEGORIES = [(category, re.compile(r"\b(?:%s)\b" % words, re.I)) for category, 
               r"raspberry pi (?:zero|[2345]|cm\d)|arduino (?:uno|nano|mega|leonardo|micro|due|mkr|giga|portenta|zero)|uno r[34]|mega ?2560|esp32-?cam|launchpad|thing plus|pro ?micro|pro ?mini"),
     ("tool", r"solder(?!less)\w*|multimeter|oscilloscope|logic analy[sz]er|programmer|debugger|debug probe|st-?link\S*|j-?link|usbasp|crimp\w*|tweezers|pliers|cutters?|heat gun"),
     ("display", r"oled|amoled|lcds?(?:1602|2004)?|tft|displays?|e-?ink|e-?paper|screen|nixie|(?:7|seven)[ -]?seg\w*|ssd13\d\d|sh110\d|ili9\d{3}|st77\d\d|gc9a01|max7219|tm163\d|hd44780|ht16k33"),
+    ("sensor", r"vl53l\w+|lidar|laser (?:distance|rang\w+)"),            # it has a laser, and is no light
     ("light", r"neo ?pixels?|ws28\d\d\w*|sk68\d\d\w*|apa10\d\w*|leds?|laser|lamp"),
     ("sensor", r"\w*sensors?|bm[ep]\d{3}|dht\d\d|aht\d\d|sht\d\d|am23\d\d|ds18b20|mpu-?\d{4}|icm-?\d{5}|lsm\d\w+|lis\d\w+|adxl\d+|bno0\d\d|hc-?sr04\w*|hc-?sr501|vl53l\w+|vl6180\w*|"
                r"tcs\d+|tsl\d+|bh1750\w*|veml\d+|ina2\d\d|max3010\d|max6675|max31855|hx711|scd\d\d|sgp\d\d|ccs811|pms\d{4}|mq-?\d{1,3}|tmp\d\d\w*|lm35(?!\d)\w*|apds-?9\d+|mlx90\w+|as5600|"
                r"rcwl\S*|photo-?resistors?|photo-?transistors?|ldr|thermistor|ntc|thermocouple|gyro\w*|accelerometer|imu|magnetometer|load cell|pir|reed|hall|camera|ov\d{4}|tof|lidar|ultrasonic|barometer"),
-    ("audio", r"speakers?|buzzers?|piezo|microphones?|mic|inmp441|max98\d+\w*|dfplayer|amplifier|pcm51\d\d\w*|audio|mp3|pam8\d+\w*|sound"),
+    ("audio", r"speakers?|buzzers?|piezo|microphones?|mic|inmp441|max98\d+\w*|dfplayer|(?<!gain )amplifier|pcm51\d\d\w*|audio|mp3|pam8\d+\w*|sound"),
     ("radio", r"lora\w*|sx12\d\d|rfm\d\d\w*|nrf24\w*|cc1101|rfid|rc522|pn532|nfc|gps|gnss|neo-?[678m]\w*|antennas?|sim\d{3,4}\w*|zigbee|hc-?0[56]|rtl-?sdr|transceiver|433 ?mhz|868 ?mhz|915 ?mhz|xbee"),
     ("input", r"(?:push ?)?buttons?|switch(?:es)?|keypad|joystick|encoder|potentiometers?|knob|keyboard|trackball|slider|touch ?pad|tactile"),
     ("actuator", r"servos?|motors?|steppers?|relays?|solenoid|pump|valve|fan|l29[38]\w*|l9110\w*|a4988|drv8\d+\w*|tmc\d+\w*|tb6\d+\w*|uln2003\w*|sg90|mg99\w+|28byj\S*|nema ?\d\d|h-bridge"),

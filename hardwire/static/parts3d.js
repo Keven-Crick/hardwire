@@ -1771,12 +1771,26 @@ function besideDisplay(m) {
 
 const PLUGGED = 5.5; // how far a plug and the bend of its wires stick out of a socket for a cable. JST: 2 mm of a PH plug and 3 of a GH plug, and then the wires
 
-// The plug in the socket for a Qwiic cable. It comes that way, to the right or the near edge, or from above. up: how high the middle of the mouth is. JST SH: 5 x 3, and 2 mm of it stick out
-function qwiic(m, [u, v], up) {
-  const [x, y] = ['x', 'y'].map((k) => (m.qwiic[0][k] + m.qwiic[3][k]) / 2);
-  const [w, d, h] = [u ? 0 : 2.5, v ? 0 : u ? 2.5 : 1.5, u || v ? 1.5 : 0]; // from there to the other sides
-  m.plugs.push({ row: m.qwiic[0].row, box: [x - w, y - d, up - h, x + (w || PLUGGED), y + (d || PLUGGED), up + (h || PLUGGED)] });
-  for (const s of m.qwiic) m.pins.push({ ...s, x: s.x + (m.boxed ? 0.5 * u : 0), y: s.y + (m.boxed ? 0.5 * v : 0), up, way: [u, v] });
+// The plug in a socket for a Qwiic cable. It comes that way, to one of the edges, or from above. up: how high the middle of the mouth is. JST SH: 5 x 3, and 2 mm of it stick out
+function qwiic(m, [u, v], up, contacts = m.qwiic) {
+  const [x, y] = ['x', 'y'].map((k) => (contacts[0][k] + contacts[3][k]) / 2);
+  const sides = [[x, u, 2.5], [y, v, u ? 2.5 : 1.5], [up, u || v ? 0 : 1, 1.5]].map(([at, way, half]) => (way ? [at + Math.min(0, way) * PLUGGED, at + Math.max(0, way) * PLUGGED] : [at - half, at + half]));
+  m.plugs.push({ row: contacts[0].row, box: [0, 1].flatMap((end) => sides.map((side) => side[end])) });
+  for (const s of contacts) m.pins.push({ ...s, x: s.x + (m.boxed ? 0.5 * u : 0), y: s.y + (m.boxed ? 0.5 * v : 0), up, way: [u, v] });
+}
+
+// The sockets for such cables of a sensor, a display or a board of the user's own, each at the edge where its row is, on the front or on the back. SM04B-SRSS-TB of JST: 6 wide, 4.25 deep and 2.95 high
+function qwiicSockets(m, { back = false, material = SOCKET() } = {}) {
+  const high = back && m.plugged ? 2.4 : 2.95; // a breadboard has no room for more
+  for (const contacts of Map.groupBy(m.qwiic, (s) => s.row).values()) {
+    const [a, b] = [contacts[0], contacts[3]];
+    const [x, y] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+    const [u, v] = a.x === b.x ? [Math.sign(x - m.w / 2), 0] : [0, Math.sign(y - m.d / 2)];
+    const under = back ? m.floor - high : m.top;
+    m.box(x - 2.15 * u, y - 2.15 * v, u ? 4.25 : 6, u ? 6 : 4.25, high, material, { up: under }).box(x - 0.02 * u, y - 0.02 * v, u ? 0.1 : 5, u ? 5 : 0.1, 1.7, paint('#050506', 0.9), { up: under + (high - 1.7) / 2, round: 0 });
+    qwiic(m, [u, v], under + high / 2, contacts);
+  }
+  return m;
 }
 
 // Sockets for cables on the back, at the right and the near edge. names: printed beside each row of pins. ends: how much longer one is than its pins. plug: the same for its plug, and how high that is
@@ -3566,6 +3580,46 @@ function bme280(m) {
   m.box(m.w / 2 - 1, 4, 2.5, 2.5, 0.95, steel(), { round: 0.2 }).rod(m.w / 2 - 1.6, 3.5, 0.2, 0.02, paint('#0a0a0b', 0.9), { up: m.top + 0.95 }).grains([3, 3.4, 1], [3, 6.2, 1], [9.6, 6.4]).window({ kind: 'air', x: m.w / 2 - 1, y: 4.4, w: 9, d: 6, up: m.top + 1 });
 }
 
+// The small boards of Adafruit with sockets for STEMMA QT cables. Places are from its board files, colours from its photos. Its name is smaller if there are pins at the far edge, too
+function stemma(m, text, more) {
+  const isFull = m.spots.some((s) => s.y < 5);
+  m.pcb('#15171b', { radius: 2.54, chip: [12.7, 8.89, 1.6], silk: (ink) => ink.text(text, 12.7, isFull ? 0.95 : 2.6, isFull ? 1.05 : 1.9, { weight: 700 }) }).header();
+  qwiicSockets(m).chip(7.9, 8.9, 1.6, 2.9, { legs: 2 }).lamp(3.6, 4.9, '#5fe08a', always).grains([17.2, 7.6, 1], [17.2, 9.4, 1]);
+  more(m);
+}
+
+// The metal can of a BME280 or BMP280, with the hole that the air comes in through. (x, y) is its middle
+function can280(m, x, y) {
+  m.box(x, y, 2.5, 2.5, 0.95, steel(), { round: 0.2 }).rod(x - 0.6, y - 0.5, 0.2, 0.02, paint('#0a0a0b', 0.9), { up: m.top + 0.95 }).window({ kind: 'air', x, y, w: 9, d: 6, up: m.top + 1 });
+}
+
+// The BME280 of SparkFun, from its board file and a photo
+function bme280Qwiic(m) {
+  m.pcb('#b5121b', { chip: [12.7, 12.7, 1.6], silk: (ink) => (ink.text('sparkfun', 12.7, 3, 2.4, { weight: 700 }), ink.text('BME280', 12.7, 6.4, 1.5, { weight: 700 })) }).header();
+  qwiicSockets(m, { material: plastic('#1d1e21') }).lamp(3.2, 19.8, '#ff5a5a', always).grains([7.6, 16.5, 1], [9.2, 16.5, 1], [16.5, 11.3, 1], [16.5, 14.6, 1], [19.1, 18.4], [9, 9.7]);
+  can280(m, 12.7, 12.7);
+}
+
+// The OLEDs of Adafruit with sockets for STEMMA QT cables on their back. In its board files they are seen from there
+function oledStemma(m) {
+  const arc = (x, y, from, to) => Array.from({ length: 13 }, (_, i) => ((from + ((to - from) * i) / 12) * Math.PI) / 180).map((a) => [x + 2.54 * Math.cos(a), y + 2.54 * Math.sin(a)]);
+  const around = [...arc(2.54, 2.54, 180, 270), ...arc(26.67, 2.54, 270, 360), ...arc(26.67, 29.21, 0, 180), [24.13, 26.67], [5.08, 26.67], ...arc(2.54, 29.21, 0, 180)];
+  m.pcb('#0d63a8', { outline: new Shape(around.map(([x, y]) => new Vector2(x, -y))), labels: false, silk: (ink) => namesBeside(m, ink, -1.7) }).header();
+  pane(m, 14.6, 14.25, 26.7, 19.3, 1.5).screen(14.6, 12.15, 21.74, 10.87, m.top + 1.5);
+  ribbon(m, 14.6, 25.2, 12, 2.9, m.top, false);
+  qwiicSockets(m, { back: true });
+}
+
+function oledStemmaSmall(m) {
+  m.pcb('#0f4fa0', { radius: 2.54, labels: false, silk: (ink) => (ink.text('0.91" OLED Display', 16.5, 2.6, 1.7, { weight: 700 }), namesBeside(m, ink, 1.8)) }).header();
+  pane(m, 15.4, 10.6, 30, 11.5, 1.5).screen(13.5, 9.3, 22.4, 5.6, m.top + 1.5);
+  ribbon(m, 31.6, 11.6, 2.6, 7.6, m.top, true);
+  qwiicSockets(m, { back: true });
+}
+
+// The names of a row of pins between that and the edge, because on the other side the glass would cover them
+const namesBeside = (m, ink, by) => m.spots.forEach((s) => (ink.disc(s.x, s.y, 0.95, PLATE), ink.disc(s.x, s.y, 0.5, DRILLED), ink.text(printed(m.part, s.pin), s.x, s.y + by, 1, { weight: 700 })));
+
 function breakout(m, color, text, size, more) {
   m.pcb(color, { chip: [m.w / 2, m.d * 0.58, size * 0.7] }).header();
   m.chip(m.w / 2, m.d * 0.58, size, size, { text, legs: size < 3.5 ? 2 : 0 });
@@ -4398,6 +4452,7 @@ function plain(m) {
     silk: (ink) => ink.text(name, m.w / 2, own ? m.d * 0.78 : m.d - 2, Math.min(1.6, (m.w - (own ? 12 : 2)) / (name.length * 0.6)), { weight: 700 }),
   }).header();
   m.chip(m.w / 2, m.d * (own ? 0.5 : 0.58), own ? 7 : 4, own ? 7 : 4, { legs: own ? 4 : 0 });
+  qwiicSockets(m);
   if (own) m.ports();
 }
 
@@ -4649,8 +4704,14 @@ const ART = {
   'hosyond-es3c35p': es3c35p, 'waveshare-s3-lcd-1-85': roundLcd, 'waveshare-s3-amoled-1-75': roundAmoledLarge, 'waveshare-s3-amoled-1-75c': roundInMetal,
   'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,
   ssd1306: oled, sh1106, st7735, 'st7735-large': st7735Large, st7789, ili9341: (m) => touchscreen(m, { glass: [50, 69.2, 41], picture: [43.2, 57.6, 38.1] }), gc9a01, 'gc9a01-touch': roundTouch, ssd1680: epaper, ssd1681: epaper, inmp441: microphone, 'pdm-mic': pdmMicrophone, max98357a: amplifier, speaker, lcd1602: lcd, lcd2004: lcd, 'lcd1602-i2c': lcd, 'lcd2004-i2c': lcd, '7seg-1': sevenSegments, '7seg-4': sevenSegments, tm1637: clockDisplay,
-  bme280, 'bme280-6pin': bme280,
+  bme280, 'bme280-6pin': bme280, 'bme280-qwiic': bme280Qwiic, 'ssd1306-stemma-qt': oledStemma, 'ssd1306-small-stemma-qt': oledStemmaSmall,
   bmp280: bme280,
+  'bme280-stemma-qt': (m) => stemma(m, 'BME280', () => can280(m, 12.7, 8.9)),
+  'bmp280-stemma-qt': (m) => stemma(m, 'BMP280', () => can280(m, 12.7, 8.9)),
+  'sht40-stemma-qt': (m) => stemma(m, 'SHT40', () => m.chip(12.7, 8.9, 1.5, 1.5, { h: 0.5, legs: 0 }).window({ kind: 'air', x: 12.7, y: 8.9, w: 9, d: 6, up: m.top + 1 })),
+  'mpu6050-stemma-qt': (m) => stemma(m, 'MPU-6050', () => m.chip(12.7, 8.9, 4, 4, { legs: 0, text: 'MPU6050' })),
+  'ads1115-stemma-qt': (m) => stemma(m, 'ADS1115', () => m.chip(12.9, 8.9, 3, 3, { text: 'ADS1115', legs: 2 })),
+  'vl53l0x-stemma-qt': (m) => stemma(m, 'VL53L0X', () => m.chip(12.7, 8.9, 4.4, 2.4, { legs: 0 }).window({ kind: 'eye', x: 12.7, y: 8.9, r: 3, up: m.top + 1 })),
   sht40: (m) => breakout(m, '#1b1d22', 'SHT40', 1.5, () => m.window({ kind: 'air', x: m.w / 2, y: m.d * 0.58, w: 9, d: 6, up: m.top + 1 })),
   mpu6050: (m) => breakout(m, '#143f8a', 'MPU6050', 4, () => m.lamp(3.4, 8, '#5fe08a', always).grains([7, 7.4, 1], [14.4, 7.4, 1], [6.6, 11.6], [14.6, 12])),
   ads1115: (m) => breakout(m, '#143f8a', 'ADS1115', 3, () => m.grains([9.4, 9, 1], [18.6, 9, 1], [9.4, 12.4], [18.6, 12.4])),

@@ -15,7 +15,7 @@ import { beside } from './js/paths.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { Case, PIECE } from './case3d.js';
 import { cellsIn, extrasOf, fit, given, isBattery, partsInside, partsOutside, wishes } from './enclosure.js';
-import { arrange, askToFix, base, chipOf, Circuit, describe, ending, footprint, holeName, holesAlong, holesOf, isError, nameOf, numberOf, partOf, pinOf, placeOf, plugs, sizeNamed, turned, typeOf, WIRE_COLORS } from './netlist.js';
+import { arrange, askToFix, base, cableOf, chipOf, Circuit, describe, ending, footprint, holeName, holesAlong, holesOf, isError, nameOf, numberOf, partOf, pinOf, placeOf, plugs, sizeNamed, turned, typeOf, WIRE_COLORS } from './netlist.js';
 import { bareWire, CLIP, crocodileClip, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
 import { boxOf, surfaceIn } from './solid.js';
 
@@ -163,7 +163,7 @@ export class Desk {
     } // else the file has a mistake: the last good picture stays
     this.title.textContent = wiring?.title ?? this.plan?.title ?? 'Wiring';
     const failed = [...this.placed.values()].flatMap((model) => model.failed ?? []);
-    this.facts.replaceChildren(...(example ? [h('span.pill', 'Demo'), ' '] : []), this.plan ? `${count(this.plan.parts.length, 'part')}, ${count(this.plan.wires.length, 'wire')}` : '', ...failed);
+    this.facts.replaceChildren(...(example ? [h('span.pill', 'Demo'), ' '] : []), this.plan ? `${count(this.plan.parts.length, 'part')}, ${inHand(this.plan.wires)}` : '', ...failed);
     this.showTrouble(problems, !!wiring);
     this.empty.hidden = !!this.plan || problems.length > 0;
     this.head.hidden = !this.plan;
@@ -183,8 +183,13 @@ export class Desk {
     if (this.step && document.activeElement?.role === 'tab') this.takeKeys(); // somebody who builds comes back with a click on it
   }
 
+  // The step that is about this part or wire
+  stepFor(id) {
+    return this.steps.find(({ about, wires }) => about === id || wires?.some((wire) => wire.id === id));
+  }
+
   highlight(id) {
-    const step = this.step && this.steps.find(({ about }) => about === id);
+    const step = this.step && this.stepFor(id);
     if (step) return this.goTo(step);
     this.selected = this.plan && id ? id : (this.step?.about ?? null);
     if (this.case && id && !this.placed.has(id) && !this.wires.some((wire) => wire.id === id)) return this.encase('off'); // it is only there on the desk
@@ -622,7 +627,7 @@ export class Desk {
   start(about = this.selected ?? this.left) {
     if (this.casing !== 'off') this.encase('off'); // that is for later
     const done = ticksOf(this.ticks);
-    const step = this.steps.find((one) => one.about === about) ?? this.steps.find(({ id }) => !done.includes(id)) ?? this.steps.at(-1);
+    const step = this.stepFor(about) ?? this.steps.find(({ id }) => !done.includes(id)) ?? this.steps.at(-1);
     if (!step) return;
     this.trouble.open = false; // or it would cover half of the picture
     this.goTo(step);
@@ -653,16 +658,16 @@ export class Desk {
     this.say.scrollTop = 0;
     this.light();
     if (this.wide) this.glideTo(this.sightOfStep());
-    if (!isThere) step.part ? this.land(this.placed.get(step.about), 240) : this.grow(step.wire, 240);
+    if (!isThere) step.part ? this.land(this.placed.get(step.about), 240) : step.wires.forEach((wire) => this.grow(wire, 240));
     this.beat(isThere ? 240 : 700);
     this.host.select(step.about);
   }
 
   // Puts everything where it belongs, and hides what comes after the current step. Nothing is built again for that, or the wires would find other ways
   cover() {
-    const ids = this.steps.map(({ about }) => about);
-    const at = this.step ? this.steps.indexOf(this.step) + 1 : ids.length;
-    this.later = new Set(ids.slice(at)).difference(new Set(ids.slice(0, at)));
+    const at = this.step ? this.steps.indexOf(this.step) + 1 : this.steps.length;
+    const [before, after] = [this.steps.slice(0, at), this.steps.slice(at)].map((some) => new Set(some.flatMap(({ about, wires }) => wires?.map(({ id }) => id) ?? about)));
+    this.later = after.difference(before);
     this.motions = [];
     this.bright = 1;
     for (const [id, { group, rest }] of this.placed) {
@@ -674,6 +679,8 @@ export class Desk {
       wire.mesh.geometry.setDrawRange(0, Infinity);
       for (const k of [0, 1]) this.setTip(wire, k, wire.mesh.visible);
     }
+    const plugged = this.wires.filter(({ id }) => !this.later.has(id)).flatMap(({ ends }) => ends.map(({ spot }) => spot)).filter((spot) => spot.qwiic);
+    for (const model of this.case ? [] : this.placed.values()) if (model.qwiic.length) model.join({ rows: new Set(plugged.filter(({ part }) => part === model.part.id).map(({ row }) => row)) }); // the plugs of Qwiic cables come with these
     for (const { id, element } of this.marks) element.hidden = this.later.has(id);
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -690,7 +697,7 @@ export class Desk {
     const [at, last] = [this.steps.indexOf(this.step), this.steps.length - 1];
     this.tally.textContent = `Step ${at + 1} / ${last + 1}`;
     const [sentence, ...more] = this.aboutStep(this.step);
-    fill(this.say, sentence, this.wrongWith(this.step.about), more); // if it is long it scrolls, and what is wrong has to be in sight
+    fill(this.say, sentence, (this.step.wires ?? [{ id: this.step.about }]).flatMap(({ id }) => this.wrongWith(id)), more); // if it is long it scrolls, and what is wrong has to be in sight
     this.back.disabled = !at;
     this.next.disabled = at === last;
     this.finish.textContent = at === last ? 'Mark done' : 'Mark done & Next';
@@ -721,7 +728,7 @@ export class Desk {
   // Each place that the current step is about, as in endsOf(), with its name: the holes that a part goes into, or the two ends of a wire
   get places() {
     const { part, wire } = this.step;
-    if (wire) return this.endsOf(wire).map((end) => ({ ...end, name: end.hole ?? end.pin }));
+    if (wire) return this.endsOf(wire).map((end) => ({ ...end, name: cableOf(wire) ? 'socket' : (end.hole ?? end.pin) }));
     const bread = this.placed.get(partOf(part.on));
     return [...holesOf(part).values()].filter((hole) => bread.at.has(hole)).map((hole) => {
       const { x, y, up } = bread.at.get(hole);
@@ -942,7 +949,7 @@ export class Desk {
       ...(this.session ? state.slicers : []).filter(({ id }) => id !== this.slicer.id).map((slicer) => ({ label: `Open in ${slicer.name}`, detail: 'Then the button does that, too', icon: icon('open', 14), pick: () => this.toSlicer(slicer) })),
       !state.slicers.length && this.host.run && { heading: 'Install OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, and a button here opens the case in it' },
       screws && { heading: `You also need 4 ${screws.heads === 'cap' ? 'cap head' : 'countersunk'} screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}, ${screws.wide} mm wide outside` : ''}` },
-      screws && this.wires.length > 0 && { heading: `Inside is room for soldered wires, not for a breadboard or the plugs of jumper wires${loose.length ? `. Leave the pin headers of ${loose.length > 3 ? 'all its parts' : names(loose)} off` : ''}${sockets.length ? `. Into the socket on the back of ${names(sockets)} goes solid wire of 0.5 to 0.6 mm, bent right at the opening` : ''}` },
+      screws && this.wires.length > 0 && { heading: `Inside is room for ${this.wires.every(cableOf) ? 'these cables' : 'soldered wires'}, not for a breadboard or the plugs of jumper wires${loose.length ? `. Leave the pin headers of ${loose.length > 3 ? 'all its parts' : names(loose)} off` : ''}${sockets.length ? `. Into the socket on the back of ${names(sockets)} goes solid wire of 0.5 to 0.6 mm, bent right at the opening` : ''}` },
       holed.length && { heading: `${holed.map((part) => `${nameOf(part)} becomes a board with holes of ${times(part.mm.slice(0, 2))} mm`).join(', ')}. Solder its parts to it where they are on the breadboard` },
       hung.length && { heading: `In the lid: ${hung.length > 4 ? count(hung.length, 'part') : names(hung)}. Fix each there with a drop of hot glue at its edge, or it falls out when you turn the lid over` },
       covers.length && { heading: `The battery lies below ${names(covers)}. Cut the wire ends there short and put tape over them, so that nothing sharp touches it` },
@@ -993,7 +1000,7 @@ export class Desk {
   // told: what each wire is, from describe(). spots: its two ends
   layWires(told, spots) {
     const ends = spots.map((pair) => pair.map((spot) => this.plugAt(spot)));
-    const curves = this.case ? this.waysInCase(ends) : waysOverDesk(ends, [...this.placed.values()]);
+    const curves = this.case ? this.waysInCase(ends) : waysOnDesk(told, ends, [...this.placed.values()]);
     const stands = { plug: [], clip: [], bare: [] };
     this.wires = told.map((wire, i) => {
       const thick = Math.min(!this.case ? 0.68 : ends[i].every(({ spot }) => this.placed.get(spot.part).boxed) ? 0.45 : 0.58, ...ends[i].map(({ spot }) => this.placed.get(spot.part).narrow));
@@ -1093,10 +1100,11 @@ export class Desk {
     }));
   }
 
-  // The wires of one cable, from a socket to a board with holes, go side by side
+  // The wires of one cable, from a socket to a board with holes or to another socket, go side by side
   bundled(ends, ways) {
     const cables = Map.groupBy(ends.keys(), (i) => {
       const [from, to] = ends[i][0].socket ? ends[i] : ends[i].toReversed();
+      if (from.socket && to.socket) return [from.socket, to.socket].sort().join();
       return from.socket && this.placed.get(to.spot.part).joins ? `${from.socket} ${to.spot.part}` : null;
     });
     cables.delete(null);
@@ -1106,6 +1114,13 @@ export class Desk {
       const lead = all.reduce((a, b) => (at(a).distanceTo(middle) <= at(b).distanceTo(middle) ? a : b));
       if (ways[lead].isGuide) continue;
       const points = ways[lead].getPoints(80);
+      if (ends[lead].every(({ socket }) => socket)) {
+        const isBack = all.map((i) => ends[i][0].socket !== ends[lead][0].socket);
+        const sides = [0, 1].map((k) => all.map((i, n) => ends[i][isBack[n] ? 1 - k : k]));
+        const [from, to] = sides.map((side, k) => middleOf(side).sub(ends[lead][k].leaves));
+        sideBySide(new Way(points.map((point, k) => point.clone().add(from.clone().lerp(to, k / 80)))), sides, isBack).forEach((way, n) => (ways[all[n]] = way));
+        continue;
+      }
       for (const i of all) {
         if (i === lead) continue;
         const [from, to] = [0, 1].map((k) => ends[i][k].leaves.clone().sub(ends[lead][k].leaves));
@@ -1195,20 +1210,21 @@ export class Desk {
   // Draws a line around what the current step is about, and a ring around every hole and pin that it goes into. Each has black edges, so that it can be seen on a white breadboard and on a black
   // desk. The holes lie below the part or the plug, so their rings show through everything.
   outline(places) {
-    const { part, wire } = this.step;
+    const { part, wires = [] } = this.step;
     const body = part && this.placed.get(part.id).body;
     const frame = part && [{ stand: new Matrix4().setPosition(body.getCenter(new Vector3()).setY(BREAD + 0.1)), size: body.getSize(new Vector3()).divideScalar(2).addScalar(0.5) }];
-    this.lines = [['#000000', 0.62, 1.66, 1], ['#e6e7ee', 0.78, 1.34, 0.62]].map(([color, from, to, wide], i) => {
-      if (places.length) this.addGlow(rings(places, from, to), { color, depthTest: false }, 4 + i);
-      const around = part ? rings(frame, from, to) : tube(wire.curve, wire.thick + wide);
-      if (wire) around.index.array.reverse(); // inside out: what shows is its far side, and the wire lies in front of that
-      return this.addGlow(around, { color, opacity: this.bright }, 1 + i);
+    this.lines = [['#000000', 0.62, 1.66, 1], ['#e6e7ee', 0.78, 1.34, 0.62]].flatMap(([color, from, to, wide], i) => {
+      if (places.length && !wires.some(cableOf)) this.addGlow(rings(places, from, to), { color, depthTest: false }, 4 + i);
+      const around = part ? [rings(frame, from, to)] : wires.map((wire) => tube(wire.curve, wire.thick + wide));
+      if (!part) for (const { index } of around) index.array.reverse(); // inside out: what shows is its far side, and the wire lies in front of that
+      return around.map((shape) => this.addGlow(shape, { color, opacity: this.bright }, 1 + i));
     });
   }
 
   // Lights up what the pointer is on, else what is selected, and dims the rest. While the build steps are on, nothing is dimmed, and the current one has its outline.
   light() {
     const { step } = this;
+    const isNow = (w) => !!step?.wires?.includes(w);
     const focus = this.hovered ?? (step && step.about === this.selected ? null : this.selected);
     const wire = this.wires.find((w) => w.id === focus);
     const part = !wire && this.placed.get(focus);
@@ -1220,12 +1236,12 @@ export class Desk {
       w.state = mine ? 'lit' : mine === null || step ? '' : 'dim';
       w.mesh.material = this.coat(w.color, w.state || (w.high ? 'live' : ''), w.isGuide);
       w.mesh.castShadow = w.state !== 'dim' && !w.isGuide;
-      if (w.level && w !== step?.wire && !this.later.has(w.id)) this.shine(w, w.level === 'error' ? '#ff6b7a' : '#f5c97a', [[1.9, w.state === 'dim' ? 0.16 : 0.42]], NormalBlending);
+      if (w.level && !isNow(w) && !this.later.has(w.id)) this.shine(w, w.level === 'error' ? '#ff6b7a' : '#f5c97a', [[1.9, w.state === 'dim' ? 0.16 : 0.42]], NormalBlending);
     }
     if (wire) this.shine(wire, wire.color === 'black' ? '#9aa0ab' : WIRE_COLORS[wire.color], [[1.6, 0.3], [3, 0.12]], AdditiveBlending);
     const places = step ? this.places : [];
     if (step) this.outline(places);
-    const isOther = wire && wire !== step?.wire;
+    const isOther = wire && !isNow(wire);
     const named = isOther ? this.endsOf(wire).map(({ pin, at }) => ({ at, name: pin })) : [...new Set([places[0], places.at(-1)])].filter(Boolean).sort((a, b) => a.at.x - b.at.x);
     this.tags.forEach((tag, i) => {
       tag.hidden = !named[i];
@@ -1451,8 +1467,8 @@ export class Desk {
 
   // The same for the current step, with some holes around it to count by. Somebody who has turned the view goes on looking from that side
   sightOfStep() {
-    const { part, wire } = this.step;
-    const room = part ? this.placed.get(part.id).body.clone() : new Box3().setFromPoints(wire.points);
+    const { part, wires } = this.step;
+    const room = part ? this.placed.get(part.id).body.clone() : new Box3().setFromPoints(wires.flatMap(({ points }) => points));
     const around = this.view === 'macro' ? 4 : 16;
     return this.fitting(this.touched ? this.camera.position.clone().sub(this.controls.target).normalize() : this.side(), room.expandByVector(new Vector3(around, 0, around)));
   }
@@ -1653,7 +1669,7 @@ export class Desk {
   }
 
   // What to do in the current step: one plain sentence, in this.sentence, with every hole and pin by the name that is printed there, and below it what else one should know
-  aboutStep({ part, wire }) {
+  aboutStep({ part, wire, wires }) {
     const mark = (text) => h('b.mono', text);
     const named = (pin) => [/^\d+$/.test(pin) && 'pin ', mark(pin)];
     const isOneOfMany = [...this.placed.values()].filter(({ type }) => type.columns).length > 1;
@@ -1669,14 +1685,18 @@ export class Desk {
       this.sentence = h('span', 'Put the ', h('b', inWords(part)), isEven ? [' with one leg into hole ', mark(legs[0].hole), ' and the other into ', mark(legs[1].hole), on(bread)] : [' into ', isOneOfMany ? `breadboard ${bread}` : 'the breadboard', way && `, with its ${way[0].toLowerCase()}${way.slice(1)}`, ': ', list], '.');
       return [h('p', this.sentence), (typeOf(part).kind === 'board' ? [part.note] : aboutOf(part)).map((line) => line && h('p', line))]; // the notes about a board come with the first wire
     }
-    const sides = [wire.from, wire.to].map((end, i) => ({ ...ending(this.partsById, end, wire.ends[i].spot), owner: inWords(this.partsById.get(partOf(end))), bread: wire.ends[i].spot.part }));
+    const sides = [wire.from, wire.to].map((end, i) => ({ ...ending(this.partsById, end, wire.ends[i].spot), owner: inWords(this.partsById.get(partOf(end))), bread: wire.ends[i].spot.part, isPlug: wire.ends[i].spot.qwiic }));
     const [from, to] = wire.flip ? sides.toReversed() : sides;
-    const say = ({ pin, print, number, hole, owner, bread }, known) =>
-      hole ? [/^\w\d+$/.test(hole) ? 'hole ' : 'the ', mark(hole), bread !== known && on(bread), hole !== pin && [' (', /^\d+$/.test(pin) && 'pin ', `${pin} of the ${owner})`]] : [named(pin), print && ` (printed ${print})`, number && [' (', mark(`pin ${number}`), ')'], ` of the ${owner}`];
-    this.sentence = h('span', wire.color === 'orange' ? 'Plug an ' : 'Plug a ', h('b', `${wire.color} wire`), ' from ', say(from), to.hole ? ' into ' : ' to ', say(to, from.bread), '.');
+    const say = ({ pin, print, number, hole, owner, bread, isPlug }, known) =>
+      isPlug ? `the Qwiic socket of the ${owner}` : hole ? [/^\w\d+$/.test(hole) ? 'hole ' : 'the ', mark(hole), bread !== known && on(bread), hole !== pin && [' (', /^\d+$/.test(pin) && 'pin ', `${pin} of the ${owner})`]] : [named(pin), print && ` (printed ${print})`, number && [' (', mark(`pin ${number}`), ')'], ` of the ${owner}`];
+    const isCable = !!cableOf(wire);
+    this.sentence = isCable
+      ? h('span', 'Plug a ', h('b', 'Qwiic cable'), ` into the socket of the ${from.owner} and into that of the ${to.owner}.`)
+      : h('span', wire.color === 'orange' ? 'Plug an ' : 'Plug a ', h('b', `${wire.color} wire`), ' from ', say(from), to.hole ? ' into ' : ' to ', say(to, from.bread), '.');
     return [
-      h('p', h('i', { style: { background: WIRE_COLORS[wire.color] } }), this.sentence, ' ', h('span.pill', this.carriedBy(wire))),
-      wire.note && h('p', wire.note),
+      h('p', wires.map(({ color }) => h('i', { style: { background: WIRE_COLORS[color] } })), this.sentence, !isCable && [' ', h('span.pill', this.carriedBy(wire))]),
+      isCable && h('p', 'The plug goes in only one way round. If a part has two sockets, they are the same inside.'),
+      [...new Set(wires.map(({ note }) => note))].filter(Boolean).map((note) => h('p', note)),
       this.step === this.steps.find((step) => step.wire) && beforeWires(this.plan).map((line) => h('p', line)),
       aboutAll(this.step.meets.filter((one) => !one.on)).map((line) => h('p', line)), // those in a breadboard had a step of their own
       this.step === this.steps.find(({ phase }) => phase === 'source') && h('p', 'This brings the power, so it comes last. Compare all the other wires with the plan first.'),
@@ -1691,12 +1711,12 @@ export class Desk {
 
   // Puts the current step into the message box, with what an agent has to know about it. Its sentence is written as a voice should say it. The user adds the question there, typed or spoken, and sends it.
   askAboutStep() {
-    const { part, wire } = this.step;
+    const { part, wire, wires = [] } = this.step;
     const netOf = (end) => this.circuit.net(end).filter((n) => n !== end && this.circuit.kind(n) !== 'breadboard').join(', ');
     const pins = part ? [...new Set(seatOf(part).legs.map(({ pin }) => `${part.id}:${pin}`))] : [];
     const facts = [
-      `In the wiring plan it is ${wire ? `the wire from ${wire.from} to ${wire.to} (${this.carriedBy(wire)})` : `${part.id} (${part.type})`}.`,
-      wire && netOf(wire.from) && `On its net: ${netOf(wire.from)}.`,
+      `In the wiring plan it is ${wire ? wires.map((one) => `the wire from ${one.from} to ${one.to} (${this.carriedBy(one)})`).join(', ') : `${part.id} (${part.type})`}.`,
+      wires.length === 1 && netOf(wire.from) && `On its net: ${netOf(wire.from)}.`,
       ...pins.map((pin) => netOf(pin) && `${pin} is joined with ${netOf(pin)}.`),
     ];
     const title = this.plan.title ? ` \u201c${this.plan.title}\u201d` : '';
@@ -2032,7 +2052,7 @@ class Air {
 
   // Lets a wire through. Each of its points goes on every shelf that it is near to, so nextWire() has to look at one shelf only.
   fill(curve, wire) {
-    const taken = new Set();
+    const taken = this.#taken.get(wire) ?? new Set();
     const steps = stepsOf(curve);
     for (let i = 0; i <= steps; i++) {
       const { x, y, z } = curve.getPoint(i / steps, HERE);
@@ -2047,6 +2067,7 @@ class Air {
 
   empty(wire) {
     for (const shelf of this.#taken.get(wire) ?? []) this.#shelves[shelf] = this.#shelves[shelf].filter((_, i, all) => all[i - (i % 4) + 3] !== wire);
+    this.#taken.delete(wire);
   }
 
   // How far the next wire is, up to NEAR. That one is then in `who`.
@@ -2075,10 +2096,58 @@ const stepsOf = ({ points }) => Math.min(400, Math.ceil(points.reduce((long, p, 
 
 const isAtEnd = (at, { points }) => Math.min(at.distanceToSquared(points[0]), at.distanceToSquared(points[4])) < 10;
 
+// One of the wires of a cable. They lie side by side, and turn around the middle of the cable until each is where its contact is at the other end
+class InCable extends Object.getPrototypeOf(CubicBezierCurve3) {
+  // middle: the way of the cable, frames: two directions across it at each step, far: from its middle, from, by: where it is at the first end and how far it turns, in radians, isBack: it goes the other way
+  constructor(middle, frames, { far, from, by, isBack }) {
+    super();
+    Object.assign(this, { middle, frames, far, from, by, isBack, points: middle.points });
+  }
+
+  getPoint(t, to = new Vector3()) {
+    const s = this.isBack ? 1 - t : t;
+    const { normals, binormals } = this.frames;
+    const i = Math.min(normals.length - 2, Math.floor(s * (normals.length - 1)));
+    const [share, angle] = [s * (normals.length - 1) - i, this.from + this.by * s * s * (3 - 2 * s)];
+    this.middle.getPointAt(s, to);
+    for (const [some, size] of [[normals, Math.cos(angle)], [binormals, Math.sin(angle)]]) to.addScaledVector(some[i], this.far * size * (1 - share)).addScaledVector(some[i + 1], this.far * size * share);
+    return to;
+  }
+}
+
+const middleOf = (ends) => ends.reduce((sum, { leaves }) => sum.add(leaves), new Vector3()).divideScalar(ends.length);
+
+// The curve of each wire in a cable whose middle goes this way. sides: where all of them begin and where they end. isBack: for each, whether it is named from its other end
+function sideBySide(middle, sides, isBack) {
+  const frames = middle.computeFrenetFrames(40, false);
+  const beside = (k, { leaves }) => {
+    const off = leaves.clone().sub(middleOf(sides[k]));
+    return [Math.atan2(off.dot(frames.binormals.at(-k)), off.dot(frames.normals.at(-k))), off.length()];
+  };
+  const turn = beside(1, sides[1][0])[0] - beside(0, sides[0][0])[0];
+  const by = Math.atan2(Math.sin(turn), Math.cos(turn)); // the same for all, so that none goes through another
+  return sides[0].map((end, i) => {
+    const [from, far] = beside(0, end);
+    return new InCable(middle, frames, { from, far, by, isBack: isBack[i] });
+  });
+}
+
+// The ways of all wires over the desk. Those of a cable with two plugs have one way together
+function waysOnDesk(told, ends, models) {
+  const groups = [...Map.groupBy(told.keys(), (i) => cableOf(told[i]) ?? i).values()].map((some) => some.map((i) => [i, ends[i][0].spot.part !== ends[some[0]][0].spot.part])); // the wires that go together, and whether one is named from its other end
+  const sides = groups.map((some) => [0, 1].map((k) => some.map(([i, isBack]) => ends[i][isBack ? 1 - k : k])));
+  const lines = sides.map((pair) => (pair[0].length > 1 ? pair.map((all) => ({ ...all[0], leaves: middleOf(all), half: 1.5 })) : pair.map(([one]) => one)));
+  const spread = (n, curve) => (groups[n].length > 1 ? sideBySide(curve, sides[n], groups[n].map(([, isBack]) => isBack)) : [curve]);
+  const curves = [];
+  waysOverDesk(lines, models, ends.flat(), spread).forEach((some, n) => groups[n].forEach(([i], j) => (curves[i] = some[j])));
+  return curves;
+}
+
 // Finds a way for every wire that goes through nothing. Short ones choose first and stay low, longer ones go over them. What still touches something looks again, and so does the other wire.
-function waysOverDesk(ends, models) {
+// plugs: all ends, also those of each wire in a cable. spread(i, curve): the wires of this cable, or the wire itself -> their curves for each of them
+function waysOverDesk(ends, models, plugs, spread) {
   if (!ends.length) return [];
-  const air = new Air(standingOn(models, ends.flat()));
+  const air = new Air(standingOn(models, plugs));
 
   // All ways that a wire could take, the plainest first
   const waysFor = (i, leans) => {
@@ -2110,7 +2179,7 @@ function waysOverDesk(ends, models) {
       AHEAD.copy(HERE);
       const top = air.topAt(x, z);
       own += top > 2.5 ? 0.02 : 0.012;
-      const low = Math.max(isAtEnd(HERE, curve) ? 0 : top + 1.2 - y, 0.8 - y); // how much too deep it is, over a part or over the desk
+      const low = Math.max(isAtEnd(HERE, curve) ? 0 : top + 1.2 - y, 0.8 - y) + (isAtEnd(HERE, curve) ? 0 : (ends[i][0].half ?? 0)); // how much too deep it is, over a part or over the desk
       if (low > 0) through += 1.5 + 0.3 * low;
     }
     Object.assign(way, { curve, steps, own, through });
@@ -2147,7 +2216,8 @@ function waysOverDesk(ends, models) {
       if (price < best.price) best = { curve: way.curve, price, touches: [...touched] };
     }
     ways[i] = best;
-    air.fill(best.curve, i);
+    best.curves = spread(i, best.curve);
+    for (const curve of best.curves) air.fill(curve, i);
   };
 
   const order = [...ends.keys()].sort((i, j) => ends[i][0].leaves.distanceTo(ends[i][1].leaves) - ends[j][0].leaves.distanceTo(ends[j][1].leaves));
@@ -2157,7 +2227,7 @@ function waysOverDesk(ends, models) {
     const again = new Set(looking.flatMap((i) => (ways[i].touches.length ? [i, ...ways[i].touches] : [])));
     looking = order.filter((i) => again.has(i));
   }
-  return ways.map(({ curve }) => curve);
+  return ways.map(({ curves }) => curves);
 }
 const THING = -1; // among the numbers of wires: a part, or the desk
 const ROUNDS = 4; // how often a wire may look for a better way
@@ -2659,6 +2729,12 @@ function rings(places, from, to) {
 // ---- Small things --------------------------------------------------------------------------
 
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// What somebody has in hand for these wires. A cable with a plug at each end is one thing, although it has four of them
+function inHand(wires) {
+  const cables = new Set(wires.map(cableOf).filter(Boolean)).size;
+  const single = wires.filter((wire) => !cableOf(wire)).length;
+  return [(single || !cables) && count(single, 'wire'), cables && count(cables, 'cable')].filter(Boolean).join(', ');
+}
 const times = (mm) => mm.join(' \u00d7 ');
 const short = (mm) => String(+mm.toFixed(2));
 const isReady = (program) => program.isReady();

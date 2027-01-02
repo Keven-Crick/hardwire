@@ -34,16 +34,18 @@ from .schema import follow, problems as misfits
 HERE = pathlib.Path(__file__).parent
 SCHEMA = json.loads((HERE / "contracts" / "wiring.schema.json").read_text(encoding="utf-8"))
 TYPES = json.loads((HERE / "static" / "parts.json").read_text(encoding="utf-8"))["types"]
-TYPES = {name: {**TYPES[t["like"]], **t} if "like" in t else t for name, t in TYPES.items()}
+TYPES = {name: {k: v for k, v in {**TYPES[t["like"]], **t}.items() if v is not None} if "like" in t else t for name, t in TYPES.items()}
 PART = SCHEMA["$defs"]["part"]["properties"]
 MOST_VOLTS = PART["volts"]["maximum"]                # more is dangerous to touch, and no breadboard is made for it
 
 FILE = "wiring.json"
 EVERY = {"id", "type", "name", "note", "item", "on", "at", "turn", "model", "avg_ma", "sleep_ma", "duty"}  # fields that any part can have
-OWN = {"pins", "takes", "gives", "ma", "logic", "max", "pullups", "mm"}     # what a module or board brings along itself
+OWN = {"pins", "qwiic", "takes", "gives", "ma", "logic", "max", "pullups", "mm"}     # what a module or board brings along itself
+QWIIC = {"QWIIC_GND": "ground", "QWIIC_3V3": "power", "QWIIC_SDA": "i2c-sda", "QWIIC_SCL": "i2c-scl"}       # the contacts of a socket for a Qwiic or STEMMA QT cable in their order, and what they do for a part that isn't a board
 LOCK = threading.Lock()                                                    # several agents can change the plan of one folder
 OPEN = threading.Lock()                                                    # Windows can't replace a file while somebody has it open
 PITCH = 2.54
+MOUTH = 0.45                                                               # mm from the edge of a part to the mouth of its socket for a Qwiic cable, as on the boards of Adafruit and SparkFun
 PLUG = 13, 30                                                              # mm that the plug of a USB cable needs in front of its socket: across, and along with the start of the cable
 SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (1, 0, 180)}      # which way a side of a part is, and the turn that brings it to the left
 CLOSED = 0.01                                                              # ohms of a closed contact
@@ -554,7 +556,39 @@ def size_of(t, size):
         return (sized(t, mm, size) or ())[:2] or None      # some also say how high they are
     n = len(t["pins"])
     half = (n + 1) // 2 * PITCH
-    return [17.78 if n >= 24 else 10.16, half] if "dip" in t else [25.4, half + 8] if t["kind"] == "board" else [max(n * PITCH + 3, 14), 16]
+    return [17.78 if n >= 24 else 10.16, half] if "dip" in t else [25.4, half + 8] if t["kind"] == "board" else [max(n * PITCH + 3, 25.4), 17.78] if t.get("qwiic") else [max(n * PITCH + 3, 14), 16]
+
+
+def rows_of(t, size):
+    """Its rows of pins, as in parts.json, or None. Where those of the user's own parts are nobody knows, so a module gets one row of pins, a board and a chip get two, and sockets for a Qwiic cable are at the sides of a module and at the near edge of a board"""
+    rows = sized(t, t.get("rows"), size)
+    if rows is None and t.get("own"):
+        names = [split(pin.split()[0])[0] for pin in t["pins"]]
+        half = (len(names) + 1) // 2 if t["kind"] == "board" or "dip" in t else len(names)
+        w, d = size_of(t, size)
+        across, long = int((w - PITCH) / PITCH + 0.5) * PITCH, (half - 1) * PITCH
+        right = names[:half - 1:-1] if "dip" in t else names[half:]
+        rows = [[(w - long) / 2, 1.7, "right", " ".join(names)]] * bool(names) if half == len(names) else [
+            [(w - across) / 2, (d - long) / 2, "down", " ".join(names[:half])], [(w + across) / 2, (d - long) / 2, "down", " ".join(right)]]
+        many, there = t.get("qwiic", 0), " ".join(QWIIC)
+        rows += [[w * (i + 1) / (many + 1) - 1.5, d - MOUTH, "right", there, 1, "qwiic"] for i in range(many)] if t["kind"] == "board" else [
+            [MOUTH, d / 2 - 1.5, "down", there, 1, "qwiic"], [w - MOUTH, d / 2 - 1.5, "down", " ".join(reversed(QWIIC)), 1, "qwiic"]][:many]
+    return rows
+
+
+def has_qwiic(t):
+    """Has this type of the catalogue a socket for a Qwiic cable?"""
+    return not t.get("own") and any(row[5:] == ["qwiic"] for row in rows_of(t, None) or ())
+
+
+def numbered(rows):
+    """[(pin, its place in its row, [x, y, way, names, pitch, kind]), ...]. Pins that share a name get numbers, in the order of the rows"""
+    rows = [[*row, *(PITCH, "")[len(row) - 4:]] for row in rows]
+    spots = [(name, i, row) for row in rows for i, name in enumerate(row[3].split())]
+    total, seen = collections.Counter(name for name, *_ in spots), collections.Counter()
+    for name, i, row in spots:
+        seen[name] += 1
+        yield "%s.%d" % (name, seen[name]) if total[name] > 1 else name, i, row
 
 
 def places(t, size):
@@ -567,26 +601,10 @@ def places(t, size):
         for rail, ry in zip(("tp", "tn", "bp", "bn"), t.get("rails", ())):
             spots.update({"%s.%d" % (rail, i + 1): (x + ((t["columns"] + 1) / 2 - 3 * groups + i + i // 5) * PITCH, ry) for i in range(5 * groups)})
         return spots
-    rows = sized(t, t.get("rows"), size)
-    if rows is None and t.get("own"):               # a module has one row of pins, a board and a chip have two
-        names = [split(pin.split()[0])[0] for pin in t["pins"]]
-        half = (len(names) + 1) // 2 if t["kind"] == "board" or "dip" in t else len(names)
-        w, d = size_of(t, size)
-        across, long = int((w - PITCH) / PITCH + 0.5) * PITCH, (half - 1) * PITCH
-        right = names[:half - 1:-1] if "dip" in t else names[half:]
-        rows = [[(w - long) / 2, 1.7, "right", " ".join(names)]] if half == len(names) else [
-            [(w - across) / 2, (d - long) / 2, "down", " ".join(names[:half])], [(w + across) / 2, (d - long) / 2, "down", " ".join(right)]]
+    rows = rows_of(t, size)
     if rows is None:                                # soldered to wires, so it has no pins to plug in
         return dict.fromkeys(t["pins"])
-    spots = []
-    for x, y, way, names, *pitch in rows:
-        step = pitch[0] if pitch else PITCH
-        spots += [(name, (x + i * step * (way == "right"), y + i * step * (way == "down"))) for i, name in enumerate(names.split())]
-    total, seen, out = collections.Counter(name for name, _ in spots), collections.Counter(), {}
-    for name, spot in spots:
-        seen[name] += 1
-        out["%s.%d" % (name, seen[name]) if total[name] > 1 else name] = spot
-    return {**out, **dict.fromkeys(t.get("pads", ()))}
+    return {**{pin: (x + i * step * (way == "right"), y + i * step * (way == "down")) for pin, i, (x, y, way, _, step, _) in numbered(rows)}, **dict.fromkeys(t.get("pads", ()))}
 
 
 def clear(at, x, y, w, d):
@@ -618,7 +636,7 @@ def sizes_with_pins(kind):
 
 def screws(t, size):
     """Pins that stay out of a breadboard: terminals on top of the part, rings for crocodile clips, the contacts of its socket for a battery or a Qwiic cable, and a row across its end"""
-    return {pin for row in sized(t, t.get("rows"), size) or () if row[5:] in (["screws"], ["rings"], ["battery"], ["qwiic"], ["short"]) for pin in row[3].split()}
+    return {pin for pin, _, row in numbered(rows_of(t, size) or ()) if row[5] in ("screws", "rings", "battery", "qwiic", "short")}
 
 
 class Part:
@@ -626,7 +644,7 @@ class Part:
 
     def __init__(self, row, index):
         self.id, self.row, self.field = row["id"], row, "parts.%d" % index
-        self.type = t = {**TYPES[row["type"]], **{k: v for k, v in row.items() if k in OWN}}
+        self.type = t = {**TYPES[row["type"]], **(standard(row) if row.get("qwiic") else {}), **{k: v for k, v in row.items() if k in OWN}}
         self.kind = t["kind"]
         self.gives = {pin: row.get("volts", v[0] if isinstance(v, list) else v) for pin, v in t.get("gives", {}).items()}
         size = row.get("size")
@@ -639,6 +657,7 @@ class Part:
         for what in ("takes", "from_usb", "ma", "on_i2c"):     # for each size. Or for each pin, and then they stay like that
             if isinstance(t.get(what), dict) and t[what].keys() <= {*t.get("settings", {}).get("size", ())}:
                 t[what] = sized(t, t[what], size)
+        self.qwiics = t.get("qwiic", 0) if t.get("own") else sum(split(pin)[0] == "QWIIC_GND" for pin in self.places)         # how many sockets for a Qwiic cable it has
         pins = [*self.places] if "numbers" in t else []
         self.numbers = {str(i): pin for i, pin in enumerate(itertools.chain(*zip(pins[:len(pins) // 2], pins[len(pins) // 2:])), 1)}              # of a header whose pins are counted across: {"11": "GPIO17"}
         self.higher, self.sockets = (sized(t, t.get(what), size) or () for what in ("higher", "usb_at"))
@@ -654,9 +673,24 @@ class Part:
             self.roles = {split(pin)[0]: role for pin, role in (map(str.split, t["pins"]) if t.get("own") else t["pins"].items())}
             if row.get("common") == "anode":
                 self.roles = {pin: {"anode": "cathode", "cathode": "anode"}.get(role, role) for pin, role in self.roles.items()}
+            if self.qwiics:
+                self.plug_in()
         else:
             self.roles = {split(pin)[0]: self.guess(split(pin)[0]) for pin in self.places}
             self.gives = {pin: volts for pin, volts in self.gives.items() if pin in self.roles}            # only one size of a NodeMCU has the pin VU
+
+    def plug_in(self):
+        """Puts the contacts of its sockets for a Qwiic cable among its pins. Inside they are the same as those of its header for power, ground and I2C, if it has some"""
+        t, roles, first = self.type, QWIIC, {role: pin for pin, role in reversed(self.roles.items())}
+        twins = {contact: first.get(role) for contact, role in QWIIC.items()}
+        if self.kind == "board":
+            roles = {**QWIIC, "QWIIC_3V3": "supply", "QWIIC_SDA": "io", "QWIIC_SCL": "io"}
+            twins.update({"QWIIC_3V3": next((pin for pin, volts in self.gives.items() if volts == 3.3), None), **{"QWIIC_" + pin: pin if pin in self.roles else None for pin in ("SDA", "SCL")}})
+            if not twins["QWIIC_3V3"]:
+                self.gives = t["gives"] = {**self.gives, "QWIIC_3V3": 3.3}
+        self.roles.update(roles)
+        t["same"] = {**{contact: pin for contact, pin in twins.items() if pin}, **(t.get("same") or {})}
+        t.setdefault("pullups", [pin for pin, role in self.roles.items() if role in ("i2c-sda", "i2c-scl")])            # both makers put them on their boards
 
     def guess(self, pin):
         t = self.type
@@ -677,6 +711,8 @@ class Part:
             if name in self.roles and self.roles[name] != "none":
                 full = "%s.%s" % (name, place) if place else name
                 return full if not place or full in self.places else None
+        if base.upper() == "QWIIC" and self.qwiics and (not place or "QWIIC_GND." + place in self.places):
+            return text.upper()                 # all four contacts of a socket, for a cable with two plugs
         return None
 
     def unknown(self, text):
@@ -685,6 +721,10 @@ class Part:
         twins = ["D" + text, "GPIO" + text]
         if text.isdigit() and None not in (pins := [self.pin(name) for name in twins]) and pins[0] != pins[1]:
             return "%s isn't clear for %s. Write %s or %s, which is %s there" % (text, self.id, *twins, pins[1]), twins
+        if re.match(r"QWIIC|STEMMA", text, re.I) and not self.qwiics:
+            kin = [kind for kind, t in TYPES.items() if t.get("like") == self.row["type"] and self.kind != "board" and has_qwiic(t)]
+            words = "With qwiic it says how many it has" if self.type.get("own") else "If this one has, its type is %s. Else take" % " or ".join(kin) if kin else "Take"
+            return "%s has no socket for a Qwiic cable. %s%s" % (self.id, words, " a cable with loose ends, and wire %s of the other part to its pins" % listed([*QWIIC]) * (not self.type.get("own"))), kin or self.pins()
         if not both:
             other = self.other_size(lambda there: there.pin(text))
             return "%s has no pin %s%s" % (self.id, text, " with size %s. With size %s it has" % (self.row.get("size"), other) if other else ""), self.pins()
@@ -700,7 +740,7 @@ class Part:
         """What to choose from, for an error."""
         if self.kind == "breadboard":
             return ["1t to %dt" % self.type["columns"], "1b to %db" % self.type["columns"]] + ["tp", "tn", "bp", "bn"] * ("rails" in self.type)
-        return [pin for pin, role in self.roles.items() if role != "none"]
+        return ["QWIIC"] * bool(self.qwiics) + [pin for pin, role in self.roles.items() if role != "none"]
 
     def holes(self, bread, first=None, turn=None):
         """Which hole of the breadboard each pin is in: {GND: 3t.a}. None if the part doesn't fit there."""
@@ -785,6 +825,12 @@ class Part:
                 "%s has no free place for %s. Without on it lies beside the breadboard" % (bread.id, self.id)), out
 
 
+def standard(row):
+    """What is true of a module or a board of the user's own with sockets for a Qwiic cable, as long as the plan doesn't say it. Qwiic is the one of SparkFun, with 3.3 V. STEMMA QT of Adafruit has the same plug, but whatever has it must take 3 to 5 V"""
+    volts = {} if row["type"] == "board" else {"takes": [3, 5]} if re.search(r"adafruit|stemma", row.get("name", ""), re.I) else {"takes": [3, 3.6], "logic": 3.3}
+    return {"pins": [], **volts}
+
+
 def usual(t, setting, size):
     """What a setting of this type is if the plan doesn't say it, or None"""
     rule = t["settings"][setting]
@@ -867,9 +913,13 @@ def complete(data, folder=None):
                 elif isinstance(settings.get(key), list) and row[key] not in settings[key]:
                     found.append(problem(field + key, "is not a value for %s" % row["type"], accepted=settings[key]))
             if t.get("own"):
-                found += [problem(field + key, "is missing. A %s needs it" % row["type"]) for key in ("name", "pins") if key not in row]
+                found += [problem(field + key, "is missing. A %s needs it" % row["type"]) for key in ("name", "pins") if not row.get(key) and not (key == "pins" and "qwiic" in row and row["type"] == "module")]
+                if "qwiic" in row and "dip" in t:
+                    found.append(problem(field + "qwiic", "is for a module or a board. A chip has no such socket"))
                 roles, gives = {}, {split(pin)[0]: volts for pin, volts in row.get("gives", {}).items()}
                 for k, (pin, role) in enumerate(map(str.split, row.get("pins", ()))):
+                    if "qwiic" in row and split(pin)[0] in QWIIC:
+                        found.append(problem(field + "pins.%d" % k, "comes along with qwiic, so leave it out here"))
                     if pin in roles and re.fullmatch(r"[Pp]\d{1,2}", pin):
                         found.append(problem(field + "pins.%d" % k, "%s is there twice, and its second pin would be called %s.2, like pin 2 of a port. Give it another name" % (pin, pin)))
                     if roles.setdefault(split(pin)[0], role) != role:
@@ -882,7 +932,7 @@ def complete(data, folder=None):
                         found.append(problem(field + "sim", "must be a file in the project folder"))
                     if not row.get("address"):
                         found.append(problem(field + "address", "is needed for a simulated I2C part, such as 0x6B"))
-                    if not {"i2c-sda", "i2c-scl"} <= set(roles.values()):
+                    if not {"i2c-sda", "i2c-scl"} <= set(roles.values()) and "qwiic" not in row:
                         found.append(problem(field + "pins", "a simulated I2C part needs i2c-sda and i2c-scl pins"))
             name = row.get("model", "")
             if outside(name):
@@ -993,15 +1043,40 @@ def complete(data, folder=None):
             elif id not in broken:
                 found.append(problem("wires.%d.%s" % (i, key), "there is no part called %s" % id, accepted=list(parts)))
         if len(ends) == 2:
+            sockets = [end for end in ends.values() if node(end)[1] == "QWIIC"]
             if node(ends["from"]) == node(ends["to"]):
                 found.append(problem("wires.%d" % i, "both ends are the same pin"))
+            elif len(sockets) == 1:
+                found.append(problem("wires.%d" % i, "%s is a whole socket, and the other end isn't one. For a cable with loose ends wire each of its contacts: %s" % (sockets[0], listed([*QWIIC]))))
             elif frozenset(ends.values()) in seen:
                 found.append(problem("wires.%d" % i, "this wire is there twice"))
             seen.add(frozenset(ends.values()))
-            wires.append({**wire, **ends})
+            whole = {key: value for key, value in wire.items() if key != "color"}                # a cable with two plugs is its four wires
+            wires += [{**whole, **{key: end.replace(":QWIIC", ":" + contact) for key, end in ends.items()}} for contact in QWIIC] if len(sockets) == 2 else [{**wire, **ends}]
+    wires = in_sockets(parts, wires)
     left = [row for row in data.get("unresolved", ()) if row.get("part") in (None, *parts)]             # of a part that is gone, nothing is left to settle
     left += [row for row in assumed if row not in left]
     return (None if found else {**{k: v for k, v in data.items() if k != "unresolved"}, **({"unresolved": left} if left else {}), "parts": rows, "wires": wires}), found
+
+
+def in_sockets(parts, wires):
+    """The same wires, each with the number of its socket where a part has two for a Qwiic cable and the plan leaves open which one. The wires of a cable stay together: all from the same part, and those with loose ends also if they come from several"""
+    wires = [*map(dict, wires)]
+    for part in parts.values():
+        sockets, cables = [{} for _ in range(part.qwiics)], collections.defaultdict(list)           # {contact: (the part at the other end, is it in a socket, too)}; such an end -> its wires here
+        for wire, key, other in ((wire, *keys) for wire in wires for keys in (("from", "to"), ("to", "from"))) if part.qwiics > 1 else ():
+            (id, pin), (far, its), place = node(wire[key]), node(wire[other]), split(wire[key])[1]
+            if id == part.id and pin in QWIIC and place:
+                sockets[int(place) - 1][pin] = far, its in QWIIC
+            elif id == part.id and pin in QWIIC:
+                cables[far, its in QWIIC].append((wire, key, pin))
+        for end, some in cables.items():
+            fits = [i for i, used in enumerate(sockets) if not used.keys() & {pin for *_, pin in some} and all(there == end or not (there[1] or end[1]) for there in used.values())]
+            for wire, key, pin in some if fits else ():
+                i = min(fits, key=lambda i: end not in sockets[i].values())
+                if pin not in sockets[i]:
+                    wire[key], sockets[i][pin] = "%s:%s.%d" % (part.id, pin, i + 1), end
+    return wires
 
 
 # ---- The circuit ---------------------------------------------------------------------------
@@ -1342,10 +1417,10 @@ class Circuit:
         return n[1] == tap and all((n[0], end) in self.field and self.arrives((n[0], end), path=(n[0],)) for end in (low, high))
 
     def chip_pin(self, end):
-        """The pin that this end of a wire is at. SDA of a Feather and QWIIC_SDA in its socket are one pin of the chip"""
+        """The pin that this end of a wire is at. SDA of a Feather and QWIIC_SDA in its socket are one pin of the chip, and so are all such pairs of a sensor"""
         id, pin = node(end)
         part = self.parts[id]
-        return id, part.type["same"][pin] if part.roles.get(pin) == "io" and pin in part.type.get("same", ()) else pin
+        return id, part.type["same"][pin] if (part.roles.get(pin) == "io" or part.kind != "board") and pin in part.type.get("same", ()) else pin
 
     def board_pin(self, n):
         """The pin of a board that this pin is connected to, or None"""
@@ -1498,8 +1573,8 @@ class Circuit:
         part, feed = self.parts[n[0]], self.feed(n)
         if self.bridges(n):
             feed = n[0], part.type["bridge"]
-        elif "logic" in part.type:
-            return part.type.get("levels", {}).get(n[1], part.type["logic"])
+        elif "logic" in part.type or n[1] in part.type.get("levels", ()):
+            return part.type.get("levels", {}).get(n[1]) or part.type["logic"]
         return (feed and self.powered(feed) or [None])[0]
 
     def powered(self, n):
@@ -1517,7 +1592,7 @@ class Circuit:
         part, role = self.parts[n[0]], self.role(n)
         if role == "io" or role == "contact" and "logic" in part.type and part.type.get("own") and SIGNAL.fullmatch(n[1]):
             return 5.5 if n[1] in part.type.get("tolerant", ()) else part.type["levels"][n[1]] + 0.3 if n[1] in part.type.get("levels", ()) else part.type.get("max")
-        most = part.type.get("max") if role in HEARS else None
+        most = (part.type["levels"][n[1]] + 0.3 if n[1] in part.type.get("levels", ()) else part.type.get("max")) if role in HEARS else None
         return min(most, (self.logic(n) or most) + 0.5) if most and "high" in part.type else most                # above its own supply, a logic chip lets the current in
 
     def drives(self, n, net):
@@ -1758,7 +1833,7 @@ def connected(c):
         inlet = [pin for pin, role in part.roles.items() if role == "power"]
         if wired and inlet and part.kind == "board" and not {"usb", "supply", "own"} & part.type.keys() and not {*inlet} & {*wired}:
             yield problem(part.field, "%s has no USB socket, and nothing gives it power. Wire a supply to %s of it, unless it sits on its programmer board" % (part.id, listed(inlet)), "warning")
-        needs = part.type.get("needs") or [pin for pin, role in part.roles.items() if role in ("ground", "power", "i2c-sda", "i2c-scl")]
+        needs = part.type.get("needs") or [pin for pin, role in part.roles.items() if role in ("ground", "power", "i2c-sda", "i2c-scl") and pin not in part.type.get("same", ())]           # or its twin inside the part
         if part is board or part.kind == "breadboard" or part.clash:
             continue
         if not wired:
@@ -2466,6 +2541,19 @@ def crowded(c):
         for end, other in ((wire["from"], wire["to"]), (wire["to"], wire["from"])):
             uses[home(end)].append((i, end, other))
     uses.pop(frozenset(), None)
+    plugged = {id: max(([(i, node(other)[0]) for i, _, other in some] for places, some in uses.items() if places <= {(id, pin) for pin in part.places if split(pin)[0] in QWIIC}), key=len, default=[]) for id, part in c.parts.items() if part.qwiics}           # part -> what is at the other end of each of its Qwiic cables
+    spare = {id: c.parts[id].qwiics - len(some) for id, some in plugged.items()}
+    for id, some in plugged.items():                        # each part with two sockets passes the bus on, so those come first
+        keep, steps = c.parts[id].qwiics, []
+        row = sorted(some, key=lambda one: (c.parts[one[1]].kind != "board", -spare.get(one[1], 0))) if spare[id] < 0 else ()
+        for k, (_, far) in enumerate(row[keep:], keep):
+            host = next((other for _, other in row[:k] if spare.get(other, 0) > 0), None)
+            if host:
+                steps.append("%s into %s" % (far, host))
+                spare[host] -= 1
+        if steps and len(steps) == len(row) - keep:
+            yield problem("wires.%d" % some[keep][0], "%s has %d socket%s for a Qwiic cable, and %d cables. A part with two sockets passes the bus on, so plug %s instead" % (id, keep, "s" * (keep > 1), len(row), listed(steps)), "warning")
+            uses = collections.defaultdict(list, {places: wires for places, wires in uses.items() if not places & {(id, pin) for pin in c.parts[id].places if split(pin)[0] in QWIIC}})
     full, shut = [], collections.defaultdict(list)                          # too many wires; no open hole at all
     for places in uses:
         wires, fit = sorted(wire for p, some in uses.items() if p <= places for wire in some), sum(room[p] for p in places)
@@ -2627,7 +2715,7 @@ def either(word):
 def named(words):
     """The types with all these words in their name or their sizes, else in what their card says. If none has a word that begins like that, any part of a name will do: oled is not AMOLED,
     but pixel is NeoPixel."""
-    names = {kind: " ".join([kind, t["name"], t.get("chip", ""), *t.get("settings", {}).get("size", ()), *t.get("alike", {}).values()]) for kind, t in TYPES.items()}
+    names = {kind: " ".join([kind, t["name"], t.get("chip", ""), *t.get("settings", {}).get("size", ()), *t.get("alike", {}).values(), "Qwiic STEMMA QT" * has_qwiic(t)]) for kind, t in TYPES.items()}
     cards = {kind: " ".join([*t.get("about", ()), *(t.get("planning") or ())]) for kind, t in TYPES.items()}
     fits = lambda texts, start: [kind for kind, text in texts.items() if all(re.search(start + either(w), text, re.I) for w in words.split())]
     return fits(names, r"\b") or fits(names, "") or fits(cards, r"\b")
@@ -2685,6 +2773,8 @@ def card(kind):
         return out
     part = Part({"id": "x", "type": kind, **{k: v[0] for k, v in t.get("settings", {}).items() if isinstance(v, list)}}, 0)
     roles = part.roles
+    if part.qwiics:
+        out["qwiic"] = "%d socket%s for a Qwiic or STEMMA QT cable. A wire from QWIIC to QWIIC of another part is a whole cable with two plugs%s" % (part.qwiics, "s" * (part.qwiics > 1), ". The next part is plugged into the second socket, and so on in a row" * (part.qwiics > 1))
     if part.numbers:
         out["numbers"] = "%s. %s" % (t["numbers"], ", ".join("%s %s" % (number, split(pin)[0]) for number, pin in part.numbers.items()))
     if t["kind"] == "board":
@@ -2709,12 +2799,13 @@ def change(data, remove, add):
     """-> (the plan without what is in remove and with what is in add, {its fields: where they are in add}). A part that is there
     already is replaced."""
     parts, wires = list(data["parts"]), list(data["wires"])
-    ids = [p["id"] for p in parts] + ["%s-%s" % (w["from"], w["to"]) for w in wires]
+    cables = {"%s-%s" % (w["from"], w["to"]): re.sub(r":QWIIC_\w+(\.\d)?", ":QWIIC", "%s-%s" % (w["from"], w["to"])) for w in wires if all(node(w[k])[1] in QWIIC for k in ("from", "to"))}          # its id -> that of its cable with two plugs
+    ids = [p["id"] for p in parts] + ["%s-%s" % (w["from"], w["to"]) for w in wires] + [*dict.fromkeys(cables.values())]
     unknown = [problem("remove.%d" % i, "there is no part or wire called %s" % id, accepted=ids) for i, id in enumerate(remove) if id not in ids]
     if unknown:
         raise Refused("invalid_arguments", "Nothing was changed.", problems=unknown)
     parts = [p for p in parts if p["id"] not in remove]
-    wires = [w for w in wires if "%s-%s" % (w["from"], w["to"]) not in remove and not {node(w["from"])[0], node(w["to"])[0]} & set(remove)]
+    wires = [w for w in wires for id in ["%s-%s" % (w["from"], w["to"])] if not {id, cables.get(id), node(w["from"])[0], node(w["to"])[0]} & {*remove}]
     fields = {"wires.%d" % (len(wires) + i): "add.wires.%d" % i for i in range(len(add.get("wires", [])))}
     for i, new in enumerate(add.get("parts", [])):
         at = next((i for i, p in enumerate(parts) if p["id"] == new.get("id")), len(parts))

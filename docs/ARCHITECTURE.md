@@ -144,6 +144,11 @@ A mere guess isn't saved as if somebody had chosen it, so a later version can re
 The holes of a breadboard are called in the plan as on a real one that lies with column 1 on the left: the upper half of column 12 has `12t.j` to `12t.f`, the lower one `12b.e` to `12b.a`.
 Up to version 1.2 the rows were the other way round. Such a plan is still read, and gets the new names when it is saved.
 
+A socket for a Qwiic or STEMMA QT cable has the contacts `QWIIC_GND`, `QWIIC_3V3`, `QWIIC_SDA` and `QWIIC_SCL`. A wire from `mcu:QWIIC` to `air:QWIIC` is the whole cable, and `complete()` makes its four wires
+of it. So the circuit, the schematic and the virtual boards don't have to know about cables. The number in `air:QWIIC_SDA.2` only says which wires are in one socket: inside both are the same, so the page lets each
+cable go into the nearer one. In the build guide and its steps the four wires are one thing again, see `cableOf()` in `netlist.js`. A part of the catalogue gets these contacts from a row of the kind `qwiic`, and a
+module or board of the user's own from `qwiic` in the plan. Both makers use the same plug, but SparkFun's boards take 3.3 V only, and Adafruit's 3 to 5 V.
+
 A chat works with the board that somebody has picked for it. Until then it is the virtual one that its plan is made for, also if that plan
 only comes later, and without a plan the one it began with. The server decides this (`board_of` in `server.py`), so the page, the tools and
 what the agent is told always mean the same board.

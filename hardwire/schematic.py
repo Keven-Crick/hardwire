@@ -1512,9 +1512,9 @@ class Bill:
                 legs.append(("%s.%d" % (name, turn[name]) if total[name] > 1 else name, nets[number][1]))
         with contextlib.suppress(ValueError, TypeError, LookupError, AttributeError):           # Hardwire wrote this field itself, unless somebody has changed the pins since
             was = json.loads(part["fields"].get("Part", ""))
-            if isinstance(was, dict) and isinstance(was.get("pins"), list) and [line.split()[0] for line in was["pins"]] == names:
-                row.update({key: was[key] for key in was.keys() & wiring.OWN})
-        plugged = row["type"] == "chip" and len(order) <= 40 or row["type"] == "module" and "mm" in row
+            if isinstance(was, dict) and [line.split()[0] for line in was.get("pins", ())] == [name for name in names if "qwiic" not in was or name not in wiring.QWIIC]:          # the contacts of its sockets come along with those
+                row = {**{key: value for key, value in row.items() if key != "pins"}, **{key: was[key] for key in was.keys() & wiring.OWN}}
+        plugged = row["type"] == "chip" and len(order) <= 40 or row["type"] == "module" and "mm" in row and "qwiic" not in row
         isNew = "Type" not in part["fields"] or self.by == "SPICE"
         if isNew and not isTold:
             self.doubts(part, row, guessed, print_, plugged)
@@ -1959,6 +1959,11 @@ def layout(bill):
     some = {id: ways for id, ways in some.items() if ways}
     legs = collections.Counter((id, split(pin)[0]) for id, pin in bill.at)
     bill.at = {(id, pin if id in some or legs[id, split(pin)[0]] == 1 else split(pin)[0]): net for (id, pin), net in bill.at.items()}            # pins of a board that have the same name are one, and need one wire
+    for (id, pin), net in [*bill.at.items()]:
+        other = id, bill.parts[id].type.get("same", {}).get(pin)
+        if pin in wiring.QWIIC and bill.at.get(other) == net:         # a contact in its socket and a pin of its header are one pin, too
+            del bill.at[id, pin]
+            bill.legs.update({key: other for key, (its, own) in bill.legs.items() if (its, split(own)[0]) == (id, pin)})
     for ways in some.values():
         bill.users.update(net for net, _ in {*ways[0][0].values()})
     bill.users.update(net for (id, _), net in bill.at.items() if id not in some)

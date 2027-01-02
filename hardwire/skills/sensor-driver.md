@@ -30,7 +30,8 @@ Any I2C sensor that is not built in can be simulated from a JavaScript ES module
 In `wiring.json`, add a `module` (or `chip`) with `i2c-sda` and `i2c-scl` pins, its `address` (such as `"0x6B"`),
 and `"sim": "sim/my-sensor.js"` (a relative `.js` or `.mjs` path inside the project folder; paths escaping the folder are refused).
 
-If the breakout has pull-ups, add `"pullups": ["SDA", "SCL"]`. If not, wire a 4.7k resistor from each of the two lines to the sensor's supply.
+One with sockets for Qwiic or STEMMA QT cables needs no pins: `"qwiic": 2` says that it has two of them, and its pull-ups come along.
+If another breakout has pull-ups, add `"pullups": ["SDA", "SCL"]`. If not, wire a 4.7k resistor from each of the two lines to the sensor's supply.
 Without external or firmware internal pull-ups, the virtual bus stays low and the sensor never answers.
 
 The simulator worker loads the module via `GET /api/wiring/sim`. Export an optional `inputs` map for live sliders

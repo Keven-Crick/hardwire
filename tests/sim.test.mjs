@@ -1648,6 +1648,15 @@ for (const [id, from, nop] of [['uno', 0x68, [0, 0]], ['pico', 0x1c0, [0xc0, 0x4
   const { parts, missing } = partsOf(soldered, 'uno');
   assert.deepEqual([missing, parts.find(({ id }) => id === 'oled').dead], [[], false], 'the OLED gets its power through a solder joint');
 
+  // The same OLED with sockets for a Qwiic cable, as the second one in a row, shows the same picture. Nobody has to know these types by themselves.
+  const contacts = ['GND', '3V3', 'SDA', 'SCL'];
+  const inRow = structuredClone({ ...plan, wires: plan.wires.filter(({ to }) => !to.startsWith('oled:')) });
+  inRow.parts.find(({ id }) => id === 'oled').type = 'ssd1306-stemma-qt';
+  inRow.parts.push({ id: 'sht', type: 'sht40-stemma-qt', address: '0x44' });
+  inRow.wires.push(...['GND', '5V', 'A4', 'A5'].map((pin, i) => ({ from: `mcu:${pin}`, to: `sht:QWIIC_${contacts[i]}.1` })), ...contacts.map((pin) => ({ from: `sht:QWIIC_${pin}.2`, to: `oled:QWIIC_${pin}.1` })));
+  const [usual, last] = [partsOf(plan, 'uno'), partsOf(inRow, 'uno')].map(({ parts, missing }) => [missing, new Bench('uno', demo, { parts }).run(500).seen.oled.image]);
+  assert.deepEqual(last, usual, 'an OLED at the end of a row of Qwiic cables');
+
   // What only the user knows. A probe that gives a voltage takes the place of the knob, and a door contact that of button B. Nobody can imitate a radio.
   const [knob, b] = ['knob:OUT', 'b:1'].map((end) => plan.wires.find(({ to }) => to === end).from);
   const isOld = (end) => /^(knob|b):/.test(end);

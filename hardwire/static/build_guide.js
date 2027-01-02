@@ -5,7 +5,7 @@ import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom }
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { isBattery, partsInside } from './enclosure.js';
-import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, inside, isError, isWatts, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, socketsOf, starter, TYPES, typeOf, usbOf, usual, wattsIn, WIRE_COLORS } from './netlist.js';
+import { askToFix, base, cableOf, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, inside, isError, isWatts, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, socketsOf, starter, TYPES, typeOf, usbOf, usual, wattsIn, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
 
@@ -15,15 +15,17 @@ const PHASES = { power: 'First power and ground', signal: 'Then the signals', so
 
 // How to build it on the breadboard, one thing after the other: the parts go in, then the wires for power and ground, then those for signals, and at the end those of a battery or a power supply,
 // so that nothing is live before. wires: from describe(). id: what the tick of a step is kept under, about: the part or wire that it is about, owner: the part that a wire belongs to, or ''
-// between board and breadboard, meets: the parts that are no boards and get their first wire there, its owner first -> [{ id, about, part } or { id, about, wire, phase, owner, meets }, ...]
+// between board and breadboard, meets: the parts that are no boards and get their first wire there, its owner first -> [{ id, about, part } or { id, about, wire, wires, phase, owner, meets }, ...]
+// wires: a cable with two plugs is one step, and these are its wires. Else only the one.
 export function buildSteps({ parts }, wires) {
   const order = new Map(parts.map(({ id }, i) => [id, i]));
   const isBoard = (i) => ['board', 'breadboard'].includes(TYPES[parts[i].type].kind);
-  const plugged = wires.map((wire) => {
+  const plugged = [...Map.groupBy(wires, (wire) => cableOf(wire) ?? wire.id)].map(([id, some]) => {
+    const [wire, ...more] = some;
     const ends = [wire.from, wire.to].map((end) => order.get(partOf(end))).sort((a, b) => b - a);
-    const phase = ends.some((i) => isBattery(parts[i]) || parts[i].type === 'supply') ? 'source' : ['power', 'ground'].includes(wire.carries) ? 'power' : 'signal';
+    const phase = ends.some((i) => isBattery(parts[i]) || parts[i].type === 'supply') ? 'source' : !more.length && ['power', 'ground'].includes(wire.carries) ? 'power' : 'signal';
     const loose = ends.filter((i) => !isBoard(i)).map((i) => parts[i]);
-    return { id: wire.id, about: wire.id, wire, phase, owner: loose[0]?.id ?? '', meets: loose };
+    return { id, about: wire.id, wire, wires: some, phase, owner: loose[0]?.id ?? '', meets: loose };
   });
   const rank = ({ owner }) => order.get(owner) ?? -1;
   const met = new Set();
@@ -147,7 +149,7 @@ class Guide {
   }
 
   highlight(id) {
-    this.selected = id;
+    this.selected = this.order?.find(({ wires }) => wires?.some((wire) => wire.id === id))?.about ?? id; // all wires of a cable have one row
     this.toPicked = true;
     this.mark();
     this.reveal();
@@ -351,11 +353,16 @@ class Guide {
       const cables = new Map(this.spots.flat().filter((s) => s.cable && !(s.pad && fed.some((it) => it?.part === s.part && it.row === s.row))).map((s) => [`${s.part} ${s.row}`, s])); // for sockets that take no jumper wires
       const colors = '. The colours below are those of the cable that the maker of the board sells. Others can have them in another order, so count the wires from GND';
       for (const [name, all] of Map.groupBy([...cables.values()].filter((s) => !s.qwiic), ({ cable }) => cable)) add(name, { glyph: 'cable', name, detail: `one for each socket that you use${all.some((s) => s.color) ? colors : ''}`, count: all.length, queries: [name.split(/,| with/)[0]] });
-      for (const { part, row, cable: name } of [...cables.values()].filter((s) => s.qwiic)) {
-        const ends = new Set(this.spots.flatMap(([a, b]) => [[a, b], [b, a]]).filter(([s]) => s.part === part && s.row === row && s.qwiic).map(([, other]) => plugOf(this.parts.get(other.part), other)));
+      const whole = new Set(this.wires.map(cableOf).filter(Boolean)).size;
+      if (whole) add('Qwiic cable', { glyph: 'cable', name: 'Qwiic cable with two plugs', detail: `also sold as a STEMMA QT cable. Each has to reach from one part to the next${this.plan.enclosure ? ', and in the case there is little room for a longer one' : ''}`, count: whole, queries: ['qwiic cable', 'stemma qt cable'], need: { plugs: 2 } });
+      const inCable = new Set(this.spots.filter((pair) => pair.every((s) => s.qwiic)).flat().map((s) => `${s.part} ${s.row}`));
+      for (const { part, row, cable: name } of [...cables.values()].filter((s) => s.qwiic && !inCable.has(`${s.part} ${s.row}`))) {
+        const others = this.spots.flatMap(([a, b]) => [[a, b], [b, a]]).filter(([s]) => s.part === part && s.row === row && s.qwiic).map(([, other]) => other);
+        const ends = new Set(others.map((other) => plugOf(this.parts.get(other.part), other)));
+        const mayHave = others.some((other) => !['board', 'breadboard'].includes(TYPES[this.parts.get(other.part).type].kind)); // many parts are also sold with such a socket
         const loose = { pin: 'pins (male)', socket: 'sockets (female)' }[ends.size === 1 && [...ends][0]];
-        const how = this.plan.enclosure ? '. In the case its loose ends are soldered to the other part, so cut off their pins or sockets' : `${loose ? `, with ${loose} at its loose ends` : ''}. If the other part has such a socket, too, take one with two plugs`;
-        add(name, { glyph: 'cable', name, detail: `also sold as a STEMMA QT cable${how}`, count: 1, queries: ['qwiic cable', 'stemma qt cable'] });
+        const how = this.plan.enclosure ? '. In the case its loose ends are soldered to the other part, so cut off their pins or sockets' : `${loose ? `, with ${loose} at its loose ends` : ''}${mayHave ? '. If the other part has such a socket, too, take one with two plugs' : ''}`;
+        add(name, { glyph: 'cable', name, detail: `also sold as a STEMMA QT cable${how}`, count: 1, queries: ['qwiic cable', 'stemma qt cable'], need: { plugs: 1 } });
       }
       const loose = this.spots.filter((spots) => !spots.some((s) => s.cable || TYPES[this.parts.get(s.part).type].own_wires));
       for (const [hasClip, some] of Map.groupBy(loose, (spots) => spots.some((s) => s.ring))) {
@@ -521,6 +528,7 @@ class Guide {
         'ul.guide-notes',
         beforeWires(this.plan).map((line) => h('li', line)),
         this.plan.parts.some(isBattery) && h('li', 'Nobody can switch a battery off, so connect it last.'),
+        this.wires.some(cableOf) && h('li', 'The plug of a Qwiic cable goes in only one way round. If a part has two sockets, they are the same inside, so take the one that is nearer.'),
         supplies.length > 1 && h('li', `This build has ${listed(supplies.map((v) => `${v} V`))}. Orange wires carry ${supplies[0]} V, red ones more. Keep them apart.`),
         h('li', 'The colours only help you to find a wire. Any other colour works too.'),
       ),
@@ -536,33 +544,38 @@ class Guide {
   }
 
   group(part, steps) {
-    const wires = steps.map(({ wire }) => wire);
+    const wires = steps.flatMap((step) => step.wires);
     const about = aboutAll(steps.flatMap(({ meets }) => meets), part); // a motor can have its only wires under its driver
     const isFromBoard = wires.some(({ from, to }) => [from, to].some((end) => TYPES[this.parts.get(partOf(end)).type].kind === 'board'));
     return h(
       'tbody',
       h('tr.guide-group', { dataset: { id: part?.id } }, h('th', { colSpan: 6, scope: 'rowgroup' }, shown(part ? lookOf(part) : { glyph: 'cable' }, h('span', part ? nameOf(part) : isFromBoard ? 'From the board to the breadboard' : 'On the breadboard'), part && nameOf(part) !== part.id && h('code', part.id), about.map((line) => h('small', line))))),
-      wires.map((wire) => this.row(wire)),
+      steps.map((step) => this.row(step)),
     );
   }
 
-  row(wire) {
-    const sides = [wire.from, wire.to].map((end, i) => ending(this.parts, end, wire.spots[i]));
+  row({ id, about, wire, wires }) {
+    const isCable = !!cableOf(wire);
+    const sides = [wire.from, wire.to].map((end, i) => (wire.spots[i].qwiic ? { part: nameOf(this.parts.get(partOf(end))), pin: 'Qwiic socket' } : ending(this.parts, end, wire.spots[i]))); // which contact it is says the colour of the wire
     const [from, to] = wire.flip ? sides.toReversed() : sides;
     const cell = (end) =>
       h('td', h('b.mono', end.hole ? `${/^\w\d+$/.test(end.hole) ? 'hole ' : ''}${end.hole}` : end.pin), end.print && !end.hole && h('i', `printed ${end.print}`), end.number && h('i', `pin ${end.number}`), h('small', end.hole && end.hole !== end.pin ? `${end.pin} of ${end.part}` : end.part));
     const where = ({ part, pin, hole }) => (hole ? `${/^\w\d+$/.test(hole) ? 'hole ' : ''}${hole}${hole === pin ? '' : ` (${pin} of ${part})`}` : `${pin} of ${part}`);
-    const what = `${wire.carries}${wire.volts && wire.carries !== 'ground' ? `, ${wire.carries === 'analog voltage' ? '0 to ' : ''}${wire.volts} V` : ''}`;
-    this.told.push({ id: wire.id, title: `${capital(wire.color)} wire from ${where(from)} to ${where(to)}`, detail: [capital(what), wire.note].filter(Boolean).join('. ') });
+    const power = wires.find(({ carries }) => carries === 'power');
+    const what = isCable ? `${power ? `power, ${power.volts} V, and ` : ''}I2C` : `${wire.carries}${wire.volts && wire.carries !== 'ground' ? `, ${wire.carries === 'analog voltage' ? '0 to ' : ''}${wire.volts} V` : ''}`;
+    const note = [...new Set(wires.map((one) => one.note))].filter(Boolean).join('. ');
+    const ends = isCable ? `${from.part} to ${to.part}` : `${from.pin} to ${to.pin}`;
+    const stripes = wires.map(({ color }, i) => `${WIRE_COLORS[color]} ${(100 * i) / wires.length}% ${(100 * (i + 1)) / wires.length}%`);
+    this.told.push({ id, title: isCable ? `Qwiic cable from ${ends}` : `${capital(wire.color)} wire from ${where(from)} to ${where(to)}`, detail: [capital(what), note].filter(Boolean).join('. ') });
     return h(
       'tr.guide-wire',
-      { dataset: { id: wire.id }, onclick: () => this.pick(wire.id) },
-      h('td', this.tick(wire.id, `${from.pin} to ${to.pin}`)),
-      h('td.guide-color', h('i', { style: { background: WIRE_COLORS[wire.color] } }), h('span', wire.color)),
+      { dataset: { id: about }, onclick: () => this.pick(about) },
+      h('td', this.tick(id, ends)),
+      h('td.guide-color', h('i', { style: { background: isCable ? `linear-gradient(90deg, ${stripes.join(', ')})` : WIRE_COLORS[wire.color] } }), h('span', isCable ? 'cable' : wire.color)),
       cell(from),
       cell(to),
-      h('td.guide-what', h('span', capital(what)), wire.note && h('small', wire.note)),
-      h('td', this.cube(wire.id, `${from.pin} to ${to.pin}`)),
+      h('td.guide-what', h('span', capital(what)), note && h('small', note)),
+      h('td', this.cube(about, ends)),
     );
   }
 

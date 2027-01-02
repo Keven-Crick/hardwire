@@ -9,6 +9,7 @@ const isTransistor = ({ type }) => !!TYPES[type].closes && !!TYPES[type].higher;
 // They only pass on what others do. A transistor is small, too, but it switches
 const isPassive = (part) => ['breadboard', 'small', 'power'].includes(TYPES[part.type].kind) && !isTransistor(part);
 const SILENT = ['power', 'ground', 'supply', 'contact', 'none']; // pins without a signal
+const actsAs = (type) => (type in PART_TYPES ? type : TYPES[type].like); // a BMP280 with sockets for a Qwiic cable is one like any other
 
 // On a virtual board no fuse blows, so it is a wire there.
 const bridged = (plan) => ({ ...plan, wires: [...plan.wires, ...plan.parts.filter(({ type }) => type === 'fuse').map(({ id }) => ({ from: `${id}:1`, to: `${id}:2` }))] });
@@ -91,9 +92,10 @@ export function partsOf(drawn, id) {
 
   function specOf(part) {
     if (specs.has(part.id)) return specs.get(part.id);
-    const pins = Object.fromEntries(Object.keys(wired.get(part.id)).map((pin) => [pin, goesTo(part, pin)]));
+    const { same } = typeOf(part);
+    const pins = Object.fromEntries(Object.keys(wired.get(part.id)).filter((pin) => !same?.[pin]).map((pin) => [pin, goesTo(part, pin)]));
     const full = netlist.supplies.find(({ motors }) => motors.some(({ id }) => id === part.id))?.volts ?? ('V0' in pins ? circuit.level(`${part.id}:VDD`)?.volts : undefined);
-    const spec = { ...part, pins, ...powerOf(part, pins), ...(full && { full }), ...(part.sim ? { i2c: i2cOf(part, pins) } : TYPES[part.type].own && { gives: givenBy(part) }) };
+    const spec = { ...part, type: actsAs(part.type), pins, ...powerOf(part, pins), ...(full && { full }), ...(part.sim ? { i2c: i2cOf(part, pins) } : TYPES[part.type].own && { gives: givenBy(part) }) };
     specs.set(part.id, spec);
     // NeoPixel parts in a row: each takes its share of the data and passes on the rest.
     const before = 'DIN' in pins && (!pins.DIN || pins.DIN.startsWith('@')) && wired.get(part.id).DIN.find((end) => pinOf(end) === 'DOUT');
@@ -118,9 +120,9 @@ export function partsOf(drawn, id) {
   const others = plan.parts.filter((part) => part !== board && !isPassive(part) && !(TYPES[part.type].driver in PART_TYPES));
   const isOutput = ([, role]) => role === 'analog' || role === 'out';
   const isI2c = ([, role]) => role === 'i2c-sda' || role === 'i2c-scl';
-  const isWhole = (part) => part.type in PART_TYPES && (!TYPES[part.type].own || rolesOf(part).every((pin) => isOutput(pin) || (part.sim && isI2c(pin)) || SILENT.includes(pin[1])));
+  const isWhole = (part) => actsAs(part.type) in PART_TYPES && (!TYPES[part.type].own || rolesOf(part).every((pin) => isOutput(pin) || (part.sim && isI2c(pin)) || SILENT.includes(pin[1])));
   return {
-    parts: [...others.filter((part) => part.type in PART_TYPES && (!TYPES[part.type].own || part.sim || rolesOf(part).some(isOutput))).map(specOf), ...pulls, ...tied],
+    parts: [...others.filter((part) => actsAs(part.type) in PART_TYPES && (!TYPES[part.type].own || part.sim || rolesOf(part).some(isOutput))).map(specOf), ...pulls, ...tied],
     missing: others.filter((part) => !isWhole(part) && !solved.has(part.id)).map((part) => `${nameOf(part)} (${part.id})`),
   };
 }
