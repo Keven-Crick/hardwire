@@ -277,6 +277,8 @@ WARNINGS = {
     "LED with a resistor that is far too small": ([BLINK[0], LED, {**R, "value": "33"}], ["psu:+ r:1", "r:2 led:A", "led:C psu:-"], "parts.1", "led gets about 150 mA, and more than 25 ruins a usual LED. Put 390 ohms in series instead of 33"),
     "LEDs in a row without a resistor": ([FROM(12), *ROW], in_row("psu:+", ROW, "psu:-"), "parts.1", "led, two and three have no resistor in their row, so they can draw excessive current. Put 330 ohms in series"),
     "LEDs in a row with a resistor that is too small for the pin": ([{"id": "mcu", "type": "nano-r4"}, *ROW[:2], {**R, "value": "47"}], ["mcu:D3 r:1", *in_row("r:2", ROW[:2], "mcu:GND")], "parts.1", "led and two get about 15 mA, and D3 of mcu may give 8 at most. Put 470 ohms in series instead of 47"),
+    "LEDs side by side with a resistor that is too small for both": ([FROM(9), {**R, "value": "100"}, *ROW[:2]], ["psu:+ r:1", *in_row("r:2", ROW[:1], "psu:-"), *in_row("r:2", ROW[1:2], "psu:-")], "parts.2", "led and two get about 34 mA each, and more than 25 ruins a usual LED. Put 270 ohms in series instead of 100"),
+    "LEDs side by side that take too much from one pin": ([UNO, {**R, "value": "47"}, *ROW[:2]], ["mcu:D3 r:1", *in_row("r:2", ROW[:1], "mcu:GND"), *in_row("r:2", ROW[1:2], "mcu:GND")], "parts.2", "led and two get about 37 mA together, and that is too much for D3 of mcu. Put 180 ohms in series instead of 47"),
     "LED at a pin that pulls it low, with a resistor that is too small": ([UNO, LED, {**R, "value": "47"}], ["mcu:5V r:1", "r:2 led:A", "led:C mcu:D2"], "parts.1", "led gets about 35 mA"),
     "LED behind a button without a resistor": ([PICO, BUTTON, LED], ["mcu:3V3 b:1", "b:2 led:A", "led:C mcu:GND"], "parts.2", "no resistor"),
     "LED at a transistor without a resistor": ([PICO, NPN, R, LED], [*DRIVEN[:3], "mcu:3V3 led:A", "led:C q:C"], "parts.3", "led has no resistor"),
@@ -408,16 +410,16 @@ class Checks(unittest.TestCase):
                         self.assertEqual(says(tried) - says(done), set())
         boards = ((5, 20, "uno"), (5, 4, "nano-r4"), (3.3, 12, "d1-mini"), (3.3, 4, "teensy40"), (3.3, 16, "raspberry-pi-4"))             # the lowest limit that any maker names
         for volts, most, source, plus, minus in (*((volts, 20, {"id": "psu", "type": "supply", "volts": volts}, "psu:+", "psu:-") for volts in (5, 9, 12, 24)), *((volts, most, {"id": "mcu", "type": board}, "mcu:GPIO5" if "pi" in board else "mcu:D5", "mcu:GND") for volts, most, board in boards)):
-            for (color, own), many, small in itertools.product((("red", 1.8), *((color, wiring.GLOW[color]) for color in ("green", "blue", "white"))), (1, 2, 3), (None, "10")):
-                row = [{**one, "color": color} for one in ROW[:many]]
-                behind = lambda value: look([source, *row, {**R, "value": value}], [plus + " r:1", *in_row("r:2", row, minus)])
-                found = behind(small) if small else look([source, *row], in_row(plus, row, minus))
+            for (color, own), many, (small, beside) in itertools.product((("red", 1.8), *((color, wiring.GLOW[color]) for color in ("green", "blue", "white"))), (1, 2, 3), ((None, 1), ("10", 1), ("10", 2))):
+                rows = [[{**one, "id": one["id"] + "x" * i, "color": color} for one in ROW[:many]] for i in range(beside)]            # two of them side by side share the current
+                behind = lambda value: [p for p in look([source, *itertools.chain(*rows), {**R, "value": value}], [plus + " r:1", *(wire for row in rows for wire in in_row("r:2", row, minus))]) if "room for" not in p["message"]]
+                found = behind(small) if small else look([source, *rows[0]], in_row(plus, rows[0], minus))
                 values = [value for p in found for value in re.findall(r"[\d.]+k?(?= to | ohms in| in series)", p["message"])]
-                with self.subTest(source, color=color, many=many, small=small):
-                    self.assertEqual((len(found), bool(values)), (1, True) if volts - many * own > 1.5 else (len(values[:1]), bool(values)))         # else they take nearly all of it themselves
+                with self.subTest(source, color=color, many=many, small=small, beside=beside):
+                    self.assertEqual((len(found), bool(values)), (1, True) if volts - many * own > 2 else (len(values[:1]), bool(values)))         # else they take nearly all of it themselves
                     for value in values:
                         self.assertEqual(behind(value), [])
-                        self.assertLessEqual(1000 * (volts - many * own) / wiring.ohms(value), most)
+                        self.assertLessEqual(1000 * (volts - many * own) / wiring.ohms(value), most * (beside if source["id"] == "psu" else 1))
         for value, parts, wires in (("1k", [LED], ["psu:+ r:1", "r:2 led:A", "led:C psu:-"]), ("100", [], ["psu:+ r:1", "r:2 psu:-"]), ("100", [SWITCH], ["psu:+ r:1", "r:2 s:COM", "s:1 psu:-"])):
             hot = lambda **more: look([{"id": "psu", "type": "supply", "volts": 24}, {**R, "value": value, **more}, *parts], wires)
             (watts, larger), = re.findall(r"Take one for [\d.]+ W, with ([\d.]+W) in its name, or one with ([\d.]+k?)(?: ohms)? or more", hot()[0]["message"])
@@ -442,6 +444,7 @@ class Checks(unittest.TestCase):
                              ([{"id": "psu", "type": "supply", "volts": 12}, {**R, "value": "100"}, BUTTON], ["psu:+ r:1", "r:2 b:1", "b:2 psu:-"]),      # it is only pressed for a moment
                              *(([UNO, FROM(12), NPN, FAN, DIODE, *pair], ["psu:- mcu:GND", "mcu:D3 q:B", "psu:+ q:C", "q:E fan:+", "fan:- psu:-", "d:A psu:-", "d:K fan:+", *more]) for pair, more in (([], []), ([{**NPN, "id": "p", "size": "BC327"}], ["q:B p:B", "p:E q:E", "p:C psu:-"]))),    # E follows B, so the base takes next to nothing, also in a push-pull pair
                              ([FROM(12), *({**NPN, "id": id, "size": "2N3906"} for id in "qp"), {**R, "value": "10k"}, R2], ["psu:+ q:E", "psu:+ p:E", "q:B p:B", "q:B q:C", "q:C r:1", "r:2 psu:-", "p:C r2:1", "r2:2 psu:-"]),      # a current mirror, which never closes
+                             ([FROM(9), R, {**R2, "value": "220"}, *ROW], ["psu:+ r2:1", *in_row("r2:2", ROW[:1], "psu:-"), *in_row("r2:2", ROW[1:2], "psu:-"), "psu:+ r:1", *in_row("r:2", ROW[2:], "psu:-")]),     # each of the two gets half of 32 mA
                              ([FROM(12), *({**one, "color": "white"} for one in ROW), {**R, "value": "150"}], ["psu:+ r:1", *in_row("r:2", ROW, "psu:-")]),                # white ones take 9 V of it, and red ones would take 5
                              *(([{"id": "mcu", "type": board}, AIR], QWIIC) for board in ("uno-r4-wifi", "nano-r4", "feather-rp2040", "feather-esp32-s3", "lilygo-t-display-s3")),
                              ([BREAD, {"id": "mcu", "type": "nano-r4", "on": "bb"}, {**AIR, "on": "bb"}], QWIIC),                                 # the socket stays out of the breadboard

@@ -2134,14 +2134,14 @@ def lamps(c):
                 wrong = wrong or n
         bare = [next((one for one in some if one[1][3] < 1), None) for some in sides(c, part)]              # where nothing limits the current. A closed contact is no resistor
         if all(bare):
-            (volts, own, least, most, _), row = lit(c, part, *bare), bare[1][2]
+            (glare, least), row = lit(c, part, *bare), bare[1][2]
             what, who = ("%s have no resistor in their row" % listed([part.id, *row]), "they") if row else ("%s has no resistor from %s to %s" % (part.id, bare[0][0], bare[1][0]), "it")
-            if not row or volts > min(TOO_MUCH, 1.25 * most) * own:                 # enough of them in a row take all the volts themselves
+            if not row or glare:               # enough of them in a row take all the volts themselves
                 yield problem(part.field, "%s, so %s can draw excessive current. Put %s in series" % (what, who, "220 to 470 ohms" if least <= 220 else resistor(least)), "warning")
         if wrong:
             yield problem(c.field[wrong], "%s is the wrong way round: its %s goes to %s" % (part.id, wrong[1], "plus" if c.role(wrong) == "anode" else "ground"))
-        elif glare := too_bright(c, part):
-            yield problem(part.field, glare, "warning")
+        elif (glare := too_bright(c, part)) and glare[0][0] == part.id:             # the first one speaks for all of them
+            yield problem(part.field, glare[1], "warning")
 
 
 def glow(part, plus, minus):
@@ -2159,25 +2159,41 @@ def sides(c, part):
     return plus, minus
 
 
-def lit(c, part, above, below):
-    """Of an LED, or a row of them, between two of its sides(): the volts that drive the current, the ohms that are there without a resistor, those that a resistor should have at least, the most amperes that the maker of the board allows for a pin there, and that pin.
+def side_by_side(c, part, above, below):
+    """The rows of LEDs that share the current with this one, because the same parts let it through to all of them: [[the ids of a row], ...] with its own, in the order of the plan"""
+    way = lambda p, plus, minus: (c.nets.root((p.id, plus[0])), round(minus[1][0] + glow(p, plus[0], minus[0]), 3), minus[1][1], [id for id in passed(minus[1]) if id not in minus[2]])
+    rows = [[p.id, *ends[1][2]] for p in c.parts.values() if "anode" in p.roles.values() for ends in itertools.product(*sides(c, p)) if way(p, *ends) == way(part, above, below)]
+    last = [id for row in rows for id in row[1:]]
+    return rows if len({*last}) == len(last) else [[part.id, *below[2]]]            # if several lead to the same LED, that one gets it all
+
+
+def lit(c, part, above, below, rows=1):
+    """Of an LED, or a row of them, between two of its sides(): what is wrong with the current there, or None, and the ohms that a resistor should have at least. rows: so many of them hang side by side and share it.
     A pin of a board or a chip counts as high at the anode and as low at the cathode, because then the most comes through."""
     (plus, high, _), (minus, low, row) = above, below
     left, many = high[0] - 1.4 * (c.parts[high[1][0]].row["type"] == "ne555") - low[0] * (bool(row) or c.role(low[1]) == "supply" or low[0] < 0) - glow(part, plus, minus), 1 + len(row)
-    own = INSIDE * many + PIN * sum(c.role(got[1]) not in ("supply", "ground") for got in (high, low))
-    (least, most), pin = min((c.parts[n[0]].pin_ma if c.role(n) == "io" else (math.inf, math.inf), n) for _, n, *_ in (high, low))
-    best = min(0.02, least / 1250, 0.2 / max(left, 1))                          # a fifth below the limit, because a real LED can need fewer volts than this one. And a usual resistor can take a quarter of a watt
-    return left + INSIDE * 0.01 * many, own, max(left / best, 1), most / 1e3, pin              # the ohms of a pin and an LED are estimates, so what it suggests doesn't rely on them
+    pins = [(*c.parts[n[0]].pin_ma, n) for _, n, *_ in (high, low) if c.role(n) not in ("supply", "ground")]
+    total = 1e3 * (left + INSIDE * 0.01 * many) / (high[3] + low[3] + INSIDE * many / rows + PIN * len(pins))            # mA
+    least, most, pin = min((one for one in pins if c.parts[one[2][0]].row["type"] != "ne555"), default=(math.inf, math.inf, None))
+    about, known = lambda ma, word: "about %d mA%s" % (round(float("%.2g" % ma)), word * (rows > 1)), most < math.inf
+    wrong = None
+    if total / rows > 1e3 * TOO_MUCH:
+        wrong = "%s, and more than %d ruins a usual LED" % (about(total / rows, " each"), 1e3 * TOO_MUCH)
+    elif pin and total > (1.25 * most if known else 1e3 * TOO_MUCH):
+        wrong = "%s, and %s" % (about(total, " together"), "%s may give %d at most" % (name(pin), most) if known else "that is too much for " + name(pin))
+    best = min(20 if pin else 20 * rows, 0.8 * least, 200 / max(left, 1))       # mA. A fifth below the limit, because a real LED can need fewer volts than this one. And a usual resistor can take a quarter of a watt
+    return wrong, max(1e3 * left / best, 1)                 # the ohms of a pin and an LED are estimates, so what it suggests doesn't rely on them
 
 
 def too_bright(c, part):
-    """An LED whose resistor is too small, or a row of them: what is wrong and what fits, or None"""
+    """An LED whose resistor is too small, or a row of them, or several rows side by side: (the ids of all of them, what is wrong and what fits), or None"""
     for above, below in itertools.product(*sides(c, part)):
-        there, (volts, own, least, most, pin) = above[1][3] + below[1][3], lit(c, part, above, below)
-        if there >= 1 and volts > min(TOO_MUCH, 1.25 * most) * (there + own):            # without any resistor that is said already
-            amps = volts / (there + own)
-            return "%s get%s about %d mA, and %s. Put %s in series instead of %.3g ohms" % (
-                listed([part.id, *below[2]]), "" if below[2] else "s", round(float("%.2g" % (1e3 * amps))), "more than %d ruins a usual LED" % (TOO_MUCH * 1e3) if amps > TOO_MUCH else "%s may give %d at most" % (name(pin), 1e3 * most), resistor(least), there)
+        there = above[1][3] + below[1][3]
+        if there >= 1 and lit(c, part, above, below)[0]:            # without any resistor that is said already
+            rows = side_by_side(c, part, above, below)
+            (wrong, least), ids = lit(c, part, above, below, len(rows)), list(dict.fromkeys(itertools.chain(*rows)))
+            if wrong:
+                return ids, "%s get%s %s. Put %s in series instead of %.3g ohms" % (listed(ids), "" if ids[1:] else "s", wrong, resistor(least), there)
     return None
 
 
