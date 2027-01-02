@@ -217,7 +217,7 @@ def supplied(c):
         if isinstance(gives, list) and known:
             total, (most, part) = sum(ma for ma, _ in known), max(known, key=lambda p: p[0])
             own = {"supply": "supplies", "battery": "batteries"}.get(giver.row["type"])          # one that somebody can take a larger one of
-            said = own and most_from(giver.row.get("name", ""), giver.gives.get(source[1]))
+            said, why = most_from(giver.row, giver.gives.get(source[1])) if own else (None, "")
             limit = said or gives[1]
             left = limit - total + most
             if total - 0.2 * (source in loads and loads[source].lights) > limit:            # what an LED takes is an estimate
@@ -226,10 +226,11 @@ def supplied(c):
                     ways = ["keep its brightness below %d %% in code" % (100 * left / most)]
                 if part and "own" in part.type and len(fed[part.id]) > 1:
                     note = ". If only the logic of %s runs on this pin, its share is much smaller, but everything on the pin together must stay under %d mA" % (part.id, limit)
-                amps = math.ceil(total / 1e3)
-                ways.append("take " * (not ways or part is not None) + "a %s for %d A or more, with %dA in its name" % (giver.row["type"], amps, amps) if own else "give %s a supply of %s own and join the grounds" % (("it", "its") if one else ("them", "their")))
+                amps, volts = math.ceil(total / 1e3), giver.gives.get(source[1])
+                larger = "a %s for %d A or more, with %dA in its name" % (giver.row["type"], amps, amps) if not why else "%d AA cells in a row instead" % round(volts / 1.5) if total <= 1000 else "a LiPo instead, or NiMH cells with NiMH in the name"
+                ways.append("take " * (not ways or part is not None) + larger if own else "give %s a supply of %s own and join the grounds" % (("it", "its") if one else ("them", "their")))
                 how = ", or ".join(ways)
-                can = "%s can give %d mA" % (name(source), limit) if said or not own else "Most %s like %s give %d mA at most" % (own, giver.id, limit)
+                can = "%s can give %d mA%s" % (name(source), limit, why and ", as " + why) if said or not own else "Most %s like %s give %d mA at most" % (own, giver.id, limit)
                 yield problem(field, "%s, but up to %d mA are needed, %d of them for %s. %s%s" % (can, round(total), round(most), who, how[0].upper() + how[1:], note), "warning")
 
 

@@ -64,12 +64,13 @@ AC_TO_AC = re.compile(r"(?<!\w)AC ?(?:[-/]|->|\u2192|to) ?AC(?!\w)", ANY)       
 INVERTS = re.compile(r"(?<![a-z])(?:inverter|generator|(?-i:UPS)|power ?(?:station|bank))(?![a-z])|逆变", ANY)              # of these 110V/220V come out
 
 CELLS = re.compile(r"(?<!\w)(?:Ni-?(?:MH|Cd)|lead[ -]?acid|AGM|SLA|(?:coin|button)[ -]?cell|(?:car|truck|boat|bike|motorcycle|scooter|drill|laptop|UPS)[ -](?:battery|akku))(?!\w)", ANY)          # how many volts they have depends on how many cells are in them
-# The volts of one cell, how it is written, and what the catalogue calls a battery of such cells, if it has a size for them. First by how large they are, then by what they are made of. 2x18650, 4 AA and AA x 4 also say how many there are, and so do 3S and 3 cells
-SIZED = ((3.7, r"(?<!\d)(?:18650|21700)(?!\d)", "18650"), (3.7, r"(?<!\d)(?:14500|14650|16340|17500|18350|18500|20700|26650)(?!\d)", None), (1.5, r"(?<![a-wyz])aas?(?!\w)", "AA"), (1.5, r"(?<![a-wyz])a{3,4}s?(?!\w)|(?<![a-z])lr-?\d{1,2}(?!\d)|(?<![\w-])[cd][ -]?cells?(?!\w)", None),
-         (9, r"(?<!\w)(?:pp3|6lr61|6l?f22)(?!\w)", "9V"), (3, r"cr-?\d{3,4}", None), (6, r"(?<!\w)(?:lantern|4r25|2cr5|cr-?p2)(?!\w)", None), (4.5, r"(?<!\w)3r12(?!\w)", None))
-MADE_OF = (3.2, r"li-?fe-?po\w*|lfp|(?-i:LiFe)(?!\w)", "LiPo"), (1.2, r"ni-?(?:mh|cd)", None), (3.7, r"li-?po", "LiPo"), (3.7, r"li-?ion", None)
-# volts: of one cell. count: how many are in a row, or 0 if nobody says so. size: what the catalogue calls a battery of them, or None
-Cell = collections.namedtuple("Cell", "volts count size")
+# The volts of one cell, how it is written, what the catalogue calls a battery of such cells, if it has a size for them, and how many mA they give at most, if that is little: the largest current for which a maker still shows a curve (Duracell MN1604, Energizer X91 and X92), and for a coin cell what one allows for a moment (EEMB). First by how large they are, then by what they are made of. 2x18650, 4 AA and AA x 4 also say how many there are, and so do 3S and 3 cells
+SIZED = ((3.7, r"(?<!\d)(?:18650|21700)(?!\d)", "18650", None), (3.7, r"(?<!\d)(?:14500|14650|16340|17500|18350|18500|20700|26650)(?!\d)", None, None), (1.5, r"(?<![a-wyz])aas?(?!\w)", "AA", (1000, "AA cells do")), (1.5, r"(?<![a-wyz])a{3,4}s?(?!\w)", None, (1000, "AAA cells do")),
+         (1.5, r"(?<![a-z])lr-?\d{1,2}(?!\d)|(?<![\w-])[cd][ -]?cells?(?!\w)", None, None),
+         (9, r"(?<!\w)(?:pp3|6lr61|6l?f22)(?!\w)", "9V", (250, "a 9V block does")), (3, r"cr[ -]?\d{4}(?!\d)", None, (15, "a coin cell does for a moment")), (3, r"cr[ -]?(?:\d{3}|\d{5})(?!\d)", None, None), (6, r"(?<!\w)(?:lantern|4r25|2cr5|cr-?p2)(?!\w)", None, None), (4.5, r"(?<!\w)3r12(?!\w)", None, None))
+MADE_OF = (3.2, r"li-?fe-?po\w*|lfp|(?-i:LiFe)(?!\w)", "LiPo", None), (1.2, r"ni-?(?:mh|cd)", None, None), (3.7, r"li-?po", "LiPo", None), (3.7, r"li-?ion", None, None)
+# volts: of one cell. count: how many are in a row, or 0 if nobody says so. size: what the catalogue calls a battery of them, or None. most: (how many mA they give at most, the words for that), or None
+Cell = collections.namedtuple("Cell", "volts count size most")
 COUNTED = r"(?:(?<!\w)(?<!\d[.,])(\d\d?) ?[x节]%s ?)?(?:%s)(?: ?x ?(\d\d?)(?![\w.,]| ?[cm]m))?"
 IN_A_ROW = re.compile(r"(?<!\w)(?<!\d[.,])(\d\d?)(?:S(?:\d+P)?(?!\w)|[ -]?cells?(?!\w)|串)", ANY)
 
@@ -237,18 +238,18 @@ def volts_in(name):
 
 
 def cells_in(text):
-    """The cells of a battery that is called so: [Cell(1.5, 4, "AA")] for 4xAA, [Cell(3.7, 2, "LiPo"), Cell(3.7, 3, "LiPo")] for 2S or 3S LiPo, and [Cell(1.5, 4, "AA"), Cell(3.7, 0, "LiPo")] for LiPo or 4xAA"""
+    """The cells of a battery that is called so, a Cell for each kind: 4 of 1.5 V for 4xAA, 2 and 3 of 3.7 V for 2S or 3S LiPo, and both 4 of 1.5 V and some of 3.7 V for LiPo or 4xAA"""
     text = spread(text, r"(?:S(?:\d+P)?|[ -]?cells?|x? ?a{2,4})(?!\w)")
-    made, sized = ([Cell(volts, int(m[1] or m[2] or 0), size) for volts, words, size in kinds for m in re.finditer(COUNTED % (maybe, words), text, ANY)] for kinds, maybe in ((MADE_OF, ""), (SIZED, "?")))
-    found = [cell._replace(volts=next((one.volts for one in made if near(one.volts, cell.volts) or (one.volts, cell.volts) == (1.2, 1.5)), cell.volts)) for cell in sized]             # an AA made of NiMH has 1.2 V
+    made, sized = ([Cell(volts, int(m[1] or m[2] or 0), size, most) for volts, words, size, most in kinds for m in re.finditer(COUNTED % (maybe, words), text, ANY)] for kinds, maybe in ((MADE_OF, ""), (SIZED, "?")))
+    found = [next((cell._replace(volts=one.volts, most=None) for one in made if near(one.volts, cell.volts) or (one.volts, cell.volts) == (1.2, 1.5)), cell) for cell in sized]             # an AA made of NiMH has 1.2 V, and gives more
     for cell in made:
         same = next((i for i, one in enumerate(found) if near(one.volts, cell.volts)), None)
         if same is None:
             found.append(cell)
         elif cell.count and not found[same].count:          # 2x LiPo 18650
-            found[same] = cell._replace(size=found[same].size)
+            found[same] = cell._replace(size=found[same].size, most=found[same].most)
     if not any(cell.count for cell in found):
-        found = [(found or [Cell(3.7, 0, None)])[0]._replace(count=int(count)) for count in IN_A_ROW.findall(text)] or found
+        found = [(found or [Cell(3.7, 0, None, None)])[0]._replace(count=int(count)) for count in IN_A_ROW.findall(text)] or found
     return [cell for cell in found if sized or cell[:2] != (1.2, 0)]            # nobody knows how many are in a NiMH
 
 
@@ -479,7 +480,7 @@ CALLED_BATTERY = re.compile(r"^(?!.*solar).*(batt?er|akku|18650|21700|(^|[^a-z])
 def battery_size(text, volts):
     """The size of a battery that is called so and has so many volts. Any other one is a pack. Of AA or 18650 it is the one that makes these volts"""
     missing = lambda cell: abs(volts / cell.volts - (cell.count or round(volts / cell.volts)))
-    cell = min((cell for cell in cells_in(text) if cell.size), key=missing, default=Cell(0, 0, None))
+    cell = min((cell for cell in cells_in(text) if cell.size), key=missing, default=Cell(0, 0, None, None))
     if cell.size == "AA":
         return {1: "AA", 2: "2xAA", 3: "3xAA", 4: "4xAA"}.get(cell.count or round(volts / cell.volts), "pack")
     if cell.size == "18650":
@@ -510,11 +511,15 @@ def as_battery(row):
     return {**row, "size": battery_size(name, some[0]), "volts": some[0]}
 
 
-def most_from(name, volts):
-    """How many mA a supply or a battery of this name can give: 2000 for 5V 2A, and 5000 for 12V 60W. The most if it says several, as a charger does. None if it says nothing"""
-    name = facts.head(plainly(name))
-    amps, watts = [amount(word) for word in AMPS.findall(spread(name, AMP))], watts_in(name)
-    return 1e3 * max(amps) if amps else 1e3 * watts / volts if watts and volts else None
+def most_from(row, volts):
+    """(how many mA this supply or battery can give, why if its name doesn't say it): (2000, "") for 5V 2A, (5000, "") for 12V 60W, and (250, "a 9V block does") for one of these. The most if it says several, as a charger does. (None, "") if nobody knows"""
+    name, size = facts.head(plainly(row.get("name", ""))), row.get("size", "")
+    amps, watts = [amount(m[1]) for m in AMPS.finditer(spread(name, AMP)) if not m.string[:m.start()][-1:].isalpha()], watts_in(name)           # but not 123 of a CR123A
+    if amps or watts and volts:
+        return 1e3 * max(amps) if amps else 1e3 * watts / volts, ""
+    isStrong = any(re.search(words, name, ANY) for _, words, *_ in MADE_OF)              # also a 9V block made of LiPo
+    cells = cells_in("%s %s" % (name, "PP3" if size == "9V" else size)) if row["type"] == "battery" and not isStrong else ()
+    return next((cell.most for cell in cells if cell.most), (None, ""))
 
 
 def watts_in(name):

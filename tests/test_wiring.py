@@ -34,7 +34,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hardwire import bench, case, contract, drawings, facts, headless_render, matching, schema, skills, tool_router, wiring  # noqa: E402
+from hardwire import bench, case, contract, drawings, facts, headless_render, matching, names, schema, skills, tool_router, wiring  # noqa: E402
 from hardwire.contract import Refused  # noqa: E402
 
 PICO, UNO, PI = {"id": "mcu", "type": "pico"}, {"id": "mcu", "type": "uno"}, {"id": "mcu", "type": "raspberry-pi-4"}
@@ -313,6 +313,9 @@ WARNINGS = {
     "a heater behind a transistor that takes too much from a supply pin": ([UNO, GATE, {**R, "value": "4.7", "name": "10W"}], ["mcu:D3 q:G", "mcu:5V r:1", "r:2 q:D", "q:S mcu:GND"], "parts.2", "5V of mcu can give 450 mA, but up to 1062 mA are needed, 1062 of them for r. Take 12 ohms or more instead of 4.7"),
     "a digit and a module that only together take too much from a supply pin": ([UNO, {**DIGIT, "common": "anode"}, *SEGMENTS, {**PUMP, "ma": 20}], [*SEGMENTED, "mcu:3V3 d:COM", "mcu:3V3 pump:+", "pump:- mcu:GND"], "parts.2", "3V3 of mcu can give 50 mA, but up to 63 mA are needed, 43 of them for d. Take 330 ohms or more instead of 220"),
     "a power supply whose name says that it gives less": ([{**FROM(5), "name": "5V 1A adapter"}, {**PUMP, "ma": 1500}], ["psu:+ pump:+", "psu:- pump:-"], "parts.1", "+ of psu can give 1000 mA, but up to 1500 mA are needed, 1500 of them for pump. Take a supply for 2 A or more, with 2A in its name"),
+    "a 9V block that has to give too much": ([{**CELL, "size": "9V"}, {**PUMP, "ma": 400, "takes": [4, 12]}], ["cell:+ pump:+", "cell:- pump:-"], "parts.1", "+ of cell can give 250 mA, as a 9V block does, but up to 400 mA are needed, 400 of them for pump. Take 6 AA cells in a row instead"),
+    "a coin cell that has to give too much": ([{**CELL, "name": "CR2032"}, {**PUMP, "ma": 200, "takes": [2, 6]}], ["cell:+ pump:+", "cell:- pump:-"], "parts.1", "+ of cell can give 15 mA, as a coin cell does for a moment, but up to 200 mA are needed, 200 of them for pump. Take 2 AA cells in a row instead"),
+    "AA cells that have to give too much": ([{**CELL, "size": "4xAA"}, {**PUMP, "ma": 1500}], ["cell:+ pump:+", "cell:- pump:-"], "parts.1", "+ of cell can give 1000 mA, as AA cells do, but up to 1500 mA are needed, 1500 of them for pump. Take a LiPo instead, or NiMH cells with NiMH in the name"),
     "a power supply that nobody has said a current of": ([FROM(12), {**R, "value": "4", "name": "50W"}], ["psu:+ r:1", "r:2 psu:-"], "parts.1", "Most supplies like psu give 2000 mA at most, but up to 3000 mA are needed, 3000 of them for r. Take 6.8 ohms or more instead of 4, or a supply for 3 A or more, with 3A in its name"),
     "a coil that takes too much from a pin of a board without a limit of its own": ([PICO, {"id": "k", "type": "module", "name": "Relay coil", "ma": 70, "pins": ["+ in", "- ground"]}], ["mcu:GP2 k:+", "k:- mcu:GND"], "wires.0", "k takes up to 70 mA, and that is too much for GP2 of mcu. Put a transistor in between"),
     "a pin that the board comes with at ground": ([SMALL32, SENSOR], ["mcu:5V far:VCC", "mcu:GND far:GND", "mcu:D2 far:TRIG", "far:ECHO mcu:D12"], "wires.2", "D2 of mcu is joined with GND by a jumper that the board comes with. Pull that off first"),
@@ -644,6 +647,7 @@ class Checks(unittest.TestCase):
                              ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line
                              ([UNO, LED, {**R, "value": "100"}], ["mcu:D2 r:1", "r:2 led:A", "led:C mcu:GND"]),                             # the pin takes a part of the 5 V
                              ([UNO, *ROW, *({**R, "id": "r%d" % i, "value": "100"} for i in range(3))], [wire for i, one in enumerate(ROW) for wire in ("mcu:3V3 r%d:1" % i, *in_row("r%d:2" % i, [one], "mcu:GND"))]),          # 43 of the 50 mA that this pin gives
+                             ([{**CELL, "size": "4xAA", "name": "4xAA NiMH"}, {**PUMP, "ma": 1500}], ["cell:+ pump:+", "cell:- pump:-"]),
                              ([R4, FROM(12), {**PUMP, "ma": 400}], ["psu:+ mcu:VIN", "psu:- mcu:GND", "mcu:5V pump:+", "mcu:GND pump:-"]),                      # a converter makes its 5 V, and that loses next to nothing
                              ([UNO, {"id": "psu", "type": "supply", "name": "5V 20A"}, {**STRIP, "count": 300}], ["psu:+ strip:VCC", "psu:- strip:GND", "mcu:GND psu:-", "mcu:D6 strip:DIN"]),               # its name says that it gives enough
                              ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "150"}, {**R2, "value": "100"}], ["mcu:5V r:1", "r:2 rgb:R", "mcu:5V r2:1", "r2:2 rgb:B", "rgb:COM mcu:GND"]),           # blue takes more of it than red
@@ -909,6 +913,8 @@ class Checks(unittest.TestCase):
                 done, _ = wiring.complete(plan([{**CELL, **row}], []))
                 self.assertEqual({k: done["parts"][0][k] for k in ("type", "size", "volts")}, {"type": "battery", "size": size, "volts": volts})
                 self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
+        for name, most in {"PP3": 250, "9V LiPo 600mAh": None, "CR2032": 15, "CR 2450": 15, "CR123A": None, "3 AAA": 1000, "4xAA NiMH": None, "4xAA 2A": 2000, "12V 7Ah lead acid": None, "18650": None}.items():              # mA, if somebody says it or its maker does
+            self.assertEqual(names.most_from({"type": "battery", "name": name}, 9)[0], most, name)
         for part in ({"id": "psu", "type": "supply"}, {"id": "sun", "type": "supply", "name": "Solar cell"}):
             self.assertEqual(wiring.complete(plan([part], []))[0]["parts"][0]["type"], "supply")
         self.assertEqual(wiring.complete(plan([{**CELL, "mm": [62, 34, 5]}], []))[0]["parts"][0]["mm"], [34, 62, 5])                      # its wires are at a short side
