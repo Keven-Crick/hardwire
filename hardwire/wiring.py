@@ -2055,26 +2055,34 @@ def lamps(c):
             if got and c.rests(n) and (got[0] <= min(0, least) if role == "anode" else got[0] > 0 and c.role(got[1]) == "supply" and all(volts > 0 for volts, *_ in c.rails(c.nets.root(n)))):        # a pull-up at a pin that pulls low is fine, and so is a part that nobody knows at the other side
                 wrong = wrong or n
         if len(bare) == 2:
-            yield problem(part.field, "%s has no resistor from %s to %s, so it can draw excessive current. Put 220 to 470 ohms in series" % (part.id, bare["anode"][1], bare["cathode"][1]), "warning")
+            volts, own, most, _, fits = lit(c, part, bare["anode"][1], c.arrives(bare["anode"]), bare["cathode"][1], c.arrives(bare["cathode"]))
+            fits = "220 to 470 ohms" if volts <= min(TOO_MUCH, 1.25 * most) * (220 + own) else fits
+            yield problem(part.field, "%s has no resistor from %s to %s, so it can draw excessive current. Put %s in series" % (part.id, bare["anode"][1], bare["cathode"][1], fits), "warning")
         if wrong:
             yield problem(c.field[wrong], "%s is the wrong way round: its %s goes to %s" % (part.id, wrong[1], "plus" if c.role(wrong) == "anode" else "ground"))
         elif glare := too_bright(c, part):
             yield problem(part.field, glare, "warning")
 
 
+def lit(c, part, plus, high, minus, low):
+    """Of an LED between these two: the volts that are left for its resistor, the ohms that are there without one, the most amperes that the maker of the board allows for a pin there, that pin, and a resistor that fits.
+    A pin of a board or a chip counts as high at the anode and as low at the cathode, because then the most comes through."""
+    color = "blue" if part.row["type"] == "rgb-led" and {plus, minus} & {"G", "B"} else part.row.get("color")          # the green one in an RGB LED is made like the blue one
+    volts = high[0] - 1.4 * (c.parts[high[1][0]].row["type"] == "ne555") - low[0] * (c.role(low[1]) == "supply" or low[0] < 0) - GLOW.get(color, GLOWS) + INSIDE * 0.01
+    own = INSIDE + PIN * sum(c.role(got[1]) not in ("supply", "ground") for got in (high, low))
+    most, pin = min((c.parts[n[0]].type.get("pin_ma", math.inf) / 1e3 if c.role(n) == "io" else math.inf, n) for _, n, *_ in (high, low))
+    return volts, own, most, pin, resistor(max(1, volts / min(0.02, most / 2, 0.2 / max(volts, 1)) - own))           # a usual resistor takes a quarter of a watt
+
+
 def too_bright(c, part):
-    """An LED whose resistor is too small: what is wrong and what fits, or None. A pin of a board or a chip counts as high at the anode and as low at the cathode, because then the most comes through."""
+    """An LED whose resistor is too small: what is wrong and what fits, or None"""
     ends = {side: [(pin, got) for pin, role in part.roles.items() if role == side and (part.id, pin) in c.field and (got := c.arrives((part.id, pin)))] for side in ("anode", "cathode")}
     for (plus, high), (minus, low) in itertools.product(ends["anode"], ends["cathode"]):
-        there, pins = high[3] + low[3], sum(c.role(got[1]) not in ("supply", "ground") for got in (high, low))
-        color = "blue" if part.row["type"] == "rgb-led" and {plus, minus} & {"G", "B"} else part.row.get("color")          # the green one in an RGB LED is made like the blue one
-        volts = high[0] - 1.4 * (c.parts[high[1][0]].row["type"] == "ne555") - low[0] * (c.role(low[1]) == "supply" or low[0] < 0) - GLOW.get(color, GLOWS) + INSIDE * 0.01
-        most, pin = min((c.parts[n[0]].type.get("pin_ma", math.inf) / 1e3 if c.role(n) == "io" else math.inf, n) for _, n, *_ in (high, low))             # what the maker of the board allows for a pin
-        if there >= 1 and volts > min(TOO_MUCH, 1.25 * most) * (there + INSIDE + PIN * pins):            # without any resistor that is said already
-            amps = volts / (there + INSIDE + PIN * pins)
+        there, (volts, own, most, pin, fits) = high[3] + low[3], lit(c, part, plus, high, minus, low)
+        if there >= 1 and volts > min(TOO_MUCH, 1.25 * most) * (there + own):            # without any resistor that is said already
+            amps = volts / (there + own)
             return "%s gets about %d mA, and %s. Put %s in series instead of %.3g ohms" % (
-                part.id, round(float("%.2g" % (1e3 * amps))), "more than %d ruins a usual LED" % (TOO_MUCH * 1e3) if amps > TOO_MUCH else "%s may give %d at most" % (name(pin), 1e3 * most),
-                resistor(volts / min(0.02, most / 2) - INSIDE - PIN * pins), there)
+                part.id, round(float("%.2g" % (1e3 * amps))), "more than %d ruins a usual LED" % (TOO_MUCH * 1e3) if amps > TOO_MUCH else "%s may give %d at most" % (name(pin), 1e3 * most), fits, there)
     return None
 
 

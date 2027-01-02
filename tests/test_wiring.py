@@ -388,6 +388,11 @@ class Checks(unittest.TestCase):
                         row.update(next(({end: "mcu:" + other} for end in ("to", "from") if row[end].startswith("mcu:")), {}))
                     with self.subTest(title, suggestion=other):
                         self.assertEqual(says(tried) - says(done), set())
+        for source, plus, minus in (*(({"id": "psu", "type": "supply", "volts": volts}, "psu:+", "psu:-") for volts in (5, 9, 12, 24)), *(({"id": "mcu", "type": board}, "mcu:D5", "mcu:GND") for board in ("uno", "nano-r4", "d1-mini", "teensy40"))):
+            (bare,) = look([source, LED], [plus + " led:A", "led:C " + minus])
+            for ohms in re.findall(r"[\d.]+k?(?= to | ohms in| in series)", bare["message"]):
+                with self.subTest(source, resistor=ohms):
+                    self.assertEqual(look([source, LED, {**R, "value": ohms}], [plus + " r:1", "r:2 led:A", "led:C " + minus]), [])
 
     def test_no_false_alarms(self):
         self.assertEqual(look([BREAD, PICO, {**OLED, "on": "bb:3b.a"}, {**AIR, "on": "bb:12t.j"}], BUS), [])     # two parts share a bus
