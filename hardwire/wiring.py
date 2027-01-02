@@ -34,6 +34,8 @@ HERE = pathlib.Path(__file__).parent
 SCHEMA = json.loads((HERE / "contracts" / "wiring.schema.json").read_text(encoding="utf-8"))
 TYPES = json.loads((HERE / "static" / "parts.json").read_text(encoding="utf-8"))["types"]
 TYPES = {name: {**TYPES[t["like"]], **t} if "like" in t else t for name, t in TYPES.items()}
+PART = SCHEMA["$defs"]["part"]["properties"]
+MOST_VOLTS = PART["volts"]["maximum"]                # more is dangerous to touch, and no breadboard is made for it
 
 FILE = "wiring.json"
 EVERY = {"id", "type", "name", "note", "item", "on", "at", "turn", "model", "avg_ma", "sleep_ma", "duty"}  # fields that any part can have
@@ -120,13 +122,32 @@ def sized(t, value, size):
 PRINT = re.compile(r"(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+", re.I)          # BC548, but not D12, as isPrint() in static/netlist.js
 # What can be printed on a transistor, a regulator or a chip. With only two digits it is that in these families. FAN12 and GPIO12 look the same
 FAMILY = re.compile(r"(?<![^\W_])(?:(?:2N|2S[A-K]|TIP|KSP|MJE?|MPF|MPS[A-Z]?|ZTX|MM[BD]T[A-Z]?|PZT[A-Z]?|B(?!US)[CDFSU][A-Z]?|IR[FL][A-Z]{0,3}|LM|CD)[ -]?|V[NP]|L[DEF]|KF)\d\d[^\W_]*(?:[.-][^\W_]+)*", re.I)
-NO_NUMBER = re.compile(r"""\d{1,3}A|\d+(?:[.,]\d+)?(?:[mun\u00b5\u03bcpk]A|[mun\u00b5\u03bcpk]?(?:[VWFH]|Hz|Ohms?|\u03a9|m|s)|rpm|baud|bps)(?:AC|DC)?|\d{1,3}(?:[.,]\d+)?[munpkRx]|\d+[VRKA]\d+|[A-Z]+\d\d?(?:\.\d+)?(?:m?[AVW]|[cm]m)
+NO_NUMBER = re.compile(r"""\d{1,3}A|\d+m?Ah|\d+(?:[.,]\d+)?(?:[mun\u00b5\u03bcpk]A|[mun\u00b5\u03bcpk]?(?:[VWFH]|Hz|Ohms?|\u03a9|m|s)|rpm|baud|bps)(?:AC|DC)?|\d{1,3}(?:[.,]\d+)?[munpkRx]|\d+[VRKA]\d+|[A-Z]+\d\d?(?:\.\d+)?(?:m?[AVW]|[cm]m)
                        |(?:Q|TR?|VT|U|IC|REG|VR|M)\d{1,3}[A-D]?|Q\d+|P\d\.\d+|(?:TO|DO|SOT|SOD|SOIC|SOP|SO|DIP|SIP)-?\d+[A-Z]{0,3}|RS-?(?:232|422|485)""", re.I | re.X)           # 500mA, 3V3, FAN12V, Q101, TO-220
-CELLS = re.compile(r"(?<![^\W_])(?:AAA|[CL]R[ -]?\d{2,4}|(?:14|16|17|21|26|32)\d{3}|Ni-?(?:MH|Cd)|LiFePO4?|lead[ -]?acid|AGM|(?:coin|button)[ -]?cell)(?![^\W_])", re.I)          # batteries that have no size of their own
-VOLTS = re.compile(r"(?<![\w.,])(?<!\d-)(?:(\d+(?:[.,]\d+)?) ?V(?:DC)?|(\d+)V(\d))(?![^\W_])", re.I)            # 12V, 3.3 V, 12VDC and 3V3, but not 230VAC or 0-30V
-GIVES = ("battery", "supply", "regulator", "bare-relay")         # their volts are what people call them by
+CELLS = re.compile(r"(?<![^\W_])(?:Ni-?(?:MH|Cd)|lead[ -]?acid|AGM|SLA|(?:coin|button)[ -]?cell|(?:car|truck|boat|bike|motorcycle|scooter|drill|laptop|UPS)[ -](?:battery|akku))(?![^\W_])", re.I)          # how many volts they have depends on how many cells are in them
+CELL = ((r"li-?fe-?po|lfp|(?-i:LiFe)(?![a-z])", 3.2), (r"ni-?(?:mh|cd)", 1.2), (r"li-?po|li-?ion|(?<!\d)(?:14500|14650|16340|17500|18350|18500|18650|20700|21700|26650)(?!\d)", 3.7),
+        (r"cr-?\d{3,4}", 3), (r"(?<![a-wyz])a{2,4}(?![a-z])|(?<![a-z])lr\d{1,2}(?!\d)", 1.5), (r"(?<![^\W_])\d{1,2}(?:s(?:\d+p)?|[ -]cells?)(?![^\W_])", 3.7))                  # the volts of one
+ROW = re.compile(r"(?<![^\W_])(?<![.,])(\d{1,2})(?: ?[x\u00d7*](?! ?\d{1,4}(?!\d))|s(?:\d+p)?(?![^\W_])|[ -]?cells?(?![^\W_])| (?=a{2,4}(?![a-z])))|(?:[a-z]|\d{5}) ?[x\u00d7*] ?(\d{1,2})(?![\w.,]| ?[cm]m)", re.I)          # 4xAA, 4 AA, AA x 4, 3S and 3 cells, but not 5x30x40 mm
+VOLTS = re.compile(r"(?<![^\W_])(?<![.,])(?:(?:DC|PSU|BAT|LiPo) ?)?(?:(\d{1,3}(?:[.,]\d+)?) ?(?:-|\u2013|to) ?)?(?:(\d+(?:[.,]\d+)?)[ -]?V(?:olts?)? ?(DC|AC|~)?|(\d+)V(\d))(?:(?![^\W_])|(?=\d+(?:[.,]\d+)?m?A(?![^\W_])))", re.I)            # 12V, 3.3 V, 12VDC, 3V3, 12V2A, 0-30V and 230VAC
+GIVES = ("battery", "supply", "regulator", "bare-relay", "zener", "lm317")         # their volts are what people call them by
+ADJUSTABLE = re.compile(r"(?<![a-z])(?:lab|bench|adjustable|variable)(?![a-z])", re.I)
+CONVERTS = re.compile(r"(?<![a-z])(?:from|input|boost|buck|step|dc[ /-]?dc|convert\w*)(?![a-z])", re.I)            # is that what goes in, or what comes out?
+# How people write the value of a part: 10k, 4k7, 330 ohm, B10K and 1M, and 100nF, 100n, 4u7 and 1F, and 500mA, T500mA and 2AT, with letters for slow and fast
+OHM = re.compile(r"(?<![^\W_])(?<![.,])[ABC]?(\d+(?:[.,]\d+)?(?: ?(?:(?:[kKM]|[Mm]eg)(?:[ -]?(?:[Oo]hms?|[\u03a9\u2126]))?|[Oo]hms?|OHMS?|[\u03a9\u2126])|[RrE])|\d+[kKMRr]\d+)[ABC]?(?![^\W_])")
+FARAD = re.compile(r"(?<![^\W_])(?<![.,])((?:\d+(?:[.,]\d+)?|[.,]\d+) ?(?:[pnu\u00b5\u03bc]F?|m?F)|\d+[pnu]\d+F?)(?![^\W_])", re.I)
+AMPS = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?)(?: (?=m?A(?:mps?)?(?![a-z])))?(m?)A(?:mps?|[TF])?(?![a-z])", re.I)          # but not 1 at the battery
+PRINTED = re.compile(r"(?<![^\W_])(?<![.,])[PWAB]?(\d\d)([1-6])(?:LF|[JKMZ])?(?![^\W_]|[.,]\d)")              # 104 on a ceramic capacitor or a trimmer is 10 with four zeros
+BARE = re.compile(r"(?<![^\W_])(?<![.,])([1-9]\d0{1,4})(?![^\W_]|[.,]\d| ?(?:%|[mk]?[AVW]|k?Hz|[cm]?m)(?![^\W_]))")
+UNITS = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "\u00b5": 1e-6, "\u03bc": 1e-6, "m": 1e-3, "": 1, "r": 1, "k": 1e3, "meg": 1e6, "g": 1e9}
+OHMS, FARADS, AMPERES = ((1e6, "M"), (1e3, "k"), (1, "")), ((1e-6, "uF"), (1e-9, "nF"), (1e-12, "pF")), ((1, "A"), (1e-3, "mA"))
+PIXELS = re.compile(r"(?<![^\W_])(?<![.,])(?!5050|3535|3528|2020)(\d{1,4})(?: ?x)?(?: ?(?:5050|3535|WS28\d\dB?|SK68\d\d))?[ -]?(?:RGBW? )?(?:LEDs?|pixels?|px|bit|pcs)(?![^\W_])|(?:ring|stick|strip)(?: of)? ([89]|[1-9]\d{1,3})(?![\w.,]|[ -]?(?:V|A|W|[cm]?m|x|LED|pixel|px|bit|RGB))", re.I)
+DENSE = re.compile(r"(?<![^\W_])(\d{2,3}) ?(?:LEDs?|pixels?|px)? ?(?:/|per) ?m(?:et(?:er|re))?(?![^\W_])", re.I)            # 60 LEDs/m says nothing about how many there are
+# What else people call a value that a plan can have
+WORDS = {"yellow": "yellow|amber", "anode": "anode|(?-i:CA)", "cathode": "cathode|(?-i:CC)",
+         **{one: r"active[ -]?%s|%s[ -]?(?:active|(?:level[ -]?)?trigger(?:ed)?)" % (one, one) for one in ("low", "high")}}
 UNKNOWN = "Hardwire doesn't know the %s. Until somebody corrects it, the plan goes by the size %s, with its %s and limits. %s"
-SAYS = "Its name says %s V, but the plan has %g V until somebody corrects it"
+SAYS = "Its name says %s, but the plan has %s until somebody corrects it"
+KILLS = "Its name says %s. More than %d V can kill you, and no breadboard is made for it. The plan has %s until somebody corrects it"
 
 
 def number_in(name):
@@ -139,15 +160,78 @@ def number_in(name):
     return found and found[0]
 
 
+def near(a, b):
+    """Are these the same volts for somebody who gives a name? A LiPo of 3.7 V has 4.2 V when it is full"""
+    return math.isclose(a, b, rel_tol=0.15)
+
+
+def plain(x):
+    """12.0 -> 12"""
+    return int(x) if x == int(x) else x
+
+
 def volts_in(name):
-    """The volts that stand in a name, such as {12, 3.3} for 12V to 3V3. More than 48 are what the contacts of a relay can take"""
-    some = {float((whole or "%s.%s" % (a, b)).replace(",", ".")) for whole, a, b in VOLTS.findall(facts.head(name))}
-    return {volts for volts in some if 0 < volts <= 48}
+    """The volts that stand in a name: [12] for a 12V adapter, [12, 5] for 12 V to 5 V, [0, 30] for 0-30V. 230VAC is no voltage for a plan, so that is a text. What comes out of a 230 V to 12 V adapter is the 12 V"""
+    some, mains = [], []
+    for low, high, kind, a, b in VOLTS.findall(name):
+        high = float((high or "%s.%s" % (a, b)).replace(",", "."))
+        low = float(low.replace(",", ".")) if low else high
+        (mains if kind and kind.upper() != "DC" else some).extend([low, high] if low < high else [high])
+    return list(dict.fromkeys([plain(volts) for volts in some if volts <= MOST_VOLTS] or some or ["%g V AC" % volts for volts in mains[-1:]]))
+
+
+def cell_of(text):
+    """How many volts one cell of such a battery has, or None"""
+    return next((volts for words, volts in CELL if re.search(words, text, re.I)), None)
+
+
+def battery_volts(text):
+    """How many volts a battery has that is called so, the likeliest first: 9V, CR2032, 2xAA, AA x 4, 3S LiPo, or 12. [] if nothing says it: 1000mAh only says how long it lasts. And 18650 is how large it is"""
+    some, row = [volts for volts in volts_in(text) if not isinstance(volts, str)], ROW.search(text)
+    cell = cell_of(text)
+    if alone := re.fullmatch(r"\s*(\d{1,3}(?:[.,]\d+)?)\s*", text):
+        some = [float(alone[1].replace(",", "."))]
+    elif cell and row:                              # 3S 18650 3.7V: that is what each of them has
+        some = [volts for volts in some if not near(volts, cell)] + [round(cell * int(row[1] or row[2]), 2)]
+    elif cell and not some and not (cell == 1.2 and not re.search("aa", text, re.I)):            # nobody knows how many are in a NiMH
+        some = [cell]
+    return [plain(volts) for i, volts in enumerate(some) if not any(near(volts, other) for other in some[:i])]
+
+
+def amount(text, by="KiCad"):
+    """4k7, 4.7 k\u03a9 or 0.1uF/16V as a number, or None if it doesn't begin with one. For LTspice and SPICE 1M is a thousandth."""
+    m = re.match(r"\s*(\d+(?:[.,]\d+)?(?:e[+-]?\d+)?|[.,]\d+|(?=r\d))(?:\s*(meg|[pnu\u00b5\u03bcmkrg])(\d*))?", text, re.I)          # 220 1% are 220, and not 220.1
+    if not m:
+        return None
+    number, unit, rest = m[1].replace(",", "."), "meg" if m[2] == "M" and by == "KiCad" else (m[2] or "").lower(), m[3]
+    return float(number + ("." + rest if rest and "." not in number else "") or 0) * UNITS[unit]
+
+
+def spell(x, steps):
+    """4700 -> 4.7k"""
+    size, letters = next((step for step in steps if x >= step[0] * 0.9995), steps[-1])
+    return ("%.3f" % (x / size)).rstrip("0").rstrip(".") + letters
+
+
+def values_in(kind, name):
+    """What a name says about the value of such a part, as a plan writes it: ["10k"] for a Pull-up 10k, ["100nF"] for a ceramic capacitor called 104, and ["330"] for a Resistor 330"""
+    if kind == "fuse":
+        some, steps = [float(number.replace(",", ".")) * (1e-3 if milli else 1) for number, milli in AMPS.findall(name)], AMPERES
+    else:
+        words, steps, one = (FARAD, FARADS, 1e-6) if kind.startswith("capacitor") else (OHM, OHMS, 1)
+        some = [amount(word) for word in words.findall(name)]
+        if not some and kind in ("capacitor-ceramic", "potentiometer", "trimmer"):
+            some = [int(a) * 10 ** int(b) * (1e-12 if steps is FARADS else 1) for a, b in PRINTED.findall(name)]
+        elif not some and kind in ("capacitor", "resistor"):              # if one can buy such a one: that is so for 330, but not for a 3950 of a thermistor
+            some = [int(word) * one for word in BARE.findall(name) if int(word[:2]) / 10 in FINE]
+            if kind == "resistor" and not some:     # a name that is nothing but 47, 4.7 or 22 1%
+                some = [float(word.replace(",", ".")) for word in re.findall(r"^\s*(\d+[.,]\d+|[1-9]\d)(?=\s*(?:\(?[\d.,/]+\s*(?:%|W)|$))", name)]
+    return list(dict.fromkeys(spell(x, steps) for x in some))
 
 
 def spelled(size):
     """This size as people write it, as a pattern: BC547 or BC 547, 128x64 or 128 x 64, 4xAA or 4 AA, USB-C or USB C"""
-    words = re.findall(r"\d+|[A-Za-z]+|[^\w -]+", re.sub(r"(?<=\d)x(?=[\dA-Z])", " x ", size))
+    words = re.findall(r"\d+|[A-Za-z]+|[^\w -]+", re.sub(r"(?<=[\dA-Z])x(?=[\dA-Z])", " x ", size))
     return "[ -]?".join("[x\u00d7*]" + "?" * after.isalpha() if word == "x" else word for word, after in zip(words, [*words[1:], ""]))
 
 
@@ -156,13 +240,17 @@ def alike(row):
     t, name = TYPES[row["type"]], row.get("name", "")
     others, settings = t.get("alike", {}), t.get("settings", {})
 
-    def fits(size):
+    def stands(way, end):
+        return re.search(r"(?<![A-Z\d])(?<!non[ -])(?<!no )(?<!without )(?:[A-Z]{1,2}(?=74))?%s%s" % (spelled(way), end), name, re.I)
+
+    def fits(size):                                 # the better, the longer it is, as in 2x18650. And 32x8 is also 8x32, unless that is another one
         if "volts" in settings and "volts" not in row and usual(t, "volts", size) is None:             # a pack, of which nobody knows the volts
-            return False
-        ways = [(size, r"(?!\d)" if re.search(r"\d\d", size) else r"(?![A-Z\d])"), *((other, r"(?!\d)") for other in others.get(size, "").split())]        # BC547B, but not AAA
-        return any(re.search(r"(?<![A-Z\d])(?<!non[ -])(?<!no )(?<!without )(?:[A-Z]{1,2}(?=74))?%s%s" % (spelled(way), end), name, re.I) for way, end in ways)
-    size = None if "size" in row else max(filter(fits, settings.get("size", ())), key=len, default=None)          # the longest, as in 2x18650
-    return {**row, "size": size} if size else row
+            return 0, False
+        end = r"(?!\d)" if re.search(r"\d\d", size) else r"(?![A-Z\d])"                 # BC547B, but not AAA
+        here, turned = stands(size, end) or any(stands(other, r"(?!\d)") for other in others.get(size, "").split()), re.sub(r"^(\d+)x(\w+)$", r"\2x\1", size)
+        return len(size) * bool(here or turned != size and stands(turned, end)), bool(here)
+    size = None if "size" in row else max(settings.get("size", ()), key=fits, default=None)
+    return {**row, "size": size} if size and fits(size)[0] else row
 
 
 def guessed(row):
@@ -170,16 +258,69 @@ def guessed(row):
     t, name, isBattery = TYPES[row["type"]], row.get("name", ""), row["type"] == "battery"
     sizes = t.get("settings", {}).get("size", ())
     others = [size for size in sizes if re.fullmatch(r"[A-Z]+(?: [A-Z]+)+", size)]             # NPN EBC: any other one has such a size
-    if "size" in row or "volts" in row or not (others or isBattery or is_family(t)):
+    if "size" in row or "volts" in row or not sizes:
         return row, []
     size = next((size for size in others if size.startswith("PNP") and re.search(r"(?<![A-Z])PNP(?![A-Z])", name, re.I)), sizes[0])
+    if re.fullmatch(r"\d+x\d+", size):
+        sides = re.search(r"(?<![^\W_])(?<![.,])(\d{1,3}) ?[x\u00d7*] ?(\d{1,3})(?![^\W_]| ?(?:[cm]m|inch|dots?)(?![^\W_]))", facts.head(name), re.I)
+        return {**row, "size": size}, [SAYS % ("%sx%s" % sides.groups(), size)] if sides else []
     if isBattery:
         number, what, other = CELLS.search(facts.head(name)), "volts", "Any other battery has the size pack, with its volts"
     elif others:
         number, what, other = number_in(name), "legs, volts" if row["type"] == "regulator" else "legs", "The size of any other one is the order of its legs, such as %s" % others[0]
-    else:
+    elif is_family(t):
         number, what, other = number_in(name), "legs", "Any other chip has the type chip, with its own pins"
+    else:
+        return row, []
     return {**row, "size": size}, [UNKNOWN % (number[0] if isBattery else number, size, what, other)] if number else []
+
+
+def heard(row):
+    """{setting: (what its name says about it, can a plan take that?)} for each one that the plan leaves out: {"value": (["10k"], True)} for a Pull-up 10k, and {"volts": ([12], False)} for a Supply for the 12V pump. The size has its own rules"""
+    kind, whole, says = row["type"], row.get("name", ""), {}
+    name = facts.head(whole)
+    for key, rule in TYPES[kind].get("settings", {}).items() if name else ():
+        some, isSure = [], True
+        if key in row or key == "size":
+            continue
+        if key == "value":
+            some = values_in(kind, name)
+        elif key == "count":
+            some = ["%s LEDs per metre" % one for one in DENSE.findall(name)] or list(dict.fromkeys(int(a or b) for a, b in PIXELS.findall(name)))
+        elif key == "volts":
+            some = battery_volts(name) if kind == "battery" else volts_in(name) if kind in GIVES else []
+            if kind == "bare-relay":                # 30VDC and 250VAC are what its contacts can take
+                some = [volts for volts in some if volts in (3, 3.3, 5, 6, 9, 12, 18, 24, 48)]
+            elif kind == "supply":
+                isSure = not CONVERTS.search(name)
+                number = not some and number_in(name)
+                some = [*some, *["that it is adjustable"] * bool(ADJUSTABLE.search(name)), *["that it is a %s" % number] * bool(number)]
+        elif isinstance(rule, list):
+            some = [one for one in rule if re.search(r"(?<![^\W_])(?:%s)(?![^\W_])" % WORDS.get(one, one), name, re.I)]
+        if not some and name != whole and (key == "volts" and kind in ("battery", "supply", "regulator") or kind == "fuse"):           # what it is for tells something, too
+            some, isSure = volts_in(whole) if key == "volts" else values_in(kind, whole), False
+        if some:
+            says[key] = some, isSure
+    return says
+
+
+def filled(row):
+    """-> (the same row with each setting that it leaves out, what somebody has to look at because of it). What the name says counts, if that is one thing and a plan can have it. Else it is what is usual"""
+    row, doubts = guessed(alike(as_battery(row)))
+    t, says = TYPES[row["type"]], heard(row)
+    settings = t.get("settings", {})
+
+    def can(key, one):                              # 0 ohms are a wire. And one of 3.3 V can be any of several regulators, each with other legs
+        return one != "0" and (key, row["type"]) != ("volts", "regulator") and (one in settings[key] if isinstance(settings[key], list) else not misfits(one, PART[key], SCHEMA))
+    row = {**row, **{key: some[0] for key, (some, isSure) in says.items() if isSure and len(some) == 1 and can(key, some[0])}}
+    row = {**row, **{k: v for k in settings if k not in row and (v := usual(t, k, row.get("size"))) is not None}}
+    for key, (some, _) in says.items():
+        if key == "color" or key not in row or any(near(one, row[key]) if key == "volts" and not isinstance(one, str) else one == row[key] for one in some):
+            continue                                # which color it has changes nothing
+        said, has = ([one if isinstance(one, str) else "%g V" % one if key == "volts" else "%d LEDs" % one for one in ones] for ones in (some, [row[key]]))
+        most = max((float(number[0]) for one in said if (number := re.match(r"[\d.]+(?= V)", one))), default=0)
+        doubts = [*doubts, KILLS % (listed(said), MOST_VOLTS, *has) if most > MOST_VOLTS else SAYS % (listed(said), *has)]
+    return row, doubts
 
 
 def size_of(t, size):
@@ -449,21 +590,32 @@ def chip_of(row):
 CALLED_BATTERY = re.compile(r"^(?!.*solar).*(batt?er|akku|18650|21700|(^|[^a-z])(li-?(po|ion|fepo)|(batt?|cells?|aaa?)(?![a-z])))", re.I)
 
 
-def as_battery(row):
-    """A power supply that is called a battery, as the battery that it is. Plans had no other way to say it before there was a type for that. Any other part stays as it is."""
-    said, volts = ("%s %s" % (row["id"], row.get("name", ""))).lower(), row.get("volts", 5)
-    if row["type"] != "supply" or not CALLED_BATTERY.match(said):
-        return row
-    cells = re.search(r"(\d*) ?[x×]? ?(?<!a)aa(?![a-z])", said)
+def battery_size(said, volts):
+    """The size of a battery that is called so and has so many volts. Any other one is a pack"""
+    cells = re.search(r"(\d*) ?[x\u00d7]? ?(?<!a)aa(?![a-z])", said)
     if cells:
-        size = {1: "AA", 2: "2xAA", 3: "3xAA", 4: "4xAA"}.get(int(cells[1] or round(volts / 1.5)))
-    elif re.search("18650|21700", said):
-        size = "18650" if volts < 5 else "2x18650" if volts < 9 else None
-    elif re.search(r"(?<!\d)9 ?v", said):
-        size = "9V"
-    else:
-        size = "LiPo" if re.search("li-?(po|fepo)", said) or 3.6 < volts < 3.9 else None
-    return {**row, "type": "battery", "size": size or "pack", "volts": volts}
+        return {1: "AA", 2: "2xAA", 3: "3xAA", 4: "4xAA"}.get(int(cells[1] or round(volts / 1.5)), "pack")
+    if re.search("18650|21700", said):
+        return "18650" if volts < 5 else "2x18650" if volts < 9 else "pack"
+    return "9V" if re.search(r"(?<!\d)9 ?v", said) else "LiPo" if re.search("li-?(po|fepo)", said) or 3.6 < volts < 3.9 else "pack"
+
+
+def as_battery(row):
+    """A battery with the size and the volts that its name says. And a power supply that is called a battery, as the battery that it is: plans had no other way to say it before there was a type for that. Any other part stays as it is."""
+    isSupply, said = row["type"] == "supply", ("%s %s" % (row.get("id", ""), row.get("name", ""))).lower()
+    if not (CALLED_BATTERY.match(said) or "volts" not in row and CELLS.search(said) if isSupply else row["type"] == "battery" and "name" in row and "size" not in row):
+        return row
+    row, name = {**row, "type": "battery"}, facts.head(row.get("name") or row.get("id", ""))
+    if "volts" in row:                              # an older file leaves the size LiPo out, so that is one unless its name says another kind
+        return {**row, "size": battery_size(said if isSupply else name.lower(), row["volts"])} if isSupply or CELLS.search(name) or cell_of(name) else row
+    some = battery_volts(name)
+    if isSupply and (any(near(volts, 5) for volts in some) or not some and not CELLS.search(name) and not volts_in(row.get("name", ""))):
+        some = [5]                                  # as any other supply
+    if len(some) != 1 or some[0] > MOST_VOLTS:      # complete() says so
+        return row
+    size = battery_size(name.lower(), some[0])
+    always = usual(TYPES["battery"], "volts", size)
+    return {**row, "size": size, "volts": always if always and near(always, some[0]) else some[0]}
 
 
 def complete(data, folder=None):
@@ -474,7 +626,7 @@ def complete(data, folder=None):
     parts, rows, wires, broken, seen, assumed = {}, [], [], set(), set(), []
     measured = {}
 
-    for i, row in enumerate(map(as_battery, data["parts"])):
+    for i, row in enumerate(data["parts"]):
         row = {**row, "on": real_row(row["on"])} if "on" in row else row
         field, t = "parts.%d." % i, TYPES.get(row["type"])
         before = len(found)
@@ -483,9 +635,9 @@ def complete(data, folder=None):
         if t is None:
             found.append(problem(field + "type", "is not a known part. For anything else use module, chip or board, with name and pins", accepted=list(TYPES)))
         else:
-            row, settings = alike(row), t.get("settings", {})
-            row, doubts = guessed(row)
-            volts = volts_in(row.get("name", "")) if row["type"] in GIVES and "volts" not in row else ()
+            row, doubts = filled(row)
+            t = TYPES[row["type"]]                  # a supply can be a battery
+            settings = t.get("settings", {})
             for key in row:
                 if key not in EVERY and key not in settings and not (t.get("own") and key in OWN) and not (key == "mm" and "columns" in t):
                     found.append(problem(field + key, "%s has no such setting" % row["type"], accepted=list(settings) or None))
@@ -522,9 +674,6 @@ def complete(data, folder=None):
                     row = {**row, "model_mm": measured[path]}
                 except (OSError, ValueError) as e:
                     found.append(problem(field + "model", "%s can't be used: %s" % (name, e.strerror if isinstance(e, OSError) else e)))
-            row = {**row, **{k: v for k in settings if k not in row and (v := usual(t, k, row.get("size"))) is not None}}
-            if volts and not any(math.isclose(one, row["volts"], rel_tol=0.15) for one in volts):           # a full LiPo has 4.2 V
-                doubts.append(SAYS % (listed(["%g" % one for one in sorted(volts)]), row["volts"]))
             assumed += [{"part": row["id"], "message": doubt} for doubt in doubts]
             if row["type"] == "resistor" and not ohms(row["value"]):
                 found.append(problem(field + "value", "must be a resistance, such as 220 or 4.7k. One of 0 ohms is a wire: leave it out and join its two ends"))
@@ -1999,12 +2148,11 @@ def card(kind):
 
 
 def text(plan):
-    """The file: one line for each part and each wire, without the settings that have their default value"""
+    """The file: one line for each part and each wire, without the settings that have their default value. A part with a name keeps them all: somebody could read another one in it"""
     rows = []
     for row in plan["parts"]:
         t = TYPES[row["type"]]
-        said = {"size", "volts"} if "name" in row else set()     # its name could be read as another one
-        rows.append({k: v for k, v in row.items() if k != "model_mm" and (k in said or k not in t.get("settings", ()) or v != usual(t, k, row.get("size")))})
+        rows.append({k: v for k, v in row.items() if k != "model_mm" and ("name" in row or k not in t.get("settings", ()) or v != usual(t, k, row.get("size")))})
     head = ["  %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False)) for k, v in plan.items() if k not in ("parts", "wires", "unresolved")]
     lists = ["  %s: [%s]" % (json.dumps(k), ",".join("\n    " + json.dumps(x, ensure_ascii=False) for x in v) + "\n  " * bool(v)) for k, v in (("unresolved", plan.get("unresolved")), ("parts", rows), ("wires", plan["wires"])) if v is not None]
     return "{\n%s\n}\n" % ",\n".join(head + lists)

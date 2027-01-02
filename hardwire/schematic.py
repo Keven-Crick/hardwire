@@ -22,7 +22,7 @@ import re
 from . import enricher, wiring
 from .contract import Refused
 from .media import MAX_FILE
-from .wiring import COLUMN, PITCH, TYPES, Groups, Part, apart, clear, split
+from .wiring import AMPERES, AMPS, COLUMN, FARADS, MOST_VOLTS, OHMS, PITCH, TYPES, WORDS, Groups, Part, amount, apart, battery_volts, clear, spell, split
 
 SHEETS = 200                                        # a file that wants more of them has a loop or is an attack
 LARGEST = 8 << 20                                   # bytes of one file
@@ -464,8 +464,6 @@ def spice(name, read):
 
 # ---- From symbols to parts -----------------------------------------------------------------
 
-UNITS = {"p": 1e-12, "n": 1e-9, "u": 1e-6, "\u00b5": 1e-6, "\u03bc": 1e-6, "m": 1e-3, "": 1, "r": 1, "k": 1e3, "meg": 1e6, "g": 1e9}
-OHMS, FARADS = ((1e6, "M"), (1e3, "k"), (1, "")), ((1e-6, "uF"), (1e-9, "nF"), (1e-12, "pF"))
 GROUND = re.compile(r"0|0V|(?:\w+[-_])?[ADPS]?GND(?:[ADPS]|REF|PWR|\d)*(?:[-_ (].*)?|VSS\w*|Earth\w*", re.I)
 POWER = re.compile(r"\+.+|(?:\w+_)?V?\d+(?:\.\d+)?V\d*(?:_\w+)?|V(?:CC|DD|BUS|BAT|IN|SYS|S|MOT|M)(?:[-_ ]?\w{1,5})?|V\+|BATT?\+?", re.I)
 # Words that make a signal of such a name: 3V3_EN switches 3.3 V on, VBUS_SENSE measures it and VSYNC belongs to a camera. And TXD_3V3 sends with 3.3 V, but 3V3_TX feeds a transmitter
@@ -484,7 +482,6 @@ USB = re.compile(r"(V_?BUS\d?|\+?5V)|GND\d?|D[-+PMN]\d?|DATA[-+]|ID|CC\d?|SBU\d?
 REGULATOR = re.compile(r"(V?OUT\+?|VO|OUTPUT|TAB)|V?IN[-+]?|VI|INPUT|V?OUT-|GND\d?|COM|ADJ(?:UST)?|FB|EN|SHDN|BYP|NC\d?", re.I)
 NOT_FITTED = re.compile(r"(?<![a-z])(?:DNP|DNF|DNI|DNM|no[- _]?pop|not[ _]fitted|do[ _]not[ _](?:populate|fit|place|mount|install|stuff))(?![a-z])", re.I)
 FUSED = re.compile(r".*(?:FUSED?|[_\dV]F|OUT|PROT(?:ECTED)?)", re.I)       # what the far side of a fuse is called
-MOST_VOLTS = 60                                     # more is dangerous to touch, and no breadboard is made for it
 # Mains, as people write it at a wire and as the pins of parts are called that are made for it. L and N mean that only together, and LINE alone is also what an audio device has
 MAINS = re.compile(r"(?:V?AC(?:_IN)?[/(_ -]|MAINS[_ -]?)(?:L|N|LINE|LIVE|NEUT(?:RAL)?)\)?\d?|MAINS|PRI_(?:HI|LO|MID)|[+-]V\(CAP\)", re.I)
 LIVE, NEUTRAL = re.compile("L|LINE|LIVE|PHASE", re.I), re.compile("N|NEUT(?:RAL)?", re.I)
@@ -531,25 +528,9 @@ PLUG = dict(KINDS)["connector"]
 POLAR = {"led", "diode", "transistor", "potentiometer", "battery", "voltage", "buzzer", "motor", "switch"}       # whoever doesn't know their pins turns them around
 # What protects others from too many volts. It is no plain diode, and many let a current through both ways
 TVS = re.compile(r"(?<![a-z])tvs|trans(?:il|z?orb)|(?<![a-z])(?:SM[ABCDF]J|P[46](?:KE|SM[AB])|1\.5KE|TPD)\d|(?<![a-z])[A-Z]{0,3}ESDA?(?:\d|(?![a-z]))", re.I)
-AMPS = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?) ?(m?)A(?![b-eg-su-z])", re.I)       # 500mA, and also T500mA and 2AT: letters for slow and fast
 BLOWS = "Nothing says at how many amps it blows%s. The plan says 500mA until somebody corrects it"
 LETTERS = {"R": ("resistor", 2), "C": ("capacitor", 2), "D": ("diode", 2), "LED": ("led", 2), "Q": ("transistor", 3), "T": ("transistor", 3), "BT": ("battery", 2), "BAT": ("battery", 2), "SW": ("button", 2), "S": ("button", 2), "BTN": ("button", 2),
            "F": ("fuse", 2), "FB": ("bead", 2), "RV": ("potentiometer", 3), "POT": ("potentiometer", 3), "BZ": ("buzzer", 2), "M": ("motor", 2), "J": ("connector", 0), "P": ("connector", 0), "CN": ("connector", 0), "X": ("connector", 0), "TP": ("nothing", 0)}
-
-
-def amount(text, by="KiCad"):
-    """4k7, 4.7 k\u03a9 or 0.1uF/16V as a number, or None if it doesn't begin with one. For LTspice and SPICE 1M is a thousandth."""
-    m = re.match(r"\s*(\d+(?:[.,]\d+)?(?:e[+-]?\d+)?|[.,]\d+|(?=r\d))\s*(meg|[pnu\u00b5\u03bcmkrg]?)(\d*)", text, re.I)
-    if not m:
-        return None
-    number, unit, rest = m[1].replace(",", "."), "meg" if m[2] == "M" and by == "KiCad" else m[2].lower(), m[3]
-    return float(number + ("." + rest if rest and "." not in number else "") or 0) * UNITS[unit]
-
-
-def spell(x, steps):
-    """4700 -> 4.7k"""
-    size, letters = next((step for step in steps if x >= step[0] * 0.9995), steps[-1])
-    return ("%.3f" % (x / size)).rstrip("0").rstrip(".") + letters
 
 
 def volts(text):
@@ -618,14 +599,6 @@ def climb(steps, net):
 def most(span):
     """How far from 0 V it gets"""
     return max(map(abs, span or (0,)))
-
-
-def battery_volts(text):
-    """How many volts a battery has that is called so: 9V, CR2032, 2xAA, 3S LiPo, or 12. None if nothing says it: 1000mAh only says how long it lasts. And 18650 is how large it is"""
-    cell = next((v for words, v in ((r"life", 3.2), (r"li-?po|li-?ion|(?<!\d)(?:18650|21700|14500|16340)(?!\d)", 3.7), (r"cr\d{4}", 3), (r"(?<![a-z])(?:\d+ ?x ?)?a{2,4}(?![a-z])|lr\d\d", 1.5)) if re.search(words, text, re.I)), None)
-    row = re.search(r"(?<!\d)(\d{1,2}) ?(?:x|s\b)", text, re.I)
-    alone = re.fullmatch(r"\s*(\d{1,3}(?:[.,]\d+)?)\s*", text)
-    return volts(re.sub(r"(\d) (?=V)", r"\1", text, flags=re.I)) or (round(cell * int(row[1] if row else 1), 2) if cell else float(alone[1].replace(",", ".")) if alone else None)
 
 
 def zener(text):
@@ -700,8 +673,7 @@ def size_for(kind, used=()):
 
 def usual(row):
     """The same row with each setting that it leaves out"""
-    t, row = TYPES[row["type"]], wiring.alike(row)
-    return {**row, **{k: v for k in t.get("settings", {}) if k not in row and (v := wiring.usual(t, k, row.get("size"))) is not None}}
+    return wiring.filled(row)[0]
 
 
 # In how far a breadboard isn't the schematic, for one part and for several
@@ -983,7 +955,7 @@ class Bill:
             with contextlib.suppress(ValueError):
                 return steady(float(part["fields"].get("volts") or usual({"type": own, "name": "", **{key: part["fields"][key] for key in ("size", "name") if part["fields"].get(key)}}).get("volts") or 0) or None)
         if part["kind"] == "battery":
-            return steady(battery_volts(part["value"]))
+            return steady(next(iter(battery_volts(part["value"])), None))
         level, wave, span = source(written(part), self.by)
         if not wave and self.by == "KiCad" and part["lib"].rpartition(":")[2].upper() not in ("VDC", "V"):
             wave = part["value"] or part["lib"]
@@ -1289,7 +1261,7 @@ class Bill:
 
     def led(self, part):
         said = "%s %s" % (part["value"], part["lib"])
-        color = next((c for c in TYPES["led"]["settings"]["color"] for word in (c, *{"yellow": ["amber"]}.get(c, ())) if re.search(r"(?<![a-z])%s(?![a-z])" % word, said, re.I)), None)
+        color = next((c for c in TYPES["led"]["settings"]["color"] if re.search(r"(?<![a-z])(?:%s)(?![a-z])" % WORDS.get(c, c), said, re.I)), None)
         ends = self.sides(part, ("A", "+", "2"), ("K", "C", "-", "1"))
         if ends:
             return self.add(part, {"type": "led", **({"color": color} if color else {})}, zip("AC", ends))
@@ -1322,7 +1294,7 @@ class Bill:
         if not amps:
             self.ask(part, BLOWS % (": " + said if re.search(r"\d", said) else ""))
         size = "polyfuse" if re.search(r"poly|ptc|resett|hold|trip|rxef|mf-\w", "%s %s" % (said, part["lib"]), re.I) else "glass"
-        return self.add(part, {"type": "fuse", "size": size, "value": spell(amps or 0.5, ((1, "A"), (1e-3, "mA"))), **({"name": said[:120]} if re.search(r"\d", said) and not AMPS.fullmatch(said) else {})}, zip("12", part["pins"]))
+        return self.add(part, {"type": "fuse", "size": size, "value": spell(amps or 0.5, AMPERES), **({"name": said[:120]} if re.search(r"\d", said) and not AMPS.fullmatch(said) else {})}, zip("12", part["pins"]))
 
     def transistor(self, part):
         """The letters of its legs are in their order from left to right, seen from the flat side. That is how they are numbered, too"""
@@ -1405,7 +1377,7 @@ class Bill:
 
     def battery(self, part):
         said = "%s %s" % (part["value"], " ".join(self.called.get(self.net(pin), "") for pin in part["pins"][:1]))
-        level = battery_volts(part["value"]) or volts(said)
+        level = next(iter(battery_volts(part["value"])), None) or volts(said)
         if not level or not 1 <= level <= MOST_VOLTS:
             level = 3.7
             self.ask(part, "It doesn't say how many volts it has. Taken as 3.7 V. Correct it before you build this")

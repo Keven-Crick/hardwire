@@ -658,20 +658,35 @@ class Checks(unittest.TestCase):
             self.assertEqual(wiring.Part(diode, 1).holes(wiring.Part(bread, 0)), {"A": "3t.j", "K": "7t.j"}, more)
 
     def test_the_name_says_which_one(self):
-        """An agent often writes no more than a name. A BC547B isn't the 2N3904 that stands first among the sizes: its legs are the other way round, and four AA cells are no LiPo. If nobody knows the name, or it says other volts, the plan says what it assumes"""
-        known = {"transistor": {"BC547B": "BC547", "BC 547B": "BC547", "Pump, 2N3906": "2N3906", "2N-2222A": "2N2222", "PNP high side": "PNP EBC"}, "regulator": {"LD1117V33": "LD1117V33", "LM7812": "L7812"}, "74hc00": {"SN74HC08N": "74HC08"}, "lm358": {"TL 072": "TL072"},
-                 "battery": {"4xAA": "4xAA", "Holder, 4 AA": "4xAA", "2 x 18650": "2x18650", "18650": "18650", "9 V block": "9V", "LiPo 3.7V, 4.2V max": "LiPo"}, "ssd1306": {"OLED 128 x 32": "128x32"}, "button": {"Start, 12 mm": "12mm", "12x12 button": "12mm"}, "d1-mini": {"D1 mini, USB C": "USB-C"}}
-        silent = {"transistor": ("2N3904", "Q101; FAN12; Fan 12V; Pump 500 mA; GPIO12; Switch for the ESP32-C3; NPN, TO-220; Bus 24V"), "mosfet": ("IRLZ44N", "LED strip 12V; U3"), "regulator": ("L7805", "12V to 5V; Main 5V, 1.5A"), "battery": ("LiPo", "Akku; Battery with a JST lead; Battery for the button cell"),
-                  "supply": (None, "USB; 5V 2A; 12V to 5V; 0-30V; 230VAC"), "bare-relay": (None, "Pump; 10A 250V; SRD-05VDC-SL-C"), "lm358": ("LM358", "Preamp 12V; IC12"), "tp4056": (None, "5V charger")}
-        unknown = {"transistor": ("2N3904", "TIP42C; TIP 31C; BD 139; MPSA06; 2SC1815; C945; 13003; D44H11"), "mosfet": ("IRLZ44N", "IRF540N; BUZ11; 30N06"), "regulator": ("L7805", "AMS1117-3.3; 7905; LF33CV; 3V3; 12V to 3.3V"), "74hc00": ("74HC00", "CD4011BE"), "lm358": ("LM358", "LM833N"),
-                   "battery": ("LiPo", "CR2032; 3 x AAA; NiMH; lead acid; Battery 12V; coin cell; LiPo 7.4V"), "supply": (None, "12V adapter"), "bare-relay": (None, "SRD-12VDC-SL-C")}
-        cases = [(kind, name, size, False) for kind, some in known.items() for name, size in some.items()] + [(kind, name, size, is_open) for some, is_open in ((silent, False), (unknown, True)) for kind, (size, names) in some.items() for name in names.split("; ")]
-        for kind, name, size, is_open in cases:
-            with self.subTest(name, type=kind):
-                done, found = wiring.complete(plan([{"id": "x", "type": kind, "name": name}], []))
-                self.assertEqual((found, done["parts"][0].get("size"), {row["part"] for row in done.get("unresolved", ())}), ([], size, {"x"} if is_open else set()))
-                self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
-        for more in ({"type": "transistor", "name": "TIP42C", "size": "PNP ECB"}, {"type": "transistor", "name": "BC547", "size": "2N3904"}, {"type": "supply", "name": "Down from 12V", "volts": 5}, {"type": "battery", "name": "NiMH", "size": "pack", "volts": 7.2}):
+        """An agent often writes no more than a name. A BC547B isn't the 2N3904 that stands first among the sizes: its legs are the other way round. And a 10k has no 220 ohms, and a 3S LiPo no 3.7 V. If nobody knows the name, or the plan can't take from it what it says, the plan says what it assumes: here with a question mark"""
+        for kind, cases in {
+            "transistor": {"BC547": "BC547B; BC 547B", "2N3906": "Pump, 2N3906", "2N2222": "2N-2222A", "PNP EBC": "PNP high side", "2N3904": "Q101; FAN12; Fan 12V; Pump 500 mA; GPIO12; Switch for the ESP32-C3; NPN, TO-220; Bus 24V",
+                           "2N3904?": "TIP42C; TIP 31C; BD 139; MPSA06; 2SC1815; C945; 13003; D44H11"},
+            "mosfet": {"IRLZ44N": "LED strip 12V; U3", "IRLZ44N?": "IRF540N; BUZ11; 30N06"}, "74hc00": {"74HC08": "SN74HC08N", "74HC00?": "CD4011BE"}, "lm358": {"TL072": "TL 072", "LM358": "Preamp 12V; IC12", "LM358?": "LM833N"},
+            "regulator": {"LD1117V33 3.3": "LD1117V33", "L7812 12": "LM7812", "L7805 5": "12V to 5V; Main 5V, 1.5A", "L7805 5?": "AMS1117-3.3; 7905; LF33CV; 3V3; 12V to 3.3V; LDO for 3V3"},
+            "battery": {"4xAA 6": "4xAA; Holder, 4 AA; AA x 4; AA holder, 4 cells", "4xAA 4.8": "4xAA NiMH", "2x18650 7.4": "2 x 18650; 18650 x 2; 2x 18650 3.7V; 2S2P 18650", "18650 3.7": "18650", "9V 9": "9 V block", "LiPo 7.4": "2S LiPo; LiPo 7.4V", "LiPo 11.1": "3S LiPo",
+                        "LiPo 3.7": "LiPo 1S; LiPo 3.7V, 4.2V max; LiPo 5x30x40mm; Akku; Long life battery; Battery with a JST lead; Battery for the button cell", "pack 11.1": "3S 18650 pack", "pack 12": "12V lead acid; 12 volt battery; 8xAA", "pack 3": "CR2032", "pack 4.5": "3 x AAA",
+                        "LiPo 12.8": "4S LiFePO4", "LiPo 3.7?": "NiMH; car battery; coin cell; 12V/24V battery; Battery 72V; Battery for the 12V pump"},
+            "supply": {"12": "12V adapter; 12V2A; PSU12V; Adapter 100-240V 12V 2A", "54": "54V DC adapter", "5": "USB charger; 5V 2A; 12V to 5V; Supply 2; Power bank 10000mAh", "5?": "60V bench supply; 120V DC; 230VAC; Lab supply; 0-30V; Buck from 12V; LRS-350-24; Power for the 12V pump",
+                       "4xAA 6": "4xAA battery", "9V 9": "9V battery", "LiPo 3.7": "LiPo battery", "pack 12": "12V lead acid battery", "pack 5": "Battery; Battery bank 5V", "LiPo 3.7?": "NiMH pack; car battery; Battery for the 12V pump"},
+            "bare-relay": {"12": "SRD-12VDC-SL-C; HK4100F-DC12V-SHG", "5": "SRD-05VDC-SL-C; 10A 250VAC 30VDC; Relay for the 12V pump"}, "zener": {"5.1": "5V1"}, "tp4056": {"3.7": "5V charger"},
+            "resistor": {"10k": "10k; Pull-up 10k, 1%; R_10k", "4.7k": "4k7; 4.7 kOhm", "330": "330 ohm; Resistor 330; 330r", "47": "47; 47 1%", "220": "Pull-up for the 10k pot; NTC 3950; Row 12; LED 1 R", "220?": "10k/20k divider; 0R"}, "trimmer": {"3296W 100k": "3296W-1-104", "3362P 10k": "Contrast"},
+            "potentiometer": {"100k": "B100K; 100kA", "10k": "Volume"}, "capacitor": {"10uF": "10 uF 25V", "470uF": "Elko 470", "1000uF": "Elko"}, "capacitor-ceramic": {"10nF": "103; 10n", "4.7pF": "4p7", "100nF": "104; Close to the chip"},
+            "fuse": {"glass 10A": "10A 250V", "glass 5A": "5 amp", "glass 2A": "2AT", "glass 500mA": "Fuse 1 at the battery; T500mA", "glass 500mA?": "1A or 2A; Fuse for the 2A motor"}, "relay": {"high": "Active high; High level trigger", "low": "High power relay; High/low level trigger"},
+            "rgb-led": {"anode": "RGB LED, common anode; RGB LED CA", "cathode": "RGB LED"}, "7seg-1": {"anode blue": "Common anode, blue"}, "led": {"green": "Green LED", "yellow": "Amber", "red": "Status; Blue/green"}, "bme280": {"0x77": "BME280 0x77"},
+            "neopixel-strip": {"60": "60 LEDs; Strip, 60 pcs", "8": "Strip 1", "8?": "60 LEDs/m"}, "neopixel-ring": {"24": "Ring 24", "16": "NeoPixel Ring - 16 x 5050 RGB LED", "16?": "45 LEDs"}, "neopixel-matrix": {"32x8": "8x32", "8x8?": "16x32"},
+            "ssd1306": {"128x32 white 0x3C": "OLED 128 x 32", "128x64 white 0x3C": "OLED 27x27mm", "128x64 white 0x3C?": "OLED 72x40"}, "button": {"12mm black": "Start, 12 mm; 12x12 button"}, "d1-mini": {"USB-C": "D1 mini, USB C"},
+        }.items():
+            for has, name in ((has, name) for has, names in cases.items() for name in names.split("; ")):
+                with self.subTest(name, type=kind):
+                    done, found = wiring.complete(plan([{"id": "x", "type": kind, "name": name}], []))
+                    part = done["parts"][0]
+                    self.assertEqual((found, " ".join(str(part[key]) for key in wiring.TYPES[part["type"]]["settings"] if key in part) + "?" * bool(done.get("unresolved"))), ([], has))
+                    self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
+        for name, kind in (("120V DC", "supply"), ("230VAC", "supply"), ("Battery 72V", "battery")):
+            self.assertIn("More than 60 V can kill you", wiring.complete(plan([{"id": "x", "type": kind, "name": name}], []))[0]["unresolved"][0]["message"])
+        for more in ({"type": "transistor", "name": "TIP42C", "size": "PNP ECB"}, {"type": "transistor", "name": "BC547", "size": "2N3904"}, {"type": "supply", "name": "12V adapter", "volts": 5}, {"type": "battery", "name": "NiMH", "size": "pack", "volts": 7.2},
+                     {"type": "battery", "name": "3S LiPo", "volts": 3.7}, {"type": "resistor", "name": "10k", "value": "220"}, {"type": "rgb-led", "name": "Common anode", "common": "cathode"}):
             with self.subTest(more):                # what somebody has said counts, also after the plan was saved
                 done, _ = wiring.complete(json.loads(wiring.text(wiring.complete(plan([{"id": "x", **more}], []))[0])))
                 self.assertEqual(({k: done["parts"][0][k] for k in more}, done.get("unresolved")), (more, None))

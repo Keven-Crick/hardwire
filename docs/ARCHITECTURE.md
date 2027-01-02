@@ -128,6 +128,11 @@ The wiring plan is `wiring.json` in the project folder, next to the code, so it 
 view, the build guide and the agent all read it, and the page is told when it changes, whoever changed it. The build guide can also save it
 for KiCad: see [KICAD.md](KICAD.md), or [as one file](#a-build-guide-as-one-file) that anybody can open.
 
+What a plan leaves out about a part is filled in by `filled()` in `wiring.py`, and nowhere else. People and agents often give no more than a name, so what the name
+says counts: a BC547B, a 10k, a 3S LiPo, a common anode, 60 LEDs. Only if it says nothing, the part gets what is usual. If it says two things, or something that
+a plan can't have, such as 120 V, the plan gets what is usual and a line in `unresolved`, which stays until somebody corrects the part. A setting that is given always
+wins. The import of schematics reads numbers and batteries with the same functions.
+
 The holes of a breadboard are called in the plan as on a real one that lies with column 1 on the left: the upper half of column 12 has `12t.j` to `12t.f`, the lower one `12b.e` to `12b.a`.
 Up to version 1.2 the rows were the other way round. Such a plan is still read, and gets the new names when it is saved.
 

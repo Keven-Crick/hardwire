@@ -395,7 +395,7 @@ class Schematic(unittest.TestCase):
             r = made(ASC.replace("SYMATTR InstName V1\nSYMATTR Value 5\n", "SYMATTR InstName V1\nSYMATTR Value 5\nFLAG 200 616 X\nFLAG 200 696 0\nSYMBOL voltage 200 600 R0\nSYMATTR InstName V2\nSYMATTR Value %s\n" % value) + "TEXT 0 540 Left 2 !.param Vp=325 Vlow=5\n", "x.asc")
             self.assertEqual("V2" not in {p["id"] for p in r["wiring"]["parts"]}, live, value)
         for name, level in {"18650": 3.7, "2x18650": 7.4, "3S LiPo": 11.1, "CR2032": 3, "2xAA": 3, "9 V": 9, "12": 12, "LiPo 1000mAh": 3.7, "1000mAh": None, "100V": 100}.items():              # 18650 is a size, and more than 60 V only looks like it
-            self.assertEqual(schematic.battery_volts(name), level, name)
+            self.assertEqual(next(iter(schematic.battery_volts(name)), None), level, name)
         SYMBOLS["Device:Battery_Cell"] = [(1, "+", "passive", 0, 5.08), (2, "-", "passive", 0, -2.54)]
         s = blinker()
         s.part("Device:Battery_Cell", "BT1", "18650", 200, 100)
