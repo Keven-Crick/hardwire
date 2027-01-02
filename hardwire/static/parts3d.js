@@ -797,7 +797,7 @@ export class Model {
       Object.assign(ctx, { globalAlpha: 1, globalCompositeOperation: 'source-over' });
     }
 
-    const names = labels ? (pen) => this.#labels(pen, { color: print, size, edge, outside, all: labels === 'all' }) : () => {};
+    const names = labels ? (pen) => this.#labels(pen, { color: print, size, edge, outside, all: labels === 'all', onEnd: labels === 'on end' }) : () => {};
     const legend = (pen) => (silk?.(pen), names(pen));
     const spots = labels ? this.spots : [];
     if (chip) {
@@ -894,7 +894,7 @@ export class Model {
   }
 
   // The print beside each pin, on the side away from the edge, or from the other row of a double one
-  #labels(ink, { color, size, edge, outside, all }) {
+  #labels(ink, { color, size, edge, outside, all, onEnd }) {
     const gap = this.type.sockets ? 1.75 : size < 1 ? 1.36 : 1.65;
     const tall = this.#feet.filter(({ high }) => high > 3).map((foot) => roomOf(foot, 0.2));
     const at = (x, y, column) => this.spots.find((o) => Math.abs(o.x - x) < 0.1 && Math.abs(o.y - y) < 0.1 && this.#inColumn(o) === column);
@@ -916,6 +916,7 @@ export class Model {
             words[i] = [s, other].sort((a, b) => a.x - b.x).map((p) => printed(this.part, p.pin)).join(' ');
           }
           const right = other && !inside ? x > other.x : x < this.w / 2 !== outside;
+          if (onEnd) return void ink.text(words[i], x + (right ? 1 : -1) * (gap + size * 0.25), y, size, { color, turn: -90 });
           const from = x + (right ? gap : -gap);
           if (at(x + (right ? 2.54 : -2.54), y, false)) return void ink.text(words[i], x + (right ? 0.72 : -0.72), y + (y < this.d / 2 ? 1.27 : -1.27), size, { color, align: right ? 'left' : 'right' }); // a row across the end begins beside it
           const cut = this.holes.find(([hx, hy, wide]) => Math.abs(hy - y) < wide / 2 + size * 0.36 && (hx - from) * (right ? 1 : -1) > -wide / 2 && Math.abs(hx - from) < wide / 2 + words[i].length * size * 0.6);
@@ -1173,8 +1174,8 @@ export class Model {
   }
 
   // A voltage regulator: three legs at one of its longer sides, and at the other one a wide tab that takes the heat away
-  regulator(x, y, w, d, h = 1.7) {
-    const [long, wide, turn] = w > d ? [w, d, 0] : [d, w, 90];
+  regulator(x, y, w, d, h = 1.7, isTurned = false) {
+    const [long, wide, turn] = w > d ? [w, d, 180 * isTurned] : [d, w, 90 + 180 * isTurned];
     this.claim(new BoxGeometry(w, h, d), x, y, this.top + h / 2).trim(hewn([[long - 0.2, wide - 0.2, 0], [long, wide, 0.45 * h], [long - 0.3, wide - 0.3, h - 0.05]], 0.06), paint(EPOXY, 0.58, 0, { finish: GRAIN }), x, y, this.top + 0.05, turn, 0.4);
     const leg = [[-0.2, 0.5 * h], [0.2, 0.5 * h], [0.5, 0.2], [1.35, 0.18], [1.35, 0.02], [0.38, 0.02], [0.1, 0.38 * h], [-0.2, 0.38 * h]];
     for (const [along, broad, way] of [[-0.35, 0.11, 1], [0, 0.11, 1], [0.35, 0.11, 1], [0, 0.46, -1]]) {
@@ -1334,16 +1335,17 @@ export class Model {
   }
 
   // A small push button on a board
-  push(x, y, color = '#131416', size = 4) {
+  push(x, y, color = '#131416', size = 4, turn = 0) {
     const [w, d] = [size, size * 0.8];
-    this.claim(new BoxGeometry(w, 1.4, d), x, y, this.top + 0.7).claim(new CylinderGeometry(size * 0.27, size * 0.27, 0.8, 32), x, y, this.top + 1.75);
-    this.trim(hewn([[w - 0.1, d - 0.1, 0], [w - 0.1, d - 0.1, 0.9]], 0.2), plastic(), x, y, this.top);
-    this.trim(soften(new ExtrudeGeometry(roundRect(new Shape(), 0.1 - w / 2, 0.1 - d / 2, w - 0.2, d - 0.2, 0.3), { depth: 0.35, bevelSize: 0.1, bevelThickness: 0.1, bevelSegments: 2, curveSegments: 4 }).rotateX(-Math.PI / 2)), steel(), x, y, this.top + 0.95, 0, 0.3);
+    this.claim(new BoxGeometry(w, 1.4, d), x, y, this.top + 0.7, turn).claim(new CylinderGeometry(size * 0.27, size * 0.27, 0.8, 32), x, y, this.top + 1.75);
+    this.trim(hewn([[w - 0.1, d - 0.1, 0], [w - 0.1, d - 0.1, 0.9]], 0.2), plastic(), x, y, this.top, turn);
+    this.trim(soften(new ExtrudeGeometry(roundRect(new Shape(), 0.1 - w / 2, 0.1 - d / 2, w - 0.2, d - 0.2, 0.3), { depth: 0.35, bevelSize: 0.1, bevelThickness: 0.1, bevelSegments: 2, curveSegments: 4 }).rotateX(-Math.PI / 2)), steel(), x, y, this.top + 0.95, turn, 0.3);
     this.trim(new CylinderGeometry(size * 0.33, size * 0.33, 0.02, 32), hollow(), x, y, this.top + 1.41, 0, 0);
     this.trim(spun([[size * 0.27, 0], [size * 0.27, 0.62], [size * 0.22, 0.74], [0, 0.74]]), plastic(color), x, y, this.top + 1.4, 0, 0.35);
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      this.trim(folded([[-0.2, 0.3], [0.1, 0.3], [0.2, 0.16], [0.62, 0.15], [0.8, 0.02], [0, 0.02]], 0.6), tin(), x + (sx * w) / 2, y + sy * d * 0.28, this.top, sx < 0 ? 180 : 0, 0.3);
-      this.#lands.push({ x: x + sx * (w / 2 + 0.45), y: y + sy * d * 0.28, w: 1, d: 0.85 });
+      const [foot, land] = [0, 0.45].map((out) => turned([sx * (w / 2 + out), sy * d * 0.28], turn));
+      this.trim(folded([[-0.2, 0.3], [0.1, 0.3], [0.2, 0.16], [0.62, 0.15], [0.8, 0.02], [0, 0.02]], 0.6), tin(), x + foot[0], y + foot[1], this.top, turn + (sx < 0 ? 180 : 0), 0.3);
+      this.#lands.push({ x: x + land[0], y: y + land[1], w: 1, d: 0.85, turn });
     }
     return this;
   }
@@ -2150,6 +2152,15 @@ function esp32(m) {
   m.pcb('#15171a', { size: 1.1, chip: [13.95, 13, 8], silk: (ink) => (ink.text('EN', 7.2, 39.6, 1.2), ink.text('BOOT', 20.7, 39.6, 1.2)) }).header();
   m.radio(13.95, 12.75 - m.type.over[1], 18, 25.5, 'ESP32-WROOM-32').ports().chip(13.95, 33.6, 5, 5, { legs: 0, text: 'CP2102' });
   m.push(7.2, 42.6).push(20.7, 42.6).regulator(8.4, 25.6, 6.5, 3.5, 1.7).lamp(20, 25, '#ff5a5a', always).grains([13.6, 23], [16, 23], [9.4, 32, 1], [18.6, 32, 1], [9.4, 35.4, 1], [18.6, 35.4, 1]);
+}
+
+// ESP32 DevKit V1 with 30 pins. Outline and rows are from a drawing in real size by R. Mischianti, the holes are the middle of six models and drawings, and all else is from a straight photo, measured against those
+function devkitV1(m) {
+  m.pcb('#15171a', { radius: 1.1, size: 1.1, labels: 'on end', chip: [14.1, 17.5, 8], silk: (ink) => (ink.text('EN', 8.7, 48.4, 1.3, { turn: -90 }), ink.text('BOOT', 19.6, 48.2, 1.3, { turn: -90 })) }).header();
+  m.radio(14.1, 13.6, 18, 25.5, 'ESP-WROOM-32').ports().chip(20.1, 39.8, 5, 5, { legs: 0, text: 'CP2102' }).regulator(9.6, 39.6, 3.5, 6.5, 1.7, true);
+  m.push(5.85, 48.3, '#131416', 3.4, 90).push(22.35, 48.3, '#131416', 3.4, 90).box(7.8, 34.3, 3.5, 2.6, 1.9, plastic('#d98f2b'), { round: 0.15 }).box(6.5, 34.3, 0.6, 2.62, 1.92, plastic('#8a4a12'), { round: 0.1 });
+  m.chip(14.4, 34.2, 1.4, 2.8, { legs: 2 }).chip(20.5, 34.2, 1.4, 2.8, { legs: 2 }).lamp(9.5, 30.2, '#ff5a5a', always).lamp(19, 30.2, '#4b8dff', pinIs('GPIO2'));
+  m.grains([11.4, 30.2, 1], [12.9, 30.2, 1], [14.4, 30.2, 1], [15.9, 30.2, 1], [17.4, 30.2, 1], [6.9, 29.2], [6.9, 31.2], [22, 29.2], [22, 31.2], [11.7, 34.3, 1], [23.1, 34.3, 1], [13.6, 37.3], [13.6, 39.6], [13.6, 41.9], [6.6, 44.4], [10.2, 44.4], [18.6, 44.4], [22.2, 44.4]);
 }
 
 // The two DevKitC-1 boards have the same plan. The module is drawn narrower to leave room for the names.
@@ -4309,7 +4320,7 @@ function hcsr04(m) {
 }
 
 const ART = {
-  uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-33-ble': nano33, 'nano-33-iot': nano33, 'nano-esp32': nanoS3, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32,
+  uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-33-ble': nano33, 'nano-33-iot': nano33, 'nano-esp32': nanoS3, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32, 'esp32-devkit-v1': devkitV1,
   'esp32-s3-devkitc-1': (m) => devkit(m, { module: 'ESP32-S3-WROOM-1', down: 34, keys: ['BOOT', 'RST'] }),
   'esp32-c6-devkitc-1': (m) => devkit(m, { module: 'ESP32-C6-WROOM-1', down: 27.6, keys: ['RST', 'BOOT'] }),
   'esp32-c5-devkitc-1': (m) => devkitNew(m, { module: 'ESP32-C5-WROOM-1', rgb: 27 }).box(14.2, 24.8, 3.4, 3.4, 1.6, inductor(), { round: 0.4 }).chip(18, 25.6, 1.6, 2.8, { legs: 2 }).lamp(17.6, 21.6, '#ff5a5a', always),

@@ -41,10 +41,22 @@
   "sources": ["https://documentation.espressif.com/esp32_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32"],
   "boards": [
     {
-      "id": "esp32-devkitc", "name": "ESP32-DevKitC", "aliases": ["esp32 devkit", "doit esp32 devkit v1", "nodemcu-32s", "esp32-devkitc-32e", "esp32-devkitc-32ue", "esp32-devkitc-ve", "esp32-devkitc-vie"],
+      "id": "esp32-devkitc", "name": "ESP32-DevKitC", "aliases": ["esp32 devkit", "esp32 38pin", "esp32 devkit v1 38pin", "esp32 devkit v1 38 pin", "nodemcu-32s", "esp32-devkitc-32e", "esp32-devkitc-32ue", "esp32-devkitc-ve", "esp32-devkitc-vie"],
       "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}, {"id": "1a86:55d4", "is": "bridge"}],
       "facts": ["The original has no LED of its own. Many copies have one on GPIO2."],
       "sources": ["https://dl.espressif.com/dl/schematics/esp32_devkitc_v4_sch.pdf"]
+    },
+    {
+      "id": "esp32-devkit-v1", "name": "ESP32 DevKit V1 (30 pins)", "aliases": ["esp32 devkit v1", "doit esp32 devkit v1", "esp32 devkitv1", "esp32doit-devkit-v1", "esp32 doit devkit", "esp32 30pin", "esp32 30p"],
+      "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}, {"id": "1a86:55d4", "is": "bridge"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32doit-devkit-v1", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "esp32doit-devkit-v1"}},
+      "pins": {"LED": "2"},
+      "facts": ["30 pins, 15 on each side, with names such as D13. Its blue LED is on GPIO2 and is on when that is high. GPIO0 has no pin, only the button BOOT."],
+      "traps": [
+        "If an upload stops at Connecting, hold the button BOOT until it goes on. In the maker's schematic EN has no capacitor, and then the automatic reset can fail, mostly on Windows. 1 to 10 uF from EN to GND help.",
+        "Count the pins. With 36 or 38 it is another board that is sold under the same name, with its pins in other places. With 38 that is a DevKitC (esp32-devkitc)."
+      ],
+      "sources": ["https://github.com/SmartArduino/ESPboard/blob/master/esp32manual.rar", "https://mischianti.org/doit-esp32-dev-kit-v1-high-resolution-pinout-and-specs/", "https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/boot-mode-selection.html"]
     },
     {
       "id": "cyd", "name": "ESP32-2432S028R (Cheap Yellow Display)", "aliases": ["cheap yellow display", "esp32-2432s028r", "esp32-2432s028", "cyd2usb"],

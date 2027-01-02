@@ -66,7 +66,7 @@ function plain(bench, { usb, top, bottom, end }) {
   return {
     shape: { w, h, r: 7, first: (long - (count - 1) * PITCH) / 2, end: w - EDGE, chip: [long / 2 - 22, h / 2 - 22, 44, 44] },
     art: ({ glow, metal }) => ({
-      lights: bench.led ? [glow('green', isRight ? 24 : w - 24, h / 2)] : [],
+      lights: bench.led ? [glow(bench.light ?? 'green', isRight ? 24 : w - 24, h / 2)] : [],
       nodes: [...(usb ? [box(isRight ? w - 25 : -9, h / 2 - 15, 34, 30, 2, { fill: metal })] : []), print(at, h / 2 + 5, bench.print, 13)],
     }),
   };
@@ -149,6 +149,7 @@ export function drawBoard(bench, type) {
       s('linearGradient', { id: `${id}-metal`, x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, '#4b4f56'), stop(0.12, '#2b2e33'), stop(0.88, '#1d1f23'), stop(1, '#34373c')),
       s('radialGradient', { id: `${id}-green` }, stop(0, '#d6ffe4'), stop(0.18, '#5fcf8a'), stop(1, '#5fcf8a', 0)),
       s('radialGradient', { id: `${id}-amber` }, stop(0, '#fff1d0'), stop(0.18, '#f5c97a'), stop(1, '#f5c97a', 0)),
+      s('radialGradient', { id: `${id}-blue` }, stop(0, '#dce8ff'), stop(0.18, '#6c9dff'), stop(1, '#6c9dff', 0)),
     ),
     s('rect', { class: 'pcb', x: 0.5, y: 0.5, width: w - 1, height: h - 1, rx: r }),
     traces,

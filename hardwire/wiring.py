@@ -614,6 +614,7 @@ class Circuit:
                 part.clash = part.joined(holes)
                 copper += [((part.id, split(pin)[0]), (bread, split(hole)[0]), part.field + ".on") for pin, hole in holes.items()]
         copper += [(node(wire["from"]), node(wire["to"]), "wires.%d" % i) for i, wire in enumerate(plan["wires"])]
+        self.fed_from_outside(copper)
         self.feet = self.standing(copper)
         for part in self.parts.values():
             for pin, role in part.roles.items():
@@ -666,6 +667,19 @@ class Circuit:
             self.signal[self.signals.root(self.nets.root(n))].append(n)
         # a pin that is only plugged into a breadboard, with nothing else in its strip, isn't wired yet
         self.field = {n: field for n, field in self.field.items() if any(m != n and self.parts[m[0]].kind != "breadboard" for m in self.net[self.nets.root(n)])}
+
+    def fed_from_outside(self, copper):
+        """A pin that gives the 5 V of USB and takes a supply as well, such as VIN of an ESP32 DevKit V1, is a power pin like any other if another supply comes to it, also through contacts or a diode"""
+        both = [(part, pin) for part in self.parts.values() if isinstance(part.type.get("takes"), dict) for pin in part.gives.keys() & part.type["takes"].keys()]
+        nets, diodes = Groups(), [part.id for part in self.parts.values() if part.drops]
+        for a, b in [pair for *pair, _ in copper] + [((part.id, a), (part.id, b)) for part in self.parts.values() for a, b in part.type.get("closes", ())] if both else ():
+            nets.join(a, b)
+        for part, pin in both:
+            near = [nets.root((part.id, pin))]
+            for net in near:                        # and on to what is behind a diode
+                near += {nets.root((id, "A")) for id in diodes if nets.root((id, "K")) == net} - {*near}
+            if any((role == "supply" or other.row["type"] in ("battery", "supply")) and nets.root((other.id, its)) in near for other in self.parts.values() if other is not part for its, role in other.roles.items()):        # or its minus, if it is the wrong way round
+                part.roles[pin] = "power"
 
     def standing(self, copper):
         """A battery or a power supply only says how many volts lie between its two ends. So two in a row add up, and one whose plus is on ground gives volts below it -> {a minus or a ground: the volts there}.

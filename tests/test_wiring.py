@@ -96,7 +96,7 @@ ANDS = {"id": "g", "type": "74hc00", "size": "74HC08"}
 GATED = ["mcu:5V g:VCC", "mcu:GND g:GND", "mcu:D2 g:1A", "mcu:D3 g:1B", "mcu:D2 g:2A", "mcu:D3 g:2B", "g:1Y r:1", "r:2 led:A", "led:C mcu:GND"]         # two gates at the same pins
 SHIFT, RING = {"id": "ls", "type": "74ahct125"}, {"id": "ring", "type": "neopixel-ring", "count": 8}
 SHIFTED = ["mcu:VBUS ls:VCC", "mcu:GND ls:GND", "mcu:VBUS ring:VCC", "mcu:GND ring:GND", "mcu:GP2 ls:1A", "mcu:GND ls:1OE", "ls:1Y ring:DIN"]                         # 3.3 V from a Pico become 5 V for a ring
-NINES = [{"id": id, "type": "battery", "size": "9V"} for id in ("b1", "b2")]
+NINES, DOIT = [{"id": id, "type": "battery", "size": "9V"} for id in ("b1", "b2")], {"id": "mcu", "type": "esp32-devkit-v1"}
 SPLIT = ["mcu:GND bb:tn", "b1:- bb:tn", "b2:+ bb:tn", "b1:+ bb:tp", "b2:- bb:bn", "bb:tp amp:VCC", "bb:bn amp:GND", "bb:tn amp:IN1+", "amp:OUT1 bb:30t", "bb:30t amp:IN1-", "bb:30t r:1"]              # one gives 9 V above ground and the other one 9 V below it
 OPAMP, WARM = {"id": "amp", "type": "lm358"}, {"id": "t", "type": "tmp36"}
 TIMES = ["mcu:5V amp:VCC", "mcu:GND amp:GND", "mcu:5V t:VCC", "mcu:GND t:GND", "t:OUT amp:IN1+", "t:OUT mcu:A1", "amp:OUT1 mcu:A0", "amp:OUT1 r:1", "r:2 amp:IN1-", "r2:1 amp:IN1-", "r2:2 mcu:GND"]              # an amplifier
@@ -161,6 +161,8 @@ FAULTS = {
     "a knob with its tap at ground": (([UNO, KNOB], ["mcu:5V pot:VCC", "mcu:GND pot:GND", "pot:OUT mcu:GND"], "wires.2", "Turned all the way, pot joins 5V of mcu and GND of mcu: a short circuit"), ([UNO, KNOB], ["mcu:GND pot:VCC", "mcu:5V pot:GND", "pot:OUT mcu:A0"])),          # the other way round it only turns the other way
     "a knob with its tap at ground behind switches": (([UNO, KNOB, SWITCH, BUTTON], ["mcu:5V s:COM", "s:1 pot:VCC", "pot:OUT b:1", "b:2 mcu:GND"], "wires.2", "Turned all the way, pot joins 5V of mcu and GND of mcu through s and b: a short circuit"),
                                                       ([UNO, BREAD, KNOB, SWITCH, R], ["mcu:5V s:1", "mcu:GND bb:tn", "bb:tn s:2", "s:COM bb:9t", "bb:9t pot:VCC", "bb:9t pot:OUT", "pot:GND r:1", "r:2 bb:tn"])),          # a switch is never at both sides
+    "9 V at a pin that gives the 5 V of USB without it": (([DOIT, NINES[0], SENSOR], ["b1:+ mcu:VIN", "b1:- mcu:GND", "mcu:VIN far:VCC", "far:GND mcu:GND", "mcu:D13 far:TRIG"], "wires.2", "VCC of far gets 9 V and takes 5.5 V at most"),
+                                                         ([DOIT, SENSOR], ["mcu:VIN far:VCC", "far:GND mcu:GND", "mcu:D13 far:TRIG"])),
     "two batteries in a row": (([UNO, *NINES], ["b1:- mcu:GND", "b1:+ b2:-", "b2:+ mcu:VIN"], "wires.2", "VIN of mcu gets 18 V and takes 12 V at most"), ([UNO, *NINES, R, LED], ["b1:- mcu:GND", "b1:+ b2:-", "b2:+ r:1", "r:2 led:A", "led:C mcu:GND"])),
     "less than 0 V at a pin": (([UNO, BREAD, *NINES, {**OPAMP, "size": "TL072", "on": "bb"}, {**R, "value": "10k"}], [*SPLIT, "r:2 mcu:A0"], "wires.11", "A0 of mcu can get down to -9 V: OUT1 of amp comes through r. It takes no less than 0 V, and that can destroy it. Put a Schottky diode"),
                                ([UNO, BREAD, *NINES, {**OPAMP, "size": "TL072", "on": "bb"}, {**R, "value": "18k"}, {**R2, "value": "10k"}, {**R, "id": "r3", "value": "22k"}], [*SPLIT, "r:2 bb:25t", "bb:25t mcu:A0", "r2:1 bb:25t", "r2:2 mcu:5V", "r3:1 bb:25t", "r3:2 bb:tn"])),         # three resistors make 0 to 5 V out of that
@@ -652,6 +654,7 @@ class Checks(unittest.TestCase):
                  wiring.complete(plan(FUSED, ["psu:+ f:1", "f:2 f2:1", "f2:2 mcu:VIN", "psu:- mcu:GND"]))[0],
                  wiring.complete(plan([UNO, BREAD, *NINES, {**NINES[0], "id": "b3"}, {**OPAMP, "size": "TL072", "on": "bb"}, R, SWITCH, *FUSED[2:3], REG], [*SPLIT, "bb:tp s:COM", "s:1 f:1", "f:2 b3:-", "b3:+ r:2", "bb:bn reg:GND", "bb:tn reg:IN", "reg:OUT r:2"]))[0],          # 9 V more behind a switch and a fuse, and a regulator that stands below ground
                  wiring.complete(plan([PICO, DIODE, R, BUTTON], ["mcu:GP2 d:A", "d:K r:1", "r:2 b:1", "b:2 mcu:GND"]))[0],          # one signal, also behind a diode
+                 wiring.complete(plan([DOIT, NINES[0], SWITCH, DIODE], ["b1:+ s:COM", "s:1 d:A", "d:K mcu:VIN", "b1:- mcu:GND", "mcu:3V3 mcu:EN"]))[0],            # VIN takes that, and gives nothing any more
                  wiring.complete(plan([PICO, CELL, SWITCH, DIODE], GUARDED))[0]]
         script = """import { Circuit, describe, numberOf, places, plugs, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });

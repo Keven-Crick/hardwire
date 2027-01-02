@@ -207,6 +207,7 @@ export class Circuit {
     this.parts = new Map(plan.parts.map((part) => [part.id, { part, type: typeOf(part), roles: rolesOf(part) }]));
     const copper = plan.parts.filter(({ on }) => on).flatMap((part) => [...holesOf(part)].map(([pin, hole]) => [`${part.id}:${base(pin)}`, `${partOf(part.on)}:${base(hole)}`]));
     copper.push(...plan.wires.map(({ from, to }) => [node(from), node(to)]));
+    this.#feedFromOutside(copper);
     const feet = this.#standing(copper);
     for (const [id, { part, type, roles }] of this.parts) {
       const foot = Math.min(...[...roles].filter(([, role]) => role === 'ground').map(([pin]) => feet.get(`${id}:${pin}`) ?? 0), Infinity);
@@ -226,6 +227,22 @@ export class Circuit {
       }
     }
     this.#nets = Map.groupBy(this.#up.keys(), (n) => this.#root(n));
+  }
+
+  // A pin that gives the 5 V of USB and takes a supply as well, such as VIN of an ESP32 DevKit V1. As fed_from_outside() in wiring.py
+  #feedFromOutside(copper) {
+    const both = [...this.parts].flatMap(([id, { type, roles }]) => [...roles].filter(([pin, role]) => role === 'supply' && type.takes?.[pin]).map(([pin]) => [id, pin]));
+    if (!both.length) return;
+    const up = new Map();
+    const root = (n) => (up.has(n) ? root(up.get(n)) : n);
+    const diodes = [...this.parts].filter(([, { part, type }]) => sized(type.drops, part)).map(([id]) => id);
+    for (const [a, b] of [...copper, ...[...this.parts].flatMap(([id, { type }]) => (type.closes ?? []).map((pair) => pair.map((pin) => `${id}:${pin}`)))]) if (root(a) !== root(b)) up.set(root(a), root(b));
+    for (const [id, pin] of both) {
+      const near = new Set([root(`${id}:${pin}`)]);
+      for (const net of near) for (const diode of diodes) if (root(`${diode}:K`) === net) near.add(root(`${diode}:A`)); // a Set goes on to what comes in meanwhile
+      const comes = ([other, { part, roles }]) => other !== id && [...roles].some(([its, role]) => (role === 'supply' || ['battery', 'supply'].includes(part.type)) && near.has(root(`${other}:${its}`)));
+      if ([...this.parts].some(comes)) this.parts.get(id).roles.set(pin, 'power');
+    }
   }
 
   // Where batteries and power supplies stand that don't stand on ground: Map(a minus or a ground -> the volts there). As standing() in wiring.py, where it is explained

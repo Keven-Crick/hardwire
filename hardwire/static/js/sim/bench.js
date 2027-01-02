@@ -458,6 +458,7 @@ export const BENCHES = {
   },
   esp32: { ...firstDevkit, name: 'ESP32' },
   'esp32-devkitc': { ...firstDevkit, name: 'ESP32-DevKitC' },
+  'esp32-devkit-v1': { ...firstDevkit, type: 'esp32-devkit-v1', led: 'GPIO2', light: 'blue', name: 'ESP32 DevKit V1' },
   'esp32-s3': { ...s3Devkit, name: 'ESP32-S3' },
   'esp32-s3-devkitc-1': { ...s3Devkit, name: 'ESP32-S3-DevKitC-1' }, // it has a socket for each of its serial ports
   'xiao-esp32-s3': {

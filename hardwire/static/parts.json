@@ -18,7 +18,7 @@
     "max": "most volts a signal pin can take. Without it: logic + 0.3. tolerant: pins that can take 5.5",
     "high": "a signal must reach this share of the part's supply to count as high",
     "takes": "lowest and highest voltage at the power pin. For a board: per pin",
-    "gives": "[volts, most mA] of each supply pin",
+    "gives": "[volts, most mA] of each supply pin. One that is in takes, too, gives the volts of USB until a supply comes to it from outside. Then it takes that",
     "from_usb": "the volts that USB puts on a pin of takes, mostly through a diode on the board. They would flow back into a source that has less, so that one needs a diode of its own",
     "charges": "pins of takes that only charge the battery of the board, such as in its socket for a solar panel. Without a battery it can't run from them",
     "ma": "most current it draws. ma_each: per pixel",
@@ -403,6 +403,34 @@
         "GPIO9": "is wired to the flash memory. Using it crashes the program", "GPIO10": "is wired to the flash memory. Using it crashes the program", "GPIO11": "is wired to the flash memory. Using it crashes the program"
       },
       "notes": {"GPIO34": "Input only, without a pull-up", "GPIO35": "Input only, without a pull-up", "GPIO36": "Input only, without a pull-up", "GPIO39": "Input only, without a pull-up"}
+    },
+    "esp32-devkit-v1": {
+      "kind": "board", "name": "ESP32 DevKit V1 (30 pins)", "chip": "ESP32", "settings": {"size": ["Micro-USB", "USB-C"]},
+      "usb": {"Micro-USB": "Micro-USB", "USB-C": "USB-C"},
+      "usb_at": {"Micro-USB": [["micro", 14.1, 52.8, "near"]], "USB-C": [["c", 14.1, 53.2, "near"]]},
+      "mm": [28.2, 51.8], "thick": [1.1, 1.6], "holes": [[2.3, 2.4, 3], [25.9, 2.4, 3], [2.3, 49.4, 3], [25.9, 49.4, 3]], "down": true,
+      "rows": [
+        [1.4, 6.03, "down", "EN GPIO36 GPIO39 GPIO34 GPIO35 GPIO32 GPIO33 GPIO25 GPIO26 GPIO27 GPIO14 GPIO12 GPIO13 GND VIN"],
+        [26.8, 6.03, "down", "GPIO23 GPIO22 GPIO1 GPIO3 GPIO21 GPIO19 GPIO18 GPIO5 GPIO17 GPIO16 GPIO4 GPIO2 GPIO15 GND 3V3"]
+      ],
+      "labels": {"GPIO36": "VP", "GPIO39": "VN", "GPIO1": "TX0", "GPIO3": "RX0", "GPIO16": "RX2", "GPIO17": "TX2"},
+      "prefix": "GPIO", "short": "D", "logic": 3.3, "max": 3.6, "pullups": ["GPIO5"],
+      "gives": {"3V3": [3.3, 500], "VIN": [5, 500]}, "takes": {"VIN": [4.5, 12]}, "from_usb": {"VIN": 4.7}, "other": {"EN": "low restarts the board"},
+      "also": {"SDA": "GPIO21", "SCL": "GPIO22", "SCK": "GPIO18", "MOSI": "GPIO23", "MISO": "GPIO19", "SS": "GPIO5", "TX": "GPIO1", "RX": "GPIO3", "TX0": "GPIO1", "RX0": "GPIO3", "TXD0": "GPIO1", "RXD0": "GPIO3", "TX2": "GPIO17", "RX2": "GPIO16", "TXD2": "GPIO17", "RXD2": "GPIO16", "VP": "GPIO36", "VN": "GPIO39", "SENSOR_VP": "GPIO36", "SENSOR_VN": "GPIO39", "LED": "GPIO2", "RST": "EN", "3.3V": "3V3", "5V": "VIN"},
+      "uart": [{"tx": ["GPIO1"], "rx": ["GPIO3"]}],
+      "analog": ["GPIO32", "GPIO33", "GPIO34", "GPIO35", "GPIO36", "GPIO39", "GPIO2", "GPIO4", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO25", "GPIO26", "GPIO27"],
+      "input_only": ["GPIO34", "GPIO35", "GPIO36", "GPIO39"],
+      "careful": {
+        "GPIO2": "has the blue LED of the board, and must be low or open while you upload",
+        "GPIO12": "must be low at power-up, or the board doesn't start",
+        "GPIO1": "sends the serial monitor", "GPIO3": "receives from the serial monitor"
+      },
+      "notes": {
+        "VIN": "Gives the 5 V of USB, a little less because of a diode. It also takes a supply, and the diode keeps that away from USB. 5 V is best, because with 9 V or more the regulator of the board gets hot",
+        "GPIO2": "Lights the blue LED when it is high", "GPIO5": "The board pulls it up with 10k", "GPIO25": "Can also put out a voltage, as a DAC", "GPIO26": "Can also put out a voltage, as a DAC",
+        "GPIO34": "Input only, without a pull-up", "GPIO35": "Input only, without a pull-up", "GPIO36": "Input only, without a pull-up", "GPIO39": "Input only, without a pull-up"
+      },
+      "about": ["Count the pins: this board has 15 on each side. A longer one with the same name has 18, and the DevKitC has 19. Their pins are in other places.", "It is sold with a Micro-USB or a USB-C socket: that is its size. Pins and screw holes are the same. Several factories make it, and the distance between the holes can differ by 0.5 mm."]
     },
     "esp32-s3-devkitc-1": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 5.9, 63.6, "near"], ["micro", 19.4, 63.6, "near"]], "over": [18, 6.35], "down": true, "name": "ESP32-S3 DevKitC-1", "chip": "ESP32-S3", "mm": [25.4, 62.7],
