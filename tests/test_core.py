@@ -2132,6 +2132,19 @@ while c := sys.stdin.read(1):
         self.page.run("monitor", {"device": device, "send": "info", "seconds": 0.1})
         self.assertEqual(os.read(again[0][1], 100).replace(b"\r", b""), b"awake\n21 deg\ninfo\n")
 
+    @unittest.skipUnless(os.path.isdir("/proc/self/fd"), "only Linux says who has a port open")
+    def test_a_port_that_another_program_has_open(self):
+        """Not every program locks a port. Beside one that doesn't, each would get only parts of what the board says. So monitor names it, and leaves the settings and the bytes of the port alone"""
+        import termios
+        device, chip, port = self.plug_in(b"hello\n")
+        was = termios.tcgetattr(port)
+        with subprocess.Popen([sys.executable, "-c", "import os, sys; os.open(sys.argv[1], os.O_RDWR | os.O_NOCTTY); print(flush=True); sys.stdin.read()", os.ttyname(port)], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as other:
+            other.stdout.readline()
+            self.assertIn("(process %d) has it open" % other.pid, self.page.run("monitor", {"device": device, "seconds": 0.1})["message"])
+            self.assertEqual(termios.tcgetattr(port), was)
+            other.stdin.close()
+        self.assertEqual(self.page.run("monitor", {"device": device, "seconds": 0.5})["lines"], ["hello"])
+
     @unittest.skipIf(os.name == "nt", "needs a serial port without a board")
     def test_debug_on_a_real_board(self):
         """OpenOCD stays as long as the chip is stopped, because only the one that has stopped it can let the program go on unharmed. Every other verb lets it go on first.

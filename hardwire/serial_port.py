@@ -17,6 +17,17 @@ from .contract import Refused
 KEEP = 256 << 10
 
 
+def others(path):
+    """Who else has this port open, also without a lock: ["python3 (process 1234)", ...]. Only Linux says it, and only of programs that the same user has started"""
+    real, found = os.path.realpath(path), []
+    for pid in filter(str.isdigit, os.listdir("/proc") if os.path.isdir("/proc") else ()):
+        with contextlib.suppress(OSError):          # of another user, or gone by now
+            if int(pid) != os.getpid() and any(os.readlink("/proc/%s/fd/%s" % (pid, file)) == real for file in os.listdir("/proc/%s/fd" % pid)):
+                with open("/proc/%s/comm" % pid, encoding="utf-8", errors="replace") as name:
+                    found.append("%s (process %s)" % (name.read().strip(), pid))
+    return found
+
+
 class Posix:
     def __init__(self, path, baud):
         import fcntl
@@ -26,6 +37,8 @@ class Posix:
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
             fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if busy := others(path):                    # before anything changes for them
+                raise Refused("port", "Can't open %s: %s has it open. Close it there first, or each of you gets only parts of what the board says." % (path, " and ".join(busy)), 409)
             echo = termios.tcgetattr(self.fd)[3] & termios.ECHO
             tty.setraw(self.fd, termios.TCSANOW)        # the usual TCSAFLUSH would drop what the board has said so far
             a = termios.tcgetattr(self.fd)
