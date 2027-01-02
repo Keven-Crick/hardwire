@@ -147,7 +147,8 @@ VOLTS = re.compile(r"(?<!\w)(?<!\d[.,])(?:(%s)[ -]?(k?)V(?:olts?)?|(\d+)V(\d))(?
 BEFORE = re.compile(r"(?:(?:(?P<into>(?<![\w-])(?:V ?IN|IN(?:PUT)?|FROM)(?!\w)|输入)|(?P<out>(?<![\w-])V?OUT(?:PUT)?(?!\w)|输出))(?: (?:voltage|range|of))*[ :=(]*)?(?:(?P<ac>(?<!\w)AC)|(?P<dc>(?<!\w)(?<!AC[-/ ])DC))?[ :]*$", ANY)
 KIND = re.compile(r"(?: ?(?:(?P<ac>AC(?!\w)(?! ?(?:[-/]|to) ?DC)|~(?! ?%s[ -]?V))|(?P<dc>DC(?!\w))))?" % N, ANY)
 WAY = re.compile(r"(?: ?(?:(?P<into>INPUT(?!\w)|输入|\(IN(?:PUT)?\)|IN(?!\w)(?= ?(?:$|[^\w\s-]|- |\d|V?OUT|AND|OR)))|(?P<out>V?OUT(?:PUT)?(?!\w)|输出|\(V?OUT(?:PUT)?\))))?", ANY)
-NEXT = re.compile(r"(?: (?:voltage|range|of))*[ :=(+\u00b1-]*(?:[AD]C ?)?%s[ -]?k?V" % N, ANY)           # in 220V output 12V, the output are the 12V
+# In 220V output 12V, the output are the 12V. But not in 5V output 12V input, where the 12V have a word of their own
+NEXT = re.compile(r"(?: (?:voltage|range|of))*[ :=(+\u00b1-]*(?:[AD]C ?)?{0}[ -]?k?V(?:olts?)?+(?!(?: ?(?:[-/~&]|or|and|to) ?{0} ?k?V(?:olts?)?)*(?: ?[AD]C|~)? ?(?:IN|OUT)(?:PUT)?(?!\w))".format(N), ANY)
 GIVEN = re.compile(r"(?<!\w)V?OUT(?:PUT)?(?!\w)|输出", ANY)
 LINK = re.compile(r" ?(?:AC|DC)? ?(?:(?P<into>->|=>|\u2192|转)|(?P<to>to|到|至)|(?P<up>-|~|\.\.+)|(?P<list>[/&]|or|and|或)) ?(?:AC|DC|USB(?:-C)?|V?OUT(?:PUT)?:?|输出)? ?", ANY)
 ADJUSTABLE = re.compile(r"(?<![a-z])(?:lab|bench|adjustable|variable)(?![a-z])|可调", ANY)
