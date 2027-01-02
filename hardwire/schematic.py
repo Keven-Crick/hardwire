@@ -711,12 +711,12 @@ DIFFERS = {"wire": ("%s is only a wire", "%s are only wires"), "diode": ("%s is 
 
 class Bill:
     """The parts of a netlist as parts of a wiring plan. rows: as in the plan. at: {(id, pin): net}. made: {key of the part in the schematic: id}. legs: {(that key, number of its pin): (id, pin)}. review: what somebody has to look at. plugged: ids of the parts that go into the
-    breadboard. strange: those of parts that Hardwire only knows from the schematic. out: {key: name} of what a breadboard doesn't need, such as a logo or a closed jumper. differs: {key: (a word of DIFFERS, name)} of what isn't as in the schematic. open: [(key or None, name or None, message)] of what stays in the plan as unresolved. across: {net: [it, and those that only a fuse
+    breadboard. strange: those of parts that Hardwire only knows from the schematic. guessed: parts that are a board of which nothing says the version. out: {key: name} of what a breadboard doesn't need, such as a logo or a closed jumper. differs: {key: (a word of DIFFERS, name)} of what isn't as in the schematic. open: [(key or None, name or None, message)] of what stays in the plan as unresolved. across: {net: [it, and those that only a fuse
     keeps apart from it]}"""
 
     def __init__(self, drawn, folder=None):
         self.by, self.names, self.folder, self.same = drawn["by"], {net: [*some] for net, some in drawn["names"].items()}, folder, Groups()
-        self.rows, self.at, self.legs, self.made, self.review, self.open, self.out, self.differs, self.plugged, self.strange, self.ids = [], {}, {}, {}, [], [], {}, {}, [], [], {"bb", "bb2", "bb3", "bb4"}
+        self.rows, self.at, self.legs, self.made, self.review, self.open, self.out, self.differs, self.plugged, self.strange, self.guessed, self.ids = [], {}, {}, {}, [], [], {}, {}, [], [], [], {"bb", "bb2", "bb3", "bb4"}
         for id, message in drawn["asked"]:
             key = next((part["key"] for part in drawn["parts"] if part["fields"].get("Hardwire") == id), None)
             if key is not None or not id:           # of a part that is gone, nothing is left to settle
@@ -1196,6 +1196,8 @@ class Bill:
                 if (sizes := wiring.sizes_with_pins(kind)) and not isSaid:
                     self.tell(part["ref"], "Taken as a %s with size %s%s" % (there.type["name"], row["size"], ", which has all of its pins" if len({*sizes.values()}) > 1 else
                               ". It is also made as %s, with its pins in other places. Look which one you have" % listed([size for size in sizes if size != row["size"]])))
+                elif isBoard and not isSaid:
+                    self.guessed.append(part)
                 if id := self.other_half(part, there, legs):
                     self.tell(part["ref"], "It is the other half of %s in the schematic, so both are one %s here" % (id, there.type["name"]))
                     return self.place(part, id, legs)
@@ -2124,6 +2126,11 @@ def plan(name, read, folder=None):
     if same["missing_connections"] or same["unintended_joins"]:
         raise RuntimeError("the breadboard isn't the circuit of %s: %s" % (name, same))
     problems = [wiring.problem("(schematic)", message) for message in bill.shorts] + wiring.check(whole)
+    known, guessed = {p["message"] for p in problems}, {bill.made[part["key"]]: part for part in reversed(bill.guessed)}            # one for both halves of a board
+    for row, size in ((row, size) for row in whole["parts"] if row["id"] in guessed for size in TYPES[row["type"]].get("settings", {}).get("size", ())):
+        other = {**whole, "parts": [{**one, "size": size} if one is row else one for one in whole["parts"]]}            # a D1 mini with USB-C has no diode at 5V, and the one with Micro-USB has
+        if more := [p["message"] for p in wiring.check(other) if p["message"] not in known]:
+            bill.ask(guessed[row["id"]], "Taken as a %s with size %s, because nothing says which one it is. If yours has size %s: %s" % (TYPES[row["type"]]["name"], row["size"], size, ". ".join(more)))
     if some := unchecked(whole, bill):
         bill.tell(None, "Hardwire doesn't know %s. Look it up before you connect the power" % wiring.listed(["whether %s can take %g V" % (listed(ids, 12), volts) for volts, ids in sorted(some.items(), reverse=True)]))
     if left := unresolved(bill):                    # only now, because the problems are about the circuit itself

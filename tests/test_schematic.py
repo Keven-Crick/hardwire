@@ -672,6 +672,16 @@ class Schematic(unittest.TestCase):
             s.power("GND", (101.6, 101.6))
             s.power("+5V" if plus == "VU" else "+3V3", (106.68, 101.6))
             self.assertEqual([(p["type"], p.get("size")) for p in made(s.text())["wiring"]["parts"] if p["id"] == "U1"], [("nodemcu", size)], (value, foot, plus))
+        flows = "5V of U1 has 5.25 V, and that flows back into + of J1"
+        for value, foot, size, warns, asks in (("D1 mini USB-C", "", "USB-C", 1, 0), ("WEMOS_D1_mini", "D1_mini_USB-C", "USB-C", 1, 0), ("D1 mini Micro-USB", "", "Micro-USB", 0, 0), ("WEMOS_D1_mini", "", None, 0, 1)):         # only the one with USB-C has no diode at 5V. If nothing says which one it is, that stays open
+            SYMBOLS["My:D1"] = [(1, "GND", "power_in", 0, 0), (2, "5V", "power_in", 5.08, 0)]
+            s = Drawing()
+            s.part("My:D1", "U1", value, 101.6, 101.6, print_=foot)
+            s.part("Connector:Barrel_Jack", "J1", "5V DC", 50.8, 50.8)
+            s.power("GND", (101.6, 101.6), (58.42, 53.34))
+            s.power("+5V", (106.68, 101.6), (58.42, 48.26))
+            r = made(s.text())
+            self.assertEqual((next(p.get("size") for p in r["wiring"]["parts"] if p["id"] == "U1"), str(r["problems"]).count(flows), str(r["wiring"].get("unresolved")).count(flows)), (size, warns, asks), (value, foot))
         SYMBOLS["My:Left"], SYMBOLS["My:Right"] = [(1, "D0", "passive", 0, 0), (2, "D1", "passive", 5.08, 0)], [(1, "GND", "passive", 0, 0), (2, "3V3", "passive", 5.08, 0)]
         s = Drawing()                               # a board as two symbols, one for each row of its pins, is one board all the same
         s.part("My:Left", "U1A", "XIAO ESP32-C6 (left)", 101.6, 101.6)
