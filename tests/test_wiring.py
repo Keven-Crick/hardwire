@@ -93,6 +93,7 @@ ON_PI = ["mcu:PIN2 far:VCC", "mcu:PIN6 far:GND", "mcu:PIN16 far:TRIG"]          
 PI_EAR = ["mcu:3V3 mic:VDD", "mcu:GND mic:GND", "mcu:GPIO18 mic:SCK", "mcu:GPIO19 mic:WS", "mcu:GPIO20 mic:SD", "mcu:GND mic:LR"]
 REG, LOW, ADJ = {"id": "reg", "type": "regulator"}, {"id": "reg", "type": "regulator", "size": "LD1117V33"}, {"id": "reg", "type": "lm317", "volts": 9}
 FROM = lambda volts: {"id": "psu", "type": "supply", "volts": volts}
+BLACK, LIGHT, HALVED = {"id": "mcu", "type": "blackpill"}, {"id": "sun", "type": "light-sensor"}, ["psu:- mcu:GND", "psu:+ s:COM", "s:1 r:1", "r:2 mcu:PA1", "mcu:PA1 r2:1", "r2:2 mcu:GND"]
 FEEDS, SETS = ["psu:+ reg:IN", "psu:- reg:GND", "reg:OUT pump:+", "reg:GND pump:-"], ["psu:+ reg:IN", "r:1 reg:OUT", "r:2 reg:ADJ", "r2:1 reg:ADJ", "r2:2 psu:-"]
 KNOB = {"id": "pot", "type": "potentiometer", "value": "5k"}
 RELAY = {"id": "k", "type": "bare-relay"}
@@ -148,6 +149,11 @@ FAULTS = {
                           ([PICO, SENSOR, R, R2], FAR + ["far:ECHO r:1", "r:2 mcu:GP2", "mcu:GP2 r2:1", "r2:2 mcu:GND"])),
     "5 V from a sensor through a switch": (([PICO, SENSOR, SWITCH], FAR + ["far:ECHO s:COM", "s:1 mcu:GP2"], "wires.4", "ECHO of far comes through s"),
                                            ([PICO, {**SENSOR, "logic": 3.3}, SWITCH], FAR + ["far:ECHO s:COM", "s:1 mcu:GP2"])),
+    "5 V from a knob at a pin that only takes it while it doesn't measure": (([BLACK, KNOB], ["mcu:5V pot:VCC", "mcu:GND pot:GND", "pot:OUT mcu:PA1"], "wires.2", "5 V reaches PA1 of mcu, which can take 3.6 V while it measures: 5V of mcu comes through pot. Use 3V3 of mcu instead"),
+                                                                             ([BLACK, KNOB], ["mcu:3V3 pot:VCC", "mcu:GND pot:GND", "pot:OUT mcu:PA1"])),
+    "the same from a light sensor": (([BLACK, LIGHT], ["mcu:5V sun:VCC", "mcu:GND sun:GND", "sun:OUT mcu:PA1"], "wires.0", "sun runs on 5 V and puts that on PA1 of mcu, which can take 3.6 V while it measures. Power it from 3.3 V instead"), ([BLACK, LIGHT], ["mcu:3V3 sun:VCC", "mcu:GND sun:GND", "sun:OUT mcu:PA1"])),
+    "the same from a phototransistor": (([BLACK, {"id": "q", "type": "phototransistor"}, {**R, "value": "10k"}], ["mcu:5V q:C", "q:E mcu:PA1", "q:E r:1", "r:2 mcu:GND"], "wires.1", "5 V reaches PA1 of mcu, which can take 3.6 V while it measures"), ([BLACK, {"id": "q", "type": "phototransistor"}, {**R, "value": "10k"}], ["mcu:3V3 q:C", "q:E mcu:PA1", "q:E r:1", "r:2 mcu:GND"])),
+    "the same from a battery behind its switch, over two resistors": (([BLACK, FROM(8.4), SWITCH, {**R, "value": "10k"}, {**R2, "value": "10k"}], HALVED, "wires.3", "4.2 V reaches PA1 of mcu, which can take 3.6 V while it measures"), ([BLACK, FROM(8.4), SWITCH, {**R, "value": "22k"}, {**R2, "value": "10k"}], HALVED)),
     "5 V from a sensor behind a power switch": (([PICO, SENSOR, SWITCH], SWITCHED + ["far:ECHO mcu:GP2"], "wires.4", "5 V reaches GP2"),
                                                 ([PICO, SENSOR, SWITCH, R, R2], SWITCHED + ["far:ECHO r:1", "r:2 mcu:GP2", "mcu:GP2 r2:1", "r2:2 mcu:GND"])),
     "5 V through two resistors in a row": (([PICO, R, R2], ["mcu:VBUS r:1", "r:2 r2:1", "r2:2 mcu:GP4"], "wires.2", "comes through r and r2"), ([PICO, R, R2], ["mcu:3V3 r:1", "r:2 r2:1", "r2:2 mcu:GP4"])),
@@ -523,7 +529,10 @@ class Checks(unittest.TestCase):
         self.assertEqual(look([BREAD, PICO, {**OLED, "on": "bb:3b.a"}, {**AIR, "on": "bb:12t.j"}], BUS), [])     # two parts share a bus
         self.assertEqual(look([BREAD, {**PICO, "on": "bb:20t.h", "turn": 90}, OLED], I2C), [])           # plugged in, most pins unused
         self.assertEqual(look([PICO, OLED, {"id": "box", "type": "module", "name": "Printed case", "pins": ["- none"], "model": "case.glb"}], I2C), [])       # nothing to wire
-        for parts, wires in (([PICO, *BUTTONS[:2], DIODE, {**DIODE, "id": "e"}], ["mcu:3V3 b0:1", "b0:2 d:A", "d:K mcu:GP4", "mcu:3V3 b1:1", "b1:2 e:A", "e:K mcu:GP4"]),          # two buttons for one pin
+        for parts, wires in (*(([{"id": "mcu", "type": board}, SENSOR], ["mcu:5V far:VCC", "mcu:GND far:GND", "mcu:%s far:TRIG" % out, "far:ECHO mcu:" + pin]) for board, out, pin in (("blackpill", "PB4", "PA1"), ("nucleo-f411re", "D4", "D11"))),              # 5 V, and only high or low
+                             ([BLACK, BUTTON, {**R, "value": "1k"}, {**R2, "value": "10k"}], ["mcu:5V b:1", "b:2 r:1", "r:2 mcu:PA1", "mcu:PA1 r2:1", "r2:2 mcu:GND"]),
+                             ([PICO, WARM], ["mcu:VBUS t:VCC", "mcu:GND t:GND", "t:OUT mcu:GP26"]),                         # a TMP36 never gives more than 2 V
+                             ([PICO, *BUTTONS[:2], DIODE, {**DIODE, "id": "e"}], ["mcu:3V3 b0:1", "b0:2 d:A", "d:K mcu:GP4", "mcu:3V3 b1:1", "b1:2 e:A", "e:K mcu:GP4"]),          # two buttons for one pin
                              ([BLINK[0], LED, R, {**R2, "value": "47k"}, {"id": "chg", "type": "module", "name": "Charger", "pins": ["VCC power", "GND ground", "STAT in"]}],
                               ["psu:+ r:1", "r:2 led:A", "led:C chg:STAT", "psu:+ r2:1", "r2:2 chg:STAT", "psu:+ chg:VCC", "psu:- chg:GND"]),      # a status pin that pulls low, with a pull-up
                              ([UNO, BREAD, NINES[0], {**OPAMP, "on": "bb"}, R], SINGLE),                                                   # an LM358 hears what is at its GND

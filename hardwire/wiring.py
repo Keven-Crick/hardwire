@@ -1591,9 +1591,24 @@ class Circuit:
         """The most volts that this pin can take, or None"""
         part, role = self.parts[n[0]], self.role(n)
         if role == "io" or role == "contact" and "logic" in part.type and part.type.get("own") and SIGNAL.fullmatch(n[1]):
-            return 5.5 if n[1] in part.type.get("tolerant", ()) else part.type["levels"][n[1]] + 0.3 if n[1] in part.type.get("levels", ()) else part.type.get("max")
+            return 5.5 if n[1] in part.type.get("tolerant", ()) and not self.measures(n) else part.type["levels"][n[1]] + 0.3 if n[1] in part.type.get("levels", ()) else part.type.get("max")
         most = (part.type["levels"][n[1]] + 0.3 if n[1] in part.type.get("levels", ()) else part.type.get("max")) if role in HEARS else None
         return min(most, (self.logic(n) or most) + 0.5) if most and "high" in part.type else most                # above its own supply, a logic chip lets the current in
+
+    def measures(self, n):
+        """Is this pin of a board there to measure a voltage? It is, if that comes from an analog output, a knob or a phototransistor, or if resistors divide one that stays. A button can lead 5 V of the board to a pin over such resistors, too, and that is only high or low.
+        ST: a pin that takes 5 V is joined with the supply of the chip over a diode while it measures, and then it takes no more than that"""
+        if n[1] not in self.parts[n[0]].type.get("analog", ()):
+            return False
+        net, nodes = self.nets.root(n), self.signal[self.signals.root(self.nets.root(n))]
+        if self.with_role(nodes, "analog") or any(self.parts[id].row["type"] == "phototransistor" for id, _ in nodes):
+            return True
+        got, side = self.arrives(n), lambda sign: lambda net: net in self.levels and bool(self.levels[net][0]) == sign
+        return bool(got and self.level(got[1]) and self.between(net, side(False)) and (got[1][0] != n[0] or self.between(net, side(True))))
+
+    def can_take(self, n):
+        """The same as limit() in words"""
+        return "%g V%s" % (self.limit(n), " while it measures" * (n[1] in self.parts[n[0]].type.get("tolerant", ()) and self.measures(n)))
 
     def drives(self, n, net):
         """[(volts, pin, what it does, ohms)] for each pin on this net that puts a voltage on it by itself, as pin n sees it"""
@@ -2052,7 +2067,7 @@ def voltages(c):
                 elif fits:
                     fix = "%s %s it there. Take a zener diode of %g V instead" % (ids, "hold" if held[1][1:] else "holds", fits)
             weak_pull = how == "is pulled up to it" and other.kind == "board"             # by 10k that are soldered to the board: too much for the datasheet, but hardly any current
-            yield problem(c.field[source] if here else field, "%.3g V reaches %s, which can take %g V: %s %s. %s" % (volts, name(n), limit, name(source), how, fix), "warning" if weak_pull else "error")
+            yield problem(c.field[source] if here else field, "%.3g V reaches %s, which can take %s: %s %s. %s" % (volts, name(n), c.can_take(n), name(source), how, fix), "warning" if weak_pull else "error")
         supply = c.logic(n)
         if supply and got and got[2] == "sends it" and c.role(n) in HEARS and c.role(got[1]) == "io" and got[0] < 0.6 * supply - 0.05:
             weak[part.id, supply, got[1][0], got[0]].append(n)
@@ -2064,8 +2079,8 @@ def voltages(c):
     for (feed, volts), harmed in hot.items():
         pins, limits = zip(*harmed)
         gives, other = c.parts[pins[0][0]].gives.values(), ". %s gives no such voltage, so put a regulator in between" % pins[0][0]
-        yield problem(c.field[feed], "%s runs on %g V and puts that on %s, which can take %g V. Power it from %g V instead%s"
-                      % (feed[0], volts, name(*pins), min(limits), rail(min(limits)), other if gives and min(gives) > min(limits) else ""))
+        yield problem(c.field[feed], "%s runs on %g V and puts that on %s, which can take %s. Power it from %g V instead%s"
+                      % (feed[0], volts, name(*pins), c.can_take(min(pins, key=c.limit)), rail(min(limits)), other if gives and min(gives) > min(limits) else ""))
     for n in c.field if c.below else ():
         got = "ground" in c.parts[n[0]].roles.values() and c.limit(n) and c.below.arrives(n)          # a transistor only counts from its own E or S
         if got and -got[0] < c.foot(n[0]) - 0.35 and not any(p.drops and c.nets.root((p.id, "K")) == c.nets.root(n) and (c.level((p.id, "A")) or [-1])[0] >= 0 for p in c.parts.values()):           # a diode from ground holds it
