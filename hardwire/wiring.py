@@ -1291,6 +1291,20 @@ class Circuit:
         return Below(self) if min(self.feet.values(), default=0) < 0 else None
 
     @functools.cached_property
+    def half_open(self):
+        """The ids of the transistors that never close all the way. One does if a pin switches it, also through another one that does, and if nothing but contacts is between its E or S and a supply or ground. In an amplifier it never does, and with the load at E or S it only follows its base"""
+        legs = {id: "BEC" if "B" in part.roles else "GSD" for id, part in self.parts.items() if part.row["type"] in ("transistor", "mosfet")}
+        open = [*legs, *(id for id, part in self.parts.items() if part.row["type"] == "phototransistor")]
+
+        def closes(id):
+            by = self.signal.get(self.signals.root(self.nets.root((id, legs[id][0]))), ())
+            held = any(self.role(n) in ("io", "out") or n[0] in legs and n[0] not in open and n[1] == legs[n[0]][2] for n in by) and self.arrives((id, legs[id][1]), path=(*open,))
+            return held and held[3] < 1 and self.role(held[1]) in ("supply", "ground")
+        while closed := [id for id in open if id in legs and closes(id)]:           # with each one that does, the next one can
+            open = [id for id in open if id not in closed]
+        return open
+
+    @functools.cached_property
     def under(self):
         """This circuit upside down as Flow has it, or None if nothing in it gives a voltage"""
         return Flow(self, down=True) if self.levels else None
@@ -1485,7 +1499,8 @@ class Flow(Circuit):
         self.__dict__.update(c.__dict__)
         self.top = max(volts for volts, _ in c.levels.values())
         steady = {c.nets.root((part.id, "ADJ")) for part in c.parts.values() if "ADJ" in part.roles}            # an LM317 keeps 1.25 V between there and OUT, and gives less if somebody turns that down
-        self.ways, self.zeners = ({net: [way for way in ways if self.closes(c, *way[:2], long)] for net, ways in some.items() if net not in steady} for some in (c.ways, c.zeners))
+        open = {*c.half_open, *(id for id, part in c.parts.items() if long and part.row["type"] in ("button", "ne555"))}
+        self.ways, self.zeners = ({net: [way for way in ways if way[0] not in open] for net, ways in some.items() if net not in steady} for some in (c.ways, c.zeners))
         self.knobs = {net: some for net, some in c.knobs.items() if net not in steady}
         for part in c.parts.values():
             for plus, minus in itertools.product(*([pin for pin, role in part.roles.items() if role == side] for side in ("anode", "cathode"))):
@@ -1494,15 +1509,6 @@ class Flow(Circuit):
         if down:
             self.levels = {net: (self.top - volts, pin) for net, (volts, pin) in c.levels.items()}
             self.ways, self.zeners = map(self.turned_over, (self.ways, self.zeners))
-
-    def closes(self, c, id, other, long):
-        """Does this way to the other net ever close all the way, and can it stay like that for long? A transistor does if a pin switches it and its E or S is at a supply or ground. In an amplifier it never does, and with the load at E or S it only follows its base"""
-        part = self.parts[id]
-        if part.row["type"] not in ("transistor", "mosfet"):
-            return part.row["type"] != "phototransistor" and not (long and part.row["type"] in ("button", "ne555"))
-        base, foot = ((id, pin) for pin in ("BE" if "B" in part.roles else "GS"))
-        by = c.arrives(base)
-        return bool(by) and c.role(by[1]) in ("io", "out") and c.nets.root(foot) == other and other in c.levels
 
     def turned_over(self, all):
         """Upside down, a current gets through a diode from the other end"""
@@ -2118,8 +2124,9 @@ def lamps(c):
     for part in c.parts.values():
         wrong = None                                # the pin that is on the wrong side
         least = -max((got[0] for pin, role in part.roles.items() if role == "cathode" and (part.id, pin) in c.field and (got := c.below.arrives((part.id, pin)))), default=0) if c.below else 0         # how far down the other side can get
-        base, emitter = ((n in c.field and c.arrives(n)) or None for n in ((part.id, "B"), (part.id, "E"))) if part.row["type"] == "transistor" else (None, None)
-        if base and emitter and max(base[3], emitter[3]) < 1 and (base[0] != emitter[0] or c.role(base[1]) in ("io", "out", "analog")):
+        base, emitter = ((n in c.field and c.arrives(n, path=(part.id, *c.half_open))) or None for n in ((part.id, "B"), (part.id, "E"))) if part.row["type"] == "transistor" else (None, None)         # not through itself, because E only follows B
+        plus, minus = (base, emitter) if part.higher[:1] == ["C"] else (emitter, base)                # into the B of an NPN, and out of that of a PNP
+        if base and emitter and max(base[3], emitter[3]) < 1 and plus[0] - (c.foot(minus[1][0]) if c.role(minus[1]) in ("io", "out", "analog") else minus[0]) > 0.7:        # a signal can get down to ground
             yield problem(part.field, "%s has no resistor between its B and %s, so too much current goes through B and E. That can destroy %s and %s. Put 1k in between" % (part.id, name(base[1]), part.id, base[1][0]), "warning")
         for n in ((part.id, pin) for pin, role in part.roles.items() if role in ("anode", "cathode")):
             got, role = n in c.field and c.arrives(n), c.role(n)
