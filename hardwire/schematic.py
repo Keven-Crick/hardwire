@@ -732,7 +732,6 @@ class Bill:
         self.levels(parts, strong)
         self.regulators = {part["key"]: found for part in parts if (found := self.regulated(part, parts))}
         self.inlets(parts)
-        self.boards = {self.net(pin) for part in parts if TYPES.get(part["fields"].get("Type"), {}).get("kind") == "board" for pin in part["pins"]}          # the nets that go to one
         self.fed = self.beyond(self.net(pin) for part in parts for pin in part["pins"] if pin["type"] == "power_out" and part["kind"] != "connector" or part["kind"] in ("battery", "voltage") and pin["number"] == "1" and pin["name"] != "-")
         for part in parts:
             isGuessed = any(pin["type"] == "guessed" for pin in part["pins"])             # then nobody knows which leg is which
@@ -1098,11 +1097,6 @@ class Bill:
                     legs.append((own, pin))
                 elif not self.is_spare(self.net(pin), nets[own]):
                     self.ask(part, "Its pins called %s are on two nets, but inside the part they are one. Only the first is here" % own)
-        ends = [nets.get(end) for end in ("GND", "VCC")]
-        if kind in ("potentiometer", "trimmer") and self.by == "SPICE" and (nets.get("OUT") in ends or nets.get("OUT") not in self.boards and (min(self.users[end] for end in ends) < 2 or nets["VCC"] not in self.power.keys() | self.fed)):
-            for own, pin in legs:                   # not a knob between supply and ground, but a variable resistor or the volume of a sound, so it is a trimmer with the legs 1, 2 and 3
-                pin["name"] = pin["number"] = {"GND": "1", "OUT": "2", "VCC": "3"}[own]       # the wiper is the leg in the middle, wherever it stands in the line
-            return False
         return self.add(part, row, legs, self.fits(row))
 
     def fits(self, row):
@@ -1359,12 +1353,11 @@ class Bill:
         return self.add(part, {"type": "switch", "name": self.title(part)}, zip(("COM", "1", "2"), common + others))
 
     def potentiometer(self, part):
+        """A knob or a trimmer, wherever it stands. Its leg 1 is GND in the plan and leg 3 VCC, and the other way round if only leg 3 is at ground"""
         ends = self.sides(part, ("1",), ("2",), ("3",))
         if not ends:
             return False
-        low, wiper, high = ends if self.net(ends[0]) in self.ground else reversed(ends)
-        if self.net(low) not in self.ground or self.net(high) not in self.power:
-            return False
+        low, wiper, high = reversed(ends) if self.net(ends[2]) in self.ground and self.net(ends[0]) not in self.ground else ends
         ohm, said = amount(part["value"], self.by), "%s %s" % (part["lib"].rpartition(":")[2], part["fields"].get("Footprint", "").rpartition(":")[2])
         row = {"type": "trimmer", "size": "3296W" if re.search("32(?:66|9[69])", said) else "3362P"} if TRIMMER.search(said) else {"type": "potentiometer"}
         return self.add(part, {**row, **({"value": spell(ohm, OHMS)} if ohm else {})}, [("GND", low), ("OUT", wiper), ("VCC", high)], self.fits(row))

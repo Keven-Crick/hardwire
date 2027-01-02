@@ -551,7 +551,9 @@ class Schematic(unittest.TestCase):
             self.assertEqual(({p["id"]: p.get("volts") or p.get("gives") for p in r["wiring"]["parts"] if "volts" in p or "gives" in p}, r["problems"]), (given, []), what)
             self.assertIn(at.split(), [sorted(".".join(n) for n in net if c.parts[n[0]].kind != "breadboard") for net in c.net.values()], what)
         r = made("* volume\nV1 VCC 0 9\nR1 VCC IN 10k\nC1 IN P 100nF\nXRV1 GND:0 VCC:P OUT:W potentiometer value=10k\nR2 W 0 1k\n", "x.cir")
-        self.assertEqual((r["problems"], [p["pins"] for p in r["wiring"]["parts"] if p["id"] == "RV1"]), ([], [["1 ground", "2 contact", "3 contact"]]))         # for a sound it needs no supply, and its wiper is the leg in the middle
+        c = wiring.Circuit(wiring.complete(r["wiring"])[0])
+        there = [c.nets.root(("RV1", pin)) == c.nets.root(end) for pin, end in (("GND", ("V1", "-")), ("OUT", ("R2", "1")), ("VCC", ("C1", "2")))]
+        self.assertEqual((r["problems"], c.parts["RV1"].row["type"], there), ([], "potentiometer", [True] * 3))         # for a sound it needs no supply
 
     def test_the_body_of_a_mosfet(self):
         """With a fourth net its body has one. At the source it is a part with three legs, and anywhere else it isn't"""
@@ -725,7 +727,7 @@ class Schematic(unittest.TestCase):
         r = made("* dimmer\nV1 VCC 0 9\nXVR1 GND:N OUT:VCC VCC:VCC potentiometer value=10k\nR1 N 0 1k\n", "x.cir")
         self.assertEqual(r["problems"], [])         # a variable resistor needs no supply
         r = made("* knob\nXU1 3V3:V GND:0 A0:P uno\nXRV1 GND:0 OUT:P VCC:NC1 potentiometer value=10k\n", "x.cir")
-        self.assertIn("RV1 has no power", r["problems"][0]["message"])               # but at a pin of a board it is a knob, and one of its legs has been forgotten
+        self.assertIn("VCC of RV1 isn't connected, so A0 of U1 reads the same", r["problems"][0]["message"])               # but at a pin of a board it is a knob, and one of its legs has been forgotten
 
         r = made("* limits\nV1 V5 0 5\nR1 V5 A 1k\n" + "".join("XS%d VCC:V5 GND:0 OUT:A module %s\n" % (i, said) for i, said in enumerate(("takes=3V3-5V", "takes=3..5.5 ma=0.5A", "takes=5", "logic=1.2.3"))), "x.cir")
         parts = {p["id"]: p for p in r["wiring"]["parts"]}

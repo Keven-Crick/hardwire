@@ -740,6 +740,20 @@ const registers = file(BENCHES.uno.engine.registers);
   console.log('ok   Arduino Uno: a ring behind a level shifter lights up, and stays dark while OE is high');
 }
 
+// A knob that isn't between plus and ground: behind a resistor as large as itself it gives half of the supply at most. And nobody says that it has no power.
+{
+  const plan = { schema, parts: [{ id: 'mcu', type: 'uno' }, { id: 'pot', type: 'potentiometer', value: '10k' }, { id: 'r', type: 'resistor', value: '10k' }], wires: wires('mcu:5V r:1', 'r:2 pot:VCC', 'pot:GND mcu:GND', 'pot:OUT mcu:A0') };
+  const { parts: specs, missing } = partsOf(plan, 'uno');
+  assert.deepEqual([missing, specs.find(({ id }) => id === 'pot').dead], [[], false]);
+  const list = circuitOf(plan, 'uno');
+  const circuit = new AnalogCircuit(list);
+  for (const [percent, volts] of [[0, 0], [50, 1.25], [100, 2.5]]) {
+    circuit.set('pot', percent);
+    near(isFinite(circuit.solve()).nodes[list.pins.A0].v, volts, 0.01, `a knob behind a resistor at ${percent} %`);
+  }
+  console.log('ok   a knob behind a resistor gives up to half of the supply');
+}
+
 // Eight NANDs are a flip-flop that changes over each time its clock rises. It has to count right also where the same cases come again 39,000 times a second and aren't calculated any more.
 {
   const parts = [{ id: 'mcu', type: 'uno' }, { id: 'g', type: '74hc00' }, { id: 'h', type: '74hc00' }];

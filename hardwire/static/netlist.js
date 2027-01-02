@@ -302,6 +302,7 @@ export class Circuit {
   logic(n) {
     const { type, roles } = this.parts.get(partOf(n));
     if (type.logic) return type.logic;
+    if (type.track) return Math.max(...type.track.map((pin) => this.level(`${partOf(n)}:${pin}`)?.volts ?? 0)) || undefined; // up to the higher one of its ends
     const feeds = [...roles.keys()].filter((pin) => roles.get(pin) === 'power');
     return this.level(`${partOf(n)}:${feeds.find((pin) => pinOf(n).startsWith(pin)) ?? feeds[0]}`)?.volts;
   }

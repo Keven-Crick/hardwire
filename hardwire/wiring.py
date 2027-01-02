@@ -46,7 +46,6 @@ SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (
 CLOSED = 0.01                                                              # ohms of a closed contact
 DROP = TYPES["diode"]["drops"]["1N5817"]                                    # of a Schottky diode
 GLOWS = 1.8                                                                # volts that a red LED takes, and any other more
-KNOBS = "potentiometer", "trimmer"
 CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch", "zener", "fuse"}        # they bring no voltage of their own
 HEAT = 1.5                                                                 # W that a TO-220 can take without a heat sink: 50 degrees hotter for each, as the datasheets have it, and 125 at most
 ADJUST = 1.25                                                              # V between OUT and ADJ of an LM317
@@ -629,6 +628,7 @@ class Circuit:
         self.lights = collections.defaultdict(list)             # the same as ways, through an LED
         self.zeners = collections.defaultdict(list)             # the same as ways, through a zener diode
         self.closed, self.ways, self.power = Groups(), collections.defaultdict(list), {}    # nets that closed contacts join; net -> [(part, other net, ohms, volts that are lost)]
+        self.knobs = collections.defaultdict(list)              # net -> [(part, one end, the tap, the other end, ohms)], for each potentiometer on it
         for part in self.parts.values():
             for a, b, r in [(a, b, CLOSED) for a, b in part.type.get("closes", ())] + ([("1", "2", ohms(part.row["value"]))] if part.row["type"] == "resistor" else []):
                 a, b = self.nets.root((part.id, a)), self.nets.root((part.id, b))
@@ -636,6 +636,10 @@ class Circuit:
                 self.ways[b].append((part.id, a, r, 0))
                 if r == CLOSED:
                     self.closed.join(a, b)
+            if "track" in part.type:
+                track = [self.nets.root((part.id, pin)) for pin in part.type["track"]]
+                for net in dict.fromkeys(track):
+                    self.knobs[net].append((part.id, *track, ohms(part.row["value"])))
             if part.drops:                                      # a diode: nothing comes back to A
                 self.ways[self.nets.root((part.id, "K"))].append((part.id, self.nets.root((part.id, "A")), CLOSED, part.drops))
             if part.row["type"] == "zener":                     # from A to K it is a diode like any other
@@ -726,7 +730,9 @@ class Circuit:
         if net in self.levels:                                  # a supply or ground decides alone
             volts, pin = self.levels[net]
             return None if volts else pin
-        ways = [(id, other) for id, other, r, lost in self.ways.get(net, ()) if r == CLOSED and not lost and id not in path and other not in been]
+        ways = [(id, other) for id, other, r, lost in self.ways.get(net, ()) if r == CLOSED and not lost]
+        ways += [(id, other) for id, low, tap, high, _ in self.knobs.get(net, ()) for other in ((low, high) if net == tap else (tap,))]
+        ways = [(id, other) for id, other in ways if id not in path and other not in been]
         return next(filter(None, (self.grounded(other, (*been, net), (*path, id)) for id, other in ways)), None)
 
     def role(self, n):
@@ -737,7 +743,12 @@ class Circuit:
 
     def users(self, nodes):
         """The pins that make use of a signal. Resistors, shifters and breadboards only pass it on, and an op-amp or a gate only looks at it."""
-        return [n for n in nodes if self.parts[n[0]].kind not in ("board", "small", "breadboard") and self.role(n) not in ("power", "ground", "supply", "none") and n[1] not in self.parts[n[0]].type.get("listens", ())]
+        return [n for n in nodes if self.parts[n[0]].kind not in ("board", "small", "breadboard") and self.role(n) not in ("power", "ground", "supply", "none") and n[1] not in self.parts[n[0]].type.get("listens", ()) and ("track" not in self.parts[n[0]].type or self.divides(n))]
+
+    def divides(self, n):
+        """Does this pin of a potentiometer give a voltage of its own? Only its tap does, and only if something comes to both ends. Else it is no more than a resistor"""
+        low, tap, high = self.parts[n[0]].type["track"]
+        return n[1] == tap and all((n[0], end) in self.field and self.arrives((n[0], end), path=(n[0],)) for end in (low, high))
 
     def board_pin(self, n):
         """The pin of a board that this pin is connected to, or None"""
@@ -794,22 +805,14 @@ class Circuit:
         if net in self.levels:
             return direct
         been.add(net)
-        far = []
+        far, turns = [], [self.turned(n, net, been, path, idle, *knob) for knob in self.knobs.get(net, ()) if knob[0] not in path]
         ways = [way for way in self.ways.get(net, ()) if not (idle and self.parts[way[0]].row["type"] == "transistor")] + self.zeners.get(net, []) + idle * self.lights.get(net, [])
         for id, other, r, lost in ways:                         # a relay or switch can't be passed from one side to the other
             got = other not in been and id not in path and self.arrives(n, other, been, (*path, id), idle)
             if got and (got[0] > lost or not lost):
                 how = "%s and %s" % (got[2], id) if "through" in got[2] else "comes through %s" % id
                 far.append((r == CLOSED, round(lost - got[0], 3), r + got[3], got[1], how))
-        volts, siemens, best = 0, 0, None
-        for contact, minus, r, source, how in sorted(far):      # resistors first, they are always there. Then contacts, the highest voltage first
-            if contact and siemens and -minus <= volts:
-                break                                           # better left open
-            volts = (volts * siemens - minus / r) / (siemens + 1 / r)
-            siemens += 1 / r
-            best = min(best or (minus, source, how), (minus, source, how), key=lambda b: b[0])
-        far = (volts, *best[1:], 1 / siemens) if best else None
-        got = max(filter(None, (direct, far)), key=lambda got: got[0], default=None)       # the direct one if they are equal
+        got = max(filter(None, (direct, highest(far, turns))), key=lambda got: got[0], default=None)       # the direct one if they are equal
         held = got and got[3] >= 1 and self.held(net, path)                                 # against a supply it can do nothing
         if not held or got[0] <= held[0]:
             return got
@@ -819,13 +822,23 @@ class Circuit:
             low, high = (amps, high) if self.held(net, path, amps)[0] + amps * got[3] < got[0] else (low, amps)
         return (round(self.held(net, path, low)[0], 2), *got[1:])
 
+    def turned(self, n, net, been, path, idle, id, low, tap, high, r):
+        """What comes to this net through a potentiometer, for its tap at the one end and at the other: [[a way as in arrives(), ...], [...]]"""
+        got = {other: self.arrives(n, other, been, (*path, id), idle) for other in dict.fromkeys((tap, low, high)) if other != net and other not in been}
+        way = lambda some, more: (False, -some[0], max(some[3], CLOSED) + more, some[1], "%s and %s" % (some[2], id) if "through" in some[2] else "comes through %s" % id)
+        found = []
+        for end, away in ((low, high), (high, low)):
+            near = [got[other] for other in dict.fromkeys((tap, end)) if got.get(other)]             # these are one net then, and the whole resistor lies between them and the other end
+            if net in (tap, end):
+                found.append([way(some, 0) for some in near] + [way(got[away], r) for _ in (1,) if got.get(away) and away not in (tap, end)])
+            else:
+                found.append([way(some, r) for some in [mixed([(False, -some[0], max(some[3], CLOSED), some[1], some[2]) for some in near])] if some])
+        return found
+
     def between(self, net, ends, been=()):
         """[least, most] ohms from this net to those where ends(net) is true, through resistors and potentiometers, side by side and one behind the other. None if there is no way"""
         ways = [(other, r, r) for id, other, r, _ in self.ways.get(net, ()) if self.parts[id].row["type"] == "resistor"]
-        for id, pin in self.net.get(net, ()):
-            if self.parts[id].row["type"] in KNOBS:
-                size, far = ohms(self.parts[id].row["value"]), {self.nets.root((id, end)) for end in ("GND", "VCC", "OUT") if (id, end) in self.field} - {net}
-                ways += [(other, 0, size) for other in far]
+        ways += [(other, 0, size) for id, *track, size in self.knobs.get(net, ()) for other in dict.fromkeys(track) if other != net]
         found = []
         for other, least, most in ways:
             rest = (0, 0) if ends(other) else self.between(other, ends, (*been, net)) if other not in self.levels and other not in been else None
@@ -850,19 +863,44 @@ class Circuit:
     def rests(self, n):
         """Is there nothing but resistors, switches and diodes between pin n and the supplies and ground? Then what arrives() says is the voltage that stays there.
         A signal changes it, and so does a transistor, a chip, a light or a motor."""
-        calm = lambda id, pin: id == n[0] or self.parts[id].kind == "breadboard" or self.parts[id].row["type"] in CALM or self.parts[id].drops and pin == "K"
+        calm = lambda id, pin: id == n[0] or self.parts[id].kind == "breadboard" or self.parts[id].row["type"] in CALM or "track" in self.parts[id].type or self.parts[id].drops and pin == "K"
         nets = [self.nets.root(n)]
         for net in nets:                                        # it grows on the way
             if net not in self.levels:
                 if not all(calm(*m) for m in self.net.get(net, ())):
                     return False
-                nets += [other for _, other, _, _ in (*self.ways.get(net, ()), *self.zeners.get(net, ())) if other not in nets]
+                nets += [other for other in (*(way[1] for way in (*self.ways.get(net, ()), *self.zeners.get(net, ()))), *(end for _, *track, _ in self.knobs.get(net, ()) for end in track)) if other not in nets]
         return True
 
     def base(self, n, type):
         """The transistor of this type whose B is on the net of pin n, and the volts at its E, if that is on a supply or ground: (its id, volts), or None"""
         bases = [id for id, pin in self.net.get(self.nets.root(n), ()) if pin == "B" and self.parts[id].row["type"] == "transistor" and self.parts[id].higher[0] == ("C" if type == "NPN" else "E")]
         return next(((id, self.level((id, "E"))[0]) for id in bases if self.level((id, "E"))), None)
+
+
+def mixed(ways):
+    """What several ways bring to one net: [(is it a contact, minus its volts, ohms, the pin they come from, how), ...] -> (volts, pin, how, ohms), or None"""
+    volts, siemens, best = 0, 0, None
+    for contact, minus, r, source, how in sorted(ways):         # resistors first, they are always there. Then contacts, the highest voltage first
+        if contact and siemens and -minus <= volts:
+            break                                               # better left open
+        volts = (volts * siemens - minus / r) / (siemens + 1 / r)
+        siemens += 1 / r
+        best = min(best or (minus, source, how), (minus, source, how), key=lambda b: b[0])
+    return (volts, *best[1:], 1 / siemens) if best else None
+
+
+def highest(ways, turns):
+    """The same with each potentiometer at the end that brings the most. turns: for each of them its ways at the one end and at the other. Which one is better depends on what comes out in all, so it looks again until nothing gets higher"""
+    def best(level, strong):
+        """strong: 1 or -1. Which of two equal ones, that with the fewest ohms or that with the most"""
+        worth = lambda some: (round(sum((-minus - level) / r for _, minus, r, _, _ in some), 11), strong * sum(1 / way[2] for way in some))
+        return mixed([*ways, *itertools.chain(*(max(both, key=worth) for both in turns))])
+    got, level = None, 0
+    while turns and (now := best(level, -1)) and (not got or now[0] > got[0] + 1e-9):
+        got, level = now, now[0]
+    last = best(level, 1)                                       # nobody gets more out of that, but it can be stronger
+    return last if last and last[0] > level - 1e-9 else got
 
 
 # ---- Rules. Each takes a circuit and yields problems ---------------------------------------
@@ -919,8 +957,9 @@ def connected(c):
             continue
         if part.kind == "board":
             needs = ["GND"] if "GND" in part.roles else []
-        if part.row["type"] in KNOBS and "OUT" in wired and len(wired) == 2 and not c.with_role(c.net[c.nets.root((part.id, "OUT"))], "io"):
-            continue                                            # a resistor that one can turn, such as at an LM317
+        if "track" in part.type and "OUT" in wired and wired[1:]:
+            yield from turnable(c, part)
+            continue
         ends = {c.nets.root((part.id, pin)) for pin in needs}
         if len(ends) < len(needs) and all(part.roles[pin] in ("contact", "anode", "cathode") for pin in needs):
             yield problem(part.field, "%s are joined, so %s does nothing" % (name(*((part.id, pin) for pin in needs)), part.id))
@@ -948,6 +987,24 @@ def connected(c):
                 yield problem(c.field[n], "%s is wired to %s, but it is an output with a voltage of its own. Wire it to the loudspeaker only" % (name(n), name(c.level(n)[1])))
             elif role in SHARED:
                 yield problem(c.field[n], "%s is wired to %s, so nothing can be sent over it. Wire it to a pin that the program controls" % (name(n), name(c.level(n)[1])))
+
+
+def turnable(c, part):
+    """A potentiometer is a resistor with a tap. Nothing may be shorted when it is turned all the way, and a pin that measures needs both of its ends"""
+    ends, out = [(part.id, pin) for pin in ("GND", "VCC")], (part.id, "OUT")
+    others = [n for n in c.net[c.nets.root(out)] if n != out and c.parts[n[0]].kind != "breadboard"]
+    reads = next(iter(c.with_role(others, "io")), None)
+    low, high, tap = (c.level(n) for n in (*ends, out))
+    for level in (low, high):
+        if tap and level and tap[0] != level[0]:
+            yield problem(c.field[out], "Turned all the way, %s joins %s and %s: a short circuit that burns it. Put 1k between %s and %s" % (part.id, name(level[1]), name(tap[1]), name(out), name(tap[1])))
+            return
+    loose = [n for n in ends if n not in c.field]
+    if loose and others == [reads]:             # with a resistor or a capacitor there, one end is enough
+        other = c.arrives(next(n for n in ends if n not in loose), path=(part.id,))
+        yield problem(part.field, "%s isn't connected, so %s reads the same wherever %s stands. Wire it to %s" % (name(loose[0]), name(reads), part.id, "ground" if other and other[0] else "the supply of %s" % reads[0]))
+    elif reads and low and high and low[0] == high[0]:
+        yield problem(part.field, "Both ends of %s are at %g V, so %s reads the same wherever it stands. Wire one of them to %s" % (part.id, low[0], name(reads), "ground" if low[0] else "the supply of %s" % reads[0]))
 
 
 def supplied(c):
@@ -1052,7 +1109,8 @@ def voltages(c):
                 continue
             if c.role(source) == "supply":
                 lower = [pin for pin, v in other.gives.items() if v <= limit]
-                fix = "Use %s instead" % name((other.id, lower[0])) if lower else "Take that wire out"
+                last = c.parts.get(how.rpartition(" ")[2])
+                fix = "Use %s instead" % name((other.id, lower[0])) if lower else "Feed %s from %g V instead" % (last.id, rail(limit)) if last and "track" in last.type else "Take that wire out"
             else:
                 fix = "Wire it to %s instead" % links[0] if links else "Put two resistors in between that divide the voltage" if c.role(source) == "analog" else "Put a level-shifter in between"
             held = r >= 1 and c.held(c.nets.root(n))
@@ -1319,7 +1377,7 @@ def seeing(c):
         pin = next((n for n in c.net.get(c.nets.root(ends[1]), ()) if c.role(n) == "io"), None)
         if plus and minus and max(plus[3], minus[3]) < 1 and plus[0] > minus[0] and (c.role(plus[1]), c.role(minus[1])) == ("supply", "ground"):
             yield problem(part.field, "%s has no resistor between plus and ground. So nobody can measure anything, and in the sun it lets too much through. Put 10k between its E and ground" % part.id, "warning")
-        elif pin and not any(r != CLOSED for id, _, r, _ in c.ways.get(c.nets.root(ends[1]), ())):
+        elif pin and not any(r != CLOSED for id, _, r, _ in c.ways.get(c.nets.root(ends[1]), ())) and not c.knobs.get(c.nets.root(ends[1])):
             yield problem(part.field, "Nothing leads from E of %s to ground, so %s stays high, whatever the light is. Put 10k between %s and ground" % (part.id, name(pin), name(ends[1])), "warning")
 
 

@@ -475,6 +475,9 @@ what the SPI unit sends, too, and a strip of LEDs takes no more time than withou
 A character display without a backpack is as readable as its `V0` makes it: clear at 0.3 to 0.6 V, with empty boxes at 0 V, and with nothing on it from about 1.3 V on. That follows from the 4.5 V
 that most datasheets have between its supply and `V0`, and how fast it fades is an estimate. If nobody can read it, the text for agents says so, and also what the program has written.
 
+A knob or a trimmer can stand anywhere, such as at a sound or as the resistor that sets the gain of an op-amp. `wiring.py` looks at both ends of its way: how many volts can come out there, and whether it
+joins two supplies.
+
 The contacts of a relay are part of the circuit: what hangs on them runs or stands still. A bare relay switches on at 75 % of its volts and off at a quarter. The contact of a relay module needs 5 ms to
 get to its other side.
 

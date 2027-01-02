@@ -37,6 +37,7 @@
     "alike": "for each size, what else behaves like it and has its shape. So a part that is called 1N4003 gets the size 1N4007. What it withstands can be different, so a 1N4001 that somebody owns doesn't count as a 1N4007. Their legs are equally far apart in all sizes, because an older plan only has the name",
     "columns, hole": "a breadboard: number of columns, and where hole 1t.j is. Column 3 is 3t.j to 3t.f and 3b.e to 3b.a, named as on a real one that lies with column 1 on the left. rails: y of tp, tn, bp and bn. Their holes are in groups of five, as many as there is room for: tp.1, tp.2 and so on",
     "links": "pins that carry the same signal at different voltages",
+    "track": "[one end, the tap, the other end] of a resistor that somebody can turn. Turned all the way, the tap is joined with that end",
     "listens": "pins that only look at a voltage and take next to nothing, such as the inputs of an op-amp or a gate. So anything else can be on the same net",
     "settings": "what a plan can set. A list: only these values, the first is the default. An object: anything that fits the schema. volts sets the voltage that a supply gives, or that a zener diode holds",
     "looks": "the settings that change how it looks. Each has a picture of its own in static/parts/, made by scripts/pictures.mjs",
@@ -1636,9 +1637,10 @@
     "potentiometer": {
       "kind": "input", "name": "Knob", "called": "^(?!.*(?:trim|slid|fader|digital|multi|encoder|motor)).*(?:\\b(?:potentiometers?|pots?|knobs?)\\b)", "mm": [16, 20],
       "rows": [[2.92, 19, "right", "GND OUT VCC", 5.08]],
-      "pins": {"GND": "ground", "OUT": "analog", "VCC": "power"}, "ma": 1, "needs": ["GND", "OUT", "VCC"],
+      "pins": {"GND": "contact", "OUT": "analog", "VCC": "contact"}, "track": ["GND", "OUT", "VCC"], "needs": ["GND", "OUT", "VCC"],
       "settings": {"value": {"default": "10k"}},
-      "notes": {"OUT": "0 V to VCC as you turn it"}
+      "notes": {"OUT": "0 V to VCC as you turn it"},
+      "about": ["For a program: GND to ground, VCC to the supply of the board, and OUT to an analog pin. Then OUT goes from 0 V to that supply.", "It can stand anywhere else in a circuit, too, because it is a resistor with a tap. As a volume knob VCC gets the sound, GND goes to ground, and OUT to the amplifier. As a resistor that one can turn, such as for the gain of an op-amp, only OUT and one end are used.", "Turned all the way, OUT is joined with that end. So never put OUT on ground or on a supply if an end is on the other one."]
     },
     "trimmer": {
       "like": "potentiometer", "name": "Trimmer", "called": "^(?!.*(?:sm[dt]|capacitor|digital|tool)).*(?:\\btrim(?:mer|pot|ming)?s?\\b|\\b3296[wpx]?\\b|\\b3362[pw]?\\b)", "looks": ["size"],

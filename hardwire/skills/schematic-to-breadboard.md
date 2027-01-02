@@ -63,6 +63,8 @@ XBAT +:VCC -:0 battery size=9V
 XK1 COIL1:VCC COIL2:SW COM:12V NO:FAN bare-relay volts=5
 ```
 
+A potentiometer can stand anywhere in a circuit: OUT is its tap, GND its leg 1 and VCC its leg 3, also if sound goes in there. An end that isn't used stays out of the line.
+
 Of a voltage regulator, an op-amp or a logic chip, write what is printed on it: L7805, LD1117V33, LM317, LM358, MCP6002, TL072, NE5532, 74AHCT125 or 74HC00, 02, 04, 08, 14, 32 and 86. Only the legs that are used, by their names:
 
 ```

@@ -55,9 +55,10 @@ export function partsOf(drawn, id) {
 
   // A part needs its first power pin and its first ground pin. The others feed a backlight. A sensor or a knob takes so little that a pin of the chip can feed it.
   function powerOf(part, pins) {
-    const { kind, pins: roles } = typeOf(part);
+    const { kind, pins: roles, track } = typeOf(part);
+    if (track && solved.has(part.id)) return { dead: false }; // a knob needs no power, and what it gives is calculated
     const at = (role) => Object.keys(roles).find((pin) => roles[pin] === role);
-    const [plus, minus] = [at('power'), at('ground')];
+    const [plus, minus] = track ? [track[2], track[0]] : [at('power'), at('ground')];
     if (loads.has(part.id)) {
       const [high, low] = [plus, minus].map((pin) => `${part.id}:${pin}`).map((end) => leads.get(end) ?? circuit.reach(end).map((other) => circuit.level(other)).find(Boolean)?.volts);
       return { dead: false, behind: { plus: high, minus: low, least: typeOf(part).takes?.[0] ?? loads.get(part.id).full / 2 } };
