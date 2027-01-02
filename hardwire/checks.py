@@ -161,7 +161,7 @@ def supplied(c):
                 yield problem(field, "%s gets its power from %s, a signal pin. That is enough for a few mA only" % (name(n), name(level[1])), "warning")
             elif pin in part.type.get("charges", ()) and not any((part.id, other) in c.field for other in takes if other != pin):
                 yield problem(field, "%s only charges the battery of %s, and the plan has none there. Wire one to %s" % (name(n), part.id, name(*((part.id, other) for other in takes if other != pin))), "warning")
-            else:
+            elif pin not in part.aside:                 # what a board passes on comes neither from the battery of its clock nor from what only charges another one
                 fed[part.id].add(level[1])
                 ma = most_ma(part)
                 if ma is None:

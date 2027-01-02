@@ -472,6 +472,8 @@ class Checks(unittest.TestCase):
         for title, case in WARNINGS.items():
             with self.subTest(title):
                 self.finds(*case, "warning")
+        for source, more in (("psu:+", ". Wire + of psu to 3V3 of mcu instead"), ("mcu:GPIO14", ""), ("mcu:3V3", "")):                # only the supply of another part can go to another pin
+            self.assertEqual([p["message"] for p in look([CAM, FROM(3.3)], [source + " mcu:5V", "psu:- mcu:GND"]) if p["field"] == "wires.0"], ["5V of mcu gets 3.3 V and needs at least 4.6 V" + more], source)
         found = look([FROM(9), {**R, "value": "100"}, LED, {**LED, "id": "two", "color": "blue"}], ["psu:+ r:1", *in_row("r:2", ROW[:1], "psu:-"), *in_row("r:2", ROW[1:2], "psu:-")])
         self.assertEqual([p["message"].partition(",")[0] for p in found if "room for" not in p["message"]], ["led gets about 63 mA", "two gets only about 0.065 mA while led gets 63. They share a resistor"])            # nobody says that the dark one gets too much
 
@@ -650,6 +652,8 @@ class Checks(unittest.TestCase):
                              ([UNO, *ROW, *({**R, "id": "r%d" % i, "value": "100"} for i in range(3))], [wire for i, one in enumerate(ROW) for wire in ("mcu:3V3 r%d:1" % i, *in_row("r%d:2" % i, [one], "mcu:GND"))]),          # 43 of the 50 mA that this pin gives
                              *(([board, {**CELL, "size": "9V"}, {**PUMP, "ma": ma}], ["cell:+ mcu:VIN", "cell:- mcu:GND", "mcu:5V pump:+", "mcu:GND pump:-"]) for board, ma in ((UNO, 200), (R4, 400))),        # a converter makes 400 mA with 5 V out of 222 with 9
                              ([{**CELL, "size": "4xAA", "name": "4xAA NiMH"}, {**PUMP, "ma": 1500}], ["cell:+ pump:+", "cell:- pump:-"]),
+                             *(([board, {**CELL, "name": "CR2032"}, {**PUMP, "ma": 100}], ["cell:+ mcu:" + pin, "cell:- mcu:GND", "mcu:%s pump:+" % out, "mcu:GND pump:-"]) for board, pin, out in ((R4, "VRTC", "5V"), (BLACK, "VBAT", "3V3"))),              # that one only keeps the clock running
+                             ([{"id": "mcu", "type": "heltec-lora32-v4"}, CELL, {**FROM(5), "name": "Solar panel 5V 1W"}, {**PUMP, "ma": 400}], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-", "psu:+ mcu:SOL+", "psu:- mcu:SOL-", "mcu:3V3 pump:+", "mcu:GND pump:-"]),              # and that one only charges the battery
                              ([R4, FROM(12), {**PUMP, "ma": 400}], ["psu:+ mcu:VIN", "psu:- mcu:GND", "mcu:5V pump:+", "mcu:GND pump:-"]),                      # a converter makes its 5 V, and that loses next to nothing
                              ([UNO, {"id": "psu", "type": "supply", "name": "5V 20A"}, {**STRIP, "count": 300}], ["psu:+ strip:VCC", "psu:- strip:GND", "mcu:GND psu:-", "mcu:D6 strip:DIN"]),               # its name says that it gives enough
                              ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "150"}, {**R2, "value": "100"}], ["mcu:5V r:1", "r:2 rgb:R", "mcu:5V r2:1", "r2:2 rgb:B", "rgb:COM mcu:GND"]),           # blue takes more of it than red

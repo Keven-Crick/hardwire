@@ -146,6 +146,7 @@ class Part:
         self.id, self.row, self.field = row["id"], row, "parts.%d" % index
         self.type = t = {**TYPES[row["type"]], **(standard(row) if row.get("qwiic") else {}), **{k: v for k, v in row.items() if k in OWN}}
         self.kind = t["kind"]
+        self.aside = (*t.get("charges", ()), *t.get("clock", ()))              # its power pins that a board doesn't run from
         self.gives = {pin: row.get("volts", v[0] if isinstance(v, list) else v) for pin, v in t.get("gives", {}).items()}
         size = row.get("size")
         self.size, self.places, self.clash, self.screws = size_of(t, size), places(t, size), [], screws(t, size)

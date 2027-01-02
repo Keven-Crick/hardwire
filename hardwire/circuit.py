@@ -265,11 +265,11 @@ class Circuit:
         return True
 
     def place_for(self, id, volts, source):
-        """The pin of this board that takes what a source gives, behind a diode if USB feeds it with more: a sentence, or nothing"""
-        t = self.parts[id].type
-        for pin, (low, high) in t["takes"].items() if isinstance(t.get("takes"), dict) else ():
+        """The pin of this board that takes what the supply of another part gives, behind a diode if USB feeds it with more: a sentence, or nothing. A signal pin feeds no board, and no board feeds itself"""
+        t, isSupply = self.parts[id].type, self.role(source) == "supply" and source[0] != id
+        for pin, (low, high) in t["takes"].items() if isSupply and isinstance(t.get("takes"), dict) else ():
             behind = volts < t.get("from_usb", {}).get(pin, 0)
-            if low <= volts - DROP * behind and volts <= high and high > 4 and pin not in t.get("charges", ()):      # up to 3.6 V it is for the clock of the chip only
+            if low <= volts - DROP * behind and volts <= high and pin not in self.parts[id].aside:
                 return (". Wire %s to A of a Schottky diode (type diode), and K of that to %s" if behind else ". Wire %s to %s instead") % (name(source), name((id, pin)))
         return ""
 
@@ -767,7 +767,7 @@ class Unplugged(Circuit):
             beside = next(((c.level(n)[0], m) for m in c.net.get(c.nets.root(n), ()) if m not in self.usb and (c.role(m) == "supply" or socket(m))), None)            # another supply at the same pin
             level = beside or other and self.powered((board.id, other))
             self.levels.update({net: level for net, (_, source) in c.levels.items() if level and source == n})
-        inlets = [(board.id, pin) for pin in board.type["takes"] if pin not in board.type.get("charges", ())]
+        inlets = [(board.id, pin) for pin in board.type["takes"] if pin not in board.aside]
         self.source = next((got for got in map(self.powered, inlets) if got and got[0] > 0 and got[1][0] != board.id), None)
 
 
