@@ -686,10 +686,15 @@ class Checks(unittest.TestCase):
         for name, kind in (("120V DC", "supply"), ("230VAC", "supply"), ("Battery 72V", "battery")):
             self.assertIn("More than 60 V can kill you", wiring.complete(plan([{"id": "x", "type": kind, "name": name}], []))[0]["unresolved"][0]["message"])
         for more in ({"type": "transistor", "name": "TIP42C", "size": "PNP ECB"}, {"type": "transistor", "name": "BC547", "size": "2N3904"}, {"type": "supply", "name": "12V adapter", "volts": 5}, {"type": "battery", "name": "NiMH", "size": "pack", "volts": 7.2},
-                     {"type": "battery", "name": "3S LiPo", "volts": 3.7}, {"type": "resistor", "name": "10k", "value": "220"}, {"type": "rgb-led", "name": "Common anode", "common": "cathode"}):
+                     {"type": "battery", "name": "3S LiPo", "volts": 3.7}, {"type": "battery", "name": "4xAA", "volts": 4.8}, {"type": "battery", "name": "Battery", "volts": 5}, {"type": "resistor", "name": "10k", "value": "220"}, {"type": "rgb-led", "name": "Common anode", "common": "cathode"}):
             with self.subTest(more):                # what somebody has said counts, also after the plan was saved
                 done, _ = wiring.complete(json.loads(wiring.text(wiring.complete(plan([{"id": "x", **more}], []))[0])))
                 self.assertEqual(({k: done["parts"][0][k] for k in more}, done.get("unresolved")), (more, None))
+        for kind, name, key, value in (("battery", "3S LiPo", "volts", 5), ("battery", "4xAA battery", "volts", 5), ("battery", "12V lead acid battery", "volts", 5), ("battery", "Car battery", "volts", 5), ("fuse", "10A", "value", "500mA")):
+            with self.subTest(name, saved_by="1.2 or 1.3"):           # which wrote these by themselves. They stay, but not without a word
+                done, _ = wiring.complete(plan([{"id": "x", "type": kind, "name": name, key: value}], []))
+                self.assertEqual((done["parts"][0][key], len(done["unresolved"])), (value, 1))
+                self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
 
     def test_plans_of_the_demos(self):
         """The page reads them by itself, so they leave no setting to the server."""

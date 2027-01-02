@@ -130,6 +130,7 @@ CELL = ((r"li-?fe-?po|lfp|(?-i:LiFe)(?![a-z])", 3.2), (r"ni-?(?:mh|cd)", 1.2), (
 ROW = re.compile(r"(?<![^\W_])(?<![.,])(\d{1,2})(?: ?[x\u00d7*](?! ?\d{1,4}(?!\d))|s(?:\d+p)?(?![^\W_])|[ -]?cells?(?![^\W_])| (?=a{2,4}(?![a-z])))|(?:[a-z]|\d{5}) ?[x\u00d7*] ?(\d{1,2})(?![\w.,]| ?[cm]m)", re.I)          # 4xAA, 4 AA, AA x 4, 3S and 3 cells, but not 5x30x40 mm
 VOLTS = re.compile(r"(?<![^\W_])(?<![.,])(?:(?:DC|PSU|BAT|LiPo) ?)?(?:(\d{1,3}(?:[.,]\d+)?) ?(?:-|\u2013|to) ?)?(?:(\d+(?:[.,]\d+)?)[ -]?V(?:olts?)? ?(DC|AC|~)?|(\d+)V(\d))(?:(?![^\W_])|(?=\d+(?:[.,]\d+)?m?A(?![^\W_])))", re.I)            # 12V, 3.3 V, 12VDC, 3V3, 12V2A, 0-30V and 230VAC
 GIVES = ("battery", "supply", "regulator", "bare-relay", "zener", "lm317")         # their volts are what people call them by
+WROTE = {"battery": ("volts", 5), "fuse": ("value", "500mA")}         # by themselves, versions 1.2 and 1.3 saved these in a plan. So nobody has to have chosen them
 ADJUSTABLE = re.compile(r"(?<![a-z])(?:lab|bench|adjustable|variable)(?![a-z])", re.I)
 CONVERTS = re.compile(r"(?<![a-z])(?:from|input|boost|buck|step|dc[ /-]?dc|convert\w*)(?![a-z])", re.I)            # is that what goes in, or what comes out?
 # How people write the value of a part: 10k, 4k7, 330 ohm, B10K and 1M, and 100nF, 100n, 4u7 and 1F, and 500mA, T500mA and 2AT, with letters for slow and fast
@@ -281,7 +282,7 @@ def heard(row):
     name = facts.head(whole)
     for key, rule in TYPES[kind].get("settings", {}).items() if name else ():
         some, isSure = [], True
-        if key in row or key == "size":
+        if key == "size" or key in row and WROTE.get(kind) != (key, row[key]):
             continue
         if key == "value":
             some = values_in(kind, name)
@@ -291,6 +292,8 @@ def heard(row):
             some = battery_volts(name) if kind == "battery" else volts_in(name) if kind in GIVES else []
             if kind == "bare-relay":                # 30VDC and 250VAC are what its contacts can take
                 some = [volts for volts in some if volts in (3, 3.3, 5, 6, 9, 12, 18, 24, 48)]
+            elif kind == "battery" and key in row and not some:
+                some = ["that it is a %s" % found[0] for found in CELLS.finditer(name)][:1]
             elif kind == "supply":
                 isSure = not CONVERTS.search(name)
                 number = not some and number_in(name)
@@ -312,7 +315,7 @@ def filled(row):
 
     def can(key, one):                              # 0 ohms are a wire. And one of 3.3 V can be any of several regulators, each with other legs
         return one != "0" and (key, row["type"]) != ("volts", "regulator") and (one in settings[key] if isinstance(settings[key], list) else not misfits(one, PART[key], SCHEMA))
-    row = {**row, **{key: some[0] for key, (some, isSure) in says.items() if isSure and len(some) == 1 and can(key, some[0])}}
+    row = {**row, **{key: some[0] for key, (some, isSure) in says.items() if key not in row and isSure and len(some) == 1 and can(key, some[0])}}
     row = {**row, **{k: v for k in settings if k not in row and (v := usual(t, k, row.get("size"))) is not None}}
     for key, (some, _) in says.items():
         if key == "color" or key not in row or any(near(one, row[key]) if key == "volts" and not isinstance(one, str) else one == row[key] for one in some):
