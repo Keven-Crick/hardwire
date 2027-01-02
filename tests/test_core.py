@@ -1103,6 +1103,8 @@ class Hardwire(unittest.TestCase):
         id = self.chat()
         self.page.send("prompt", session=id, prompt=text("Do it"))
         self.assertTrue(thinking.wait(30))
+        while self.app.chat(id).at_work is None:    # a slow computer can ask the model before the chat knows of it, and then a stop ends the turn at once
+            time.sleep(0.01)
         self.page.send("cancel", session=id)
         self.page.send("prompt", session=id, prompt=text("Go on"))
         self.page.wait(lambda m: m["t"] == "session" and [q["text"] for q in m["session"]["queued"]] == ["Go on"])
