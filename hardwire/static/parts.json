@@ -1617,7 +1617,7 @@
       "kind": "actuator", "name": "DC motor (N20)", "called": "^(?!.*(?:servo|stepper|driver|controller|shield|board|module|bracket|mount|wheel|hub|coupler|encoder|brushless|bldc)).*(?:\\bn20\\b|\\bdc[ -]?motors?\\b|\\bgear[ -]?motors?\\b|\\btt[ -]?motors?\\b)", "mm": [26, 12], "own_wires": true, "outside": true,
       "pins": {"+": "contact", "-": "contact"},
       "also": {"M+": "+", "M-": "-", "A": "+", "B": "-", "1": "+", "2": "-", "PLUS": "+", "MINUS": "-", "RED": "+", "BLACK": "-"},
-      "needs": ["+", "-"],
+      "needs": ["+", "-"], "driver": "DRV8833 or a transistor with a diode",
       "notes": {"+": "Positive motor lead (to AOUT1 or BOUT1 of a motor driver)", "-": "Negative motor lead (to AOUT2 or BOUT2 of a motor driver)"},
       "about": ["Compact N20 brushed DC gearmotor. Drive through an H-bridge such as a DRV8833 rather than straight from an MCU pin, which cannot supply motor current or survive inductive kickback.", "The virtual motor tracks direction, PWM duty speed, brake and coast from its terminals; it does not simulate back-EMF, stall current, mechanical inertia or gear friction."]
     },

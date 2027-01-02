@@ -1285,20 +1285,22 @@ def regulated(c):
 
 
 def coils(c):
-    """The coil of a bare relay gets the volts that it is made for, and a diode takes what it gives back"""
-    for part in (p for p in c.parts.values() if "coil" in p.type):
-        ends = [(part.id, pin) for pin in ("COIL1", "COIL2")]
+    """The coil of a bare relay gets the volts that it is made for. And a diode beside it, or beside a motor, takes what these give back when a transistor switches them off"""
+    for part in (p for p in c.parts.values() if "coil" in p.type or p.row["type"] == "dc-motor"):
+        isRelay = "coil" in part.type
+        ends = [(part.id, pin) for pin in (("COIL1", "COIL2") if isRelay else "+-")]
         if not all(n in c.field for n in ends):
             continue
-        nets, volts = {c.nets.root(n) for n in ends}, part.row["volts"]
-        high = max((c.level(n)[0] for n in ends if c.level(n)), default=0)
+        nets, volts = {c.nets.root(n) for n in ends}, part.row["volts"] if isRelay else 0
+        high = max((c.level(n)[0] for n in ends if c.level(n)), default=0) if isRelay else 0
         if high > 1.2 * volts + 0.05:
             yield problem(part.field, "The coil of %s gets %g V and takes %.2g V at most. Take a relay for %g V" % (part.id, high, 1.2 * volts, high))
         elif 0 < high < 0.75 * volts:
             yield problem(part.field, "The coil of %s gets %g V and needs at least %.2g V to switch" % (part.id, high, 0.75 * volts), "warning")
-        by = next((id for net in nets for id, pin in c.net.get(net, ()) if c.parts[id].carries and pin in "CE" or c.parts[id].row["type"] == "mosfet" and pin in "DS"), None)
-        if by and not any(p.drops and {c.nets.root((p.id, "A")), c.nets.root((p.id, "K"))} == nets for p in c.parts.values()):
-            yield problem(part.field, "%s has no diode beside its coil. Each time %s switches it off, the coil gives a spike that can destroy %s. Put a 1N4007 there, from one end of the coil to the other, K at plus" % (part.id, by, by), "warning")
+        by = [id for net in nets for id, pin in c.net.get(net, ()) if c.parts[id].row["type"] in ("transistor", "mosfet") and pin in "CD"]       # at E or S the transistor itself takes it
+        if len(by) == 1 and not any(p.drops and {c.nets.root((p.id, "A")), c.nets.root((p.id, "K"))} == nets for p in c.parts.values()):           # with one at each end it is a bridge, and its diodes are elsewhere
+            own, there = ("its coil", "the coil") if isRelay else ("it", "it")
+            yield problem(part.field, "%s has no diode beside %s. Each time %s switches it off, %s gives a spike that can destroy %s. Put a 1N4007 there, from one end of %s to the other, K at plus" % (part.id, own, by[0], there, by[0], "the coil" if isRelay else "the motor"), "warning")
 
 
 def inputs(c, out):
