@@ -2571,24 +2571,30 @@ def watts_in(name):
 
 
 def hot(c):
-    """No resistor turns more into heat than it can take for long. That is a quarter of a watt, unless its name says more"""
-    levels, shut = [volts for volts, _ in c.levels.values()], {*c.half_open, *(id for id, part in c.parts.items() if part.row["type"] in ("button", "ne555"))}            # a button is only pressed for a moment
+    """No resistor turns more into heat than it can take for long. That is a quarter of a watt, unless its name says more. Most buttons are pressed for a moment only, so it says if somebody has to hold one down for that"""
+    levels, (timers, buttons) = [volts for volts, _ in c.levels.values()], ({id for id, part in c.parts.items() if part.row["type"] == kind} for kind in ("ne555", "button"))
+    still = {*c.half_open, *timers}
     bright = {key for _, ma, _ in c.scenes for key in ma if key in c.leds and ma[key] > 1e3 * TOO_MUCH}               # shining() says that already, and what it suggests stays cool
     for part in (part for part in c.parts.values() if part.row["type"] == "resistor"):
         (link,), said = c.linked(part), watts_in(part.row.get("name", ""))
         most = said or 0.25
         if not levels or (max(levels) - min(levels)) ** 2 < 1.1 * most * link.ohms:
             continue
-        rows = [row for one in (link, link._replace(high=link.low, low=link.high)) for row in c.rows(one, shut) if not any(isinstance(n, tuple) for n, _ in row.needs)]
-        most_first = sorted(rows, key=lambda row: -row.alone)[:4]
-        watts, row = max(((c.currents(row.needs, link)[0][link.key] ** 2 * link.ohms / 1e6, row) for row in most_first), key=lambda one: one[0], default=(0, None))
+        watts, row = 0, None
+        for shut in [still | buttons] + [still] * bool(buttons):                  # first with all buttons up
+            if watts < 1.1 * most:
+                rows = [row for one in (link, link._replace(high=link.low, low=link.high)) for row in c.rows(one, shut) if not any(isinstance(n, tuple) for n, _ in row.needs)]
+                most_first = sorted(rows, key=lambda row: -row.alone)[:4]
+                watts, row = max(((c.currents(row.needs, link)[0][link.key] ** 2 * link.ohms / 1e6, row) for row in most_first), key=lambda one: one[0], default=(0, None))
         if watts < 1.1 * most or bright & {*row.leds}:
             continue
-        on = [id for id, _ in row.needs if "closes" in c.parts[id].type]
+        closed = [id for id in c.parts if id in dict(row.needs) and "closes" in c.parts[id].type]
+        on, held = [id for id in closed if id not in buttons], [id for id in closed if id in buttons]
+        when = " and ".join(words % listed(ids) for words, ids in (("%s are on" if on[1:] else "%s is on", on), ("somebody holds %s down", held)) if ids)
         larger = next(("%g" % size for size in WATTS if size > 1.6 * watts), None)
         fixes = ["one for %s W, with %sW in its name" % (larger, larger)] * bool(larger) + ["one with %s or more" % resistor(row.left ** 2 / (0.8 * most))] * (row.ohms < 1)
         yield problem(part.field, "%s turns about %g W into heat%s, and %s. Take %s" % (
-            part.id, float("%.2g" % watts), " while %s %s on" % (listed(on), "are" if on[1:] else "is") if on else "", "its name says %g W" % said if said else "most resistors can take only a quarter of a watt", ", or ".join(fixes) or "several that share it"), "warning")
+            part.id, float("%.2g" % watts), when and " while " + when, "its name says %g W" % said if said else "most resistors can take only a quarter of a watt", ", or ".join(fixes) or "several that share it"), "warning")
 
 
 def crowded(c):
