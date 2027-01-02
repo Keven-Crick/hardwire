@@ -686,9 +686,9 @@ class Checks(unittest.TestCase):
     def test_the_name_says_which_one(self):
         """An agent often writes no more than a name. A BC547B isn't the 2N3904 that stands first among the sizes: its legs are the other way round. And a 10k has no 220 ohms, and a 3S LiPo no 3.7 V. If nobody knows the name, or it says two things, or one that a plan can't have, the plan says what it assumes: here with a question mark"""
         for kind, cases in {
-            "transistor": {"BC547": "BC547B; BC 547B; BC\u2011547; BC547三极管", "2N3906": "Pump, 2N3906", "2N2222": "2N-2222A", "PNP EBC": "PNP high side", "2N3904": "Q101; FAN12; Fan 12V; Pump 500 mA; GPIO12; Switch for the ESP32-C3; NPN, TO-220; Bus 24V; 2N3904 (NPN EBC)", "PNP ECB": "Q_PNP_ECB",
-                           "BC547?": "BC547 or 2N3906; BC547/BC557; BC547 or TIP31C; BC547 (NPN EBC); BC547 PNP", "2N3904?": "Q_NPN_BCE; TIP42C; TIP 31C; BD 139; MPSA06; 2SC1815; C945; 13003; D44H11"},
-            "mosfet": {"IRLZ44N": "LED strip 12V; U3", "IRLZ44N?": "IRF540N; BUZ11; 30N06; IRLZ44N or IRF520; P-channel MOSFET"}, "74hc00": {"74HC08": "SN74HC08N", "74HC00?": "CD4011BE; 74HC00 or 74HC08"}, "lm358": {"TL072": "TL 072", "LM358": "Preamp 12V; IC12", "LM358?": "LM833N"},
+            "transistor": {"BC547": "BC547B; BC 547B; BC\u2011547; BC547三极管", "2N3906": "Pump, 2N3906", "2N2222": "2N-2222A", "PNP EBC": "PNP high side", "2N3904": "Q101; FAN12; Fan 12V; Pump 500 mA; GPIO12; Switch for the ESP32-C3; NPN, TO-220; Bus 24V; 2N3904 (NPN EBC); NPN (not PNP)", "PNP ECB": "Q_PNP_ECB",
+                           "BC547?": "BC547 or 2N3906; BC547/BC557; BC547 or TIP31C; BC547 (NPN EBC); BC547 PNP; BC547 (NPN or PNP)", "2N3904?": "Q_NPN_BCE; TIP42C; TIP 31C; BD 139; MPSA06; 2SC1815; C945; 13003; D44H11"},
+            "mosfet": {"IRLZ44N": "LED strip 12V; U3", "IRLZ44N?": "IRF540N; BUZ11; 30N06; IRLZ44N or IRF520; P-channel MOSFET; N-channel or P-channel MOSFET"}, "74hc00": {"74HC08": "SN74HC08N", "74HC00?": "CD4011BE; 74HC00 or 74HC08"}, "lm358": {"TL072": "TL 072", "LM358": "Preamp 12V; IC12", "LM358?": "LM833N"},
             "regulator": {"LD1117V33 3.3": "LD1117V33", "L7812 12": "LM7812", "L7805 5": "12V to 5V; Main 5V, 1.5A; 5V, 7-35V input; Regulator (7-35V in); 5V, input 7V to 35V", "L7805 5?": "5V/3.3V; L7805 or L7812; L7805 or AMS1117; AMS1117-3.3; 7905; LF33CV; 3V3; 12V to 3.3V; LDO for 3V3"},
             "battery": {"4xAA 6": "4xAA; Holder, 4 AA; AA x 4; AA holder, 4 cells; 4\u00d7AA; 4AA holder; 4节AA电池", "4xAA 6?": "4xAA or 3xAA; 3-4 AA", "9V 9?": "9V or 12V battery; 9V or AA battery", "18650 3.7?": "18650 or CR123A", "LiPo 3.2": "LiFePO4 3.2V",
                         "4xAA 4.8": "4xAA NiMH; 4xAA 4.8V", "pack 7.4": "Battery 7.4V (8.4V full)", "2x18650 7.4": "2 x 18650; 18650 x 2; 2x 18650 3.7V; 2S2P 18650", "18650 3.7": "18650", "9V 9": "9 V block", "LiPo 7.4": "2S LiPo; LiPo 7.4V; LiPo/2S/7.4V", "LiPo 11.1": "3S LiPo; 3S Li\u2011Po; 3S LiPo (9V-12.6V)",
@@ -713,7 +713,7 @@ class Checks(unittest.TestCase):
                     part = done["parts"][0]
                     self.assertEqual((found, part["name"], " ".join(str(part[key]) for key in wiring.TYPES[part["type"]]["settings"] if key in part) + "?" * bool(done.get("unresolved"))), ([], name, has))
                     self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
-        for kind, names in {"supply": "120V DC; 230VAC; DC supply, 12V or 72V; 12V/72V DC supply; 0-72V DC bench supply; 12V, 24V or 120V DC supply; 120, 24 or 12V; 48V-72V; 1,000V; 5 kV", "battery": "Battery 72V; Battery 12V or 72V; 110V/220V; 2-400V", "regulator": "Input 230V AC"}.items():
+        for kind, names in {"supply": "120V DC; 230VAC; DC supply, 12V or 72V; 12V/72V DC supply; 0-72V DC bench supply; 12V, 24V or 120V DC supply; 120, 24 or 12V; 12V/110V/220V; 12V, 110V or 220V; 12V or 100-240V; 48V-72V; 1,000V; 5 kV", "battery": "Battery 72V; Battery 12V or 72V; 110V/220V; 2-400V", "regulator": "Input 230V AC"}.items():
             for name in names.split("; "):
                 with self.subTest(name, danger=True):
                     done, _ = wiring.complete(plan([{"id": "x", "type": kind, "name": name}], []))

@@ -135,7 +135,7 @@ FAMILY = re.compile(r"(?<!\w)(?:(?:2N|2S[A-K]|TIP|KSP|MJE?|MPF|MPS[A-Z]?|ZTX|MM[
 NO_NUMBER = re.compile(r"""(?:%s[VAW]?-)?(?:\d{1,3}A|\d+m?Ah|%s(?:[mun\u03bcpk]A|[mun\u03bcpk]?(?:[VWFH]|Hz|Ohms?|\u03a9|m|s)|rpm|baud|bps)(?:AC|DC)?)|\d{1,3}(?:[.,]\d+)?[munpkRx]|\d+V\d+(?:[.,]\d+)?m?A|\d+[VRKA]\d+|[A-Z]+\d\d?(?:\.\d+)?(?:m?[AVW]|[cm]m)
                        |\d+x\d+(?:x\d+)?(?:mm)?|(?:Q|TR?|VT|U|IC|REG|VR|M)\d{1,3}[A-D]?|Q\d+|P\d\.\d+|(?:TO|DO|SOT|SOD|SOIC|SOP|SO|DIP|SIP)-?\d+[A-Z]{0,3}|RS-?(?:232|422|485)""" % (N, N), ANY | re.X)           # 500mA, 3V3, FAN12V, Q101, TO-220
 ORDER = re.compile(r"[A-Z]+(?: [A-Z]+)+")           # NPN EBC: the size of any other one is the order of its legs
-CHANNEL = {"P": re.compile(r"(?<!\w)(?:PNP|P[ -]?(?:ch(?:annel)?|MOS(?:FET)?))(?!\w)", ANY), "N": re.compile(r"(?<!\w)(?:NPN|N[ -]?(?:ch(?:annel)?|MOS(?:FET)?))(?!\w)", ANY)}
+CHANNEL = {"P": re.compile(r"%s(?<!\w)(?:PNP|P[ -]?(?:ch(?:annel)?|MOS(?:FET)?))(?!\w)" % NOT, ANY), "N": re.compile(r"%s(?<!\w)(?:NPN|N[ -]?(?:ch(?:annel)?|MOS(?:FET)?))(?!\w)" % NOT, ANY)}
 
 GIVES = ("battery", "supply", "regulator", "bare-relay", "zener", "lm317")         # their volts are what people call them by
 COILS = (3, 3.3, 5, 6, 9, 12, 18, 24, 48)           # volts of relays. 30VDC and 250VAC are what their contacts can take
@@ -281,11 +281,16 @@ def volts_in(name):
             for other in some[first:] if one["in"] else ():
                 other.update({} if one["ac"] and other["dc"] else {"in": True, "ac": one["ac"]})
             one.update({key: last[key] for key in ("in", "ac", "shares")} if last["shares"] and not out else {})
+            if re.search(r"\bor\b|或", before, ANY):
+                one["or"] = some[first]["or"] = True
         else:
             first = len(some)
+        one["group"] = first
         some.append(one)
     ends = lambda one: one["is"] if isinstance(one["is"], tuple) else (one["is"],)
-    mains = [one for one in some if not one["dc"] and all(not isinstance(volts, str) and (85 <= volts <= 130 or 180 <= volts <= 265) for volts in ends(one))]
+    is_mains = lambda one: not one["dc"] and all(not isinstance(volts, str) and (85 <= volts <= 130 or 180 <= volts <= 265) for volts in ends(one))
+    skip = {one["group"] for one in some if not is_mains(one) or one.get("or")}
+    mains = [one for one in some if one["group"] not in skip]
     for one in mains if len({volts for one in mains for volts in ends(one)}) > 1 else ():               # 100-240V or 115/230V come out of a wall
         one.update({"in": True, "ac": True})
     gives, takes = ([volts_said(one["is"]) + " AC" if one["ac"] else one["is"] for one in some if one["in"] == goes_in and one["is"] != 0] for goes_in in (False, True))
@@ -389,7 +394,7 @@ def guessed(row):
     sizes = t.get("settings", {}).get("size", ())
     if "size" in row or "volts" in row or not sizes:
         return row, []
-    size = next((size for size in sizes if size.startswith("PNP") and re.search(r"(?<!\w)PNP(?!\w)", name, ANY)), sizes[0])
+    size = next((size for size in sizes if size.startswith("PNP") and re.search(r"%s(?<!\w)PNP(?!\w)" % NOT, name, ANY)), sizes[0])
     row = {**row, "size": size}
     if re.fullmatch(r"\d+(?:x\d+|mm)", size):       # a display of 72x40, a button of 16mm
         other = re.search(r"(?<!\w)(?<!\d[.,])(\d{1,3} ?x ?\d{1,3})(?!\w| ?(?:[cm]m|inch|dots?)(?!\w))" if "x" in size else r"(?<!\w)(?<!\d[.,])(%s ?mm)(?!\w)" % N, name, ANY)
@@ -407,7 +412,7 @@ def against(row):
         return []
     found, legs, isP = [], sized(t, t["rows"], row["size"])[0][3], sized(t, t.get("higher"), row["size"]) == ["E", "C"]
     said, own = (CHANNEL[one].search(name) for one in ("NP" if isP else "PN"))
-    if said and "higher" in t and (not own or ORDER.fullmatch(row["size"])):              # NPN or PNP
+    if said and "higher" in t:              # NPN or PNP, or N-channel or P-channel
         found.append((listed([one[0] for one in (own, said) if one]), ("a PNP" if isP else "an NPN") if row["type"] == "transistor" else "an N-channel one"))
     order = re.search(r"(?<!\w)({0})[ /-]?({0})[ /-]?({0})(?!\w)".format("|".join(t["pins"])), name, ANY)
     order = " ".join(order.groups()).upper() if order else legs
