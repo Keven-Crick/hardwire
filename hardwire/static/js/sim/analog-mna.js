@@ -61,6 +61,12 @@ const SWINGS = {
   TL072: [[1.9, 0.01, THERMAL, 40], [1.9, 0.01, THERMAL, 40]],
   NE5532: [[1.9, 0.02, THERMAL, 12], [1.9, 0.02, THERMAL, 12]],
 };
+// What a gate gives for what is at its inputs, by its number, and the ohms of its outputs: they lose 0.2 V with 4 mA. From the datasheets of TI, as the shares of its supply at which an input counts as
+// high, and as low again. Of a 74HC14 these are far apart
+const GATES = {
+  '74HC00': (a, b) => !(a && b), '74HC02': (a, b) => !(a || b), '74HC04': (a) => !a, '74HC08': (a, b) => a && b, '74HC14': (a) => !a, '74HC32': (a, b) => a || b, '74HC86': (a, b) => a !== b,
+};
+const [EDGES, OUTPUT] = [{ '74HC14': [0.55, 0.35] }, 45];
 // At how many volts a MOSFET begins to open, and how steep it is then. That gives the ohms in its datasheet: 0.035 at 4 V and 0.025 at 5 V for an IRLZ44N. Any other is like an IRFZ44N.
 const CHANNELS = { IRLZ44N: [1.5, 11.4], IRLB8721: [1.8, 23], IRL540N: [1.5, 5.4], other: [3, 8] };
 
@@ -167,7 +173,8 @@ class Branch {
   taps = null; // of a transistor, from C to E or from D to S: [[a branch, gain], ...]. What goes through is the sum of those currents, each times its gain
   supply = null; // of a sensor with a chip in it: the nets that it gets its power from, and what it gives
   gives = 0;
-  decide = null; // of the output of a timer: looks at the voltages and switches
+  decide = null; // of a timer, a gate or the coil of a relay: looks at the voltages and switches. True if anything is different after that
+  is = null; // what it has decided, if that counts for the next time
 
   constructor(from, to, a, b) {
     Object.assign(this, { from, to, a, b });
@@ -238,6 +245,26 @@ function regulator(join, sense, { volts, above, loses, carries }) {
   Object.assign(join(LOWER, 'OUT'), { taps: [[lacks('OUT'), 1], [lacks(LOWER), -1]], limit: carries / 1e3 });
 }
 
+// The gates of a logic chip. An output is joined with VCC or with GND, and with neither while the chip has no power.
+function gates({ size, carries = 25 }, join, sense) {
+  const [gives, [rise, fall]] = [GATES[size], EDGES[size] ?? [0.5, 0.5]];
+  const [supply, volts] = [sense('VCC', 'GND'), (x, { a, b }) => x[a] - x[b]];
+  for (const n of gives.length < 2 ? '123456' : '1234') {
+    const legs = [...'AB'.slice(0, gives.length)].map((letter) => Object.assign(join(n + letter, 'GND'), { ohms: 1e9 }));
+    const [up, down] = [join('VCC', `${n}Y`), join(`${n}Y`, 'GND')];
+    Object.assign(up, { ohms: Infinity, limit: carries / 1e3 });
+    Object.assign(down, { ohms: Infinity, limit: carries / 1e3 });
+    down.decide = (x) => {
+      const [full, was] = [volts(x, supply), [up.siemens, down.siemens]];
+      const isHigh = gives(...legs.map((leg) => volts(x, leg) > (down.is === false ? fall : rise) * full));
+      if (rise !== fall) down.is = isHigh; // an inverter: while it gives low, its input is high
+      up.ohms = full >= AWAKE && isHigh ? OUTPUT : Infinity;
+      down.ohms = full >= AWAKE && !isHigh ? OUTPUT : Infinity;
+      return up.siemens !== was[0] || down.siemens !== was[1];
+    };
+  }
+}
+
 function knob(part, join) {
   const ohms = ohmsOf(part);
   const [above, below] = [join('VCC', 'OUT'), join('OUT', 'GND')];
@@ -282,6 +309,9 @@ const PARTS = {
   regulator: ({ volts, size, carries = 1000 }, join, sense) => regulator(join, sense, { volts, above: 'GND', loses: /^(LD|GND)/.test(size) ? LOSES.low : LOSES.usual, carries }),
   lm317: ({ carries = 1500 }, join, sense) => regulator(join, sense, { volts: 1.25, above: 'ADJ', loses: LOSES.usual, carries }), // its two resistors do the rest
   lm358: ({ size, carries = 40 }, join, sense) => [1, 2].forEach((n) => amplifier(join, sense, n, SWINGS[size] ?? SWINGS.LM358, carries / 1e3)),
+  '74hc00': gates,
+  '74hc02': gates,
+  '74hc04': gates,
   button: (part, join) => {
     const contact = join('1', '2');
     return (isDown = false) => (contact.ohms = isDown ? 0 : Infinity);
@@ -289,13 +319,13 @@ const PARTS = {
   // It switches on at 75 % of its volts and off at a quarter. The datasheet of the SRD only says 10 % or more for that
   'bare-relay': ({ volts = 5 }, join) => {
     const [coil, yes, no] = [join('COIL1', 'COIL2'), join('COM', 'NO'), join('COM', 'NC')];
-    Object.assign(coil, { ohms: volts ** 2 / 0.36, isLoad: true, isOn: false });
-    const turn = () => ([yes.ohms, no.ohms] = coil.isOn ? [0, Infinity] : [Infinity, 0]);
+    Object.assign(coil, { ohms: volts ** 2 / 0.36, isLoad: true, is: false });
+    const turn = () => ([yes.ohms, no.ohms] = coil.is ? [0, Infinity] : [Infinity, 0]);
     coil.decide = (x) => {
-      const was = coil.isOn;
-      coil.isOn = Math.abs(x[coil.a] - x[coil.b]) > (was ? 0.25 : 0.75) * volts;
+      const was = coil.is;
+      coil.is = Math.abs(x[coil.a] - x[coil.b]) > (was ? 0.25 : 0.75) * volts;
       turn();
-      return coil.isOn !== was;
+      return coil.is !== was;
     };
     turn();
   },
@@ -317,7 +347,6 @@ const PARTS = {
     for (const [from, to, ohms] of [['VCC', 'CONT', 5e3], ['CONT', 'GND', 10e3], ['VCC', 'RESET', 47e3], ['VCC', 'GND', 1.8e3]]) join(from, to).ohms = ohms;
     const [out, drain] = [join('OUT', 'GND'), join('DISCH', 'GND')];
     const [supply, level, trigger, threshold, reset] = ['VCC', 'CONT', 'TRIG', 'THRES', 'RESET'].map((pin) => sense(pin, 'GND'));
-    let isHigh = false;
     drain.ohms = Infinity;
     out.ohms = Infinity;
     // Returns whether anything is different after that.
@@ -325,12 +354,12 @@ const PARTS = {
       const volts = ({ a, b }) => x[a] - x[b];
       const [siemens, shift, drained] = [out.siemens, out.shift, drain.siemens];
       const isOn = volts(supply) > AWAKE;
-      if (volts(trigger) < volts(level) / 2) isHigh = true;
-      else if (volts(threshold) > volts(level)) isHigh = false;
-      if (!isOn || volts(reset) < 0.7) isHigh = false;
-      out.ohms = !isOn ? Infinity : isHigh ? 5 : 20;
-      out.shift = isHigh ? -out.siemens * (volts(supply) - 1.4) : 0;
-      drain.ohms = isOn && !isHigh ? 15 : Infinity;
+      if (volts(trigger) < volts(level) / 2) out.is = true;
+      else if (volts(threshold) > volts(level)) out.is = false;
+      if (!isOn || volts(reset) < 0.7) out.is = false;
+      out.ohms = !isOn ? Infinity : out.is ? 5 : 20;
+      out.shift = out.is ? -out.siemens * (volts(supply) - 1.4) : 0;
+      drain.ohms = isOn && !out.is ? 15 : Infinity;
       return siemens !== out.siemens || shift !== out.shift || drained !== drain.siemens;
     };
   },
@@ -349,7 +378,7 @@ const isRelay = ({ type }) => type === 'bare-relay';
 const isContact = (part) => part.type === 'button' || part.type === 'switch' || isRelay(part);
 const isValve = ({ type }) => type === 'transistor' || type === 'mosfet';
 const isRegulator = ({ type }) => type === 'regulator' || type === 'lm317';
-const isActive = (part) => isValve(part) || isRegulator(part) || part.type === 'ne555' || part.type === 'lm358'; // it decides what the parts behind it get
+const isActive = (part) => isValve(part) || isRegulator(part) || ['ne555', 'lm358', '74hc00', '74hc02', '74hc04'].includes(part.type); // it decides what the parts behind it get
 const isLogic = ({ type }) => type === '74hc595'; // parts.js says what its outputs do. In the circuit they are like pins of the board
 
 // ---- The netlist -----------------------------------------------------------------------------
@@ -569,6 +598,15 @@ export class AnalogCircuit {
     set(value);
   }
 
+  // What its parts have decided and switched, for a case that comes again
+  get memory() {
+    return this.branches.map(({ siemens, shift, is }) => ({ siemens, shift, is }));
+  }
+
+  set memory(all) {
+    this.branches.forEach((one, i) => Object.assign(one, all[i]));
+  }
+
   // Is this net held by a timer or by a transistor that is on, or does a motor or a buzzer hang on it by one end only? row: its place among the unknowns
   isHeld(row) {
     const { out, size, branches, valves, timers } = this;
@@ -622,15 +660,21 @@ export class AnalogCircuit {
       one.shift = -one.siemens * one.held;
     }
     for (const { row, level } of sources) x[row] = level;
-    for (let isNew = true, tries = 0; isNew && tries < 4; tries++) {
+    const most = 4 + 2 * this.timers.length; // with each round a signal gets one gate further. Three inverters in a ring never come to rest, so there is an end
+    for (let round = 0, isNew = true; isNew; round++) {
       if (!this.newton()) return { code: 'NO_ANSWER', message: 'This circuit could not be calculated' };
+      if (round === most) break;
       isNew = false;
       for (const one of sensors) {
         const shift = x[one.supply[0]] - x[one.supply[1]] > AWAKE ? -one.siemens * one.gives : 0;
         isNew ||= shift !== one.shift;
         one.shift = shift;
       }
-      for (const one of this.timers) isNew = one.decide(x) || isNew;
+      for (const one of this.timers) {
+        if (!one.decide(x)) continue;
+        isNew = true;
+        if (2 * round > most) break; // two that wait for each other: of real ones, one is always a little faster
+      }
     }
     for (const one of branches) one.amps = one.flow(x);
     const hot = branches.find((one) => !one.farads && Math.abs(one.amps) > SHORT);
@@ -829,7 +873,7 @@ export class AnalogCircuit {
       const [first] = part.branches;
       if ('v' in row) [row.v, row.i_ma] = [out[first.a] - out[first.b], row.pins[first.from]];
       else row.i_ma = Object.values(row.pins).reduce((sum, ma) => sum + Math.max(ma, 0), 0); // with more than two pins: what goes in
-      if (isRelay(part)) Object.assign(row, { isOn: part.branches[0].isOn, i_ma: out[size + i - part.branches.length] * 1e3 }); // of its coil
+      if (isRelay(part)) Object.assign(row, { isOn: part.branches[0].is, i_ma: out[size + i - part.branches.length] * 1e3 }); // of its coil
       if (isLamp(part)) row.brightness = row.rgb ? Math.max(...row.rgb) : light(row.i_ma);
       if (row.warnings.length && row.warnings[0] !== this.trouble) warnings.push(...row.warnings);
     }
@@ -945,8 +989,8 @@ class Island {
   pace = Infinity; // ns that the next step may take, or Infinity while nothing moves
   due = Infinity; // when it looks again by itself
   late = []; // what the pins did, perhaps not in order
-  known = new Map(); // what the pins do -> what follows. Without a capacitor that is all that counts, so each case is calculated only once. With transistors it also counts what was before:
-  // that is how a flip-flop remembers
+  known = new Map(); // what the pins do -> what follows. Without a capacitor that is all that counts, so each case is calculated only once. With transistors, gates and timers it also counts
+  // what was before: that is how a flip-flop remembers
 
   // An average is of whole periods of PWM, see take() of Meter in board.js. If several pins have PWM, that of the slowest one.
   slowest = null; // its lead
@@ -1018,24 +1062,26 @@ class Island {
   // What follows at once.
   react() {
     const { circuit, known } = this;
-    if (circuit.capacitors.length || circuit.timers.length) { // a timer remembers, too
+    const { capacitors, valves, timers } = circuit;
+    if (capacitors.length) {
       circuit.step(0);
       this.measure();
       return;
     }
     const pins = [...circuit.pins.values()].map(({ state }) => state).join();
-    const key = circuit.valves.length ? `${pins} after ${this.number}` : pins;
+    const key = valves.length || timers.length ? `${pins} after ${this.number}` : pins;
     if (!known.has(key)) {
       if (known.size >= CASES) known.clear();
       const { out } = circuit;
       circuit.x.set(out.subarray(0, circuit.size)); // it goes on from there
       circuit.out = new Float64Array(out.length);
       circuit.step(Infinity);
-      const same = [...known.values()].find((one) => one.pins === pins && one.out.every((value, i) => Math.abs(value - circuit.out[i]) < 1e-6));
-      known.set(key, same ?? { pins, out: circuit.out, trouble: circuit.trouble, number: ++this.count });
+      const decided = timers.map(({ is }) => is).join();
+      const same = [...known.values()].find((one) => one.pins === pins && one.decided === decided && one.out.every((value, i) => Math.abs(value - circuit.out[i]) < 1e-6));
+      known.set(key, same ?? { pins, decided, memory: timers.length && circuit.memory, out: circuit.out, trouble: circuit.trouble, number: ++this.count });
     }
-    const { out, trouble, number } = known.get(key);
-    Object.assign(circuit, { out, trouble });
+    const { memory, out, trouble, number } = known.get(key);
+    Object.assign(circuit, { out, trouble, ...(memory && { memory }) });
     this.number = number;
   }
 

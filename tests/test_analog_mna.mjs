@@ -239,6 +239,35 @@ function current(supply, ohms, volts, amps = 0.01, thermal = 2 * 0.02585, series
   console.log(`ok   op-amps: 0.3 V times 11 is ${gives('LM358', 0.3, times11).toFixed(2)} V, an LM358 with 5 V ends at ${gives('LM358', 1, times11).toFixed(2)} and an MCP6002 at ${gives('MCP6002', 1, times11).toFixed(2)}, and one with 100k and 1uF swings with ${(1000 / (turns.at(-1) - turns.at(-3))).toFixed(1)} Hz`);
 }
 
+// Gates: what each of them gives for what goes in, with the 0.2 V that the datasheet says they lose at 4 mA. Two NORs remember, three inverters in a ring never come to rest, and a 74HC14 with a
+// resistor and a capacitor swings
+{
+  const gate = (size, pins) => ({ id: 'g', type: Object.keys(TYPES).find((type) => TYPES[type].settings?.size?.includes(size)), size, carries: TYPES['74hc00'].carries['74HC00'], pins: { VCC: 'V', GND: 'GND', ...pins } });
+  const gives = (size, a, b) => {
+    const net = { rails: { ...rails, a: 5 * a, b: 5 * b }, parts: [gate(size, { '1A': 'a', ...(/04|14/.test(size) ? {} : { '1B': 'b' }), '1Y': 'y' }), r('load', 'y', 'half', '500'), r('up', 'V', 'half', '10'), r('down', 'half', 'GND', '10')] };
+    const report = isFinite(new AnalogCircuit(net).solve());
+    assert.ok(gap(net, report) < 1e-9, 'the currents at a net add up to 0');
+    near(Math.abs(report.nodes.y.v - 2.5), 2.3, 0.02, `${size} with 4.5 mA`);
+    return +(report.nodes.y.v > 2.5);
+  };
+  const table = { '74HC00': '1110', '74HC02': '1000', '74HC04': '1100', '74HC08': '0001', '74HC14': '1100', '74HC32': '0111', '74HC86': '0110' };
+  for (const [size, wanted] of Object.entries(table)) assert.equal([[0, 0], [0, 1], [1, 0], [1, 1]].map(([a, b]) => gives(size, a, b)).join(''), wanted, size);
+  const latch = new AnalogCircuit({ rails, parts: [gate('74HC02', { '1A': 'reset', '1B': 'other', '1Y': 'q', '2A': 'q', '2B': 'set', '2Y': 'other' })], pins: { D2: 'set', D3: 'reset' } });
+  const after = ([set, reset]) => (latch.drive('D2', !!set), latch.drive('D3', !!reset), latch.solve().nodes.q.v > 2.5);
+  assert.deepEqual([[0, 1], [0, 0], [1, 0], [0, 0], [0, 1], [0, 0]].map(after), [false, false, true, true, false, false], 'two NORs remember');
+  const ring = new AnalogCircuit({ rails, parts: [gate('74HC04', { '1A': 'z', '1Y': 'x', '2A': 'x', '2Y': 'y', '3A': 'y', '3Y': 'z' })] }).solve();
+  assert.deepEqual(codes(isFinite(ring)), [], 'three inverters in a ring');
+  const swings = new AnalogCircuit({ rails, parts: [gate('74HC14', { '1A': 'c', '1Y': 'y' }), r('r', 'y', 'c', '100k'), c('c', 'c', 'GND', '1uF')] });
+  const turns = [];
+  for (let ms = 0, was = true; ms < 500; ms++) {
+    const isHigh = swings.solve(1e-3).nodes.y.v > 2.5;
+    if (isHigh !== was) turns.push(ms);
+    was = isHigh;
+  }
+  near(turns.at(-1) - turns.at(-3), 100 * Math.log((0.65 / 0.45) * (0.55 / 0.35)), 2, 'from 35 to 55 % of its supply and back, in ms');
+  console.log(`ok   gates: seven chips give what their tables say, two NORs remember, and a 74HC14 with 100k and 1uF takes ${turns.at(-1) - turns.at(-3)} ms for each turn`);
+}
+
 // A bare relay behind a transistor. Its coil takes 72 mA, and its contacts switch a motor and a lamp with a supply of their own. In between it keeps what it was
 {
   const relay = { id: 'k', type: 'bare-relay', volts: 5, pins: { COIL1: 'coil', COIL2: 'GND', COM: 'far', NO: 'fan', NC: 'lamp' } };
@@ -652,6 +681,23 @@ const registers = file(BENCHES.uno.engine.registers);
   assert.ok(periods.length >= 2, `D7 went high at ${rises}`);
   for (const period of periods) near(period, 0.661, 0.661 * 0.02, 'how long one turn takes');
   console.log(`ok   Arduino Uno: two transistors beside it blink every ${periods.at(-1).toFixed(3)} s`);
+}
+
+// Eight NANDs are a flip-flop that changes over each time its clock rises. It has to count right also where the same cases come again 39,000 times a second and aren't calculated any more.
+{
+  const parts = [{ id: 'mcu', type: 'uno' }, { id: 'g', type: '74hc00' }, { id: 'h', type: '74hc00' }];
+  const fed = ['g', 'h'].flatMap((id) => [`mcu:5V ${id}:VCC`, `mcu:GND ${id}:GND`]);
+  const inside = ['g:1Y g:2A', 'g:2Y g:1B', 'g:2Y h:1A', 'g:2Y h:3A', 'g:3Y g:4A', 'g:3Y h:2A', 'g:4Y g:1A', 'g:4Y g:3B', 'h:4Y g:3A', 'h:3Y h:4A', 'h:3Y h:4B', 'h:1Y h:2B', 'h:2Y h:1B', 'h:2Y g:4B'];
+  const plan = { schema, parts, wires: wires(...fed, ...inside, 'mcu:D13 g:2B', 'mcu:D13 h:3B', 'h:1Y mcu:D7') };
+  const toggles = [0x9a25, 0x9a1d, 0xe382, 0x958a, 0xf7f1, 0xcffb]; // sbi DDRB, 5; then for ever sbi PINB, 5 and 50 times round a loop
+  const board = new Avr(BENCHES.uno, Uint8Array.from(toggles.flatMap((word) => [word & 255, word >> 8])), { registers: JSON.parse(registers) });
+  board.circuit = new LiveCircuit(circuitOf(plan, 'uno'), board);
+  const edges = { D13: 0, D7: 0 };
+  for (const pin in edges) board.watch(pin, () => edges[pin]++);
+  board.run(0.1, Infinity);
+  near(edges.D7, edges.D13 / 2, 1, 'half as many');
+  assert.ok(edges.D13 > 7000, `${edges.D13} edges`);
+  console.log(`ok   Arduino Uno: a flip-flop of eight NANDs beside it makes ${edges.D7} edges out of ${edges.D13}`);
 }
 
 // A timer blinks beside a chip that only listens, as long as the formula in its datasheet says, until a button holds its RESET low. A buzzer at its output hears of that.

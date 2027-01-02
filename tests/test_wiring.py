@@ -91,6 +91,8 @@ FEEDS, SETS = ["psu:+ reg:IN", "psu:- reg:GND", "reg:OUT pump:+", "reg:GND pump:
 KNOB = {"id": "pot", "type": "potentiometer", "value": "5k"}
 RELAY = {"id": "k", "type": "bare-relay"}
 COILED = ["mcu:5V k:COIL1", "k:COIL2 q:C", "q:E mcu:GND", "mcu:D7 r:1", "r:2 q:B", "d:K k:COIL1", "d:A k:COIL2"]                      # a transistor that switches it, and a diode
+ANDS = {"id": "g", "type": "74hc00", "size": "74HC08"}
+GATED = ["mcu:5V g:VCC", "mcu:GND g:GND", "mcu:D2 g:1A", "mcu:D3 g:1B", "mcu:D2 g:2A", "mcu:D3 g:2B", "g:1Y r:1", "r:2 led:A", "led:C mcu:GND"]         # two gates at the same pins
 OPAMP, WARM = {"id": "amp", "type": "lm358"}, {"id": "t", "type": "tmp36"}
 TIMES = ["mcu:5V amp:VCC", "mcu:GND amp:GND", "mcu:5V t:VCC", "mcu:GND t:GND", "t:OUT amp:IN1+", "t:OUT mcu:A1", "amp:OUT1 mcu:A0", "amp:OUT1 r:1", "r:2 amp:IN1-", "r2:1 amp:IN1-", "r2:2 mcu:GND"]              # an amplifier
 CHIPS = [{"id": id, "type": "module", "name": id, "ma": 20, "pins": ["VCC power", "GND ground", *pins]} for id, *pins in (("lan", "SCLK in", "MOSI in", "MISO out", "CS in"), ("radio", "SCK in", "SDI in", "SDO out", "CSN in"), ("wet", "DO out"), ("hot", "DO out"))]
@@ -143,6 +145,10 @@ FAULTS = {
     "too many volts for a relay": (([UNO, FROM(12), RELAY, NPN, R, DIODE], ["psu:+ k:COIL1", "psu:- mcu:GND", *COILED[1:]], "parts.2", "The coil of k gets 12 V and takes 6 V at most"),
                                    ([UNO, FROM(12), {**RELAY, "volts": 12}, NPN, R, DIODE], ["psu:+ k:COIL1", "psu:- mcu:GND", *COILED[1:]])),
     "too many volts for an op-amp": (([FROM(9), {**OPAMP, "size": "MCP6002"}], ["psu:+ amp:VCC", "psu:- amp:GND"], "wires.0", "VCC of amp gets 9 V and takes 6 V at most"), ([UNO, OPAMP, WARM, R, R2], TIMES)),                # its input is no second user of A1
+    "two outputs on one wire": (([UNO, ANDS, R, LED], [*GATED, "mcu:D4 g:3A", "mcu:D3 g:3B", "g:3Y g:1Y"], "wires.11", "1Y of g and 3Y of g are joined"), ([UNO, ANDS, R, LED], [*GATED, "g:2Y g:1Y"])),                # two that do the same help each other
+    "an output at ground": (([UNO, ANDS, R, LED], [*GATED, "mcu:GND g:4Y"], "wires.9", "4Y of g is an output and is wired to GND of mcu"), ([UNO, ANDS, R, LED], [*GATED, "mcu:GND g:4A", "mcu:GND g:4B"])),
+    "a relay at an output of a chip": (([UNO, ANDS, RELAY], [*GATED[:4], "g:1Y k:COIL1", "k:COIL2 mcu:GND"], "wires.4", "1Y of g gives 25 mA at most, which is far too weak for k"), ([UNO, ANDS, RELAY, NPN, R, DIODE], [*GATED[:4], *(w.replace("mcu:D7", "g:1Y") for w in COILED)])),
+    "5 V at a chip that runs on 3.3 V": (([UNO, ANDS, R, LED], ["mcu:3V3 g:VCC", *GATED[1:]], "wires.2", "5 V reaches 1A of g, which can take 3.8 V"), ([PICO, ANDS, R, LED], [w.replace("5V", "3V3").replace("mcu:D", "mcu:GP") for w in GATED])),
     "no common ground": (([PICO, OLED], I2C[:1] + I2C[2:], "parts.1", "no common ground"), ([PICO, OLED], I2C)),
     "no common ground behind a relay": (([PICO, *TANK, {**SENSOR, "logic": 3.3}], FILL + ["rel:NO far:VCC", "far:GND psu:-", "far:ECHO mcu:GP2"], "wires.5", "no common ground"),
                                         ([PICO, *TANK, PUMP], FILL + ["rel:NO pump:+", "pump:- psu:-"])),                                       # what it switches has a circuit of its own
@@ -218,6 +224,7 @@ WARNINGS = {
     "more behind a regulator than its supply gives": ([UNO, LOW, CAN, {**PUMP, "ma": 600}], ["mcu:5V reg:IN", "mcu:GND reg:GND", *FEEDS[2:], "c:+ reg:OUT", "c:- reg:GND"], "parts.1", "5V of mcu can give 450 mA, but up to 608 mA are needed"),
     "a bare relay without a diode": ([UNO, RELAY, NPN, R], COILED[:5], "parts.1", "k has no diode beside its coil. Each time q switches it off, the coil gives a spike that can destroy q"),
     "too few volts for a relay": ([UNO, {**RELAY, "volts": 12}, NPN, R, DIODE], COILED, "parts.1", "The coil of k gets 5 V and needs at least 9 V to switch"),
+    "a button at a gate without a resistor": ([UNO, ANDS, BUTTON, R, LED], [*GATED[:2], "mcu:D2 g:1A", "b:1 g:1B", "b:2 mcu:GND", *GATED[6:]], "wires.3", "While b is open, nothing decides what is at 1B of g, so nobody knows what 1Y of g gives. Put 10k between 1B of g and VCC of g"),
     "an op-amp that needs more volts": ([UNO, {**OPAMP, "size": "TL072"}, WARM, R, R2], TIMES, "wires.0", "VCC of amp gets 5 V and needs at least 8 V"),
     "an op-amp with only one input": ([UNO, OPAMP, WARM], TIMES[:7], "parts.1", "IN1- of amp isn't connected, so nobody knows what OUT1 of amp gives"),
     "a regulator that needs a capacitor": ([FROM(5), LOW, PUMP], FEEDS, "parts.1", "reg has no capacitor at OUT. It needs 10uF from there to ground"),

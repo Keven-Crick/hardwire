@@ -428,7 +428,7 @@ What can be wired to a board in the page, by its driver chip:
 | Other displays | OLEDs with SSD1306 or SH1106, e-paper with SSD1680 or SSD1681, character LCDs with 16x2 or 20x4 letters, TM1637, plain 7-segment digits |
 | Light and sound | LEDs, NeoPixels, relay, SG90 servo, DRV8833 dual H-bridge, N20 DC motor, buzzer, the amplifier MAX98357A, the microphones INMP441 and PDM |
 | Power and wiring | bench power supply, batteries (LiPo, 18650, AA and 9 V), TP4056 1S LiPo charger breakout (with DW01A/FS8205A protection), voltage regulators in a TO-220 case (L7805, L7809, L7812, LD1117V33 and the adjustable LM317), resistors, fuses (glass and polyfuse), electrolytic and ceramic capacitors, diodes (1N5817, 1N4148, 1N4007 and zener diodes), BSS138 level shifter, breadboards with 170, 400 and 830 points |
-| Switching and logic | NPN and PNP transistors, N-channel MOSFETs, the timer NE555, the shift register 74HC595, dual op-amps (LM358, MCP6002, TL072 and NE5532) |
+| Switching and logic | NPN and PNP transistors, N-channel MOSFETs, the timer NE555, the shift register 74HC595, logic gates (74HC00, 02, 04, 08, 14, 32 and 86), dual op-amps (LM358, MCP6002, TL072 and NE5532) |
 | Input | buttons, switches, knobs, trimmers (3362P and 3296W), light sensor, soil moisture sensor, TMP36, BME280, BMP280, MPU-6050, ADS1115, VL53L0X, HC-SR04, SHT40 |
 
 Boards with a screen of their own bring what is soldered to them: an ILI9342C, a GC9107, a CO5300 or RM690B0 on four data lines, an ST7789 on SPI or eight data lines, the touch chips
@@ -449,7 +449,7 @@ For battery-powered builds, any part in `wiring.json` can also carry optional `a
 `"battery": {"mah": 2000, "efficiency": 0.85}`. `wiring.py` keeps the peak `ma` supply-pin safety check unchanged and reports average current (`duty * avg_ma + (1 - duty) * sleep_ma`),
 `total_avg_ma`, `estimated_hours` and `estimated_days` in `power` (noting that real runtime also depends on temperature, regulator quiescent draw and discharge curve).
 
-Resistors, capacitors, LEDs, diodes, transistors, MOSFETs, regulators, op-amps, timers, buttons, switches, knobs and analog sensors of a wiring plan are calculated as the circuit that they are, in
+Resistors, capacitors, LEDs, diodes, transistors, MOSFETs, regulators, op-amps, logic gates, timers, buttons, switches, knobs and analog sensors of a wiring plan are calculated as the circuit that they are, in
 `js/sim/analog-mna.js`: a knob gives less when something takes a current from it, a capacitor needs its time, and an LED is as bright as its current makes it. If an LED or a transistor
 gets too much current, or if there is a short circuit, the page says so, and agents find it under `warnings` in `pins`. What hangs together with any other part, such as a display on a bus,
 has plain high and low levels instead.
@@ -465,6 +465,9 @@ them. Nothing comes back through a regulator, and what it gives it takes from it
 
 An op-amp amplifies what is between its inputs 20,000 times, and its output gets as far as in the datasheet: with 5 V an LM358 ends 1.1 to 1.5 V below its supply, and an MCP6002 reaches both
 ends. So amplifiers, comparators, triggers and oscillators work, also with a transistor in the loop. How fast a real one is and which voltages its inputs can take are not part of that.
+
+An output of a logic gate has 45 ohms, as in the datasheet, and it turns when an input passes half of the supply. That of a 74HC14 turns at 55 % on the way up and at 35 % on the way down. So
+adders, latches, flip-flops and oscillators work. How long a signal needs through a gate is not part of that.
 
 A bare relay switches on at 75 % of its volts and off at a quarter, and its contacts are part of the circuit: what hangs on them runs or stands still. Those of a relay module only show whether they
 are open or closed.

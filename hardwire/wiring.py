@@ -119,7 +119,7 @@ def sized(t, value, size):
 
 def alike(row):
     """The same row, with its size if only its name says that: a diode called 1N4003 is like a 1N4007"""
-    fits = lambda size, others: any(re.search(r"(?<![A-Z0-9])%s(?!\d)" % one, row.get("name", ""), re.I) for one in (size, *others.split()))
+    fits = lambda size, others: any(re.search(r"(?<![A-Z0-9])(?:[A-Z]{1,2}(?=74))?%s(?!\d)" % one, row.get("name", ""), re.I) for one in (size, *others.split()))
     size = next((size for size, others in TYPES[row["type"]].get("alike", {}).items() if "size" not in row and fits(size, others)), None)
     return {**row, "size": size} if size else row
 
@@ -736,7 +736,7 @@ class Circuit:
         return [n for n in nodes if self.role(n) in roles]
 
     def users(self, nodes):
-        """The pins that make use of a signal. Resistors, shifters and breadboards only pass it on, and an op-amp only looks at it."""
+        """The pins that make use of a signal. Resistors, shifters and breadboards only pass it on, and an op-amp or a gate only looks at it."""
         return [n for n in nodes if self.parts[n[0]].kind not in ("board", "small", "breadboard") and self.role(n) not in ("power", "ground", "supply", "none") and n[1] not in self.parts[n[0]].type.get("listens", ())]
 
     def board_pin(self, n):
@@ -770,7 +770,8 @@ class Circuit:
         part, role = self.parts[n[0]], self.role(n)
         if role == "io":
             return 5.5 if n[1] in part.type.get("tolerant", ()) else part.type.get("max")
-        return part.type.get("max") if role in HEARS else None
+        most = part.type.get("max") if role in HEARS else None
+        return min(most, (self.logic(n) or most) + 0.5) if most and "high" in part.type else most                # above its own supply, a logic chip lets the current in
 
     def drives(self, n, net):
         """[(volts, pin, what it does, ohms)] for each pin on this net that puts a voltage on it by itself, as pin n sees it"""
@@ -1095,8 +1096,16 @@ def spi_line(c, n):
 
 
 def sharing(c):
-    """One user for each pin of the board, except on a bus"""
+    """One user for each pin of the board, except on a bus, and no two outputs on one wire"""
     for nodes in c.net.values():
+        outs = [n for n in c.with_role(nodes, "out") if c.parts[n[0]].carries]           # of a chip that pulls up as hard as it pulls down
+        level = outs and c.level(outs[0])
+        if level:
+            yield problem(c.field[outs[0]], "%s is an output and is wired to %s. Each time it goes %s that is a short circuit, which can destroy %s. Leave an output open if nothing needs it" % (name(outs[0]), name(level[1]), "low" if level[0] else "high", outs[0][0]))
+        for n in outs[1:]:
+            sees = [{c.nets.root(m) for m in inputs(c, one)} for one in (outs[0], n)]                # two gates of a chip that do the same may help each other
+            if n[0] != outs[0][0] or not sees[0] or sees[0] != sees[1]:
+                yield problem(c.field[n], "%s and %s are joined. If one is high while the other is low, both can burn out" % (name(outs[0]), name(n)))
         pins = c.with_role(nodes, "io")
         level = pins and c.level(pins[0])
         if level and level[0] <= (c.limit(pins[0]) or 99):      # else it is in voltages() already
@@ -1163,6 +1172,9 @@ def buses(c):
 def choice(c):
     """Pins of the board that can do what they are used for"""
     for nodes in c.signal.values():
+        for pin in (n for n in c.with_role(nodes, "out") if c.parts[n[0]].carries):
+            for n in (n for n in c.users(nodes) if "driver" in c.parts[n[0]].type):
+                yield problem(c.field[n], "%s gives %d mA at most, which is far too weak for %s. Put a %s in between" % (name(pin), c.parts[pin[0]].carries, n[0], c.parts[n[0]].type["driver"]))
         for pin in c.with_role(nodes, "io"):
             t, users = c.parts[pin[0]].type, c.users(nodes)
             for n in users:
@@ -1289,14 +1301,24 @@ def coils(c):
             yield problem(part.field, "%s has no diode beside its coil. Each time %s switches it off, the coil gives a spike that can destroy %s. Put a 1N4007 there, from one end of the coil to the other, K at plus" % (part.id, by, by), "warning")
 
 
-def amplified(c):
-    """Both inputs of each op-amp that somebody uses lead somewhere"""
-    for part in (p for p in c.parts.values() if p.row["type"] == "lm358"):
-        for n in "12":
-            out, ins = (part.id, "OUT" + n), [(part.id, "IN%s%s" % (n, sign)) for sign in "-+"]
-            loose = [one for one in ins if one not in c.field]
-            if out in c.field and loose:
-                yield problem(part.field, "%s %s connected, so nobody knows what %s gives" % (name(*loose), "isn't" if len(loose) == 1 else "aren't", name(out)), "warning")
+def inputs(c, out):
+    """What the op-amp or the gate with this output looks at: its inputs, which have the same number in their names"""
+    return [(out[0], pin) for pin in c.parts[out[0]].type.get("listens", ()) if re.search(r"\d", pin)[0] == re.search(r"\d", out[1])[0]]
+
+
+def listening(c):
+    """All inputs of each op-amp and each gate that somebody uses lead somewhere, and also while a button is open something decides what is there"""
+    for out in (n for n in c.field if c.role(n) == "out" and "listens" in c.parts[n[0]].type):
+        ins, part = inputs(c, out), c.parts[out[0]]
+        loose = [n for n in ins if n not in c.field]
+        if loose:
+            yield problem(part.field, "%s %s connected, so nobody knows what %s gives" % (name(*loose), "isn't" if len(loose) == 1 else "aren't", name(out)), "warning")
+        for n in (n for n in ins if n not in loose):
+            net, got = c.nets.root(n), c.arrives(n)
+            ways = collections.Counter(id for id, other, _, _ in c.ways.get(net, ()) if c.parts[id].row["type"] in ("button", "switch") and c.arrives(n, other, {net}, (id,)))
+            if got and ways and max(ways.values()) < 2 and not c.arrives(n, path=(*ways,)):       # with both of its ends wired, a switch is always at one of them
+                yield problem(c.field[n], "While %s is open, nothing decides what is at %s, so nobody knows what %s gives. Put 10k between %s and %s of %s"
+                              % (" and ".join(ways), name(n), name(out), name(n), "GND" if got[0] else "VCC", part.id), "warning")
 
 
 def lamps(c):
@@ -1406,7 +1428,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, amplified, coils, lamps, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, coils, lamps, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 
