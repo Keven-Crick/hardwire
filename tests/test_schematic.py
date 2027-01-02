@@ -649,7 +649,8 @@ class Schematic(unittest.TestCase):
         for symbol, value, type, gnd, pin, own in (
             ("RaspberryPi_Pico", "RaspberryPi_Pico", "pico", "GND", "GPIO26_ADC0", "GP26"), ("RaspberryPi_Pico", "Pico 2 W", "pico2-w", "AGND", "GPIO0", "GP0"), ("Pico-W", "Pico-W", "pico-w", "GND_3", "GPIO28_ADC2", "GP28"),
             ("RPi_GPIO", "GPIO", "raspberry-pi-4", "GND", "BCM18_PCM_C", "GPIO18"), ("Pi40", "Raspberry Pi", "raspberry-pi-4", "GND", "GPIO17", "GPIO17"), ("XIAO-ESP32-S3-SMD", "XIAO-ESP32-S3-SMD", "xiao-esp32-s3", "GND", "D0/GPIO1_A0", "D0"),
-            ("ESP32-S3-DevKitC", "ESP32-S3-DevKitC", "esp32-s3-devkitc-1", "GND", "GPIO4/ADC1_CH3", "GPIO4"), ("Arduino_UNO_R2", "Arduino_UNO_R2", "uno", "GND", "D7", "D7"), ("Arduino_Nano_Every", "Arduino_Nano_Every", None, "GND", "D7", "D7"),
+            ("ESP32-S3-DevKitC", "ESP32-S3-DevKitC", "esp32-s3-devkitc-1", "GND", "GPIO4/ADC1_CH3", "GPIO4"), ("Arduino_UNO_R2", "Arduino_UNO_R2", "uno", "GND", "D7", "D7"), ("Arduino_Nano_Every", "Arduino_Nano_Every", "nano-every", "GND", "RX1", "D0"),
+            ("Arduino_Nano_RP2040_Connect", "Arduino_Nano_RP2040_Connect", "nano-rp2040-connect", "GND", "D0/RX", "RX"), ("XIAO-SAMD21-SMD", "XIAO-SAMD21-SMD", "xiao-samd21", "GND", "D10", "D10"), ("XIAO-SAMD21-Plus-SMD", "XIAO-SAMD21-Plus-SMD", None, "GND", "D10", "D10"),           # a Plus is another board
             ("113991254", "113991254", "xiao-esp32-c6", "GND", "TX/D6", "D6"), ("ESP32-DEVKITC-32E", "ESP32-DEVKITC-32E", "esp32-devkitc", "GND_1", "SENSOR_VP_2", "GPIO36"),         # by their order numbers, and with the number of the pin behind its name
             ("ESP32_DEVKITV1", "ESP32 DevKit V1", "esp32-devkit-v1", "GND", "D13", "GPIO13"), ("ESP32-DEVKIT-V1-30Pin", "ESP32-DEVKIT-V1-30Pin", "esp32-devkit-v1", "GND", "SENS-VN_GPIx39_ADC1-CH3", "GPIO39"),         # here a version is another board
             ("NodeMCU_1.0_(ESP-12E)", "NodeMCU_1.0_(ESP-12E)", "nodemcu", "GND", "D6(GPIO12)", "D6"), ("WEMOS_D1_mini", "WEMOS_D1_mini", "d1-mini", "GND", "SCK/D5", "D5"), ("D1_mini_Pro", "D1_mini_Pro", None, "GND", "D5", "D5"),
@@ -664,7 +665,7 @@ class Schematic(unittest.TestCase):
                 s.power("+12V", (106.68, 101.6))
                 r = made(s.text())
                 self.assertEqual(next(p["type"] for p in r["wiring"]["parts"] if p["id"] == "A1"), type or "module")
-                self.assertEqual("12 V reaches %s of A1" % own in str(r["problems"]), bool(type))               # an Every is another board than a Nano
+                self.assertEqual("12 V reaches %s of A1" % own in str(r["problems"]), bool(type))
         for value, foot, plus, size in (("NodeMCU V3", "", "3V3", "V3"), ("NodeMCU", "ESP8266:NodeMCU-LoLinV3", "3V3", "V3"), ("NodeMCU", "", "VU", "V3"), ("NodeMCU", "", "3V3", "V2")):         # its name or its footprint says which version it is, or a pin that only one has
             SYMBOLS["My:Node"] = [(1, "GND", "power_in", 0, 0), (2, plus, "power_out", 5.08, 0)]
             s = Drawing()

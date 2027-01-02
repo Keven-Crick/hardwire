@@ -18,9 +18,10 @@
       "facts": ["Fits where an Arduino Nano was, with three times the RAM and half as much flash again. VIN takes up to 21 V."],
       "traps": [
         "Serial is the USB port. Pins 0 and 1 are Serial1.",
-        "PWM works on 3, 5, 6, 9 and 10, but not on 11 as on the Nano."
+        "PWM works on 3, 5, 6, 9 and 10, but not on 11 as on the Nano.",
+        "Arduino's datasheet gives A0 an analog output, DAC0. The chip has none."
       ],
-      "sources": ["https://docs.arduino.cc/hardware/nano-every/", "https://docs.arduino.cc/resources/datasheets/ABX00028-datasheet.pdf"]
+      "sources": ["https://docs.arduino.cc/hardware/nano-every/", "https://docs.arduino.cc/resources/datasheets/ABX00028-datasheet.pdf", "https://docs.arduino.cc/resources/pinouts/ABX00028-full-pinout.pdf", "https://docs.arduino.cc/resources/schematics/ABX00028-schematics.pdf"]
     }
   ]
 }

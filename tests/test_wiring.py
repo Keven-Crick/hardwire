@@ -230,6 +230,7 @@ FAULTS = {
     "a knob on a Raspberry Pi, which measures no voltage": (([PI, {"id": "k", "type": "potentiometer"}], ["mcu:3V3 k:VCC", "mcu:GND k:GND", "mcu:GPIO17 k:OUT"], "wires.2", "and no other pin there can. Put an ADS1115 in between"),
                                                              ([PI, {"id": "k", "type": "potentiometer"}, {"id": "adc", "type": "ads1115"}], ["mcu:PIN1 k:VCC", "mcu:PIN6 k:GND", "adc:A0 k:OUT", "mcu:PIN17 adc:VDD", "mcu:PIN9 adc:GND", "mcu:SDA adc:SDA", "mcu:SCL adc:SCL"])),
     "the two clocks of a microphone swapped on a Raspberry Pi": (([PI, MIC], swapped(PI_EAR, "mcu:GPIO18", "mcu:GPIO19"), "wires.2", "SCK and WS of mic are swapped: mcu has SCK on GPIO18 and WS on GPIO19"), ([PI, MIC], PI_EAR)),
+    "a 5 V part at the pin of a Nano that gives none": (([{"id": "mcu", "type": "nano-rp2040-connect"}, SENSOR], ["mcu:5V far:VCC", "mcu:GND far:GND"], "wires.0", "VCC of far isn't connected to a supply. VUSB of mcu gives no voltage until you close the solder jumper VUSB"), ([{"id": "mcu", "type": "nano-rp2040-connect"}, SENSOR, {"id": "psu", "type": "supply"}], ["psu:+ far:VCC", "psu:- far:GND", "mcu:GND far:GND"])),
 }
 WARNINGS = {
     "a battery at a pin for 5 V, beside a socket for it": ([{**MKR, "type": "waveshare-s3-amoled-1-43"}, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "needs at least 4.5 V. Wire + of cell to BAT+ of mcu instead"),
@@ -574,6 +575,7 @@ class Checks(unittest.TestCase):
             self.assertEqual(tried, [[], []])
         node = {"id": "mcu", "type": "nodemcu"}                                                     # in Arduino code a plain 5 is GPIO5, and that is not D5. Only one version has the pin VU, and that one covers a whole breadboard
         self.assertIn("5 isn't clear for mcu. Write D5 or GPIO5, which is D1 there", str(wiring.complete(plan([node, BUTTON], ["mcu:5 b:1"]))))
+        self.assertIn("13 isn't clear for mcu. Write D13 or GPIO13, which is A5 there", str(wiring.complete(plan([{"id": "mcu", "type": "nano-rp2040-connect"}, BUTTON], ["mcu:13 b:1"]))))
         self.assertIn("has no pin VU with size V2. With size V3 it has", str(wiring.complete(plan([node, BUTTON], ["mcu:VU b:1"]))))
         self.assertIn("mcu is as wide as bb", str(wiring.complete(plan([BREAD, {**node, "size": "V3", "on": "bb"}], []))))
         self.assertEqual(look([BREAD, {**node, "on": "bb"}, BUTTON], ["mcu:GPIO14 b:1", "mcu:GND b:2"]), [])

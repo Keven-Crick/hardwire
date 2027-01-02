@@ -50,10 +50,11 @@
         "The LEDs are on when their pin is low.",
         "There is no reset button. Instead of pressing it, connect the two RST pads next to the USB port, twice quickly for the boot loader.",
         "Pins 5 and 7 can't both have an interrupt.",
-        "The pads VIN and GND on the back are not for a battery.",
+        "The pads VIN and GND on the back are not for a battery. VIN is the same line as the pin 5V (printed VCC), which takes 3.6 to 6 V from outside.",
+        "The XIAO SAMD21 Plus is another board: with a charger, two buttons and more pads, and an RGB LED instead of the one at pin 13.",
         "On a computer with an ARM chip and Linux, such as a Raspberry Pi, Seeed's Arduino core has no compiler. PlatformIO works there with platform_packages = toolchain-gccarmnoneeabi@1.90301.200702."
       ],
-      "sources": ["https://wiki.seeedstudio.com/Seeeduino-XIAO/", "https://github.com/Seeed-Studio/ArduinoCore-samd"]
+      "sources": ["https://wiki.seeedstudio.com/Seeeduino-XIAO/", "https://github.com/Seeed-Studio/ArduinoCore-samd", "https://files.seeedstudio.com/wiki/Seeeduino-XIAO/res/Seeeduino-XIAO-v1.0-SCH-191112.pdf"]
     }
   ]
 }

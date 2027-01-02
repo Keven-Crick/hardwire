@@ -2103,6 +2103,36 @@ function nanoS3(m) {
   m.ceramic(12, 7.6, 1.25, 1.9, 1.1).grains([5.3, 9.6], [5.3, 11], [8.5, 15.4, 1], [12, 27], [5.6, 7.4]);
 }
 
+// The next two: places are from Arduino's board files, colours and print from its photos. What would lie on the names beside the pins is drawn further in, and the radio module narrower.
+const nanoGround = (ink) => [[0.15, 35.58], [15.24, 30.5]].forEach(([x, y]) => ink.box(x, y, 2.39, 2.5, CHALK)); // it has a white field there instead of a name
+
+function nanoEvery(m) {
+  m.pcb('#1a4468', {
+    radius: 0.6, size: 0.95, chip: [8.9, 31.7, 5],
+    silk(ink) {
+      nanoGround(ink);
+      for (const [word, x, y] of [['RST', 9.2, 13.9], ['TX', 10.5, 24.05], ['RX', 10.5, 25.6]]) ink.text(word, x, y, 0.9);
+    },
+  }).header();
+  m.ports().push(8.89, 11.1, '#eceded', 3.5).chip(8.89, 31.7, 6.1, 6.1, { turn: 45, text: 'MEGA4809' }).chip(9.6, 20.5, 4, 4, { legs: 0, h: 0.85, text: 'SAMD11' }).box(6.8, 16.1, 3.8, 3, 1.6, plastic('#1d1f22'));
+  m.diode(12, 7.9, 1.6, 2.8, 1).chip(8.9, 7.2, 1.3, 2.9, { legs: 2, turn: 90 }).chip(6.2, 20.3, 1.4, 1.9, { legs: 2, turn: 90 }).chip(6.2, 38.3, 1.25, 2, { legs: 2, turn: 45, h: 0.8 }).chip(11.6, 38.3, 1.25, 2, { legs: 2, turn: 135, h: 0.8 });
+  m.ceramic(5.9, 6.9, 1.25, 2, 1).ceramic(12.1, 14.2, 1.25, 2, 1.1).ceramic(8.9, 41.4, 2, 1.25, 1.1);
+  m.lamp(3.3, 1.9, '#ffb454', pinIs('D13')).lamp(14.5, 1.9, '#5fe08a', always).lamp(8.5, 24.05, '#ffb454', never).lamp(8.5, 25.6, '#ffb454', never);
+  m.grains([5.7, 10.5], [5.7, 11.8], [5.9, 23.6, 1], [5.9, 25, 1], [12.5, 18.6], [12.5, 20], [8.9, 37.8, 1], [6.6, 40.6, 1], [11.2, 40.6, 1]);
+}
+
+function nanoConnect(m) {
+  m.pcb('#1f3d5e', { radius: 0.6, size: 0.95, chip: [10, 22.8, 4.6], silk: (ink) => (nanoGround(ink), ink.text('RST', 9, 13, 0.8)) }).header();
+  m.ports().push(8.9, 10.5, '#eceded', 3.5).chip(10, 22.8, 6.2, 6.6, { legs: 0, h: 0.85, text: 'RP2040' }).chip(10.4, 16.2, 5.2, 4.8, { legs: 0, h: 0.6 });
+  m.box(12, 10.3, 2.2, 3.6, 1, plastic('#22402f')).rod(12, 10.3, 0.45, 0.02, gold(), { up: m.top + 1 }).rod(12, 10.3, 0.2, 0.03, paint('#08090a', 0.9), { up: m.top + 1 }); // the microphone
+  m.diode(5.6, 7.7, 1.6, 2.8, 1).chip(9.3, 6.2, 1.3, 2.9, { legs: 2, turn: 90 }).chip(5.8, 13.9, 2, 1.5, { legs: 0, h: 0.8 }).box(6.2, 16.6, 1.8, 1.8, 1, inductor()).chip(5.7, 23.8, 1.8, 2.8, { legs: 0, h: 0.85 }).chip(6.3, 27.2, 2.6, 1.6, { legs: 0, h: 0.6 }).quartz(12, 27.2, 1.2, 1.5, 0.8);
+  m.ceramic(7, 9, 1, 1.9, 1).ceramic(5.5, 10.9, 1.6, 0.8, 0.8).ceramic(5.5, 12.1, 1.6, 0.8, 0.8).ceramic(5.7, 18.5, 1.6, 0.8, 0.8).rgb(12.1, 6.6, 1, 0.5);
+  m.lamp(3.3, 1.9, '#5fe08a', always).lamp(14.5, 1.9, '#ffb454', pinIs('D13'));
+  m.box(8.89, 35.2, 8, 14, 0.8, plastic('#1a1c1f'), { round: 0.05 }).box(8.89, 33.5, 7.4, 9.8, 2, lid(), { up: m.top + 0.8, round: 0.3 }).box(8.89, 40.6, 7.7, 3, 0.9, paint('#e2cdb6', 0.5), { up: m.top + 0.8, round: 0.1 }).aerial(8.89, 40.6, 7.7, 3); // its aerial is a metal sheet
+  m.decal(8.89, 33.5, 6.6, 8.6, m.top + 2.8, (ink) => (ink.box(0, 0, 6.6, 8.6, CHALK, 0.3), ink.text('u-blox', 3.3, 1.8, 1.3, { color: '#23262b', weight: 700 }), ink.text('NINA-W102', 3.3, 6.9, 1, { color: '#23262b' })));
+  m.grains([5.7, 19.9], [5.7, 21.1], [8.7, 27.2, 1], [10.2, 27.2, 1]);
+}
+
 // Its names are printed on the back only. Some pieces are drawn further in to leave room for them here.
 function mkr(m) {
   if (!m.plugged) m.lift(8.6);
@@ -2408,6 +2438,7 @@ function xiao(m) {
     'xiao-esp32-c5': [print(), () => (socket(8.9, 19.5), m.push(4.6, 19.6, '#eceded', 2.6).push(13.2, 19.6, '#eceded', 2.6).lamp(3.3, 1.2, '#ff5a5a', never).lamp(14.5, 1.2, '#ffb454', pinLow('GPIO27')))],
     'xiao-nrf52840': [print(), () => m.push(3.4, 0.9, '#eceded', 2.1).box(6.4, 19.6, 3.2, 1.6, 1, plastic('#2f6fd0')).aerial(6.4, 19.6, 3.2, 1.6).box(14.2, 4.2, 1.5, 1.2, 0.6, plastic('#e9eae6')).lamp(14.5, 0.9, '#ff5a5a', never)],
     'xiao-ch32x035': [print(['R', 1.5, 19.9], ['B', 16.3, 19.9]), () => m.push(4.7, 19.5, '#eceded', 2.6).push(12.8, 19.5, '#eceded', 2.6).box(8.75, 19.5, 2, 2, 0.8, plastic('#f1f1ee')).lamp(3.1, 1.5, '#ff5a5a', never).lamp(14.7, 1.5, '#5fe08a', pinLow('LED'))],
+    'xiao-samd21': [print(['RST', 2.9, 0.95]), () => (m.many(new CylinderGeometry(0.5, 0.5, 0.05, 24), gold(), grid([3.7], [2.5, 4.4]), m.top + 0.03, null), m.lamp(14.2, 4.2, '#5fe08a', always).lamp(14.5, 1, '#ffb454', never))], // two bare pads are its reset
     'xiao-rp2040': [print(['R', 1.5, 19.9], ['B', 16.3, 19.9]), () => m.push(4.8, 19.5, '#1f2125', 2.6).push(13, 19.5, '#1f2125', 2.6).rgb(8.9, 19.5, 2, 0.8).lamp(14.2, 4.2, '#ff5a5a', always).lamp(14.5, 1, '#e8ecf0', pinsLow('RED', 'GREEN', 'BLUE'))],
     'xiao-rp2350': [print(['R', 1.5, 19.9], ['B', 16.3, 19.9]), () => m.can(8.9, 19.2, 3.2, 3.2, 1.8, m.top).push(4.5, 19.7, '#1f2125', 2.1).push(13.3, 19.7, '#1f2125', 2.1).rgb(14.5, 1.1, 1.5, 0.6).lamp(3.3, 1.2, '#ffb454', pinLow('LED'))],
   }[m.part.type];
@@ -2419,7 +2450,7 @@ function xiao(m) {
     ink.text('seeed', 3.8, 1.5, 1.7, { color, font: SANS, weight: 700 });
     ink.text('studio', 3.8, 2.75, 0.8, { color, font: SANS });
     ink.text(nameOf(m.part).replace('ESP32-', 'ESP32'), 3.8, 4.3, 0.86, { color, font: SANS });
-    if (!['CH32X035', 'RP2040', 'RP2350'].includes(m.type.chip)) ink.text(`FCC ID: Z4T-XIAO${m.type.chip.replaceAll('-', '')}`, 3.8, 5.4, 0.47, { color, font: SANS, weight: 500 });
+    if (!['CH32X035', 'RP2040', 'RP2350', 'ATSAMD21G18'].includes(m.type.chip)) ink.text(`FCC ID: Z4T-XIAO${m.type.chip.replaceAll('-', '')}`, 3.8, 5.4, 0.47, { color, font: SANS, weight: 500 });
     ink.text('CE', 5.6, 7.7, 1.2, { color, font: SANS, weight: 500 });
     squares(ink, 1.2, 6.5, 0.2, 13, m.part.type, color);
   });
@@ -4497,7 +4528,7 @@ function hcsr04(m) {
 }
 
 const ART = {
-  uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-33-ble': nano33, 'nano-33-iot': nano33, 'nano-esp32': nanoS3, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32, 'esp32-devkit-v1': devkitV1,
+  uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-every': nanoEvery, 'nano-rp2040-connect': nanoConnect, 'nano-33-ble': nano33, 'nano-33-iot': nano33, 'nano-esp32': nanoS3, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32, 'esp32-devkit-v1': devkitV1,
   'esp32-s3-devkitc-1': (m) => devkit(m, { module: 'ESP32-S3-WROOM-1', down: 34, keys: ['BOOT', 'RST'] }),
   'esp32-c6-devkitc-1': (m) => devkit(m, { module: 'ESP32-C6-WROOM-1', down: 27.6, keys: ['RST', 'BOOT'] }),
   'esp32-c5-devkitc-1': (m) => devkitNew(m, { module: 'ESP32-C5-WROOM-1', rgb: 27 }).box(14.2, 24.8, 3.4, 3.4, 1.6, inductor(), { round: 0.4 }).chip(18, 25.6, 1.6, 2.8, { legs: 2 }).lamp(17.6, 21.6, '#ff5a5a', always),
@@ -4514,7 +4545,7 @@ const ART = {
       .chip(20.6, 36, 1.4, 2.8, { legs: 2 }).chip(20.6, 42.4, 1.4, 2.8, { legs: 2 }).lamp(7.6, 30.4, '#ff5a5a', always).grains([7.4, 33.4], [7.4, 35.4], [19.4, 29, 1], [19.4, 32, 1], [11.6, 36.4, 1], [18.2, 39, 1], [13, 43.6], [16, 43.6]),
   'raspberry-pi-3': pi3, 'raspberry-pi-4': pi4, 'raspberry-pi-5': pi5, 'raspberry-pi-zero-2-w': piZero,
   'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'feather-rp2040': featherC, 'feather-esp32-s3': featherC, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic, 'microbit-v2': microbit, nodemcu, 'd1-mini': d1mini,
-  'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, 'm5stack-atoms3': atoms3, 'm5stack-cardputer': cardputer, 'm5stack-cardputer-adv': cardputer, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec, 'heltec-lora32-v4': heltec4,
+  'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-samd21': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, 'm5stack-atoms3': atoms3, 'm5stack-cardputer': cardputer, 'm5stack-cardputer-adv': cardputer, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec, 'heltec-lora32-v4': heltec4,
   'waveshare-rp2040-zero': zeroRp2040, 'waveshare-s3-zero': zeroS3, 'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
   'hosyond-es3c35p': es3c35p, 'waveshare-s3-lcd-1-85': roundLcd, 'waveshare-s3-amoled-1-75': roundAmoledLarge, 'waveshare-s3-amoled-1-75c': roundInMetal,
   'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,

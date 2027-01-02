@@ -133,9 +133,12 @@
         "With this Arduino core a plain number is the chip's: 13 is GP13, not the pin printed D13. Write D13. In PlatformIO, whose platform uses Arduino's own core, plain numbers are the printed ones.",
         "A6, A7 and the RGB LED hang on the Wi-Fi module and are slow. A4 and A5 are for I2C only.",
         "The pin 5V gives nothing until you close the solder pads VUSB. The other pins take only 3.3 V, although the board has the shape of a 5 V Nano.",
-        "It has no BOOTSEL button. Connect REC to GND and press reset instead, and it shows up as a drive."
+        "It has no BOOTSEL button. Connect REC to GND and press reset instead, and it shows up as a drive.",
+        "A4 and A5 also lead to its motion sensor (0x6A) and its crypto chip (0x60). Only I2C parts with other addresses can share them.",
+        "With Arduino's own core, D3 has no inner pull-up, so a button there needs a resistor.",
+        "VIN takes 5 to 18 V. REF leads nowhere."
       ],
-      "sources": ["https://docs.arduino.cc/hardware/nano-rp2040-connect/", "https://docs.arduino.cc/tutorials/nano-rp2040-connect/rp2040-01-technical-reference/"]
+      "sources": ["https://docs.arduino.cc/hardware/nano-rp2040-connect/", "https://docs.arduino.cc/tutorials/nano-rp2040-connect/rp2040-01-technical-reference/", "https://docs.arduino.cc/resources/datasheets/ABX00053-datasheet.pdf", "https://docs.arduino.cc/resources/schematics/ABX00053-schematics.pdf"]
     },
     {
       "id": "feather-rp2040", "name": "Adafruit Feather RP2040", "aliases": ["adafruit 4884"], "flash_kb": 8192, "usb": [{"id": "239a:80f1", "is": "app"}, {"id": "239a:80f2", "is": "app"}],

@@ -1236,8 +1236,9 @@ def supplied(c):
             if level and foot:                      # what counts is how far it is above its own ground
                 level = (round(level[0] - foot, 3), level[1])
             if level is None:
-                turned = next((id for id, end in c.net[c.nets.root(n)] if end == "A" and c.parts[id].drops and c.powered((id, "K"))), None)
-                yield problem(field, "%s isn't connected to a supply%s" % (name(n), ". %s is the wrong way round: a current goes from A to K only" % turned if turned else ""), "warning" if part.kind == "input" else "error")
+                why = next((". %s is the wrong way round: a current goes from A to K only" % id for id, end in c.net[c.nets.root(n)] if end == "A" and c.parts[id].drops and c.powered((id, "K"))), "")
+                why = why or next((". %s %s" % (name((id, end)), said) for id, end in c.net[c.nets.root(n)] if (said := c.parts[id].type.get("other", {}).get(end, "")).startswith("gives no voltage")), "")          # the pin VUSB of a Nano 33
+                yield problem(field, "%s isn't connected to a supply%s" % (name(n), why), "warning" if part.kind == "input" else "error")
             elif level[0] <= 0:
                 yield problem(field, "%s is wired to %s" % (name(n), "%s, which is at %g V. Power is the wrong way round, and that can destroy it" % (name(level[1]), level[0] + foot) if level[0] else "ground. Power is the wrong way round"))
             elif level[0] > high + 0.05:
