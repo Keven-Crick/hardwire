@@ -3779,7 +3779,9 @@ function bulb(m) {
   const profile = [[2.9, 0], [2.9, 0.85], [2.75, 1], [2.5, 1.05], [2.5, 6], ...Array.from({ length: 12 }, (_, i) => [2.5 * Math.cos(((i + 1) * Math.PI) / 24), 6 + 2.5 * Math.sin(((i + 1) * Math.PI) / 24)])];
   m.mesh(shaded(soften(spun(profile, 48)).translate(x, up, y), 0.15), resin).renderOrder = 1;
   m.claim(new BoxGeometry(0.5, 4, 0.5), x - 0.7, y, up + 2.4).claim(new BoxGeometry(0.9, 4.4, 0.5), x + 0.7, y, up + 2.6);
-  m.trim(new BoxGeometry(0.5, 4, 0.5), tin(), x - 0.75, y, up + 2.4).trim(new BoxGeometry(0.5, 3, 0.5), tin(), x + 0.75, y, up + 1.9).trim(spun([[0.5, 0], [0.95, 0.9], [0.8, 0.9], [0.35, 0.3], [0, 0.3]], 24), tin(), x + 0.55, y, up + 3.4).trim(new BoxGeometry(0.4, 0.12, 0.4), paint('#e9d27a', 0.4), x + 0.55, y, up + 3.76);
+  m.trim(new BoxGeometry(0.5, 4, 0.5), tin(), x - 0.75, y, up + 2.4).trim(new BoxGeometry(0.5, 3, 0.5), tin(), x + 0.75, y, up + 1.9);
+  if (m.part.type === 'phototransistor') m.trim(new BoxGeometry(1.3, 0.25, 1.3), tin(), x + 0.45, y, up + 3.5).trim(new BoxGeometry(0.75, 0.12, 0.75), paint('#1b2233', 0.25), x + 0.45, y, up + 3.68); // a plate with the dark chip that sees the light
+  else m.trim(spun([[0.5, 0], [0.95, 0.9], [0.8, 0.9], [0.35, 0.3], [0, 0.3]], 24), tin(), x + 0.55, y, up + 3.4).trim(new BoxGeometry(0.4, 0.12, 0.4), paint('#e9d27a', 0.4), x + 0.55, y, up + 3.76); // one that gives light has it in a small mirror
   const glow = m.glow(x, y, up + 5, 34, own ?? '#ffffff');
   const color = new Color(own ?? 0);
   let was = '';
@@ -4332,7 +4334,7 @@ const ART = {
   // its laser and its receiver are 3 mm apart and look out in cones of 35 and 25 degrees (data sheet), which the hole in a lid stays clear of
   vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1]).window({ kind: 'eye', x: m.w / 2, y: m.d * 0.58, r: 3, up: m.top + 1 })),
   hcsr04: hcsr04,
-  tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, trimmer, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
+  tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, trimmer, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb, phototransistor: bulb,
   'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, 'bare-relay': bareRelay, resistor, fuse, capacitor, 'capacitor-ceramic': (m) => disc(m, picofarads(m.part.value), '#b9783a'), diode: (m) => (m.part.size === '1N4148' ? inGlass(m) : ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5))), zener: inGlass,
   transistor, mosfet: (m) => to220(m, markOf(m.part), 'N  526K'), regulator: (m) => to220(m, markOf(m.part), 'CHN 526'), lm317: (m) => to220(m, 'LM317T', 'CHN 526'), 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
   module: plain, chip: dip, ne555: dip, lm358: dip, '74hc00': dip, '74hc02': dip, '74hc04': dip, '74hc595': dip, board: plain,

@@ -1076,7 +1076,7 @@ def voltages(c):
         yield problem(c.field[feed], "%s runs on %g V and puts that on %s, which can take %g V. Power it from %g V instead%s"
                       % (feed[0], volts, name(*pins), min(limits), rail(min(limits)), other if gives and min(gives) > min(limits) else ""))
     for part in c.parts.values():
-        for a, b in part.type.get("closes", ()):
+        for a, b in part.type.get("closes", ()) if part.row["type"] != "phototransistor" else ():         # that one never closes all the way, see seeing()
             la, lb = c.level((part.id, a)), c.level((part.id, b))
             if la and lb and la[0] != lb[0] and part.row["type"] != "fuse":
                 yield problem(part.field, "%s joins %s and %s when it closes: a short circuit" % (part.id, name(la[1]), name(lb[1])))
@@ -1284,6 +1284,22 @@ def regulated(c):
                               % (part.id, most, volts, said(up[1]), said(down[1]), nearest((volts / ADJUST - 1) * up[1]), most))
 
 
+def seeing(c):
+    """A phototransistor has a resistor, which turns its current into volts and limits it. And it takes 6 V at most"""
+    for part in (p for p in c.parts.values() if p.row["type"] == "phototransistor"):
+        ends = [(part.id, pin) for pin in "CE"]
+        if not all(n in c.field for n in ends):
+            continue
+        plus, minus = (c.arrives(n, path=(part.id,)) for n in ends)
+        if plus and plus[0] > 6.05 and c.role(plus[1]) == "supply":
+            yield problem(part.field, "%s gets up to %.2g V (%s) and takes 6 V at most. Feed it with 5 V or less" % (part.id, plus[0], name(plus[1])))
+        pin = next((n for n in c.net.get(c.nets.root(ends[1]), ()) if c.role(n) == "io"), None)
+        if plus and minus and max(plus[3], minus[3]) < 1 and plus[0] > minus[0] and (c.role(plus[1]), c.role(minus[1])) == ("supply", "ground"):
+            yield problem(part.field, "%s has no resistor between plus and ground. So nobody can measure anything, and in the sun it lets too much through. Put 10k between its E and ground" % part.id, "warning")
+        elif pin and not any(r != CLOSED for id, _, r, _ in c.ways.get(c.nets.root(ends[1]), ())):
+            yield problem(part.field, "Nothing leads from E of %s to ground, so %s stays high, whatever the light is. Put 10k between %s and ground" % (part.id, name(pin), name(ends[1])), "warning")
+
+
 def coils(c):
     """The coil of a bare relay gets the volts that it is made for. And a diode beside it, or beside a motor, takes what these give back when a transistor switches them off"""
     for part in (p for p in c.parts.values() if "coil" in p.type or p.row["type"] == "dc-motor"):
@@ -1442,7 +1458,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, coils, contrast, lamps, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, seeing, coils, contrast, lamps, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 

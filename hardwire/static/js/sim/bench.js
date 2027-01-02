@@ -68,6 +68,7 @@ export const PART_TYPES = {
   'tca8418-keyboard': keyboard,
   potentiometer: { kind: 'input', name: 'Knob', min: 0, max: 100, step: 1, start: 50, unit: '%' },
   trimmer: { kind: 'input', name: 'Trimmer', min: 0, max: 100, step: 1, start: 50, unit: '%' },
+  phototransistor: { kind: 'input', name: 'Light', min: 0, max: 100, step: 1, start: 60, unit: '%' },
   'light-sensor': { kind: 'input', name: 'Light', min: 0, max: 100, step: 1, start: 60, unit: '%' },
   tmp36: { kind: 'input', name: 'Temperature', min: -40, max: 125, step: 0.5, start: 22.5, unit: '°C' },
   'soil-moisture': { kind: 'input', name: 'Soil moisture', min: 0, max: 100, step: 1, start: 60, unit: '%', about: '0 % is dry air, 100 % is water' },

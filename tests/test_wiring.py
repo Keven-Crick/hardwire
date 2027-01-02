@@ -91,6 +91,7 @@ FEEDS, SETS = ["psu:+ reg:IN", "psu:- reg:GND", "reg:OUT pump:+", "reg:GND pump:
 KNOB = {"id": "pot", "type": "potentiometer", "value": "5k"}
 RELAY = {"id": "k", "type": "bare-relay"}
 COILED = ["mcu:5V k:COIL1", "k:COIL2 q:C", "q:E mcu:GND", "mcu:D7 r:1", "r:2 q:B", "d:K k:COIL1", "d:A k:COIL2"]                      # a transistor that switches it, and a diode
+EYE = {"id": "eye", "type": "phototransistor"}
 ANDS = {"id": "g", "type": "74hc00", "size": "74HC08"}
 GATED = ["mcu:5V g:VCC", "mcu:GND g:GND", "mcu:D2 g:1A", "mcu:D3 g:1B", "mcu:D2 g:2A", "mcu:D3 g:2B", "g:1Y r:1", "r:2 led:A", "led:C mcu:GND"]         # two gates at the same pins
 OPAMP, WARM = {"id": "amp", "type": "lm358"}, {"id": "t", "type": "tmp36"}
@@ -147,6 +148,7 @@ FAULTS = {
     "too many volts for an op-amp": (([FROM(9), {**OPAMP, "size": "MCP6002"}], ["psu:+ amp:VCC", "psu:- amp:GND"], "wires.0", "VCC of amp gets 9 V and takes 6 V at most"), ([UNO, OPAMP, WARM, R, R2], TIMES)),                # its input is no second user of A1
     "two outputs on one wire": (([UNO, ANDS, R, LED], [*GATED, "mcu:D4 g:3A", "mcu:D3 g:3B", "g:3Y g:1Y"], "wires.11", "1Y of g and 3Y of g are joined"), ([UNO, ANDS, R, LED], [*GATED, "g:2Y g:1Y"])),                # two that do the same help each other
     "an output at ground": (([UNO, ANDS, R, LED], [*GATED, "mcu:GND g:4Y"], "wires.9", "4Y of g is an output and is wired to GND of mcu"), ([UNO, ANDS, R, LED], [*GATED, "mcu:GND g:4A", "mcu:GND g:4B"])),
+    "a phototransistor the wrong way round": (([UNO, EYE, R], ["mcu:5V eye:E", "eye:C mcu:A0", "r:1 eye:C", "r:2 mcu:GND"], "parts.1", "eye is the wrong way round: its E gets 5 V"), ([UNO, EYE, R], ["mcu:5V r:1", "r:2 eye:C", "eye:C mcu:A0", "eye:E mcu:GND"])),
     "a motor at a pin": (([UNO, FAN], ["mcu:D7 fan:+", "fan:- mcu:GND"], "wires.0", "D7 of mcu is far too weak for fan and can burn out. Put a DRV8833 or a transistor with a diode in between"), ([PICO, NPN, FAN, DIODE, R], DRIVEN)),
     "a relay at an output of a chip": (([UNO, ANDS, RELAY], [*GATED[:4], "g:1Y k:COIL1", "k:COIL2 mcu:GND"], "wires.4", "1Y of g gives 25 mA at most, which is far too weak for k"), ([UNO, ANDS, RELAY, NPN, R, DIODE], [*GATED[:4], *(w.replace("mcu:D7", "g:1Y") for w in COILED)])),
     "5 V at a chip that runs on 3.3 V": (([UNO, ANDS, R, LED], ["mcu:3V3 g:VCC", *GATED[1:]], "wires.2", "5 V reaches 1A of g, which can take 3.8 V"), ([PICO, ANDS, R, LED], [w.replace("5V", "3V3").replace("mcu:D", "mcu:GP") for w in GATED])),
@@ -224,6 +226,7 @@ WARNINGS = {
     "too much heat in a regulator": ([FROM(12), REG, PUMP], FEEDS, "parts.1", "reg has to turn up to 2.1 W into heat, because 7 V are lost in it with up to 300 mA"),
     "more behind a regulator than its supply gives": ([UNO, LOW, CAN, {**PUMP, "ma": 600}], ["mcu:5V reg:IN", "mcu:GND reg:GND", *FEEDS[2:], "c:+ reg:OUT", "c:- reg:GND"], "parts.1", "5V of mcu can give 450 mA, but up to 608 mA are needed"),
     "a bare relay without a diode": ([UNO, RELAY, NPN, R], COILED[:5], "parts.1", "k has no diode beside its coil. Each time q switches it off, the coil gives a spike that can destroy q"),
+    "a phototransistor without a resistor": ([UNO, EYE], ["mcu:5V eye:C", "eye:E mcu:A0"], "parts.1", "Nothing leads from E of eye to ground, so A0 of mcu stays high, whatever the light is"),
     "a motor without a diode": ([PICO, NPN, FAN, R], DRIVEN[:5], "parts.2", "fan has no diode beside it. Each time q switches it off, it gives a spike that can destroy q"),
     "too few volts for a relay": ([UNO, {**RELAY, "volts": 12}, NPN, R, DIODE], COILED, "parts.1", "The coil of k gets 5 V and needs at least 9 V to switch"),
     "a character display with too much at V0": ([UNO, {"id": "lcd", "type": "lcd1602"}, {**R, "value": "10k"}], ["mcu:5V lcd:VDD", "mcu:GND lcd:VSS", "lcd:V0 r:1", "r:2 mcu:GND"], "wires.2", "V0 of lcd gets 2.9 V, so nothing can be seen on lcd. It needs about 0.5 V. Put 1k between V0 of lcd and ground"),

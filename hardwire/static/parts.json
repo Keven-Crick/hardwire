@@ -1791,6 +1791,13 @@
         "size glass: it blows once, and then a new one goes in. size polyfuse: it gets hot, lets next to nothing through, and works again when it has cooled down. One of 500mA carries 500 mA for good, and opens at about twice as much."
       ]
     },
+    "phototransistor": {
+      "kind": "small", "name": "Phototransistor", "called": "^(?!.*(?:module|board|coupler|opto|infrared|\\bir\\b|black|sm[dt]|slot|interrupter)).*(?:\\bphoto[- ]?transistors?\\b|\\btept ?5[67]00\\b)", "mm": [5.8, 5.8],
+      "rows": [[1.63, 2.9, "right", "E C"]], "pins": {"E": "contact", "C": "contact"}, "needs": ["E", "C"], "closes": [["C", "E"]], "higher": ["C", "E"],
+      "harm": "Turned around it sees next to nothing, and more than 1.5 V can destroy it. C is the short leg, at the flat side",
+      "notes": {"E": "The long leg", "C": "The short leg, at the flat side of its rim. To plus, the other way round than an LED"},
+      "about": ["It lets through more current the brighter it is: about 0.3 mA at 100 lx, which is a well lit room. This is a TEPT5600, which sees what we see. Those in black plastic only see infrared.", "A resistor turns that into volts: C to plus, E to an analog pin, and 10k from E to GND. Then bright is high. With 1k it works in the sun, and with 100k in the dusk.", "It takes 6 V at most."]
+    },
     "transistor": {
       "kind": "small", "name": "Transistor", "called": "^(?!.*(?:mosfet|photo|darlington|\\bj?fet|igbt|sm[dt]|\\bsot|\\bto-?(?:220|3|126|247)|\\btip ?\\d|\\bbd ?\\d|2n3055|module|board|tester|socket)).*(?:\\btransistors?\\b|\\bp?2?n(?:2222|3904|3906)|\\bbc ?(?:3[23]7|5[45]\\d)|\\bss?8[05]50)", "mm": [4.8, 3.8],
       "rows": {"2N3904": [[-0.14, 1.9, "right", "E B C"]], "2N2222": [[-0.14, 1.9, "right", "E B C"]], "BC547": [[-0.14, 1.9, "right", "C B E"]], "BC337": [[-0.14, 1.9, "right", "C B E"]], "S8050": [[-0.14, 1.9, "right", "E B C"]], "2N3906": [[-0.14, 1.9, "right", "E B C"]], "BC557": [[-0.14, 1.9, "right", "C B E"]], "BC327": [[-0.14, 1.9, "right", "C B E"]], "S8550": [[-0.14, 1.9, "right", "E B C"]], "NPN EBC": [[-0.14, 1.9, "right", "E B C"]], "NPN CBE": [[-0.14, 1.9, "right", "C B E"]], "NPN ECB": [[-0.14, 1.9, "right", "E C B"]], "PNP EBC": [[-0.14, 1.9, "right", "E B C"]], "PNP CBE": [[-0.14, 1.9, "right", "C B E"]], "PNP ECB": [[-0.14, 1.9, "right", "E C B"]]},

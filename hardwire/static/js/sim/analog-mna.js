@@ -53,6 +53,7 @@ const BACK = 2; // the same with C and E swapped
 // What a regulator loses between IN and OUT, as a Curve takes it: volts at so many amps, and how that changes. From the datasheets of the L78, the LM317 and the LD1117
 const LOSES = { usual: [2, 1, THERMAL, 0.35], low: [1.1, 0.8, KELVIN, 0.1] };
 const SHARP = 1e-3; // volts
+const BRIGHT = 330e-6; // amps of a phototransistor at 100 %, which is 100 lx: from the datasheet of the TEPT5600, with a white LED as the light
 // How near the output of an op-amp gets to its supply and to ground, each as a Curve takes it: volts at so many amps. An LM358 reaches ground only with the help of what hangs on it, because below
 // 0.6 V nothing but 50 uA are left. From the datasheets of TI and Microchip
 const SWINGS = {
@@ -152,6 +153,22 @@ class Scale {
     const share = Math.tanh(volts / this.volts);
     this.slope = (this.amps / this.volts) * (1 - share * share);
     return this.amps * share;
+  }
+
+  near(volts) {
+    return volts;
+  }
+}
+
+// What light lets through a phototransistor from C to E: so many amps, as soon as there are some 0.1 V. The other way round it is next to nothing
+class Photo {
+  slope = 0;
+  amps = 0;
+
+  at(volts) {
+    const [most, part] = [volts > 0 ? this.amps : this.amps / 100, Math.tanh(volts / 0.1)];
+    this.slope = (most / 0.1) * (1 - part * part);
+    return most * part;
   }
 
   near(volts) {
@@ -346,6 +363,10 @@ const PARTS = {
     join('OUT', 'GND').ohms = 10e3;
     return (percent = 60) => (above.ohms = 10e3 * (1 / share(percent) - 1));
   },
+  phototransistor: (part, join) => {
+    const curve = (join('C', 'E').curve = new Photo());
+    return (percent = 60) => (curve.amps = BRIGHT * share(percent));
+  },
   // A timer: a flip-flop with two comparators. Less than half of CONT at TRIG sets it, more than CONT at THRES resets it, and CONT is two thirds of the supply if nothing else holds it. While it
   // is set OUT is high, up to 1.4 V below the supply, and else DISCH is joined with ground. An NE555 takes about 3 mA, and its RESET is high if it is left open.
   ne555: (part, join, sense) => {
@@ -383,7 +404,7 @@ const isRelay = ({ type }) => type === 'bare-relay';
 const isContact = (part) => ['button', 'switch', 'contacts'].includes(part.type) || isRelay(part);
 const isValve = ({ type }) => type === 'transistor' || type === 'mosfet';
 const isRegulator = ({ type }) => type === 'regulator' || type === 'lm317';
-const isActive = (part) => isValve(part) || isRegulator(part) || ['ne555', 'lm358', '74hc00', '74hc02', '74hc04'].includes(part.type); // it decides what the parts behind it get
+const isActive = (part) => isValve(part) || isRegulator(part) || ['ne555', 'lm358', '74hc00', '74hc02', '74hc04', 'phototransistor'].includes(part.type); // it decides what the parts behind it get
 const isLogic = ({ type }) => type === '74hc595';
 const isSender = (part) => isLogic(part) || ['hcsr04', 'module', 'chip'].includes(part.type); // parts.js says what its outputs do. In the circuit they are like pins of the board
 

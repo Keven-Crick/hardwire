@@ -743,6 +743,12 @@ class Analog {
   }
 }
 
+// It only says something in a circuit with its resistor, and that is calculated
+class Phototransistor {
+  attach() {}
+  set() {}
+}
+
 // A part that only the user knows. Its outputs give what somebody sets, in volts, or 1 and 0 where it is only high or low.
 class ByHand {
   isOn = true;
@@ -793,6 +799,7 @@ const TYPES = {
   '74hc595': ShiftRegister,
   potentiometer: Analog,
   trimmer: Analog,
+  phototransistor: Phototransistor,
   'light-sensor': Analog,
   tmp36: Analog,
   'soil-moisture': Analog,

@@ -239,6 +239,19 @@ function current(supply, ohms, volts, amps = 0.01, thermal = 2 * 0.02585, series
   console.log(`ok   op-amps: 0.3 V times 11 is ${gives('LM358', 0.3, times11).toFixed(2)} V, an LM358 with 5 V ends at ${gives('LM358', 1, times11).toFixed(2)} and an MCP6002 at ${gives('MCP6002', 1, times11).toFixed(2)}, and one with 100k and 1uF swings with ${(1000 / (turns.at(-1) - turns.at(-3))).toFixed(1)} Hz`);
 }
 
+// A phototransistor: 0.33 mA at 100 %, so with 10k its volts follow the light up to the supply. Turned around it sees next to nothing
+{
+  const volts = (c1, e, supply, percent) => {
+    const circuit = new AnalogCircuit({ rails: { V: supply, GND: 0 }, parts: [{ id: 'eye', type: 'phototransistor', pins: { C: c1, E: e } }, r('r', 'out', 'GND', '10k')] });
+    circuit.set('eye', percent);
+    return isFinite(circuit.solve()).nodes.out.v;
+  };
+  for (const percent of [0, 30, 60, 100]) near(volts('V', 'out', 5, percent), 0.033 * percent, 0.001, `${percent} % of the light`);
+  assert.ok(volts('V', 'out', 3.3, 100) > 3, 'with 3.3 V it ends just below that');
+  assert.ok(volts('out', 'V', 5, 100) < 0.05, 'turned around');
+  console.log('ok   a phototransistor with 10k gives 0.033 V for each percent of light, and turned around next to nothing');
+}
+
 // Gates: what each of them gives for what goes in, with the 0.2 V that the datasheet says they lose at 4 mA. Two NORs remember, three inverters in a ring never come to rest, and a 74HC14 with a
 // resistor and a capacitor swings
 {

@@ -542,7 +542,7 @@ const VIEWS = {
   ...Object.fromEntries(Object.entries(PART_TYPES).filter(([, { kind }]) => kind === 'screen').map(([type]) => [type, screen])),
   'neopixel-ring': pixels, 'neopixel-strip': pixels, 'neopixel-matrix': pixels,
   led, 'rgb-led': led, relay, 'bare-relay': relay, sg90, drv8833, 'dc-motor': dcMotor, buzzer, button, switch: button, 'cardputer-keyboard': keyboard, 'tca8418-keyboard': keyboard,
-  potentiometer: slider, trimmer: slider, 'light-sensor': slider, tmp36: slider, 'soil-moisture': slider,
+  potentiometer: slider, trimmer: slider, phototransistor: slider, 'light-sensor': slider, tmp36: slider, 'soil-moisture': slider,
   bme280: sensor, 'bme280-6pin': sensor, bmp280: sensor, sht40: sensor, mpu6050: sensor, ads1115: sensor, vl53l0x: sensor, hcsr04: sensor,
   module: sensor, chip: sensor,
   max98357a: speaker, inmp441: ear, 'pdm-mic': ear,

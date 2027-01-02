@@ -17,7 +17,7 @@ CATEGORIES = [(category, re.compile(r"\b(?:%s)\b" % words, re.I)) for category, 
     ("light", r"neo ?pixels?|ws28\d\d\w*|sk68\d\d\w*|apa10\d\w*|leds?|laser|lamp"),
     ("sensor", r"\w*sensors?|bm[ep]\d{3}|dht\d\d|aht\d\d|sht\d\d|am23\d\d|ds18b20|mpu-?\d{4}|icm-?\d{5}|lsm\d\w+|lis\d\w+|adxl\d+|bno0\d\d|hc-?sr04\w*|hc-?sr501|vl53l\w+|vl6180\w*|"
                r"tcs\d+|tsl\d+|bh1750\w*|veml\d+|ina2\d\d|max3010\d|max6675|max31855|hx711|scd\d\d|sgp\d\d|ccs811|pms\d{4}|mq-?\d{1,3}|tmp\d\d\w*|lm35(?!\d)\w*|apds-?9\d+|mlx90\w+|as5600|"
-               r"rcwl\S*|photoresistors?|ldr|thermistor|ntc|thermocouple|gyro\w*|accelerometer|imu|magnetometer|load cell|pir|reed|hall|camera|ov\d{4}|tof|lidar|ultrasonic|barometer"),
+               r"rcwl\S*|photo-?resistors?|photo-?transistors?|ldr|thermistor|ntc|thermocouple|gyro\w*|accelerometer|imu|magnetometer|load cell|pir|reed|hall|camera|ov\d{4}|tof|lidar|ultrasonic|barometer"),
     ("audio", r"speakers?|buzzers?|piezo|microphones?|mic|inmp441|max98\d+\w*|dfplayer|amplifier|pcm51\d\d\w*|audio|mp3|pam8\d+\w*|sound"),
     ("radio", r"lora\w*|sx12\d\d|rfm\d\d\w*|nrf24\w*|cc1101|rfid|rc522|pn532|nfc|gps|gnss|neo-?[678m]\w*|antennas?|sim\d{3,4}\w*|zigbee|hc-?0[56]|rtl-?sdr|transceiver|433 ?mhz|868 ?mhz|915 ?mhz|xbee"),
     ("input", r"(?:push ?)?buttons?|switch(?:es)?|keypad|joystick|encoder|potentiometers?|knob|keyboard|trackball|slider|touch ?pad|tactile"),
