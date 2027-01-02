@@ -132,6 +132,8 @@ What a plan leaves out about a part is filled in by `filled()` in `wiring.py`, a
 says counts: a BC547B, a 10k, a 3S LiPo, a common anode, 60 LEDs. Only if it says nothing, the part gets what is usual. If it says two things, or something that
 a plan can't have, such as 120 V, the plan gets what is usual and a line in `unresolved`, which stays until somebody settles it, also if what is usual is one of the two.
 12V to 5V is one thing: what goes in doesn't count. Nor do 110V/220V next to 12V, unless they are in one list with it, or come out, as from an inverter.
+If nothing says that it goes in, neither a word nor a wall range such as 100-240V, the plan takes it for that, but not without a line in `unresolved`. It is the same if the part
+has that range, as in 110V/220V outlets.
 A setting that is given always wins. The import of schematics reads numbers and batteries with the same functions.
 
 `plainly()` goes over each name first, because agents like to write narrow spaces and other hyphens. In a Chinese name such as 12V电源 the numbers and a few words count, too.
