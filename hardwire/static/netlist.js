@@ -4,6 +4,7 @@
 import PARTS from './parts.json.js';
 
 export const PITCH = 2.54;
+const QWIIC = 'black red blue yellow'; // the wires of a Qwiic or STEMMA QT cable, from GND on
 const COLUMN = 'jihgf  edcba'; // one column of a breadboard from above, with its gap. Where column 1 is on the left, row a is at the bottom
 const RAILS = { tp: 'top + rail', tn: 'top − rail', bp: 'bottom + rail', bn: 'bottom − rail' };
 
@@ -132,7 +133,7 @@ export function sizeOf(part) {
 // row counts the rows of parts.json. bare: a pin that sticks out, on a board that otherwise has sockets. screw: a terminal on top, not a pin. ring: takes a crocodile clip. cable: what fits
 // there if jumper wires don't.
 // pad: only for what the plan leads there, mostly a battery. It is a pad on the back of a board that has pins, too, or a contact of its socket for a battery.
-// short: a row across the end of a board. On a breadboard it has no pins, so wires are soldered to it.
+// short: a row across the end of a board. On a breadboard it has no pins, so wires are soldered to it. qwiic: a contact of a socket for a Qwiic cable.
 // Pads that take a soldered wire have no place here; the 3D model says where they are.
 export function places(part) {
   const t = typeOf(part);
@@ -161,9 +162,9 @@ export function places(part) {
         : [[(w - (half - 1) * PITCH) / 2, 1.7, 'right', names.join(' ')]];
   }
   if (!rows) return Object.keys(t.pins).map((pin) => ({ pin }));
-  const colorOf = (names, i) => t.cable_colors?.split(' ').at(names.startsWith('GND') ? i : -1 - i);
+  const colorOf = (names, i, kind) => (kind === 'qwiic' ? QWIIC : t.cable_colors)?.split(' ').at(/^(QWIIC_)?GND/.test(names) ? i : -1 - i);
   const spots = rows.flatMap(([x, y, way, names, step = PITCH, kind], row) =>
-    names.split(' ').map((pin, i) => ({ pin, x: x + (way === 'right' ? i * step : 0), y: y + (way === 'down' ? i * step : 0), row, bare: kind === 'pins', screw: kind === 'screws', ring: kind === 'rings', pad: kind === 'battery', short: kind === 'short', cable: kind === 'battery' ? `${t.plug} cable, 2 wires with loose ends` : step === PITCH ? undefined : t.cable, color: kind === 'battery' || step === PITCH ? undefined : colorOf(names, i) })),
+    names.split(' ').map((pin, i) => ({ pin, x: x + (way === 'right' ? i * step : 0), y: y + (way === 'down' ? i * step : 0), row, bare: kind === 'pins', screw: kind === 'screws', ring: kind === 'rings', pad: kind === 'battery', short: kind === 'short', qwiic: kind === 'qwiic', cable: kind === 'battery' ? `${t.plug} cable, 2 wires with loose ends` : kind === 'qwiic' ? 'Qwiic cable with loose ends' : step === PITCH ? undefined : t.cable, color: kind === 'battery' || step === PITCH ? undefined : colorOf(names, i, kind) })),
   );
   const total = Map.groupBy(spots, (s) => s.pin);
   const pads = Object.keys(t.pads ?? {}).map((pin) => ({ pin, pad: true }));
@@ -188,7 +189,7 @@ export function holesAlong(long) {
 // Map(pin -> hole) for a part that is plugged into a breadboard. Screw terminals, rings, pads and a row across its end stay out of it.
 export function holesOf(part) {
   const [, column, letter] = pinOf(part.on).match(/^(\d+)[tb]\.([a-j])$/);
-  const spots = places(part).filter((s) => !s.screw && !s.ring && !s.pad && !s.short);
+  const spots = places(part).filter((s) => !s.screw && !s.ring && !s.pad && !s.qwiic && !s.short);
   return new Map(
     spots.map(({ pin, x, y }) => {
       const [dx, dy] = turned([(x - spots[0].x) / PITCH, (y - spots[0].y) / PITCH], part.turn);
@@ -228,7 +229,7 @@ export class Circuit {
       const foot = Math.min(...[...roles].filter(([, role]) => role === 'ground').map(([pin]) => feet.get(`${id}:${pin}`) ?? 0), Infinity);
       for (const [pin, role] of roles) {
         const n = `${id}:${pin}`;
-        const volts = role === 'ground' ? (feet.get(n) ?? 0) : role === 'supply' ? thousandths((part.volts ?? [type.gives[pin]].flat()[0]) + (Number.isFinite(foot) ? foot : 0)) : null;
+        const volts = role === 'ground' ? (feet.get(n) ?? 0) : role === 'supply' && (type.gives[pin] ?? part.volts) !== undefined ? thousandths((part.volts ?? [type.gives[pin]].flat()[0]) + (Number.isFinite(foot) ? foot : 0)) : null;
         if (volts !== null) this.#levels.set(n, { volts, from: n });
       }
     }
@@ -388,7 +389,7 @@ export class Circuit {
   // Voltage of a high signal at this pin, or undefined while its part has no power
   logic(n) {
     const { type, roles } = this.parts.get(partOf(n));
-    if (type.logic) return type.logic;
+    if (type.logic) return type.levels?.[pinOf(n)] ?? type.logic;
     if (type.track) return Math.max(...type.track.map((pin) => this.level(`${partOf(n)}:${pin}`)?.volts ?? 0)) || undefined; // up to the higher one of its ends
     const feeds = [...roles.keys()].filter((pin) => roles.get(pin) === 'power');
     return this.level(`${partOf(n)}:${feeds.find((pin) => pinOf(n).startsWith(pin)) ?? feeds[0]}`)?.volts;
@@ -668,7 +669,7 @@ export function plugs(plan, desk = arrange(plan)) {
     const strips = stripsOf(end);
     const home = desk.get(partOf(strips[0])); // the part itself, or the breadboard that this pin is in
     const spots = places(home.part)
-      .map((p) => ({ end, part: home.part.id, pin: p.pin, row: p.row, bare: p.bare, screw: p.screw, ring: p.ring, cable: p.cable, color: p.color, pad: p.pad || (p.short && !!home.on), ...(p.x === undefined ? {} : spotOf(home, p)) }))
+      .map((p) => ({ end, part: home.part.id, pin: p.pin, row: p.row, bare: p.bare, screw: p.screw, ring: p.ring, cable: p.cable, color: p.color, qwiic: p.qwiic, pad: p.pad || (p.short && !!home.on), ...(p.x === undefined ? {} : spotOf(home, p)) }))
       .filter((s) => strips.includes(stripOf(s)));
     const free = spots.filter((s) => !taken.has(`${s.part}:${s.pin}`));
     const all = TYPES[home.part.type].columns ? free.filter((s) => !under(s, bodies)) : free;

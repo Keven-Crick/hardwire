@@ -337,7 +337,13 @@ class Guide {
     if (this.wires.length) {
       const cables = new Map(this.spots.flat().filter((s) => s.cable && !(s.pad && fed.some((it) => it?.part === s.part && it.row === s.row))).map((s) => [`${s.part} ${s.row}`, s])); // for sockets that take no jumper wires
       const colors = '. The colours below are those of the cable that the maker of the board sells. Others can have them in another order, so count the wires from GND';
-      for (const [name, all] of Map.groupBy(cables.values(), ({ cable }) => cable)) add(name, { glyph: 'cable', name, detail: `one for each socket that you use${all.some((s) => s.color) ? colors : ''}`, count: all.length, queries: [name.split(/,| with/)[0]] });
+      for (const [name, all] of Map.groupBy([...cables.values()].filter((s) => !s.qwiic), ({ cable }) => cable)) add(name, { glyph: 'cable', name, detail: `one for each socket that you use${all.some((s) => s.color) ? colors : ''}`, count: all.length, queries: [name.split(/,| with/)[0]] });
+      for (const { part, row, cable: name } of [...cables.values()].filter((s) => s.qwiic)) {
+        const ends = new Set(this.spots.flatMap(([a, b]) => [[a, b], [b, a]]).filter(([s]) => s.part === part && s.row === row && s.qwiic).map(([, other]) => plugOf(this.parts.get(other.part), other)));
+        const loose = { pin: 'pins (male)', socket: 'sockets (female)' }[ends.size === 1 && [...ends][0]];
+        const how = this.plan.enclosure ? '. In the case its loose ends are soldered to the other part, so cut off their pins or sockets' : `${loose ? `, with ${loose} at its loose ends` : ''}. If the other part has such a socket, too, take one with two plugs`;
+        add(name, { glyph: 'cable', name, detail: `also sold as a STEMMA QT cable${how}`, count: 1, queries: ['qwiic cable', 'stemma qt cable'] });
+      }
       const loose = this.spots.filter((spots) => !spots.some((s) => s.cable || TYPES[this.parts.get(s.part).type].own_wires));
       for (const [hasClip, some] of Map.groupBy(loose, (spots) => spots.some((s) => s.ring))) {
         const kinds = Map.groupBy(some, (spots) => spots.map((s) => plugOf(this.parts.get(s.part), s)).sort().join());
@@ -471,7 +477,7 @@ class Guide {
   solder() {
     const steps = this.plan.parts.flatMap((part) => {
       const { solder, pads = {} } = typeOf(part);
-      const ends = this.wires.flatMap((w, i) => [w.from, w.to].filter((end, k) => partOf(end) === part.id && !(this.spots[i][k].pad && this.spots[i][k].cable))); // a plug needs no solder
+      const ends = this.wires.flatMap((w, i) => [w.from, w.to].filter((end, k) => partOf(end) === part.id && !(this.spots[i][k].cable && (this.spots[i][k].pad || this.spots[i][k].qwiic)))); // a plug needs no solder
       const pins = [...new Set(ends.map((end) => base(pinOf(end))))];
       const behind = pins.filter((pin) => pads[pin]);
       const back = behind.length ? [this.step(`solder ${part.id} back`, `A wire to ${listed(behind)} on the back of ${nameOf(part)}`, 'Put a little solder on the pad and on the wire first. Then join them. A battery is never off, so its two wires must not touch.', part.id)] : [];

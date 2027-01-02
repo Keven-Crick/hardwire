@@ -167,7 +167,8 @@ def in_cable(t):
     """{pin of a board: the colour that its wire has in the cable for this board}, for the pins that are only in a socket for one"""
     rows = [(names.split(), more not in ([], [wiring.PITCH]) and "battery" not in more) for _, _, _, names, *more in t["rows"]] if "cable_colors" in t else []
     others = {pin for names, takes_cable in rows if not takes_cable for pin in names}
-    return {pin: colour for names, takes_cable in rows if takes_cable for pin, colour in zip(names if names[0] == "GND" else names[::-1], t["cable_colors"].split()) if pin not in others}
+    return {**dict(zip(("QWIIC_GND", "QWIIC_3V3", "QWIIC_SDA", "QWIIC_SCL"), ("black", "red", "blue", "yellow"))),
+            **{pin: colour for names, takes_cable in rows if takes_cable for pin, colour in zip(names if names[0] == "GND" else names[::-1], t["cable_colors"].split()) if pin not in others}}
 
 
 def switched(c, net):

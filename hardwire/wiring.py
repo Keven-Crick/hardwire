@@ -568,8 +568,8 @@ def sizes_with_pins(kind):
 
 
 def screws(t, size):
-    """Pins that stay out of a breadboard: terminals on top of the part, rings for crocodile clips, the contacts of its socket for a battery, and a row across its end"""
-    return {pin for row in sized(t, t.get("rows"), size) or () if row[5:] in (["screws"], ["rings"], ["battery"], ["short"]) for pin in row[3].split()}
+    """Pins that stay out of a breadboard: terminals on top of the part, rings for crocodile clips, the contacts of its socket for a battery or a Qwiic cable, and a row across its end"""
+    return {pin for row in sized(t, t.get("rows"), size) or () if row[5:] in (["screws"], ["rings"], ["battery"], ["qwiic"], ["short"]) for pin in row[3].split()}
 
 
 class Part:
@@ -1045,7 +1045,7 @@ class Circuit:
                 holes = part.holes(self.parts[bread])
                 part.clash = part.joined(holes)
                 copper += [((part.id, split(pin)[0]), (bread, split(hole)[0]), part.field + ".on") for pin, hole in holes.items()]
-        copper += [(node(wire["from"]), node(wire["to"]), "wires.%d" % i) for i, wire in enumerate(plan["wires"])]
+        copper += [(self.chip_pin(wire["from"]), self.chip_pin(wire["to"]), "wires.%d" % i) for i, wire in enumerate(plan["wires"])]
         self.fed_from_outside(copper)
         self.feet = self.standing(copper)
         for part in self.parts.values():
@@ -1259,6 +1259,12 @@ class Circuit:
         low, tap, high = self.parts[n[0]].type["track"]
         return n[1] == tap and all((n[0], end) in self.field and self.arrives((n[0], end), path=(n[0],)) for end in (low, high))
 
+    def chip_pin(self, end):
+        """The pin that this end of a wire is at. SDA of a Feather and QWIIC_SDA in its socket are one pin of the chip"""
+        id, pin = node(end)
+        part = self.parts[id]
+        return id, part.type["same"][pin] if part.roles.get(pin) == "io" and pin in part.type.get("same", ()) else pin
+
     def board_pin(self, n):
         """The pin of a board that this pin is connected to, or None"""
         return next(iter(self.with_role(self.signal[self.signals.root(self.nets.root(n))], "io")), None) if n in self.field else None
@@ -1281,7 +1287,7 @@ class Circuit:
         """Voltage of a high signal at this pin, or None while its part has no power."""
         part, feed = self.parts[n[0]], self.feed(n)
         if "logic" in part.type:
-            return part.type["logic"]
+            return part.type.get("levels", {}).get(n[1], part.type["logic"])
         return (feed and self.powered(feed) or [None])[0]
 
     def powered(self, n):
@@ -1298,7 +1304,7 @@ class Circuit:
         """The most volts that this pin can take, or None"""
         part, role = self.parts[n[0]], self.role(n)
         if role == "io" or role == "contact" and "logic" in part.type and part.type.get("own") and SIGNAL.fullmatch(n[1]):
-            return 5.5 if n[1] in part.type.get("tolerant", ()) else part.type.get("max")
+            return 5.5 if n[1] in part.type.get("tolerant", ()) else part.type["levels"][n[1]] + 0.3 if n[1] in part.type.get("levels", ()) else part.type.get("max")
         most = part.type.get("max") if role in HEARS else None
         return min(most, (self.logic(n) or most) + 0.5) if most and "high" in part.type else most                # above its own supply, a logic chip lets the current in
 
@@ -1799,7 +1805,7 @@ def sharing(c):
 def free(c, board, among=None):
     part = c.parts[board]
     skip = set(part.type.get("careful", ())) | set(part.type.get("input_only", ()))
-    return [pin for pin in (part.roles if among is None else among) if part.roles[pin] == "io" and (board, pin) not in c.field and pin not in skip][:16]
+    return [pin for pin in (part.roles if among is None else among) if part.roles[pin] == "io" and (board, pin) not in c.field and pin not in skip and not pin.startswith("QWIIC")][:16]
 
 
 def buses(c):
@@ -2322,7 +2328,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "sd", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "max", "pin_ma", "needs", "i2c", "on_i2c", "spi", "i2s", "analog", "input_only", "careful", "supply", "about", "planning") if t.get(k) not in (None, {})}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "sd", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "levels", "max", "pin_ma", "needs", "i2c", "on_i2c", "spi", "i2s", "analog", "input_only", "careful", "supply", "about", "planning") if t.get(k) not in (None, {})}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}

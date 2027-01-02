@@ -294,7 +294,7 @@ export function wishes(plan) {
     return { id: part.id, wide: said ?? (isOut && closes ? null : lead) ?? 1.5 * (0.3 + Math.sqrt(wires / 0.75)) }; // as many wires in a bundle, each of them 1.5 wide
   });
   const pads = plan.parts.flatMap(({ id, type }) => Object.entries(TYPES[type].pads ?? {}).filter(([pin]) => circuit.net(`${id}:${pin}`).length > 1).map(([, at]) => [id, ...at]));
-  const hasSockets = plan.parts.some(({ type }) => TYPES[type].cable || TYPES[type].plug || TYPES[type].sockets);
+  const hasSockets = plan.parts.some(({ type }) => TYPES[type].cable || TYPES[type].plug || TYPES[type].sockets) || plan.wires.some((wire) => /:QWIIC/.test(`${wire.from} ${wire.to}`));
   const ends = hasSockets ? endsOf(plan).flat() : [];
   const plugged = [...new Set(ends.filter(({ cable }) => cable).map(({ part, row }) => `${part}, ${row}`))];
   const dips = plan.parts.filter(({ id, type }) => TYPES[type].sockets && ends.some(({ cable, part }) => !cable && part === id)).map(({ id }) => id);
@@ -1430,12 +1430,14 @@ export function checked(made, bed = null) {
 // The wires of the finished device: [[pin, pin], ...]. What a breadboard joined is soldered together, each net with as little wire as possible.
 // on: Map(part -> the board with holes that it is soldered to). What that board joins needs no wire.
 // pins: where every pin is, [{ part, pin, x, y, z, outside: is its part beside the case, pad: is it on the back of a board, row: of a socket for a cable }, ...]. A wire that the plan leads to a pad ends there, and a pad gets no other one if another pin will do.
+// The same goes for a contact of a socket for a Qwiic cable, also if its wire went over a breadboard.
 export function soldered(plan, pins, on = new Map()) {
   const c = new Circuit(plan);
   const wires = [];
   const nameIn = ({ part, pin }) => c.parts.get(part).type.same?.[pin] ?? nameOnly(pin); // pins with the same name are joined in the part, and so are those that are the same
   const asked = new Set(plan.wires.flatMap(({ from, to }) => [`${from} ${to}`, `${to} ${from}`]));
   const toPad = (a, b) => (a.pad || b.pad ? (asked.has(`${a.part}:${a.pin} ${b.part}:${b.pin}`) ? -1e3 : 1e3) : 0);
+  const ended = new Set(plan.wires.flatMap(({ from, to }) => [from, to]));
   const nets = [...Map.groupBy(pins, ({ part, pin }) => c.net(`${part}:${pin}`)).values()];
   const onHoled = ({ part }) => isHoled(c.parts.get(part).part);
   const boardOf = (at) => on.get(at.part) ?? (onHoled(at) ? at.part : null);
@@ -1450,12 +1452,13 @@ export function soldered(plan, pins, on = new Map()) {
     });
     const joined = rest.splice(Math.max(0, rest.findIndex(([{ part }]) => c.kind(`${part}:`) === 'board')), 1)[0];
     const used = new Map(); // pin -> how many wires it has
+    const toQwiic = (a, b) => (!a.pin.startsWith('QWIIC') ? 0 : used.has(a) || !ended.has(`${a.part}:${a.pin}`) ? 1e3 : asked.has(`${a.part}:${a.pin} ${b.part}:${b.pin}`) ? -2e3 : -1e3);
     while (rest.length) {
       let best = null;
       rest.forEach((some, i) => {
         for (const b of some) {
           for (const a of joined) {
-            const long = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) + 12 * (used.get(a) ?? 0) + (a.outside && b.outside ? 1e4 : 0) + toPad(a, b) + toCable(a, b); // each cable goes into the case
+            const long = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) + 12 * (used.get(a) ?? 0) + (a.outside && b.outside ? 1e4 : 0) + toPad(a, b) + toCable(a, b) + toQwiic(a, b) + toQwiic(b, a); // each cable goes into the case
             if (!best || long < best.long) best = { long, a, b, i };
           }
         }

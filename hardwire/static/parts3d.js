@@ -561,8 +561,9 @@ export class Model {
     [this.w, this.d, this.sheet] = this.joins ? part.mm : sizeOf(part);
     this.holes = screwHoles(part);
     const all = places(part).filter((s) => s.x !== undefined);
-    this.spots = all.filter((s) => !s.pad);
+    this.spots = all.filter((s) => !s.pad && !s.qwiic);
     this.contacts = all.filter((s) => s.pad); // of its socket for a battery
+    this.qwiic = all.filter((s) => s.qwiic); // of its socket for a Qwiic cable
     const thick = [this.sheet ?? this.type.thick ?? THICK].flat();
     this.thick = Math.max(...thick); // of its circuit board
     this.unsure = this.thick - Math.min(...thick); // how much thinner it can be
@@ -1770,6 +1771,14 @@ function besideDisplay(m) {
 
 const PLUGGED = 5.5; // how far a plug and the bend of its wires stick out of a socket for a cable. JST: 2 mm of a PH plug and 3 of a GH plug, and then the wires
 
+// The plug in the socket for a Qwiic cable. It comes that way, to the right or the near edge, or from above. up: how high the middle of the mouth is. JST SH: 5 x 3, and 2 mm of it stick out
+function qwiic(m, [u, v], up) {
+  const [x, y] = ['x', 'y'].map((k) => (m.qwiic[0][k] + m.qwiic[3][k]) / 2);
+  const [w, d, h] = [u ? 0 : 2.5, v ? 0 : u ? 2.5 : 1.5, u || v ? 1.5 : 0]; // from there to the other sides
+  m.plugs.push({ row: m.qwiic[0].row, box: [x - w, y - d, up - h, x + (w || PLUGGED), y + (d || PLUGGED), up + (h || PLUGGED)] });
+  for (const s of m.qwiic) m.pins.push({ ...s, x: s.x + (m.boxed ? 0.5 * u : 0), y: s.y + (m.boxed ? 0.5 * v : 0), up, way: [u, v] });
+}
+
 // Sockets for cables on the back, at the right and the near edge. names: printed beside each row of pins. ends: how much longer one is than its pins. plug: the same for its plug, and how high that is
 function backSockets(m, names, { ends = 4.45, deep = 5.4, high = 3.4, plug = [3.05, 3.3] } = {}) {
   m.covered = true;
@@ -1970,7 +1979,8 @@ function unoWifi(m) {
   m.ports().radio(10.2, 31.4, 15.4, 20.4, 'ESP32-S3-MINI-1', 5.4, -90).chip(53.5, 17, 10, 10, { h: 1.4, text: 'RA4M1' });
   m.chip(18.4, 20.1, 3.7, 2.4, { legs: 2 }).chip(26.4, 30.7, 4, 4, { legs: 0 }).box(29.2, 35.7, 4, 4, 2.6, inductor(), { round: 0.4 }).box(26.4, 42.2, 5.5, 4, 1.7).ceramic(9, 20.7, 3, 4.4, 1, '#d9b13a');
   m.many(new RoundedBoxGeometry(1.7, 0.6, 0.85, 1, 0.1).rotateY(0.6), plastic('#f3f0e6'), grid(Array.from({ length: 12 }, (_, i) => 34.1 + i * 2.13), Array.from({ length: 8 }, (_, i) => 26.7 + i * 2.13)), m.top + 0.3); // the LED matrix
-  m.box(66.2, 39, 4.4, 6.2, 2.9, plastic('#e8e0cb')).box(68.35, 39, 0.2, 4.6, 1.5, paint('#1a1917', 0.9), { up: m.top + 0.7, round: 0 }); // Qwiic
+  m.box(66.2, 39, 4.4, 6.2, 2.9, plastic('#e8e0cb')).box(68.35, 39, 0.2, 4.6, 1.5, paint('#1a1917', 0.9), { up: m.top + 0.7, round: 0 });
+  qwiic(m, [1, 0], m.top + 1.5);
   spare(m, [...ICSP, ...grid([16.26, 18.8, 21.34], [10.16, 12.7])]);
   m.lamp(26.4, 11, '#ffb454', pinIs('D13')).lamp(26.4, 16.5, '#ffb454', never).lamp(26.4, 18.9, '#ffb454', never).lamp(65, 13.9, '#5fe08a', always);
   m.grains([9.4, 14.6, 1], [12.6, 14.6, 1], [12.6, 11, 1], [30, 26.6], [30, 28.6], [23, 29, 1], [23, 32.6, 1], [23, 36.4], [23, 38.4], [44.8, 14, 1], [44.8, 18, 1], [61.6, 18.6, 1], [62.6, 33.4], [66.6, 33.4]);
@@ -2055,7 +2065,8 @@ function featherC(m) {
   m.lamp(17.5, 1.7, '#ff5a5a', pinIs('D13')).lamp(5.5, 1.7, '#ffb454', never).push(isS3 ? 5.7 : 6.4, isS3 ? 10.8 : 11.8, '#1f2125', 3.2);
   if (isS3) {
     m.radio(11.43, 40.6, 13.5, 20.3, 'ESP32-S3-MINI-1', 5.4, 180).push(5.7, 21, '#1f2125', 3.2).rgb(8.1, 29.2, 1.5, 0.7);
-    m.box(11.43, 22.35, 6, 2.9, 4.2, SOCKET()).box(11.43, 22.35, 5, 1.7, 0.1, paint('#050506', 0.9), { up: m.top + 4.2, round: 0 }).many(new BoxGeometry(0.3, 3, 0.3), gold(), grid([9.93, 10.93, 11.93, 12.93], [22.35]), m.top + 2.4, null); // for I2C, from above
+    m.box(11.43, 22.35, 6, 2.9, 4.2, SOCKET()).box(11.43, 22.35, 5, 1.7, 0.1, paint('#050506', 0.9), { up: m.top + 4.2, round: 0 }).many(new BoxGeometry(0.3, 3, 0.3), gold(), m.qwiic, m.top + 2.4, null);
+    qwiic(m, [0, 0], m.top + 4.2);
     m.chip(9.5, 10.4, 1.4, 2.6, { legs: 2 }).diode(12, 11.5, 1.8, 3.6, 1.1).chip(10.2, 15.5, 1.5, 2.8, { legs: 2 }).chip(16.3, 18.1, 1.5, 2.8, { legs: 2 }).chip(17.3, 22.2, 1.8, 2.6, { legs: 0, h: 0.7 }).chip(5.9, 25.5, 1.5, 2.8, { legs: 2 }).box(11.9, 26.9, 3.2, 1.6, 0.6, plastic('#17181a'));
     m.ceramic(13.1, 15.9, 1.25, 2, 1.1).ceramic(12.9, 18.5, 2, 1.25, 1.1).ceramic(15.9, 28.1, 1.25, 2, 1.1).ceramic(17.6, 28.1, 1.25, 2, 1.1).ceramic(5.9, 17.2, 2, 1.25, 1.1).ceramic(9.4, 12.9, 2, 1.25, 1.1).ceramic(15.4, 21.9, 1.25, 2, 1.1).ceramic(8.5, 26, 1.25, 2, 1.1);
     m.many(new BoxGeometry(0.4, 0.05, 0.6), gold(), grid([15, 15.65, 16.3, 16.95], [24.1, 25.9]), m.top + 0.03, null); // there is no sensor here
@@ -2064,7 +2075,8 @@ function featherC(m) {
   }
   m.rgb(6, 17.8, 3.4, 1.3).chip(11.43, 34.4, 7, 7, { legs: 0, h: 0.85, text: 'RP2040' }).chip(14, 42, 4, 4, { legs: 0, h: 0.8 }).quartz(16.2, 28.3, 2.5, 2, 0.7);
   m.box(15.3, 49, 4, 3.3, 2, steel()).box(15.3, 51.1, 1.7, 1, 1, plastic('#8b8e94'), { up: m.top + 0.5 }); // the button BOOTSEL, pressed from the edge
-  m.box(8.3, 48.2, 6, 4.3, 2.9, SOCKET()).box(8.3, 50.33, 5, 0.1, 1.7, paint('#050506', 0.9), { up: m.top + 0.7, round: 0 }); // for I2C
+  m.box(8.3, 48.2, 6, 4.3, 2.9, SOCKET()).box(8.3, 50.33, 5, 0.1, 1.7, paint('#050506', 0.9), { up: m.top + 0.7, round: 0 });
+  qwiic(m, [0, 1], m.top + 1.5);
   m.chip(9.8, 11.4, 1.4, 2.6, { legs: 2 }).diode(12.6, 12, 1.8, 3.6, 1.1).chip(15.5, 18.5, 1.5, 2.8, { legs: 2 }).chip(11, 16.5, 1.5, 2.8, { legs: 2 }).diode(17.3, 43.3, 1.3, 2.4, 0.9);
   m.many(new BoxGeometry(0.76, 0.05, 2.3), gold(), grid([7.76, 9.03, 10.3, 11.57, 12.84], [21.9, 24.7]), m.top + 0.03, null); // for a debugger
   m.ceramic(9.6, 14.2, 2, 1.25, 1.1).ceramic(13.9, 15.3, 1.25, 2, 1.1).ceramic(17, 15.8, 2, 1.25, 1.1).ceramic(7.8, 43.8, 2, 1.25, 1.1);
@@ -2146,7 +2158,8 @@ function nanoR4(m) {
   m.diode(11.4, 13.6, 3, 1.9, 1).chip(8.9, 16.9, 1.3, 2.9, { legs: 2 }).chip(12.1, 16.9, 1.4, 2.9, { legs: 2, turn: 90 }).box(5.8, 16.8, 2.4, 2.1, 1, inductor()).chip(5.5, 13.5, 2, 1.5, { legs: 0, h: 0.85 });
   m.ceramic(5.2, 9.7, 1.6, 0.8, 0.8).ceramic(5.2, 11.1, 1.6, 0.8, 0.8).ceramic(7.3, 13.7, 0.8, 1.6, 0.8).ceramic(8.6, 13.7, 0.8, 1.6, 0.8).ceramic(12.3, 20.3, 1.6, 0.8, 0.8).ceramic(5.2, 20.3, 1.6, 0.8, 0.8, '#3a3d42').ceramic(7.1, 20.3, 1.6, 0.8, 0.8, '#3a3d42');
   m.rgb(12.3, 8.6, 1, 0.5).lamp(3.3, 1.9, '#ffb454', never).lamp(14.5, 1.9, '#5fe08a', always);
-  m.box(8.9, 40.3, 6, 4.95, 2.95, plastic('#e8e0cb')).box(8.9, 42.7, 4.8, 0.2, 1.6, paint('#1a1917', 0.9), { up: m.top + 0.7, round: 0 }); // for a Qwiic cable, which comes from the near edge
+  m.box(8.9, 40.3, 6, 4.95, 2.95, plastic('#e8e0cb')).box(8.9, 42.7, 4.8, 0.2, 1.6, paint('#1a1917', 0.9), { up: m.top + 0.7, round: 0 });
+  qwiic(m, [0, 1], m.top + 1.5);
   m.grains([5.2, 34.4], [5.2, 35.8], [9, 20.1, 1], [10.3, 20.1, 1]);
 }
 
@@ -2791,7 +2804,8 @@ function tdisplay(m) {
   const [high, cable] = m.plugged ? [2.4, 2.4] : [3.5, 2.8]; // a breadboard has no room for them: there it would stand on its sockets
   socketOnBack(m, 12.85, 57.8, 7, 5.1, high).claim(new BoxGeometry(4.5, high - 0.2, 2.5), 12.85, 54, m.floor - high / 2); // with a plug in it
   battery(m, 12.85, 52.4, [20.6, m.d, [0, 1]]);
-  onBack(m, 4.2, 57.7, 6.3, 5.6, cable, SOCKET()); // for a Qwiic cable, which comes from the near edge
+  onBack(m, 4.2, 57.7, 6.3, 5.6, cable, SOCKET());
+  qwiic(m, [0, 1], m.floor - cable / 2);
   onBack(m, 1.6, 50.4, 2.4, 4.6, 1.8, steel()); // the button at the edge
   onBack(m, 12.05, 18.7, 7, 7, 0.85, CHIP());
   onBack(m, 12.75, 35, 5.2, 4.8, 2, CHIP()); // its flash
