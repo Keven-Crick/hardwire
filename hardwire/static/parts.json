@@ -49,10 +49,10 @@
     "settings": "what a plan can set. A list: only these values, the first is the default. An object: anything that fits the schema. volts sets the voltage that a supply gives, or that a zener diode holds",
     "looks": "the settings that change how it looks. Each has a picture of its own in static/parts/, made by scripts/pictures.mjs",
     "called": "a pattern for what people call such a part, so that the Hardware Explorer can show one that somebody owns. A board goes by its names in the board files",
-    "usb": "the plug of the cable that a board needs",
+    "usb": "the plug of the cable that a board needs. null: none, because its plug is part of the board",
     "buy": "{size: [name, more about it]}: what else somebody needs for a board of this size, and it is no part of the plan",
     "supply": "the power supply that a board needs instead, because it is a computer of its own. Before somebody unplugs it, it has to be shut down",
-    "usb_at": "[kind, x, y, side]: its USB sockets. x and y are the middle of the mouth in mm, side is the edge that it points away from. x is null for the middle of a board of any size. a-up is USB-A standing on its edge, and a2 two of them, one above the other. The drawing puts the sockets there, and on a breadboard the room for the plug is kept clear",
+    "usb_at": "[kind, x, y, side]: its USB sockets. x and y are the middle of the mouth in mm, side is the edge that it points away from. x is null for the middle of a board of any size. a-up is USB-A standing on its edge, and a2 two of them, one above the other. plug is no socket but a USB-A plug that is part of the board, and x and y are the middle of its tip. The drawing puts the sockets there, and on a breadboard the room for the plug is kept clear",
     "buttons": "{name: [x, y, side, height, width]}: what one presses or pushes at the edge of a board. x and y are the middle of its face, side is where that looks to, height counts from the underside of the board, all in mm, and width is that of the opening which a case needs for it. cutouts can make one",
     "starts": "the one of those that a board needs to run from a battery. If something is wired to its battery socket, the case has an opening for it",
     "sd": "[x, y, side, height] in mm: where the SD card of a board goes in. x and y are the middle of the mouth of its slot, side is the edge that this looks to, and height is that of the card above the underside of the board, so below 0 on its back",
@@ -323,6 +323,27 @@
       "notes": {"D13": "GPIO6. The board's own LED is on this pin", "D12": "GPIO4", "D11": "GPIO7", "D10": "GPIO5", "D9": "GPIO21", "D8": "GPIO20", "D7": "GPIO19", "D6": "GPIO18", "D5": "GPIO17", "D4": "GPIO16", "D3": "GPIO15. With Arduino's own core its inner pull-up doesn't work, so a button here needs a resistor", "D2": "GPIO25", "RX": "GPIO1", "TX": "GPIO0", "A0": "GPIO26", "A1": "GPIO27", "A2": "GPIO28", "A3": "GPIO29", "A4": "GPIO12. The board pulls it up, so it is for I2C and not for measuring", "A5": "GPIO13. The board pulls it up, so it is for I2C and not for measuring", "A6": "Can only measure, and slowly, because it hangs on the radio module", "A7": "Can only measure, and slowly, because it hangs on the radio module", "VIN": "Arduino names 20 V as the highest voltage in its datasheet, but 18 V in its specs. USB feeds it, too, through a diode"},
       "about": ["It has the shape of a 5 V Nano, but its pins take only 3.3 V.", "VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply."],
       "planning": ["In code write D13 for the pin D13. With the core that Hardwire builds with, a plain 13 is GPIO13, and that is A5."]
+    },
+    "digispark": {
+      "kind": "board", "usb": null, "usb_at": [["plug", 9.5, -9, "far"]], "name": "Digispark (ATtiny85)", "chip": "ATtiny85", "mm": [19, 17.5], "thick": [1.6, 2.4], "solder": "headers",
+      "rows": [
+        [1.75, 2.92, "down", "5V GND VIN"],
+        [4.25, 15.75, "right", "P0 P1 P2 P3 P4 P5"]
+      ],
+      "prefix": "P", "logic": 5, "max": 5.5,
+      "gives": {"5V": [5, 500]}, "takes": {"5V": [4.5, 5.5], "VIN": [7, 12]}, "from_usb": {"5V": 4.7},
+      "also": {"PB0": "P0", "PB1": "P1", "PB2": "P2", "PB3": "P3", "PB4": "P4", "PB5": "P5", "SDA": "P0", "SCL": "P2", "SCK": "P2", "MOSI": "P1", "MISO": "P0", "A0": "P5", "A1": "P2", "A2": "P4", "A3": "P3", "RST": "P5", "RESET": "P5"},
+      "i2c": [{"sda": ["P0"], "scl": ["P2"]}], "spi": [{"sck": ["P2"], "mosi": ["P1"], "miso": ["P0"]}],
+      "analog": ["P2", "P4", "P3", "P5"],
+      "at_start": {"P5": "high"},
+      "careful": {
+        "P3": "is a line of the USB plug, with 1.5k to 5V and a diode that keeps it below 3.6 V. Unplug this wire while you upload",
+        "P4": "is a line of the USB plug, with a diode that keeps it below 3.6 V. Unplug this wire while you upload",
+        "P5": "is the reset on many copies, and low restarts those. On the others it gives only about 3 V and little current"
+      },
+      "notes": {"5V": "About 4.7 V from USB, because there is a diode in between. It also takes 4.5 to 5.5 V", "P0": "On old boards without a revision printed on them, the board's own LED is on this pin", "P1": "The board's own LED is on this pin", "P2": "A1 in analogRead()", "P3": "A3 in analogRead()", "P4": "A2 in analogRead()", "P5": "A0 in analogRead(), where it isn't the reset"},
+      "about": ["It needs no cable, because its USB plug is part of the board. Copies with a Micro-USB socket have another shape. So measure yours before you print a case.", "While a supply is at VIN, take no more than 100 mA from 5V, or its regulator gets hot."],
+      "planning": ["Only P0, P1 and P2 come without a catch. PWM works on P0, P1 and P4.", "The board has no pull-ups for I2C.", "With its plug it is 26.5 mm long."]
     },
     "feather-nrf52840": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 11.4, -1.4, "far"]], "name": "Adafruit Feather nRF52840", "chip": "nRF52840", "mm": [22.9, 50.8], "holes": [[2.6, 2.6, 2.5], [20.3, 2.6, 2.5]], "solder": "headers",
@@ -928,6 +949,17 @@
       "about": ["It has no charger, and the pad VIN on its back is not for a battery. It is the same line as 5V, so USB would charge a battery there without any control."],
       "planning": ["The board has no pull-ups for I2C."]
     },
+    "xiao-nrf54l15": {
+      "like": "xiao-esp32-c6", "name": "XIAO nRF54L15", "chip": "nRF54L15", "prefix": "D", "short": true,
+      "takes": {"BAT+": [3, 4.2], "5V": [4.5, 5.5]}, "from_usb": {"5V": 5}, "pads": {"BAT+": [7.93, 15.46], "BAT-": [9.93, 15.46]},
+      "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "P1.04": "D0", "P1.05": "D1", "P1.06": "D2", "P1.07": "D3", "P1.10": "D4", "P1.11": "D5", "P2.08": "D6", "P2.07": "D7", "P2.01": "D8", "P2.04": "D9", "P2.02": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "A3": "D3", "A5": "D5", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V"},
+      "i2c": [{"sda": ["D4", "D5", "D0", "D1", "D2", "D3"], "scl": ["D4", "D5", "D0", "D1", "D2", "D3"]}],
+      "spi": [{"sck": ["D8"], "mosi": ["D10"], "miso": ["D9"]}, {"sck": ["D0", "D1", "D2", "D3", "D4", "D5"], "mosi": ["D0", "D1", "D2", "D3", "D4", "D5"], "miso": ["D0", "D1", "D2", "D3", "D4", "D5"]}],
+      "uart": [{"tx": ["D6"], "rx": ["D7"]}, {"tx": ["D0", "D1", "D2", "D3", "D4", "D5"], "rx": ["D0", "D1", "D2", "D3", "D4", "D5"]}],
+      "analog": ["D0", "D1", "D2", "D3", "D5"],
+      "notes": {"BAT+": "On the back, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "On the back. It is the same as GND", "5V": "The 5 V of USB. It also takes 4.5 to 5.5 V, and on battery it gives no voltage", "D0": "P1.04", "D1": "P1.05", "D2": "P1.06", "D3": "P1.07", "D4": "P1.10. It can't measure a voltage", "D5": "P1.11", "D6": "P2.08", "D7": "P2.07", "D8": "P2.01", "D9": "P2.04", "D10": "P2.02"},
+      "planning": ["D6 to D10 can't trigger an interrupt or wake the chip from sleep. What has to do that, such as a button or the INT of a sensor, goes to D0 to D5. So does I2C.", "The board has no pull-ups for I2C on its pins."]
+    },
     "m5stack-cores3": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack CoreS3", "chip": "ESP32-S3", "mm": [54, 54], "sideways": true,
       "rows": [
@@ -962,6 +994,26 @@
       "cable": "Grove cable with loose ends", "cable_colors": "black red yellow white",
       "about": ["The double row of sockets at its far end takes jumper wires. Go by the names on the sticker on its back: which of the two rows is the upper one in the drawing isn't checked.", "Port A at the near end takes a Grove cable.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."],
       "planning": ["Display, keys, sound, motion sensor and infrared are wired inside and need no wires here."]
+    },
+    "m5stack-stickc-plus2": {
+      "like": "m5stack-sticks3", "name": "M5Stack StickC Plus2", "chip": "ESP32", "holes": [[4, 38.6, 2], [20, 38.6, 2]],
+      "rows": [
+        [3.11, 0, "right", "VIN 3V3 BAT GPIO0 GPIO25 GPIO26 5V GND"],
+        [9, 48, "right", "GPIO33 GPIO32 5V GND", 2]
+      ],
+      "labels": {"VIN": "5V ↓", "5V.1": "5V ↑", "5V.2": "5V OUT", "GPIO25": "G36/G25", "GND.2": "G"},
+      "gives": {"5V": [5, 200], "3V3": [3.3, 200], "BAT": [3.7, 200]},
+      "also": {"SDA": "GPIO32", "SCL": "GPIO33", "GPIO36": "GPIO25", "G36/G25": "GPIO25", "5VIN": "VIN", "5V_IN": "VIN", "5VOUT": "5V", "5V_OUT": "5V", "3.3V": "3V3"},
+      "uart": [],
+      "analog": ["GPIO32", "GPIO33", "GPIO25", "GPIO26"],
+      "careful": {"GPIO0": "is the clock of the microphone, and low at power-up starts the loader instead of your program"},
+      "notes": {
+        "GPIO32": "In the port at its near end, yellow wire", "GPIO33": "In the port at its near end, white wire", "GPIO26": "It can't measure a voltage while Wi-Fi is on",
+        "GPIO25": "GPIO36 is the same contact. That one only reads, and it can measure a voltage while Wi-Fi is on. Then the program must not use GPIO25 as an output",
+        "5V": "M5Stack names no limit. USB gives the device 500 mA, and charging its battery takes up to 300 of them", "BAT": "The battery, 3.0 to 4.2 V, also while the device is off"
+      },
+      "about": ["The row of sockets at its far end takes jumper wires. Two of them are called 5V on the sticker on its back: the one beside GND gives 5 V, and the one beside 3V3 takes it.", "The port at its near end takes a Grove cable.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."],
+      "planning": ["Display, buttons, buzzer, microphone, motion sensor, clock and infrared are wired inside and need no wires here.", "On battery it switches itself off, unless the program sets GPIO4 high first."]
     },
     "m5stack-atoms3": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack AtomS3", "chip": "ESP32-S3", "mm": [24, 24], "holes": [[12, 12, 2]], "sockets": true, "sideways": true,

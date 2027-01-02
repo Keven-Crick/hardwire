@@ -102,7 +102,7 @@ export function pixelsOf(part) {
 }
 
 // What a type says for the size of this part, if that makes a difference. If the plan names none, for the first one
-const sized = (value, { type, size }) => (typeof value === 'object' && !Array.isArray(value) ? value[size ?? TYPES[type].settings.size[0]] : value);
+const sized = (value, { type, size }) => (value && typeof value === 'object' && !Array.isArray(value) ? value[size ?? TYPES[type].settings.size[0]] : value);
 
 // Its screw holes: [[x, y, diameter], ...] in mm
 export const screwHoles = (part) => sized(typeOf(part).holes, part) ?? [];

@@ -104,19 +104,20 @@
       "sources": ["https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display", "https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/tree/main/OriginalDocumentation/5-Schematic"]
     },
     {
-      "id": "m5stack-stickc-plus2", "name": "M5Stack StickC Plus2", "aliases": ["m5stickc plus2", "m5stick c plus 2", "stickc plus2"], "flash_kb": 8192, "psram_kb": 2048, "usb": [{"id": "1a86:55d4", "is": "bridge"}],
+      "id": "m5stack-stickc-plus2", "name": "M5Stack StickC Plus2", "aliases": ["m5stickc plus2", "m5stick c plus 2", "stickc plus2", "m5stickc plus2 esp32 mini iot development kit", "k016-p2"], "flash_kb": 8192, "psram_kb": 2048, "usb": [{"id": "1a86:55d4", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:m5stack_stickc_plus2", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "m5stick-c"}},
       "sim": null,
       "screen": {"driver": "ST7789", "w": 135, "h": 240, "inch": 1.14, "bus": "spi"},
       "pins": {
         "stay on": "4", "button A": "37", "button B": "39", "power button": "35", "LED and infrared out": "19", "buzzer": "2", "port SDA": "32", "port SCL": "33", "I2C SDA": "32", "I2C SCL": "33", "inner I2C": "21 (SDA), 22 (SCL)", "SPI MOSI": "15 (screen)", "SPI SCK": "13 (screen)",
-        "SPI MISO": "none", "SPI CS": "5 (screen)", "screen DC": "14", "screen reset": "12", "backlight": "27", "microphone": "0 (clock), 34 (data)", "battery voltage": "38 (half of it)", "free on top": "0, 25, 26, 36"
+        "SPI MISO": "none", "SPI CS": "5 (screen)", "screen DC": "14", "screen reset": "12", "backlight": "27", "microphone": "0 (clock), 34 (data)", "battery voltage": "38 (half of it)", "free on top": "0, 26, and 25 or 36 (one contact)"
       },
-      "facts": ["Screen, three buttons, motion sensor (MPU6886 at 0x68), clock (BM8563 at 0x51), microphone, buzzer, infrared, battery."],
+      "facts": ["Screen, three buttons, motion sensor (MPU6886 at 0x68), clock (BM8563 at 0x51), microphone, buzzer, infrared, battery.", "Its chip is an ESP32-PICO-V3-02, with flash and PSRAM in it."],
       "traps": [
         "The first thing in setup() has to be pinMode(4, OUTPUT); digitalWrite(4, HIGH); or it switches itself off when it runs on battery.",
         "Wire.begin() is the port (32, 33). The motion sensor and the clock are on a bus of their own: Wire1.begin(21, 22).",
         "GPIO19 is the red LED and the infrared LED at once, on when it is high.",
+        "GPIO25 and GPIO36 are one contact on top. GPIO36 only reads, and it can measure a voltage while Wi-Fi is on. Don't make GPIO25 an output then.",
         "In Arduino_GFX: Arduino_ESP32SPI(14, 5, 13, 15) and Arduino_ST7789(bus, 12, 0, true, 135, 240, 52, 40, 53, 40). Set GPIO27 high for the backlight.",
         "The StickC Plus without the 2 is another board: it has a power chip (AXP192) and other pins."
       ],

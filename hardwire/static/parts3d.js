@@ -2491,6 +2491,20 @@ function piZero(m) {
   m.grains([14.6, 9, 1], [16.6, 9, 1], [18, 12, 1], [18, 15, 1], [18, 18, 1], [51.6, 9], [54.6, 9], [52, 12.6, 1], [52, 16.6, 1], [57.6, 20.4, 1], [59.4, 17.6, 1], [47.6, 26.8, 1], [30.6, 25.2], [34, 25.2], [4.6, 21.4], [7.6, 21.4]);
 }
 
+// Its USB plug is part of the circuit board: a tongue at the far edge with four contacts on its front. In a case that goes through the wall, so it counts as a socket. Places are from the board file of its maker
+function digispark(m) {
+  const [[kind, x, tip, side]] = socketsOf(m.part);
+  const [mask, wide] = ['#15171a', 12];
+  m.pcb(mask, { radius: 0.3, size: 1.05, chip: [14.9, 8.3, 3.4], silk: (ink) => (ink.text('Digispark', 14.4, 1.6, 1.15, { weight: 700 }), ink.text('PWR', 1.9, 12.3, 0.8)) }).header();
+  const tongue = (high, material, up) => m.trim(new BoxGeometry(wide, high, -tip), material, x, tip / 2, up, 0, 0);
+  tongue(m.thick - 0.1, edgeOf(), m.floor + m.thick / 2);
+  for (const up of [m.floor + 0.03, m.top - 0.03]) tongue(0.06, paint(mask, 0.36), up);
+  for (const [at, w, long] of [[-3.5, 1.5, 7.5], [-1, 1, 6.5], [1, 1, 6.5], [3.5, 1.5, 7.5]]) m.trim(new BoxGeometry(w, 0.05, long), gold(), x + at, -0.45 - long / 2, m.top + 0.02, 0, 0);
+  m.box(8.9, 6.9, 6.4, 6, 2.3, plastic(EPOXY)).box(8.9, 3.3, 5.2, 1.2, 0.5, steel()).chip(15.2, 8.3, 5.3, 5.3, { h: 1.7, turn: 90, legs: 2, text: 'ATTINY85' });
+  m.lamp(2, 10.7, '#5fe08a', always).lamp(11.8, 11.9, '#ff5a5a', pinIs('P1')).grains([8.3, 11.4], [6, 11.4, 1], [14, 3.6], [16.8, 3.6]);
+  m.socket({ kind, x, y: tip, side, up: m.floor + m.thick / 2, w: wide, h: m.thick, r: 0.2 });
+}
+
 // All XIAO boards have the same outline, lid and USB socket. Their names are on the back only, so the lid is drawn narrower to leave room for them here.
 function xiao(m) {
   const print = (...words) => (ink) => words.forEach(([word, x, y]) => ink.text(word, x, y, 0.95));
@@ -2505,16 +2519,19 @@ function xiao(m) {
     'xiao-samd21': [print(['RST', 2.9, 0.95]), () => (m.many(new CylinderGeometry(0.5, 0.5, 0.05, 24), gold(), grid([3.7], [2.5, 4.4]), m.top + 0.03, null), m.lamp(14.2, 4.2, '#5fe08a', always).lamp(14.5, 1, '#ffb454', never))], // two bare pads are its reset
     'xiao-rp2040': [print(['R', 1.5, 19.9], ['B', 16.3, 19.9]), () => m.push(4.8, 19.5, '#1f2125', 2.6).push(13, 19.5, '#1f2125', 2.6).rgb(8.9, 19.5, 2, 0.8).lamp(14.2, 4.2, '#ff5a5a', always).lamp(14.5, 1, '#e8ecf0', pinsLow('RED', 'GREEN', 'BLUE'))],
     'xiao-rp2350': [print(['R', 1.5, 19.9], ['B', 16.3, 19.9]), () => m.can(8.9, 19.2, 3.2, 3.2, 1.8, m.top).push(4.5, 19.7, '#1f2125', 2.1).push(13.3, 19.7, '#1f2125', 2.1).rgb(14.5, 1.1, 1.5, 0.6).lamp(3.3, 1.2, '#ffb454', pinLow('LED'))],
+    'xiao-nrf54l15': [print(), () => (socket(4.5, 19.35), m.box(13, 19.7, 5.2, 2, 1.1, plastic('#8d8a86')).aerial(13, 19.7, 5.2, 2).push(6.1, 16, '#17181b', 2.6).push(11.7, 16, '#17181b', 2.6).lamp(2.9, 1.1, '#ff5a5a', never).lamp(14.9, 1.1, '#5fe08a', never))],
   }[m.part.type];
   const edges = (ink) => m.spots.forEach(({ x, y }) => ink.box(x < m.w / 2 ? -1 : x, y - 0.8, 1 + m.w - Math.max(x, m.w - x), 1.6, PLATE)); // its pins are half holes, too
   m.pcb('#121417', { radius: 2, size: 0.82, silk: (ink) => (edges(ink), own[0](ink)) }).header().back();
   for (const { x, y } of m.spots) m.trim(new BoxGeometry(0.06, m.thick - 0.3, 1.3), gold(), x < m.w / 2 ? 0 : m.w, y, m.floor + m.thick / 2, 0, 0.2);
-  m.ports().can(8.9, 12.4, 8.4, 11.2, 1.8, m.top, 0, (ink) => {
+  const isShort = m.part.type === 'xiao-nrf54l15'; // its buttons are below the lid and not beside the USB socket
+  m.ports().can(8.9, isShort ? 9.9 : 12.4, 8.4, isShort ? 8.4 : 11.2, 1.8, m.top, 0, (ink) => {
     const color = '#4a4d53';
     ink.text('seeed', 3.8, 1.5, 1.7, { color, font: SANS, weight: 700 });
     ink.text('studio', 3.8, 2.75, 0.8, { color, font: SANS });
     ink.text(nameOf(m.part).replace('ESP32-', 'ESP32'), 3.8, 4.3, 0.86, { color, font: SANS });
     if (!['CH32X035', 'RP2040', 'RP2350', 'ATSAMD21G18'].includes(m.type.chip)) ink.text(`FCC ID: Z4T-XIAO${m.type.chip.replaceAll('-', '')}`, 3.8, 5.4, 0.47, { color, font: SANS, weight: 500 });
+    if (isShort) return;
     ink.text('CE', 5.6, 7.7, 1.2, { color, font: SANS, weight: 500 });
     squares(ink, 1.2, 6.5, 0.2, 13, m.part.type, color);
   });
@@ -3171,6 +3188,23 @@ function roundInMetal(m) {
     const far = Math.hypot(s.x - r, s.y - r);
     const way = [(s.x - r) / far, (s.y - r) / far];
     m.pins.push({ ...s, x: r + r * way[0], y: r + r * way[1], up: 7.5, way });
+  }
+}
+
+// The same with one row of sockets, from M5Stack's drawing. up: how high those of the far end and of the port lie
+function stickPlus(m) {
+  const [skin, hole] = [paint('#f09a08', 0.6), paint('#08090a', 0.9)];
+  m.plate(12, 24, 24, 48, 13.3, 3, skin, { up: 0.2, bevel: 0.5 });
+  m.top = 13.5;
+  m.box(12, 15.9, 16.2, 26.3, 0.1, GLASS(), { round: 0 }).screen(12, 15.9, 14.86, 24.91, m.top + 0.1, { sharp: false });
+  m.plate(12, 37.6, 15, 8.8, 0.5, 1.2, skin).decal(12, 37.6, 12, 7, m.top + 0.5, (ink) => ink.text('M5', 6, 3.6, 5, { color: '#c27a04', font: SANS }));
+  m.box(24.05, 15.7, 0.5, 4.9, 7.3, skin, { up: 3.6 }).box(-0.05, 38.5, 0.5, 5.1, 6, skin, { up: 5 });
+  m.box(12, 48, 9, 0.1, 3.2, hole, { up: 8.8, round: 0 }).box(12, 0, 22, 0.1, 3.2, hole, { up: 0.25, round: 0 });
+  m.box(12, 45.6, 10.5, 5.4, 5.2, plastic('#ecebe6'), { up: 2.4 }).box(12, 48.32, 8.8, 0.1, 3.2, hole, { up: 3.8, round: 0 });
+  for (const s of m.spots) {
+    const up = [1.85, 5.2][s.row];
+    m.pins.push({ ...s, up, way: [0, s.y ? 1 : -1] });
+    if (!s.y) m.box(s.x, -0.06, 1.5, 0.06, 1.5, paint('#3a3c40', 0.7), { up: up - 0.75, round: 0 }).box(s.x, -0.1, 0.9, 0.06, 0.9, hole, { up: up - 0.45, round: 0 });
   }
 }
 
@@ -4593,7 +4627,7 @@ function hcsr04(m) {
 }
 
 const ART = {
-  uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-every': nanoEvery, 'nano-r4': nanoR4, 'nano-rp2040-connect': nanoConnect, 'nano-33-ble': nano33, 'nano-33-iot': nano33, 'nano-esp32': nanoS3, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32, 'esp32-devkit-v1': devkitV1, 'esp32-cam': espCam,
+  uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-every': nanoEvery, 'nano-r4': nanoR4, digispark, 'nano-rp2040-connect': nanoConnect, 'nano-33-ble': nano33, 'nano-33-iot': nano33, 'nano-esp32': nanoS3, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32, 'esp32-devkit-v1': devkitV1, 'esp32-cam': espCam,
   'esp32-s3-devkitc-1': (m) => devkit(m, { module: 'ESP32-S3-WROOM-1', down: 34, keys: ['BOOT', 'RST'] }),
   'esp32-c6-devkitc-1': (m) => devkit(m, { module: 'ESP32-C6-WROOM-1', down: 27.6, keys: ['RST', 'BOOT'] }),
   'esp32-c5-devkitc-1': (m) => devkitNew(m, { module: 'ESP32-C5-WROOM-1', rgb: 27 }).box(14.2, 24.8, 3.4, 3.4, 1.6, inductor(), { round: 0.4 }).chip(18, 25.6, 1.6, 2.8, { legs: 2 }).lamp(17.6, 21.6, '#ff5a5a', always),
@@ -4610,7 +4644,7 @@ const ART = {
       .chip(20.6, 36, 1.4, 2.8, { legs: 2 }).chip(20.6, 42.4, 1.4, 2.8, { legs: 2 }).lamp(7.6, 30.4, '#ff5a5a', always).grains([7.4, 33.4], [7.4, 35.4], [19.4, 29, 1], [19.4, 32, 1], [11.6, 36.4, 1], [18.2, 39, 1], [13, 43.6], [16, 43.6]),
   'raspberry-pi-3': pi3, 'raspberry-pi-4': pi4, 'raspberry-pi-5': pi5, 'raspberry-pi-zero-2-w': piZero,
   'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'feather-rp2040': featherC, 'feather-esp32-s3': featherC, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic, 'microbit-v2': microbit, nodemcu, 'd1-mini': d1mini,
-  'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-samd21': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, 'm5stack-atoms3': atoms3, 'm5stack-cardputer': cardputer, 'm5stack-cardputer-adv': cardputer, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec, 'heltec-lora32-v4': heltec4,
+  'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-samd21': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'xiao-nrf54l15': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, 'm5stack-stickc-plus2': stickPlus, 'm5stack-atoms3': atoms3, 'm5stack-cardputer': cardputer, 'm5stack-cardputer-adv': cardputer, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec, 'heltec-lora32-v4': heltec4,
   'waveshare-rp2040-zero': zeroRp2040, 'waveshare-s3-zero': zeroS3, 'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
   'hosyond-es3c35p': es3c35p, 'waveshare-s3-lcd-1-85': roundLcd, 'waveshare-s3-amoled-1-75': roundAmoledLarge, 'waveshare-s3-amoled-1-75c': roundInMetal,
   'waveshare-s3-amoled-2-41': largeAmoled, 'waveshare-s3-amoled-1-8': amoled, bluepill, blackpill, 'stm32f4-discovery': discovery, 'nucleo-f411re': nucleo,

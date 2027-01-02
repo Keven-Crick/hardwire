@@ -34,6 +34,7 @@ const WEB = 1; // what stays of it around the socket itself, if the sleeve still
 const NEAR = 0.35; // that is: a USB-C plug is 6.65 long and its socket 6.2 deep, give or take 0.1 and 0.2, so one that stops further out may lose contact. The other kinds have at least 1.2 to spare, say the specifications of USB
 const REACH = 12; // how far behind the wall a socket can be, or a button. Beyond that nothing gets there
 const NOTCH = 18; // how wide the way to an SD card is, for a finger
+const HOLD = 1.2; // of the wall that stays in front of a board whose USB plug is part of it. By the drawings of USB a socket touches a plug 3.9 deep, give or take 0.45, and on a Digispark the contacts for the data begin 2.05 behind its tip. So 6.4 mm of it have to come out, also when it pushes the board back
 const GIVE = 0.9; // of what is around a plug: few are as wide as the standard allows, and the opening for one also goes through a post, up to 0.8 mm from the screw
 const SKIN = 0.8; // what stays between a pocket and the outside
 const AERIAL = 10; // between the aerial of a board and metal beside the board, such as a battery. So says u-blox for its radio modules. Espressif recommends 15, if there is room
@@ -46,6 +47,7 @@ const SLEEVES = { c: [12.9, 7.2, 2.6], micro: [11.4, 9, 2.4], mini: [12.2, 9.6, 
   a2: [16.8, 16.7, 1.6], hdmi: [21.5, 12.5, 2], 'mini-hdmi': [16.8, 10, 2], 'micro-hdmi': [12, 8.5, 2] };
 const isUsb = ({ kind }) => ['c', 'micro', 'mini', 'a', 'a-up', 'a2', 'b'].includes(kind);
 const NAMES = { c: 'USB-C', micro: 'Micro-USB', mini: 'Mini-USB', a: 'USB-A', 'a-up': 'USB-A', a2: 'USB-A', b: 'USB-B', jack: 'power', audio: 'audio', net: 'network', hdmi: 'HDMI', 'mini-hdmi': 'mini HDMI', 'micro-hdmi': 'micro HDMI' };
+const nameOfPort = ({ kind }, id) => (kind === 'plug' ? `the USB plug of ${id}` : `the ${NAMES[kind]} socket of ${id}`);
 
 const SIDES = { far: [0, -1], near: [0, 1], left: [-1, 0], right: [1, 0] };
 const TO_NEAR = { near: 0, right: 90, far: 180, left: 270 }; // degrees clockwise that bring a side to the near wall
@@ -521,18 +523,20 @@ export function fit(parts, wants = {}) {
     const pocket = plugs.length && Math.max(...mouths) < 3 && !crowded ? POCKET : 0;
     for (const s of mine) s.deep = !!pocket && plugs.includes(s);
     sockets.push(...mine);
-    return { pocket, gap: Math.max(pocket + 0.4, ...(pocket ? [] : mouths.map((m) => m - wall + 0.2)), beyond(p.room()) + 0.4), pcb };
+    if (mine.some((s) => s.kind === 'plug')) lap = wall - HOLD - 0.2;
+    return { pocket, gap: lap ? -lap : Math.max(pocket + 0.4, ...(pocket ? [] : mouths.map((m) => m - wall + 0.2)), beyond(p.room()) + 0.4), pcb };
   };
 
   // The board: its first socket goes to the near wall. What else has one lies at the far wall
   let [deep, gap, sockets, pocket, recess, rear] = [0, 0, [], 0, 0, 0];
+  let lap = 0; // how far the edge of the board goes into the wall, if its USB plug is part of it
   if (board) {
     const it = dock(board, 1);
     // A plug at its left or right side, or a card, has to get past the screw in that corner of the case. So the board stays as far away from the near wall, and from the far one (rear), as that takes
     const cards = switches.filter(({ card, part }) => card && part === board.part.id).map(({ at, face }) => ({ out: turned(SIDES[face], board.turn), at: board.at(...at), half: 6.75 + air }));
     const beside = [...sockets.map((s) => ({ ...s, half: (SLEEVES[s.kind]?.[0] ?? s.w) / 2 })), ...cards].filter(({ out }) => out[0] && mounting === 'corners');
-    const past = (away) => Math.max(0, ...beside.map(({ at, half }) => post + half - away(at[1])));
-    [gap, pocket, rear] = [Math.max(it.gap, past((y) => it.pcb - y)), it.pocket, past((y) => y - board.room()[1])];
+    const past = (away) => Math.max(...beside.map(({ at, half }) => post + half - away(at[1])));
+    [gap, pocket, rear] = [Math.max(it.gap, past((y) => it.pcb - y)), it.pocket, Math.max(0, past((y) => y - board.room()[1]))];
     deep = it.pcb - board.room()[1] + gap;
   }
   for (const p of ported) {
@@ -868,7 +872,7 @@ export function fit(parts, wants = {}) {
   // Everything that needs a place of its own, for checked(): { of, own, id, name, field, box: as from boxes(), round, within: a box that it has to stay in, open, shell }. own: the part that it
   // belongs to. open: it is only a hole. shell: it is made for the parts, so it matters only to what the plan wants besides them. bolt: it is the post of a screw that goes through the board
   const rooms = [...inBase, ...shown].flatMap((p) => {
-    const [id, within] = [p.part.id, [0, 0, W, L, FLOOR, shown.includes(p) || (level && p === board) || p.part.face ? Infinity : inside]]; // caps and knobs stick out of the lid
+    const [id, within] = [p.part.id, [0, 0, W, L + (p === board ? lap : 0), FLOOR, shown.includes(p) || (level && p === board) || p.part.face ? Infinity : inside]]; // caps and knobs stick out of the lid
     return p.boxes().map((box, i) => ({ of: p, id, name: p.part.names?.[i] ?? id ?? 'the space', field: p.bay?.field, box, within }));
   });
   // Screws go through a board, but stay clear of what is on it. So whoever reads that they don't has to know what that is
@@ -1014,7 +1018,7 @@ export function fit(parts, wants = {}) {
 
   // All that goes through a wall. height: of its middle, own: width, height and the radius of its corners, mid: its middle along the wall, away: from it to the wall, most: how far that can be, blocked: does something lie in front of it
   const gates = [
-    ...sockets.map((s) => ({ ...s, part: s.p, name: `the ${NAMES[s.kind]} socket of ${s.id ?? s.p.part.id}`, height: s.p.z + s.z, own: [s.w + 0.7, s.h + 0.7, Math.min(s.r + 0.35, (s.h + 0.7) / 2)], sleeve: SLEEVES[s.kind] })),
+    ...sockets.map((s) => ({ ...s, part: s.p, name: nameOfPort(s, s.id ?? s.p.part.id), height: s.p.z + s.z, own: [s.w + 0.7, s.h + 0.7, Math.min(s.r + 0.35, (s.h + 0.7) / 2)], sleeve: SLEEVES[s.kind] })),
     ...exits.map((e) => ({ ...e, name: `the cable of ${e.id}`, height: seam, own: [2 * e.r, 2 * e.r, e.r] })),
     ...doors,
   ].map((gate) => {
@@ -1247,7 +1251,9 @@ export function fit(parts, wants = {}) {
 
   // In the walls. from, to: distances from the inside of the wall, outwards. An opening is open up to the seam, and its round corners are only at the far side of it, so neither the base nor the lid has to
   // be printed over nothing.
-  const openings = reached.map(({ kind, out, mid, away, height, own, sleeve, deep, card, floor = 0 }) => {
+  const openings = reached.map(({ kind, part, out, mid, away, height, own, sleeve, deep, card, floor = 0 }) => {
+    const [x0, , x1] = kind === 'plug' ? part.area([0, 0, part.part.w, part.part.d]) : [];
+    const body = kind === 'plug' && [x1 - x0 + 0.7, ...own.slice(1)]; // the edge of the board beside its own plug
     const upright = !!out[0]; // the wall goes from the far end to the near one
     const strip = (from, to, half) => rect(...piece(out, mid, half, from, to));
     const cut = ([w, h, r], from, to) => {
@@ -1257,18 +1263,23 @@ export function fit(parts, wants = {}) {
       if (height - h / 2 < seam) base.cut([strip(from, to, w / 2)], (x, y) => Math.min(seam, height - h / 2 + round(x, y)), seam + RIM + 1, folds);
       if (height + h / 2 > seam) lid.cut([strip(from, to, w / 2)], 0, (x, y) => Math.max(seam, height + h / 2 - round(x, y)), folds);
     };
-    return { strip, cut, kind, own, sleeve, away, deep, card, floor };
+    return { strip, cut, kind, own, sleeve, body, away, deep, card, floor };
   });
   // The wall around them has no rim, and at a USB socket it is thicker
-  for (const { strip, own, sleeve, deep } of openings) {
-    const [from, side] = [deep ? -POCKET : 0, (sleeve ?? own)[0] / 2 + 1.6];
+  for (const { strip, own, sleeve, body, deep } of openings) {
+    const [from, side] = [deep ? -POCKET : 0, (body || sleeve || own)[0] / 2 + 1.6];
     if (deep) base.add([strip(from, 0, side)], FLOOR - 1, seam);
     base.cut([strip(from, wall, side + loose)], seam, seam + RIM + 1);
     lid.add([strip(from, wall, side)], seam, inside);
   }
   // The sleeve of a plug goes into the wall until it is near enough to the socket. What the wall has further in is as narrow as the socket itself. Whoever plugs in a cable pushes the board back by as much air
   // as it has. With USB-C the sleeve still has to be near enough then, because such a plug has little to spare
-  for (const { cut, kind, own, sleeve, away, deep, card, floor } of openings) {
+  for (const { cut, kind, own, sleeve, body, away, deep, card, floor } of openings) {
+    if (body) {
+      cut(body, -0.5, wall - HOLD);
+      cut(own, wall - HOLD, wall + 1);
+      continue;
+    }
     const [inner, outer] = [deep || card ? -POCKET : 0, floor ? wall - floor : wall + 1]; // a card also goes past the thicker wall around a plug beside it
     const reach = NEAR - away;
     const web = kind === 'c' ? between(0, WEB)(reach - air - inner) : reach < inner + WEB ? 0 : WEB;

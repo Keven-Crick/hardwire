@@ -701,6 +701,8 @@ class Checks(unittest.TestCase):
         self.assertEqual([w["from"] for w in done["wires"]], ["mcu:GPIO8", "mcu:GPIO9", "mcu:GND"])
         self.assertEqual(done["parts"][1], {**OLED, "size": "128x64", "color": "white", "address": "0x3C"})
         self.assertEqual(wiring.parts(done), {"oled": "SSD1306 128x64 white, I2C 0x3C: SCL GPIO9, SDA GPIO8"})
+        stick = wiring.Part({"id": "mcu", "type": "m5stack-stickc-plus2"}, 0)                  # two pins of its chip share one contact, and two contacts are called 5V
+        self.assertEqual([stick.pin(name) for name in ("G36", "25", "G36/G25", "5V_IN", "5V_OUT")], ["GPIO25", "GPIO25", "GPIO25", "VIN", "5V"])
 
     def test_batteries(self):
         """Each kind has its own voltage. An older plan could only call a power supply a battery. That is read as one, and says only what its name and its voltage prove. The file keeps what isn't usual."""
@@ -883,7 +885,7 @@ class Checks(unittest.TestCase):
         self.assertEqual((page["close"], page["colors"][-1]), ([], ["red", "red", "red", "black"]))            # plus of a battery stays red behind a switch and a diode
         self.assertEqual(page["colors"][0], ["brown", "black", "yellow", "white", "orange", "black", "blue", "yellow"])   # in the cable SDA is yellow and SCL white. Elsewhere SDA is blue and SCL yellow
         self.assertEqual(page["colors"][1], ["red", "black", "yellow", "green", "white", "blue", "gray", "brown", "purple"])   # no two wires to the same part look the same
-        self.assertEqual(set(page["cables"]), {"GND black", "5V red", "GPIO2 yellow", "GPIO1 white", "GPIO9 yellow", "GPIO8 white", "GPIO17 yellow", "GPIO18 white", "GPIO10 white",       # from the maker's pin tables
+        self.assertEqual(set(page["cables"]), {"GND black", "5V red", "GPIO2 yellow", "GPIO1 white", "GPIO9 yellow", "GPIO8 white", "GPIO17 yellow", "GPIO18 white", "GPIO10 white", "GPIO32 yellow", "GPIO33 white",       # from the maker's pin tables
                                                "QWIIC_GND black", "QWIIC_3V3 red", "QWIIC_SDA blue", "QWIIC_SCL yellow"})              # from sparkfun.com/qwiic
         flash = "GPIO9 GPIO10 GPIO11 GPIO8 GPIO7 GPIO6"                                            # a virtual board has its pins from the catalogue, too. Its chip knows all but these
         self.assertEqual(page["dead"], {"nano": "A6 A7", "nano-rp2040-connect": "A6 A7", "esp32": flash, "esp32-devkitc": flash, "waveshare-s3-amoled-2-41": "EXIO7 EXIO6 EXIO5"})
@@ -959,7 +961,7 @@ class Checks(unittest.TestCase):
               out[name] = {
                 mounting,
                 size: made.size, off: again ? Math.max(...apart(made).map((n, i) => Math.abs(n - apart(again)[i])), ...again.size.map((n, i) => (i < 2 ? 0 : Math.abs(n - made.size[i])))) : 0, clash: all.flatMap(([a, x0, y0, x1, y1, z0, z1], i) => all.slice(i + 1).filter(([b, u0, v0, u1, v1, s0, s1]) => a !== b && x0 < u1 && u0 < x1 && y0 < v1 && v0 < y1 && z0 < s1 && s0 < z1).map(([b]) => `${a} in ${b}`)),
-                wrong: issues.filter(({ level }) => level === 'error').map(({ message }) => message), exits: [...made.exits.keys()], inside: [...made.places.keys()], missing: made.missing, sockets: made.gates.filter(({ kind }) => kind === 'c').map(({ at, height }) => [at[0], height]), pads: wishes(plan).pads.map(([id, ...at]) => made.places.get(id).at(...at)).map(([x, y]) => [x - boxOf(made.base)[0], boxOf(made.base)[1] - y]), outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d || z0 < 2).map(([id]) => id),
+                wrong: issues.filter(({ level }) => level === 'error').map(({ message }) => message), exits: [...made.exits.keys()], inside: [...made.places.keys()], missing: made.missing, sockets: made.gates.filter(({ kind }) => kind === 'c').map(({ at, height }) => [at[0], height]), pads: wishes(plan).pads.map(([id, ...at]) => made.places.get(id).at(...at)).map(([x, y]) => [x - boxOf(made.base)[0], boxOf(made.base)[1] - y]), outside: all.filter(([, x0, y0, x1, y1, z0]) => x0 < 0 || y0 < 0 || x1 > w || y1 > d + (name === 'digispark' ? 1.01 : 0) || z0 < 2).map(([id]) => id),
               };
             }
             console.log(JSON.stringify(out));"""
@@ -1362,12 +1364,14 @@ class Checks(unittest.TestCase):
     def test_notes_about_a_board(self):
         """Without its antenna the radio of a LoRa board can break, so whoever builds reads that above the first wire, and before what there is to say about the breadboard. What only matters for the plan or the program is for the agent, which hears both"""
         lora, usb = {"id": "mcu", "type": "heltec-lora32-v4"}, "Unplug the USB cable first, and leave it out until the last wire is in."
-        builds = [[UNO], [lora], [{**lora, "name": "Sender", "note": "In the garden"}, {**lora, "id": "two", "name": "Receiver"}, {"id": "bb", "type": "breadboard-full"}]]
+        builds = [[UNO], [lora], [{**lora, "name": "Sender", "note": "In the garden"}, {**lora, "id": "two", "name": "Receiver"}, {"id": "bb", "type": "breadboard-full"}], [{"id": "mcu", "type": "digispark"}]]
         script = "const { beforeWires } = await import(process.argv[1]); console.log(JSON.stringify(JSON.parse(process.argv[2]).map((parts) => beforeWires({ parts, wires: [] }))))"
         ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(builds)], capture_output=True, text=True, check=True)
         card = wiring.card("heltec-lora32-v4")
         antenna, *others = card["about"]
-        self.assertEqual(json.loads(ran.stdout), [[usb], [usb, "Heltec WiFi LoRa 32 V4: " + antenna, *others], [usb, "Sender: In the garden", antenna, *others, "Receiver: " + antenna, *wiring.TYPES["breadboard-full"]["about"]]])
+        shape, *more = wiring.card("digispark")["about"]                                        # its USB plug is part of it, so there is no cable
+        self.assertEqual(json.loads(ran.stdout), [[usb], [usb, "Heltec WiFi LoRa 32 V4: " + antenna, *others], [usb, "Sender: In the garden", antenna, *others, "Receiver: " + antenna, *wiring.TYPES["breadboard-full"]["about"]],
+                                                  ["Pull Digispark (ATtiny85) out of the USB socket first, and leave it out until the last wire is in.", "Digispark (ATtiny85): " + shape, *more]])
         self.assertEqual(("Connect the LoRa antenna before the radio sends" in antenna, any("SPI.begin()" in line for line in card["planning"]), "planning" in wiring.card("nano-33-iot")), (True, True, False))
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
@@ -1962,6 +1966,16 @@ class Verb(unittest.TestCase):
                 mouth = low + d / 2 - near + y - deep / 2
                 beside = [crossings(base, 1, left + w / 2 + right - (x - wide / 2) + way * half, up + 3) for way in (-1, 1)]
                 self.assertEqual((side, [[at for at in line if at > mouth] for line in beside]), ("near", [[], []]))
+        # The USB plug of this one is part of it. So the board goes into the wall up to the last 1.2 mm, which hold it, and only the plug through that. A socket needs 6.4 mm of it, also when it pushes the board back
+        for wall in ({}, {"wall": 4}):
+            with self.subTest("digispark", **wall):
+                about = ask(plan={**plan([{"id": "mcu", "type": "digispark"}], []), "enclosure": wall}, enclosure_export="case.3mf")[1]["enclosure"]
+                (right, near, up), base, deep, tip = about["places"]["mcu"], dict(stl.parts(about["file"]))["base"], wiring.TYPES["digispark"]["mm"][1], -wiring.TYPES["digispark"]["usb_at"][0][2]
+                (left, low, _), (w, d, _) = stl.box(base)
+                edge = low + d / 2 - near - deep / 2                                                # of the board, towards the near wall
+                before = [[at for at in crossings(base, 1, left + w / 2 + right + aside, up + 0.3) if at < edge + 2] for aside in (-9.4, -6.6, -6, 0, 6, 6.6, 9.4)]
+                self.assertEqual(([[round(at - low, 1) for at in one] for one in before], about["issues"]), ([[0, 1.2], [0, 1.2], [], [], [], [0, 1.2], [0, 1.2]], []))
+                self.assertGreater(low - edge + tip - 0.4, 6.4)
         # One version of this board has two sockets on its back, so close together that their openings become one. The other has a single socket between them, and there the wall stays closed where the first of the two is
         for size, mouths, shut in (("1 USB socket", (33.8,), 26), ("2 USB sockets", (26.9, 36.7), 18)):
             with self.subTest("cyd", size=size):

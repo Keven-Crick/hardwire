@@ -36,6 +36,8 @@
         "The LED is on when its pin is low.",
         "Serial is the USB port. Pins 6 and 7 are Serial1.",
         "The battery's voltage can only be read while PIN_VBAT_EN is high.",
+        "Pins 6 to 10 can't trigger an interrupt or wake the chip from sleep. For attachInterrupt() take 0 to 5.",
+        "It uses its ceramic aerial. For one at the small round socket, build with nrf54l15clean:nrf54l15clean:xiao_nrf54l15:clean_antenna=external",
         "In PlatformIO this board is for Zephyr, not for Arduino."
       ],
       "sources": ["https://wiki.seeedstudio.com/xiao_nrf54l15_sense_getting_started/", "https://wiki.seeedstudio.com/xiao_nrf54l15_sense_arduino/", "https://github.com/zephyrproject-rtos/zephyr/tree/main/boards/seeed/xiao_nrf54l15"]

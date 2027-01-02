@@ -5,7 +5,7 @@ import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom }
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { isBattery, partsInside } from './enclosure.js';
-import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, isError, isFamily, isNamed, isPrint, isWatts, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, starter, TYPES, typeOf, typeOn, usbOf, wattsIn, WIRE_COLORS } from './netlist.js';
+import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, isError, isFamily, isNamed, isPrint, isWatts, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, socketsOf, starter, TYPES, typeOf, typeOn, usbOf, wattsIn, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
 
@@ -31,8 +31,16 @@ export function buildSteps({ parts }, wires) {
   ];
 }
 
+// A board whose USB plug is part of it, so it needs no cable
+const isStick = (part) => socketsOf(part).some(([kind]) => kind === 'plug');
 // A board without a USB socket, which needs a supply at its pins
-const isBare = (part) => TYPES[part.type].kind === 'board' && !TYPES[part.type].own && !typeOf(part).supply && !usbOf(part);
+const isBare = (part) => TYPES[part.type].kind === 'board' && !TYPES[part.type].own && !typeOf(part).supply && !usbOf(part) && !isStick(part);
+
+// How a build gets its power for the first time
+function switchOn(board) {
+  if (!board || isBare(board)) return 'Switch it on';
+  return isStick(board) ? `Plug ${nameOf(board)} into a USB socket` : `Plug in the ${typeOf(board).supply ? 'power supply' : 'USB cable'} of ${nameOf(board)}`;
+}
 
 // What somebody has to know who has this part in hand
 export const aboutOf = (part) => [part.note, ...(typeOf(part).about ?? [])].filter(Boolean);
@@ -40,7 +48,8 @@ export const aboutOf = (part) => [part.note, ...(typeOf(part).about ?? [])].filt
 // What one has to know before the first wire goes in
 export const beforeWires = ({ parts, wires }) => [
   ...parts.filter((part) => typeOf(part).supply).map((part) => `Shut ${nameOf(part)} down and then unplug its power supply. Leave it out until the last wire is in.`),
-  ...(parts.some((part) => typeOf(part).supply || isBare(part)) && !parts.some(usbOf) ? [] : ['Unplug the USB cable first, and leave it out until the last wire is in.']),
+  ...parts.filter(isStick).map((part) => `Pull ${nameOf(part)} out of the USB socket first, and leave it out until the last wire is in.`),
+  ...(parts.some((part) => typeOf(part).supply || isBare(part) || isStick(part)) && !parts.some(usbOf) ? [] : ['Unplug the USB cable first, and leave it out until the last wire is in.']),
   ...parts.filter(isBare).map((part) => `${nameOf(part)} has no USB socket. Take its supply away first, and leave it off until the last wire is in.`),
   ...parts.filter((part) => typeOf(part).numbers).map((part) => `Nothing is printed beside the pins of ${nameOf(part)}, so count them. ${typeOf(part).numbers}. Then it goes on from side to side.`),
   ...parts.filter((part) => hasRings(part) && wires.length).map((part) => `Each crocodile clip goes over the edge of ${nameOf(part)} and into one of its rings. It must not touch the clip or the gold beside it. Between 3V and GND that is a short circuit.`),
@@ -583,7 +592,7 @@ class Guide {
       ...plan.parts.filter((p) => TYPES[p.type].drops || p.type === 'zener').map((p) => [`check ${p.id}`, `Look at the ring on the diode ${p.id}`, `It is at the end called K. ${p.type === 'zener' ? 'The other way round it holds only 0.7 V' : 'The other way round no current comes through'}.`]),
       ...plan.parts.filter((p) => TYPES[p.type].loses).map((p) => [`check ${p.id}`, `Read what is printed on the regulator ${p.id}`, `It has to be ${p.type === 'lm317' ? 'LM317' : /\d/.test(p.size) ? sizeNamed(p) : (p.name ?? `one for ${p.volts} V`)}. Others look the same, but have their legs in another order.`]),
       ...plan.parts.filter((p) => ['relay', 'bare-relay'].includes(p.type) && c.net(`${p.id}:COM`).length > 1).map((p) => [`check ${p.id}`, `Keep mains voltage away from ${p.id}`, 'This guide is for low voltage only.']),
-      ['check on', boards.length && !isBare(boards[0]) ? `Plug in the ${typeOf(boards[0]).supply ? 'power supply' : 'USB cable'} of ${nameOf(boards[0])}` : 'Switch it on', 'If anything gets hot or smells, pull the plug at once and look for a mistake.'],
+      ['check on', switchOn(boards[0]), 'If anything gets hot or smells, pull the plug at once and look for a mistake.'],
       ...boards.filter((p) => starter(c, p)).map((p) => [`start ${p.id}`, `To run it from the battery, switch ${nameOf(p)} on with ${starter(c, p)[0]}`, 'It doesn’t start by itself then. A printed case has an opening there, for the tip of a pencil.']),
     ];
     return this.section('Switch it on', h('ul.guide-steps', steps.map(([id, title, detail]) => this.step(id, title, detail))));
