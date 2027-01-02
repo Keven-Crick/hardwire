@@ -218,7 +218,7 @@ class Part:
         pins = [*self.places] if "numbers" in t else []
         self.numbers = {str(i): pin for i, pin in enumerate(itertools.chain(*zip(pins[:len(pins) // 2], pins[len(pins) // 2:])), 1)}              # of a header whose pins are counted across: {"11": "GPIO17"}
         self.higher, self.sockets = (sized(t, t.get(what), size) or () for what in ("higher", "usb_at"))
-        self.drops, self.carries = (sized(t, t.get(what), size) for what in ("drops", "carries"))        # volts, of a diode. mA, of a transistor
+        self.drops, self.carries, self.hears_from = (sized(t, t.get(what), size) for what in ("drops", "carries", "hears_from"))        # volts, of a diode. mA, of a transistor. Volts, of an op-amp
         self.covers, self.cables = boxes(t, *self.size, size) if self.size else ([], [])
         if self.size and "model_mm" in row:
             w, d, _ = row["model_mm"]["size"]
@@ -962,10 +962,11 @@ class Circuit:
                         heapq.heappush(ways, (volts + (zener(lost, amps) if lost >= 1 else lost), other, (id, *ids)))
         return None
 
-    def rests(self, n):
+    def rests(self, n, sent=False):
         """Is there nothing but resistors, switches and diodes between pin n and the supplies and ground? Then what arrives() says is the voltage that stays there.
-        A signal changes it, and so does a transistor, a chip, a light or a motor."""
-        calm = lambda id, pin: id == n[0] or self.parts[id].kind == "breadboard" or self.parts[id].row["type"] in CALM or "track" in self.parts[id].type or self.parts[id].drops and pin == "K"
+        A signal changes it, and so does a transistor, a chip, a light or a motor, but nothing that only listens. sent: signals are fine, too, as long as arrives() knows how high they get"""
+        calm = lambda id, pin: (id == n[0] or self.parts[id].kind == "breadboard" or self.parts[id].row["type"] in CALM or "track" in self.parts[id].type or self.parts[id].drops and pin == "K"
+                                or pin in self.parts[id].type.get("listens", ()) or sent and self.role((id, pin)) != "contact" and self.logic((id, pin)))
         nets = [self.nets.root(n)]
         for net in nets:                                        # it grows on the way
             if net not in self.levels:
@@ -1544,7 +1545,8 @@ def inputs(c, out):
 
 
 def listening(c):
-    """All inputs of each op-amp and each gate that somebody uses lead somewhere, and also while a button is open something decides what is there"""
+    """All inputs of each op-amp and each gate that somebody uses lead somewhere, and also while a button is open something decides what is there. And those of an op-amp are as far above its GND as they have to be"""
+    low = collections.defaultdict(list)             # (op-amp, the most volts that get to its input, is that always the same) -> the inputs for which it is too little
     for out in (n for n in c.field if c.role(n) == "out" and "listens" in c.parts[n[0]].type):
         ins, part = inputs(c, out), c.parts[out[0]]
         loose = [n for n in ins if n not in c.field]
@@ -1556,6 +1558,14 @@ def listening(c):
             if got and ways and max(ways.values()) < 2 and not c.arrives(n, path=(*ways,)):       # with both of its ends wired, a switch is always at one of them
                 yield problem(c.field[n], "While %s is open, nothing decides what is at %s, so nobody knows what %s gives. Put 10k between %s and %s of %s"
                               % (" and ".join(ways), name(n), name(out), name(n), "GND" if got[0] else "VCC", part.id), "warning")
+            isUsed = any(id != part.id and c.parts[id].kind != "breadboard" for id, _ in c.net[c.nets.root(out)])           # of one that isn't, OUT only leads back to its own input
+            if got and part.hears_from and isUsed and got[0] < c.foot(part.id) + part.hears_from - 0.05 and c.fixed((part.id, "GND")) and c.rests(n, sent=True):
+                low[part.id, got[0], c.rests(n)].append(n)
+    for (id, volts, isSteady), pins in low.items():
+        foot = c.foot(id)
+        yield problem(c.field[pins[0]], "%s %s %.3g V%s, but the inputs of an op-amp like %s have to be at least %g V above its GND%s. Take an LM358 instead, or wire GND of %s to %s%s"
+                      % (name(*pins), "get" if pins[1:] else "gets", volts, "" if isSteady else " at most", c.parts[id].row["size"], c.parts[id].hears_from, ", which is at %g V" % foot if foot else "", id, "a lower supply" if foot else "a supply below ground, such as a second battery",
+                         "" if volts or any(pin.endswith("-") for _, pin in pins) else ". For sound it is enough to lift %s to half of its supply with two resistors of 10k" % name(*pins)), "warning")
 
 
 def contrast(c):

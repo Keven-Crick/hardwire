@@ -99,7 +99,10 @@ SHIFTED = ["mcu:VBUS ls:VCC", "mcu:GND ls:GND", "mcu:VBUS ring:VCC", "mcu:GND ri
 NINES, DOIT = [{"id": id, "type": "battery", "size": "9V"} for id in ("b1", "b2")], {"id": "mcu", "type": "esp32-devkit-v1"}
 SPLIT = ["mcu:GND bb:tn", "b1:- bb:tn", "b2:+ bb:tn", "b1:+ bb:tp", "b2:- bb:bn", "bb:tp amp:VCC", "bb:bn amp:GND", "bb:tn amp:IN1+", "amp:OUT1 bb:30t", "bb:30t amp:IN1-", "bb:30t r:1"]              # one gives 9 V above ground and the other one 9 V below it
 OPAMP, WARM = {"id": "amp", "type": "lm358"}, {"id": "t", "type": "tmp36"}
+SINGLE = [*(w.replace("bb:bn", "bb:tn") for w in SPLIT if "b2" not in w), "r:2 bb:tn"]              # the same op-amp with one battery
 TIMES = ["mcu:5V amp:VCC", "mcu:GND amp:GND", "mcu:5V t:VCC", "mcu:GND t:GND", "t:OUT amp:IN1+", "t:OUT mcu:A1", "amp:OUT1 mcu:A0", "amp:OUT1 r:1", "r:2 amp:IN1-", "r2:1 amp:IN1-", "r2:2 mcu:GND"]              # an amplifier
+BIAS = [UNO, OPAMP, CAN, *({"id": id, "type": "resistor", "value": "10k"} for id in ("r", "r2", "r3"))]
+BIASED = ["mcu:5V amp:VCC", "mcu:GND amp:GND", "mcu:5V r:1", "r:2 amp:IN1+", "r2:1 amp:IN1+", "r2:2 mcu:GND", "c:+ amp:IN1+", "c:- r3:1", "r3:2 mcu:GND", "amp:OUT1 amp:IN1-", "amp:OUT1 mcu:A0"]              # it follows a signal that stands at half of its supply
 CHIPS = [{"id": id, "type": "module", "name": id, "ma": 20, "pins": ["VCC power", "GND ground", *pins]} for id, *pins in (("lan", "SCLK in", "MOSI in", "MISO out", "CS in"), ("radio", "SCK in", "SDI in", "SDO out", "CSN in"), ("wet", "DO out"), ("hot", "DO out"))]
 FED = lambda *ids: ["mcu:%s %s:%s" % (own, id, pin) for id in ids for own, pin in (("3V3", "VCC"), ("GND", "GND"))]
 FUSED = [UNO, {"id": "psu", "type": "supply", "volts": 12}, {"id": "f", "type": "fuse", "value": "1A"}, {"id": "f2", "type": "fuse", "size": "polyfuse"}]           # for every check a fuse is a wire, also two in a row
@@ -198,6 +201,7 @@ FAULTS = {
                                                         ([UNO, CAN, DISC, {**DISC, "id": "l"}], ["mcu:5V c:+", "mcu:GND c:-", "mcu:5V k:1", "mcu:GND k:2", "mcu:5V l:2", "mcu:GND l:1"])),        # a ceramic one works either way
     "an electrolytic capacitor the wrong way round behind a resistor": ((BLINK, swapped(BLINKS, "c:+", "c:-"), "parts.5", "its - gets 9 V (+ of psu)"), (BLINK, BLINKS)),
     "an electrolytic capacitor the wrong way round between two resistors": (([BLINK[0], CAN, R, R2], ["psu:+ r:1", "r:2 c:-", "psu:- r2:1", "r2:2 c:+"], "parts.1", "c is the wrong way round: its - gets 9 V (+ of psu), and its + 0 V (- of psu)"), (TWINS, TWIN)),       # what a transistor does there doesn't stay
+    "an electrolytic capacitor the wrong way round at an op-amp": ((BIAS, swapped(BIASED, "c:+", "c:-"), "parts.2", "c is the wrong way round: its - gets 2.5 V (5V of mcu), and its + 0 V (GND of mcu)"), (BIAS, BIASED)),         # an input only listens
     "an electrolytic capacitor the wrong way round at a base": ((TWINS, TURNED, "parts.3", "c is the wrong way round: its + is at B of p and stays near 0 V, and its - gets 7.2 V at times"),
                                                                 (PNP_TWINS, swapped(swapped(swapped(TURNED, "psu:+", "psu:-"), "led:A", "led:C"), "two:A", "two:C"))),
     "an electrolytic capacitor between 5 V and a signal": (([UNO, CAN], ["mcu:5V c:-", "mcu:D2 c:+"], "parts.1", "and its + at times 0 V (D2 of mcu)"), ([UNO, CAN], ["mcu:5V c:+", "mcu:3V3 c:-"])),
@@ -253,6 +257,8 @@ WARNINGS = {
     "too few volts for a relay": ([UNO, {**RELAY, "volts": 12}, NPN, R, DIODE], COILED, "parts.1", "The coil of k gets 5 V and needs at least 9 V to switch"),
     "a character display with too much at V0": ([UNO, {"id": "lcd", "type": "lcd1602"}, {**R, "value": "10k"}], ["mcu:5V lcd:VDD", "mcu:GND lcd:VSS", "lcd:V0 r:1", "r:2 mcu:GND"], "wires.2", "V0 of lcd gets 2.9 V, so nothing can be seen on lcd. It needs about 0.5 V. Put 1k between V0 of lcd and ground"),
     "a button at a gate without a resistor": ([UNO, ANDS, BUTTON, R, LED], [*GATED[:2], "mcu:D2 g:1A", "b:1 g:1B", "b:2 mcu:GND", *GATED[6:]], "wires.3", "While b is open, nothing decides what is at 1B of g, so nobody knows what 1Y of g gives. Put 10k between 1B of g and VCC of g"),
+    "an op-amp with its input at ground": ([UNO, BREAD, NINES[0], {**OPAMP, "size": "TL072", "on": "bb"}, R], SINGLE, "parts.3", "IN1+ of amp gets 0 V, but the inputs of an op-amp like TL072 have to be at least 4 V above its GND. Take an LM358 instead"),
+    "an op-amp that wants more than a board gives": ([PICO, BREAD, NINES[0], {**OPAMP, "size": "TL072", "on": "bb"}, R], [*(w.replace("bb:tn amp:IN1+", "mcu:GP4 amp:IN1+") for w in SINGLE)], "parts.3", "IN1+ of amp gets 3.3 V at most"),
     "an op-amp that needs more volts": ([UNO, {**OPAMP, "size": "TL072"}, WARM, R, R2], TIMES, "wires.0", "VCC of amp gets 5 V and needs at least 8 V"),
     "a second supply pin that is open": ([UNO, {**RADIO, "pins": [*RADIO["pins"], "VBAT power"]}], ["mcu:3V3 radio:VCC", "mcu:GND radio:GND"], "parts.1", "VBAT of radio isn't connected"),
     "an output that is switched off": ([PICO, SHIFT, RING], [*SHIFTED[:5], "mcu:VBUS ls:1OE", SHIFTED[6]], "wires.5", "1OE of ls is always high, and that switches 1Y of ls off. Join it with ground instead"),
@@ -348,6 +354,7 @@ class Checks(unittest.TestCase):
         for parts, wires in (([PICO, *BUTTONS[:2], DIODE, {**DIODE, "id": "e"}], ["mcu:3V3 b0:1", "b0:2 d:A", "d:K mcu:GP4", "mcu:3V3 b1:1", "b1:2 e:A", "e:K mcu:GP4"]),          # two buttons for one pin
                              ([BLINK[0], LED, R, {**R2, "value": "47k"}, {"id": "chg", "type": "module", "name": "Charger", "pins": ["VCC power", "GND ground", "STAT in"]}],
                               ["psu:+ r:1", "r:2 led:A", "led:C chg:STAT", "psu:+ r2:1", "r2:2 chg:STAT", "psu:+ chg:VCC", "psu:- chg:GND"]),      # a status pin that pulls low, with a pull-up
+                             ([UNO, BREAD, NINES[0], {**OPAMP, "on": "bb"}, R], SINGLE),                                                   # an LM358 hears what is at its GND
                              ([PICO], ["mcu:VBUS mcu:VSYS"]),                                                                              # a board that gives itself power
                              ([UNO, STRIP, SWITCH], ["mcu:5V s:COM", "s:1 strip:VCC", "mcu:GND strip:GND", "mcu:D6 strip:DIN"]),            # a switch in the power line
                              ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line

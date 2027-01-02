@@ -490,7 +490,8 @@ A regulator loses as much as its datasheet says: from 6 V an L7805 gives 4.5 V, 
 them. Nothing comes back through a regulator, and what it gives it takes from its supply. `wiring.py` also works out how hot it gets, but the virtual board doesn't.
 
 An op-amp amplifies what is between its inputs 20,000 times, and its output gets as far as in the datasheet: with 5 V an LM358 ends 1.1 to 1.5 V below its supply, and an MCP6002 reaches both
-ends. So amplifiers, comparators, triggers and oscillators work, also with a transistor in the loop. How fast a real one is and which voltages its inputs can take are not part of that.
+ends. So amplifiers, comparators, triggers and oscillators work, also with a transistor in the loop. How fast a real one is and which voltages its inputs can take are not part of that. But
+`wiring.py` warns if those of a TL072 or an NE5532 can't get as far above its GND as they have to, such as with one battery and an input at ground.
 
 An output of a logic gate has 45 ohms, as in the datasheet, and it turns when an input passes half of the supply. That of a 74HC14 turns at 55 % on the way up and at 35 % on the way down. So
 adders, latches, flip-flops and oscillators work. How long a signal needs through a gate is not part of that.
