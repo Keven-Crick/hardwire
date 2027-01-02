@@ -528,6 +528,7 @@ A 9V block, AA cells and a coin cell give less: in `SIZED` of `names.py` each ha
 but not at one that only keeps its clock running (`clock` in `parts.json`) or only charges its battery (`charges`).
 Many boards make their 5 V from VIN with a small linear regulator, which turns the rest into heat. In `parts.json` such a board has `linear`: the pin where more volts come in, and how many watts that regulator can take.
 ST allows its Nucleo boards 450 mA at 9 V, so 1.8 W, and that is the number for all of them. Boards with a converter, such as an Uno R4, don't have it.
+For the Nucleos ST also says how much may come in with other volts, only 250 mA above 9 V. These numbers are in `lets_in`, and the lower one counts.
 
 The check of a plan solves the same circuit in Python, in `currents()` of `circuit.py`, because it also has to work where there is no Node.js. There it is only about what goes through LEDs, resistors
 and pins once everything has settled. Both have the same numbers for an LED, a diode and a pin. If you change one, change the other: `test_currents_are_those_of_the_virtual_board` holds them together.

@@ -201,13 +201,13 @@ def supplied(c):
         (inlet, watts), = board.type["linear"].items()
         comes, known = c.powered((board.id, inlet)), [(ma, part, out) for out in made(board) for ma, part in behind(out)[0]]
         total, makes = sum(ma for ma, *_ in known), max(board.gives[pin] for _, pin in made(board))
-        heat = lambda volts: (volts - makes) * total / 1000
-        if comes and comes[1][0] != board.id and heat(comes[0]) > watts + 0.05:
-            _, part, out = max(known, key=lambda one: one[0])
+        most = lambda volts: min([1e3 * watts / max(volts - makes, 0.01), *[ma for up_to, ma in board.type.get("lets_in", {}).get(inlet, ()) if volts <= up_to][:1]])
+        if comes and comes[1][0] != board.id and total > most(comes[0]):
+            ma, part, out = max(known, key=lambda one: one[0])
             who, one = (part.id, True) if part else eased(c, loads[out], 0)[:2]
-            fewer = next((volts for volts in (9, 7.5, 6, 5) if needs(board, inlet)[0] <= volts < comes[0] and heat(volts) <= watts), None)
-            yield problem(board.field, "The regulator of %s has to turn up to %.2g W into heat, because %.2g V are lost in it with up to %d mA. It can take about %g W, and then it switches itself off. %s %s a supply of %s own and join the grounds"
-                          % (board.id, heat(comes[0]), comes[0] - makes, round(total), watts, "Feed %s with %g V, or give" % (inlet, fewer) if fewer else "Give", who, "its" if one else "their"), "warning")
+            fewer = next((volts for volts in (9, 7.5, 6, 5) if needs(board, inlet)[0] <= volts < comes[0] and total <= most(volts)), None)
+            yield problem(board.field, "The regulator of %s gets too hot: with %g V at %s it can pass on %d mA, but up to %d mA are needed, %d of them for %s. That would be %.2g W of heat. %s %s a supply of %s own and join the grounds"
+                          % (board.id, comes[0], inlet, most(comes[0]) // 10 * 10, round(total), round(ma), who, (comes[0] - makes) * total / 1e3, "Feed %s with %g V, or give" % (inlet, fewer) if fewer else "Give", who, "its" if one else "their"), "warning")
 
     for source in dict.fromkeys((*draw, *unknown, *loads)):
         giver, (known, un) = c.parts[source[0]], behind(source)
