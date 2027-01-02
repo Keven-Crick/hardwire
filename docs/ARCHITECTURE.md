@@ -488,7 +488,7 @@ What can be wired to a board in the page, by its driver chip:
 |---|---|
 | Colour displays | ST7735, ST7789, ILI9341 with the touch chip XPT2046, and GC9A01, also with the touch chip CST816S |
 | Other displays | OLEDs with SSD1306 or SH1106, e-paper with SSD1680 or SSD1681, character LCDs with 16x2 or 20x4 letters, TM1637, plain 7-segment digits |
-| Light and sound | LEDs, NeoPixels, relay, SG90 servo, DRV8833 dual H-bridge, N20 DC motor, buzzer, the amplifier MAX98357A, the microphones INMP441 and PDM |
+| Light and sound | LEDs, NeoPixels, relay, SG90 servo, DRV8833 dual H-bridge, N20 DC motor, buzzer, a loudspeaker at a transistor, at a pin or at the amplifier MAX98357A, the microphones INMP441 and PDM |
 | Power and wiring | bench power supply, batteries (LiPo, 18650, AA and 9 V), TP4056 1S LiPo charger breakout (with DW01A/FS8205A protection), voltage regulators in a TO-220 case (L7805, L7809, L7812, LD1117V33 and the adjustable LM317), resistors, fuses (glass and polyfuse), electrolytic and ceramic capacitors, diodes (1N5817, 1N4148, 1N4007 and zener diodes), BSS138 level shifter, breadboards with 170, 400 and 830 points |
 | Switching and logic | NPN and PNP transistors, N-channel MOSFETs, the timer NE555, the shift register 74HC595, logic gates (74HC00, 02, 04, 08, 14, 32 and 86), the level shifters 74AHCT125 and 74HCT125, dual op-amps (LM358, MCP6002, TL072 and NE5532) |
 | Input | buttons, switches, knobs, trimmers (3362P and 3296W), light sensor, phototransistor (TEPT5600), soil moisture sensor, TMP36, BME280, BMP280, MPU-6050, ADS1115, VL53L0X, HC-SR04, SHT40 |
@@ -520,6 +520,7 @@ A transistor is calculated after Ebers and Moll and a MOSFET with the square law
 something. Of 13 usual circuits, 12 have currents within 3 % of what ngspice says with the makers' models, and an amplifier stage is 6 % off. A zener diode keeps to the ranges in the datasheet
 of the BZX84C, so below 5 V it is as soft as a real one: one of 3.3 V holds 2.6 V with 1 mA and 3.9 V with 20 mA. A fuse is a wire there, because on a virtual board none blows. A motor or a buzzer that a transistor switches
 takes a current there like a resistor of 60 or 167 ohms. For a motor that is a guess, because no plan says what it takes. Its start and the spike when it is switched off are not part of that.
+A loudspeaker has 8 ohms. It plays how often its current rises by more than 1 mA, so it can be wired either way round and behind a capacitor. How loud it is, and the sound of several notes at once, isn't calculated.
 With fewer volts it turns slower: behind an NPN transistor as a follower it gets 3.5 of 5 V, and runs at 70 %.
 
 A regulator loses as much as its datasheet says: from 6 V an L7805 gives 4.5 V, and an LD1117V33 still 3 V from 4 V. An LM317 gives what its two resistors say, also while somebody turns one of

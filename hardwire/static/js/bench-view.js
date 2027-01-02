@@ -545,7 +545,7 @@ const VIEWS = {
   potentiometer: slider, trimmer: slider, phototransistor: slider, 'light-sensor': slider, tmp36: slider, 'soil-moisture': slider,
   bme280: sensor, 'bme280-6pin': sensor, bmp280: sensor, sht40: sensor, mpu6050: sensor, ads1115: sensor, vl53l0x: sensor, hcsr04: sensor,
   module: sensor, chip: sensor,
-  max98357a: speaker, inmp441: ear, 'pdm-mic': ear,
+  speaker: buzzer, max98357a: speaker, inmp441: ear, 'pdm-mic': ear,
 };
 
 // ---- The board with its pins ---------------------------------------------------------------

@@ -32,7 +32,7 @@ const PIN = 35; // ohms of a pin that is high or low. An ATmega328P loses 0.8 V 
 const PULL = 45e3; // ohms of a pull-up or a pull-down in the chip. ESP32: 45k, ATmega: 20k to 50k, RP2040: 50k to 80k
 const SHORT = 3; // amps. The strongest supply in parts.json gives 2.5
 const AWAKE = 2; // volts that a sensor with a chip in it needs
-const FAINT = 1e-3; // amps. With less a motor doesn't turn, and a transistor counts as off
+const FAINT = 1e-3; // amps. With less a motor doesn't turn, nobody hears a loudspeaker, and a transistor counts as off
 
 // ---- LEDs, diodes and transistors ------------------------------------------------------------
 
@@ -400,14 +400,16 @@ const PARTS = {
   // What a transistor or a timer mostly switches. Here these only take a current, and parts.js says what they do with it.
   'dc-motor': (part, join) => void Object.assign(join('+', '-'), { ohms: 60, isLoad: true }), // no plan says what a motor takes. This is a small one that turns freely: 80 mA at 5 V. For its start see sags()
   buzzer: (part, join) => void Object.assign(join('+', '-'), { ohms: 167, isLoad: true }), // 30 mA at 5 V, as in parts.json
+  speaker: (part, join) => void Object.assign(join('+', '-'), { ohms: 8, isLoad: true }), // as nearly all of them
   load: ({ ohms }, join) => void Object.assign(join('+', '-'), { ohms, isLoad: true }), // any other part that is switched like that, see netlistOf()
   tmp36: (part, join) => sensor(join, 100, (celsius) => 0.5 + celsius / 100, 22.5),
   'soil-moisture': (part, join) => sensor(join, 10e3, (percent) => 2.5 - percent / 80, 60),
 };
 
 const isLamp = ({ type }) => type === 'led' || type === 'rgb-led';
-const isDriven = ({ type }) => type === 'dc-motor' || type === 'buzzer';
+const isDriven = ({ type }) => ['dc-motor', 'buzzer', 'speaker'].includes(type);
 const isLoad = (part) => isDriven(part) || part.type === 'load';
+const isSpeaker = ({ type }) => type === 'speaker';
 const isRelay = ({ type }) => type === 'bare-relay';
 const isContact = (part) => ['button', 'switch', 'contacts'].includes(part.type) || isRelay(part);
 const isValve = ({ type }) => type === 'transistor' || type === 'mosfet';
@@ -430,11 +432,12 @@ const LISTENS = new Set(['in', 'none', 'spi-sck', 'spi-mosi', 'spi-cs', 'uart-rx
 //      nets: { net: [part:pin, ...] }, all pins on each net
 //      shorts: [[from, to]],           wires between two different voltages
 //      supplies: [{ net, volts, most, runsChip, motors: [{ id, ma, isGuess }] }], those that are rated: for how many mA, and what the motors on them may take when they start
-//      unknown: [message] }            values that nobody can read
+//      unknown: [message],             values that nobody can read
+//      blocked: { part: [part, ...] } }  those that are left out, and which parts are the reason
 //
 // Some parts that are missing here put a voltage of their own on a net, or take a current from it, such as a display that answers on a bus. Whatever hangs together with them is
 // left out and keeps the plain levels of board.js, because nothing calculated here would be right. So does a motor or a buzzer without a transistor: for it those levels are enough, and they
-// know what a driver does.
+// know what a driver does. What a loudspeaker plays depends on the resistor or capacitor before it, so it is always in here.
 export function netlistOf(circuit, { board, pins, volts }) {
   const partOf = (end) => circuit.parts.get(end.slice(0, end.indexOf(':')));
   const isOut = (end) => isSender(partOf(end).part) && circuit.role(end) === 'out';
@@ -532,9 +535,12 @@ export function netlistOf(circuit, { board, pins, volts }) {
     .map(({ part: { id } }) => ({ id: `${id}:contrast`, type: 'resistor', value: '7.5k', pins: { 1: netOf(`${id}:VDD`), 2: netOf(`${id}:V0`) } }));
   const contacts = [...circuit.parts.values()].filter(({ part }) => part.type === 'relay' && ['NO', 'NC'].some((pin) => circuit.net(`${part.id}:${pin}`).length > 1))
     .map(({ part: { id } }) => ({ id: `${id}:contacts`, type: 'contacts', pins: Object.fromEntries(['COM', 'NO', 'NC'].map((pin) => [pin, netOf(`${id}:${pin}`)])) }));
-  const islands = islandsOf({ parts: [...known, ...ladders, ...contacts, ...fed.values()], rails, pins: {} })
-    .filter((island) => netsOf(island).every((net) => net in rails || !nets[net].some(isOther)))
-    .filter((island) => !island.parts.some(isDriven) || island.parts.some((part) => isActive(part) || isContact(part)))
+  const whole = islandsOf({ parts: [...known, ...ladders, ...contacts, ...fed.values()], rails, pins: {} });
+  const reasons = (island) => new Set(netsOf(island).filter((net) => !(net in rails)).flatMap((net) => nets[net].filter(isOther)).map((end) => partOf(end).part.id));
+  const blocked = Object.fromEntries(whole.filter((island) => reasons(island).size).flatMap((island) => island.parts.map(({ id }) => [id, [...reasons(island)]])));
+  const islands = whole
+    .filter((island) => !reasons(island).size)
+    .filter((island) => !island.parts.some(isDriven) || island.parts.some((part) => isActive(part) || isContact(part) || isSpeaker(part)))
     .filter((island) => island.parts.map(isReadable).every(Boolean));
   const parts = islands.flatMap((island) => island.parts);
 
@@ -568,7 +574,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
     motors: (motors.get(net) ?? []).map(({ part, type }) => ({ id: part.id, ma: type.ma ?? START, isGuess: !type.ma })),
   }));
   return {
-    board, volts, parts, rails: only(rails), pins: Object.fromEntries(ends), passes, outs, nets: only(nets), unknown,
+    board, volts, parts, rails: only(rails), pins: Object.fromEntries(ends), passes, outs, nets: only(nets), unknown, blocked,
     supplies: supplies.filter(({ most, volts }) => most > 0 && volts > 0), // ground has no rating, and that of some boards nobody knows
     shorts: circuit.plan.wires.filter(isShort).map(({ from, to }) => [from, to]),
   };
@@ -1066,6 +1072,7 @@ class Island {
     this.now = this.since = this.board.nanos; // until when everything is done
     this.circuit = new AnalogCircuit(netlist);
     this.leads = Object.entries(netlist.pins).map(([name, net]) => new Lead(this, name, this.circuit.rows.get(net), name in (netlist.outs ?? {})));
+    this.leads.push(...netlist.parts.filter(isSpeaker).map(({ id }) => new Ear(this, id)));
     [this.sum, this.whole, this.most] = [0, 1, 2].map(() => new Float64Array(this.circuit.out.length));
   }
 
@@ -1235,6 +1242,25 @@ class Lead {
     if (level === this.level) return;
     this.level = level;
     board.settle(this.pin);
+  }
+}
+
+// What a loudspeaker makes of its current, for parts.js as '@speaker'. It moves whenever that changes, whichever way round it is wired, and also behind a capacitor. So this is high after the
+// current has risen and low after it has fallen, and each period of a tone rises once.
+class Ear {
+  pin = null;
+  isHigh = false;
+  last = 0; // the amps, at the end of the way that they go now
+
+  constructor(island, id) {
+    const { size, branches, parts } = island.circuit;
+    Object.assign(this, { island, name: `@${id}`, row: size + branches.indexOf(parts.get(id).branches[0]) });
+  }
+
+  tell(amps, at) {
+    this.last = this.isHigh ? Math.max(this.last, amps) : Math.min(this.last, amps);
+    if (Math.abs(amps - this.last) > FAINT) [this.isHigh, this.last] = [!this.isHigh, amps];
+    this.island.board.feed(this.name, this.isHigh, undefined, at);
   }
 }
 

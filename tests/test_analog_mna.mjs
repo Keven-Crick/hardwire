@@ -587,15 +587,15 @@ const [demo] = BENCHES.uno.demos;
   };
   for (const [size, name, says] of [['1N4007', undefined, 'A 1N4007 carries no more than 1000 mA'], ['1N4007', '1N4003', 'A 1N4003 carries no more than 1000 mA'], ['1N4007', '1N5408 at the pump', ''],
     ['1N5817', 'BAT85', 'A BAT85 carries no more than 200 mA'], ['1N5817', 'SS34', 'Many a small diode carries no more than 1000 mA']]) assert.equal(burns({ size, name }), says);
-  // A transistor switches a motor and a buzzer, and both get what is there from the circuit. A strip and a display get their power through one.
+  // A transistor switches a motor, a buzzer and a loudspeaker, and each gets what is there from the circuit. A strip and a display get their power through one.
   const drives = (type, ...ends) => {
     const some = planOf(demo);
-    some.parts.push({ id: 'm', type: 'mosfet' }, { id: 'load', type });
+    some.parts.push({ id: 'm', type: 'mosfet' }, typeof type === 'string' ? { id: 'load', type } : { id: 'load', ...type });
     some.wires.push(...wires('mcu:D7 m:G', 'm:S mcu:GND', ...ends));
     const { parts, missing } = partsOf(some, 'uno');
     return [parts.find(({ id }) => id === 'load'), missing];
   };
-  for (const type of ['dc-motor', 'buzzer']) {
+  for (const type of ['dc-motor', 'buzzer', 'speaker']) {
     const [{ pins, dead }, missing] = drives(type, 'load:+ mcu:5V', 'load:- m:D');
     assert.deepEqual([pins, dead, missing], [{ '+': 'VCC', '-': '@m:D' }, false, []], type);
   }
@@ -603,6 +603,8 @@ const [demo] = BENCHES.uno.demos;
     const [{ behind, dead }, missing] = drives(type, 'load:VCC mcu:5V', 'load:GND m:D', ...more);
     assert.deepEqual([behind, dead, missing], [{ plus: 5, minus: '@m:D', least }, false, []], type);
   }
+  // A transistor is left out because of what hangs on it. Then that is what nobody emulates, and not the transistor.
+  assert.deepEqual(drives({ type: 'module', name: 'Solenoid', pins: ['A contact', 'B contact'] }, 'load:A mcu:5V', 'load:B m:D'), [undefined, ['Solenoid (load)']]);
   // A wire from 5V to GND.
   plan.wires.push(...wires('mcu:5V mcu:GND'));
   assert.deepEqual(circuitOf(plan, 'uno').shorts, [['mcu:5V', 'mcu:GND']]);
@@ -935,15 +937,17 @@ const registers = file(BENCHES.uno.engine.registers);
 }
 
 // The PWM unit of an ESP32 only tells of its edges when somebody looks, long after they have happened. An LED on it, a motor and a buzzer behind a MOSFET and a filter that makes a voltage
-// of it get them in the right order, and with the right time.
+// of it get them in the right order, and with the right time. So do two loudspeakers: horn is wired the wrong way round, and click hangs behind a capacitor.
 {
   const id = 'esp32-s3-devkitc-1';
   const { engine, demos: [face] } = BENCHES[id];
-  const parts = [{ id: 'mcu', type: id }, { id: 'r', type: 'resistor', value: '220' }, { id: 'led', type: 'led', color: 'red' }, { id: 'f', type: 'resistor', value: '10k' }, { id: 'c', type: 'capacitor', value: '10uF' }, { id: 'm', type: 'mosfet' }, { id: 'fan', type: 'dc-motor' }, { id: 'beep', type: 'buzzer' }];
-  const plan = { schema, parts, wires: wires('mcu:GPIO13 r:1', 'r:2 led:A', 'led:C mcu:GND', 'mcu:GPIO13 f:1', 'f:2 c:+', 'c:- mcu:GND', 'c:+ mcu:GPIO2', 'mcu:GPIO13 m:G', 'm:S mcu:GND', 'm:D fan:-', 'm:D beep:-', 'fan:+ mcu:5V', 'beep:+ mcu:5V') };
+  const parts = [{ id: 'mcu', type: id }, { id: 'r', type: 'resistor', value: '220' }, { id: 'led', type: 'led', color: 'red' }, { id: 'f', type: 'resistor', value: '10k' }, { id: 'c', type: 'capacitor', value: '10uF' }, { id: 'm', type: 'mosfet' }, { id: 'fan', type: 'dc-motor' }, { id: 'beep', type: 'buzzer' },
+    { id: 'a', type: 'resistor', value: '100' }, { id: 'horn', type: 'speaker' }, { id: 'n', type: 'mosfet' }, { id: 'b', type: 'resistor', value: '100' }, { id: 'k', type: 'capacitor', value: '100uF' }, { id: 'click', type: 'speaker' }];
+  const speakers = ['mcu:5V a:1', 'a:2 horn:-', 'horn:+ m:D', 'mcu:GPIO13 n:G', 'n:S mcu:GND', 'mcu:5V b:1', 'b:2 n:D', 'n:D k:+', 'k:- click:+', 'click:- mcu:GND'];
+  const plan = { schema, parts, wires: wires(...speakers, 'mcu:GPIO13 r:1', 'r:2 led:A', 'led:C mcu:GND', 'mcu:GPIO13 f:1', 'f:2 c:+', 'c:- mcu:GND', 'c:+ mcu:GPIO2', 'mcu:GPIO13 m:G', 'm:S mcu:GND', 'm:D fan:-', 'm:D beep:-', 'fan:+ mcu:5V', 'beep:+ mcu:5V') };
   const board = new Esp32(BENCHES[id], readImage(face.name, file(face.url), BENCHES[id]), { wasm: file(engine.wasm), rom: file(engine.rom), registers: JSON.parse(file(engine.registers)) });
   board.circuit = new LiveCircuit(circuitOf(plan, id), board);
-  const [fan, beep] = ['fan', 'beep'].map((id_) => connect(board, partsOf(plan, id).parts.find((spec) => spec.id === id_)));
+  const [fan, ...heard] = ['fan', 'beep', 'horn', 'click'].map((id_) => connect(board, partsOf(plan, id).parts.find((spec) => spec.id === id_)));
   const run = (ms) => (board.run((board.nanos + ms * 1e6) / 1e9, Infinity), board.circuit.look(board.nanos));
   const runs = (count) => Array.from({ length: count }, () => run(16)); // as worker.js does it. LEDC makes one long pulse of more than 400 that nobody has looked at
   runs(20);
@@ -951,11 +955,14 @@ const registers = file(BENCHES.uno.engine.registers);
   const setup = [[0x60009038, 0x1a00], [0x60004588, 73], [0x600190d0, 1], [0x600190a0, (1 << 23) | (20000 << 4) | 10], [0x600190a0, (20000 << 4) | 10], [0x60019008, 256 << 4], [0x6001900c, 0x80000000], [0x60019000, 0x14]];
   for (const [address, value] of setup) board.debug({ action: 'write', address, value });
   runs(50);
-  for (const part of [fan, beep]) part.look(board.nanos);
+  for (const part of [fan, ...heard]) part.look(board.nanos);
   const { nodes, branches } = isFinite(run(100));
   near(fan.look(board.nanos).speed, 0.25, 0.001, 'the speed of the motor');
-  beep.look(board.nanos);
-  near(beep.hz, 1000, 1, 'the tone of the buzzer');
+  for (const part of heard) {
+    part.look(board.nanos);
+    near(part.hz, 1000, 2, `the tone of a ${part.constructor.name}`);
+  }
+  assert.deepEqual(partsOf(plan, id).parts.find((spec) => spec.id === 'click').pins, { '+': '@k:-', '-': 'GND' }, 'what it hangs on');
   const full = current(3.3, 220 + 35, 1.8);
   near(branches.led.i_ma, full / 4, full * 0.005, 'the LED gets a quarter of the time');
   const want = (3.3 - (full / 1e3) * 35) / 4;

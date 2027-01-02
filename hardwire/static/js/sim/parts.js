@@ -645,6 +645,25 @@ class Buzzer {
   }
 }
 
+// A loudspeaker without an amplifier, at a transistor or at a pin. It listens to its current, see Ear in analog-mna.js, and only plays what changes: with a steady one it is silent, and gets warm.
+// And nobody hears the PWM of a motor.
+class Loudspeaker extends Buzzer {
+  constructor({ id }) {
+    super();
+    this.ear = `@${id}`;
+  }
+
+  attach(board) {
+    super.attach(board, { '+': this.ear, '-': 'GND' });
+  }
+
+  look(at) {
+    const look = super.look(at);
+    const hz = look?.hz <= 20e3 ? look.hz : 0;
+    return look && { hz, level: +(hz > 0) };
+  }
+}
+
 // ---- Shift register ------------------------------------------------------------------------
 
 // 74HC595: eight outputs behind three wires. When SRCLK rises, it takes the bit at SER and moves the others on. When RCLK rises, the outputs get what it has then. In a row of them each
@@ -791,6 +810,7 @@ const TYPES = {
   drv8833: Drv8833,
   'dc-motor': DcMotor,
   buzzer: Buzzer,
+  speaker: Loudspeaker,
   button: Contacts,
   switch: Contacts,
   'cardputer-keyboard': CardputerKeyboard,

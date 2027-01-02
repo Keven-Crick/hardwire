@@ -62,6 +62,7 @@ export const PART_TYPES = {
   drv8833: { kind: 'lamp', name: 'DRV8833' },
   'dc-motor': { kind: 'lamp', name: 'DC motor' },
   buzzer: { kind: 'lamp', name: 'Buzzer' },
+  speaker: { kind: 'lamp', name: 'Loudspeaker' }, // without an amplifier that is emulated. Else that one plays
   button: { kind: 'button', name: 'Button' },
   switch: { kind: 'button', name: 'Switch', stays: true },
   'cardputer-keyboard': keyboard,

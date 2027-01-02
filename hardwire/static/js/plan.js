@@ -40,7 +40,8 @@ export function partsOf(drawn, id) {
 
   function goesTo(part, pin) {
     const lead = netlist.passes[`${part.id}:${pin}`] ?? leads.get(`${part.id}:${pin}`); // what is there is calculated, for example because a transistor switches it
-    if (lead) return lead;
+    const isOwn = part.type === 'speaker' && partOf(lead?.slice(1) ?? '') === part.id; // it listens to its current, so this only says what it hangs on
+    if (lead && !isOwn) return lead;
     const ends = wired.get(part.id)[pin];
     const io = !isRail(`${part.id}:${pin}`) && ends.find((end) => partOf(end) === board.id && chip.has(pinOf(end)));
     if (io) return pinOf(io);
@@ -51,7 +52,8 @@ export function partsOf(drawn, id) {
     if (knob) return `@${knob}`;
     const by = circuit.net(`${part.id}:${pin}`).find((end) => isTransistor(circuit.parts.get(partOf(end)).part));
     const out = all.toSorted().find((end) => circuit.role(end) === 'out');
-    return by || ends.length ? `@${by ?? out ?? all.toSorted()[0]}` : undefined;
+    const before = isOwn && !ends.length && circuit.net(`${part.id}:${pin}`).find((end) => partOf(end) !== part.id && circuit.kind(end) !== 'breadboard'); // a capacitor
+    return by || before || ends.length ? `@${by ?? (before || out) ?? all.toSorted()[0]}` : undefined;
   }
 
   // A part needs its first power pin and its first ground pin. The others feed a backlight. A sensor or a knob takes so little that a pin of the chip can feed it.
@@ -116,14 +118,20 @@ export function partsOf(drawn, id) {
   const pulls = plan.parts.filter(({ type }) => type === 'resistor').flatMap(({ id }) => [holds(id, `${id}:1`, `${id}:2`), holds(id, `${id}:2`, `${id}:1`)].find((some) => some.length) ?? []);
   const tied = [...chip].flatMap((pin) => holds(`${board.id}:${pin}`, `${board.id}:${pin}`, `${board.id}:${pin}`));
 
-  // A loudspeaker belongs to its amplifier. Of what only the user knows, the outputs can be set, but it doesn't hear anything and is on no bus.
-  const others = plan.parts.filter((part) => part !== board && !isPassive(part) && !(TYPES[part.type].driver in PART_TYPES));
+  // A loudspeaker belongs to its amplifier. Without one it plays what its circuit does. Of what only the user knows, the outputs can be set, but it doesn't hear anything and is on no bus.
+  const isAt = (part, type) => Object.keys(typeOf(part).pins).some((pin) => circuit.net(`${part.id}:${pin}`).some((end) => circuit.parts.get(partOf(end)).part.type === type));
+  const others = plan.parts.filter((part) => part !== board && !isPassive(part) && !isAt(part, TYPES[part.type].driver));
+  const isMute = (part) => part.type === 'speaker' && !solved.has(part.id); // what it hangs on isn't emulated
   const isOutput = ([, role]) => role === 'analog' || role === 'out';
   const isI2c = ([, role]) => role === 'i2c-sda' || role === 'i2c-scl';
-  const isWhole = (part) => actsAs(part.type) in PART_TYPES && (!TYPES[part.type].own || rolesOf(part).every((pin) => isOutput(pin) || (part.sim && isI2c(pin)) || SILENT.includes(pin[1])));
+  const isWhole = (part) => actsAs(part.type) in PART_TYPES && !isMute(part) && (!TYPES[part.type].own || rolesOf(part).every((pin) => isOutput(pin) || (part.sim && isI2c(pin)) || SILENT.includes(pin[1])));
+  const emulated = others.filter((part) => actsAs(part.type) in PART_TYPES && !isMute(part) && (!TYPES[part.type].own || part.sim || rolesOf(part).some(isOutput)));
+  // A transistor can be left out only because of what hangs on it. Then that is what nobody emulates.
+  const reasons = ({ id }) => (netlist.blocked[id] ?? []).filter((other) => !emulated.some((one) => one.id === other));
+  const unknown = others.filter((part) => !isWhole(part) && !solved.has(part.id)).flatMap((part) => (reasons(part).length ? reasons(part) : [part.id]));
   return {
-    parts: [...others.filter((part) => actsAs(part.type) in PART_TYPES && (!TYPES[part.type].own || part.sim || rolesOf(part).some(isOutput))).map(specOf), ...pulls, ...tied],
-    missing: others.filter((part) => !isWhole(part) && !solved.has(part.id)).map((part) => `${nameOf(part)} (${part.id})`),
+    parts: [...emulated.map(specOf), ...pulls, ...tied],
+    missing: [...new Set(unknown)].map((one) => `${nameOf(circuit.parts.get(one).part)} (${one})`),
   };
 }
 
