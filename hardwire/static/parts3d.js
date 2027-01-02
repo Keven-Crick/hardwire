@@ -469,6 +469,22 @@ export const jumperPlug = () => [
   [form('throat', () => new BoxGeometry(1.72, 0.02, 1.62).translate(0, PLUG + 0.005, 0)), forMany(hollow())],
 ];
 
+// A crocodile clip that holds the edge of a board: [[shape, surface, has it the colour of its wire], ...]. It looks along y, from the ring that its jaws are in, and z is up. Between the jaws lies a board of THICK mm
+export const CLIP = 38; // mm: how long it is from there
+export const crocodileClip = () => [
+  [
+    form('jaws', () => {
+      const jaw = [[-1.6, 0], [-1.6, 0.7], [6, 2.1], [12, 3.3], [12, 2.4], [7.6, 1.5], [6.4, 0.06]];
+      const teeth = [-1.1, 0, 1.1, 2.2].map((y) => [[y - 0.4, 0.02], [y + 0.4, 0.02], [y, -0.5]]);
+      const half = mergeGeometries([folded(jaw, 3.6), ...teeth.flatMap((tooth) => [-1.3, 1.3].map((x) => folded(tooth, 0.5).translate(0, 0, x)))].map((g) => (g.index ? g.toNonIndexed() : g)));
+      const upper = half.applyMatrix4(new Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1)); // from (along, up, across) to (across, along, up)
+      return mergeGeometries([upper, upper.clone().rotateY(Math.PI).translate(0, 0, -THICK)]);
+    }),
+    forMany(tin()),
+  ],
+  [form('boot', () => soften(new LatheGeometry([[0, 8.6], [2.9, 8.6], [3.5, 9.4], [3.9, 13], [3.9, 21], [3.4, 27], [2.1, 32], [1.3, 34], [1.2, CLIP - 0.2], [0, CLIP]].map((p) => new Vector2(...p)), 32)).scale(0.95, 1, 1.05).translate(0, 0, -THICK / 2)), forMany(paint('#ffffff', 0.45, 0, { finish: GRAIN })), true],
+];
+
 // The end of a wire that is soldered on: strands under a drop of solder
 export const bareWire = () => [[form('bare', () => new LatheGeometry([[0.62, -0.1], [0.52, 0.12], [0.36, 0.4], [0.27, 0.75], [0.25, 1.6]].map((p) => new Vector2(...p)), 14)), forMany(tin())]];
 
@@ -4305,6 +4321,79 @@ function terminal(m, spots, [x, y, w, d, h], way, up = m.top) {
   });
 }
 
+// BBC micro:bit V2. Outline, LEDs, buttons, rings and what is on its back are from the maker's assembly drawing, the shape of the gold and the colours from its pictures. Other boards have another colour at the corner.
+// In a breakout it lies in the one of SparkFun, which is from that one's board file. How high it lies there is from the drawing of a similar connector
+const RINGS = [['0', 4.21], ['1', 14.37], ['2', 25.8], ['3V', 37.23], ['GND', 47.39]];
+const arcOf = (x, y, from, to) => Array.from({ length: 9 }, (_, i) => [x + 3 * Math.cos(from + ((to - from) * i) / 8), y + 3 * Math.sin(from + ((to - from) * i) / 8)]);
+const NOTCH = [[1.9, 42], [1.5, 41.89], [1.21, 41.59], [0.93, 41.35], [0.57, 41.26]]; // the right half of what holds a crocodile clip below each ring
+
+function microbit(m) {
+  const isIn = m.part.size === 'breakout';
+  const left = isIn ? 8.49 : 0;
+  const mask = { color: '#15171a', rough: 0.36, high: 0.3 };
+  const corner = arcOf(3, 3, Math.PI, 1.5 * Math.PI);
+  const print = (ink) => {
+    for (const points of [[...corner, [11.7, 0], [0, 11.6]], [[11.7, 0], [17.8, 0], [11.7, 6.07]], [[17.8, 0], [20.6, 0], [17.8, 2.7]], [[5.97, 25.8], [5.97, 29.1], [2.66, 29.1]], [[45.8, 13.5], [49.1, 13.5], [45.8, 16.8]]]) ink.shape(points, '#0076c4');
+    for (const [word, x, y] of [['A', 5.05, 28.2], ['B', 46.75, 14.45]]) ink.text(word, x, y, 1.7, { color: mask.color, font: SANS, weight: 800 });
+    ink.box(35, 7.9, 0.9, 1.6, '#e2405c', 0.45);
+    ink.line([[34.7, 9.1], [34.9, 9.75], [35.45, 9.95], [36, 9.75], [36.2, 9.1]], '#e2405c', 0.2);
+  };
+  const gold = (ink) => {
+    for (const [word, x] of RINGS) {
+      ink.disc(x, 35.14, 3.05, mask);
+      ink.disc(x, 35.14, 2.49, PLATE);
+      ink.box(x - 2.45, 35.14, 4.9, 7, PLATE);
+      ink.text(word, x, 38.9, word.length > 2 ? 1.8 : 2.2, { color: '#17181a', font: SANS, weight: 800 });
+      if (isIn) ink.disc(x, 35.14, 2, DRILLED);
+    }
+    for (let x = 1.035; x < 51; x += 1.27) if (RINGS.every(([, at]) => Math.abs(at - x) > 2.6)) ink.box(x - 0.5, 36.7, 1, 5.3, PLATE);
+    ink.box(21.46, 5.54, 8.68, 4.88, PLATE, 2.44);
+    ink.box(22.46, 6.54, 6.68, 2.88, mask, 1.44);
+    for (const x of [23.98, 27.62]) ink.disc(x, 7.98, 0.5, PLATE);
+    ink.disc(33.95, 10.16, 0.45, PLATE); // the microphone is behind it
+    ink.disc(33.95, 10.16, 0.25, DRILLED);
+  };
+  if (isIn) {
+    const outline = [[1.27, 35.25], [67.31, 35.25], [68.58, 36.52], [68.58, 51.76], [67.31, 53.03], [63.5, 53.03], [62.23, 54.3], [62.23, 58.11], [6.35, 58.11], [6.35, 54.3], [5.08, 53.03], [1.27, 53.03], [0, 51.76], [0, 36.52]];
+    m.pcb('#a3242b', { outline: new Shape(outline.map(([x, y]) => new Vector2(x, -y))), size: 1.05, silk: (ink) => ink.text('micro:bit Breakout', 34.3, 49.6, 1.6) }).header();
+    m.box(34.29, 41.9, 56.8, 10.6, 8.9, plastic());
+    for (const x of [4.4, 64.18]) m.box(x, 46.68, 4.2, 6, 2.9, plastic());
+  } else {
+    if (!m.boxed) m.lift(5.6); // on its socket for a battery
+    const notches = RINGS.toReversed().flatMap(([, x], i) => [...(i ? NOTCH : [[1.47, 41.87], ...NOTCH.slice(2)]), ...(i < 4 ? NOTCH : [[1.47, 41.87], ...NOTCH.slice(2)]).toReversed().map(([dx, y]) => [-dx, y])].map(([dx, y]) => [x + dx, y]));
+    const outline = [...corner, ...arcOf(48.6, 3, 1.5 * Math.PI, 2 * Math.PI), ...arcOf(48.6, 39, 0, 1.28), ...notches, ...arcOf(3, 39, Math.PI - 1.28, Math.PI)];
+    m.pcb(mask.color, { outline: new Shape(outline.map(([x, y]) => new Vector2(x, -y))), labels: false, silk: (ink) => (print(ink), gold(ink)) });
+    for (const s of m.spots) m.pins.push(m.boxed ? { ...s, y: 39.4, up: m.top + 0.1, way: [0, 0] } : { ...s, up: m.top, way: [0, 1] });
+  }
+  const under = m.floor;
+  if (isIn) {
+    m.lift(m.top + 3.2);
+    m.plate(left + 25.8, 21, 51.6, 42, m.thick, 3, paint(mask.color, mask.rough, 0, { finish: LACQUER }), { up: m.floor, bevel: 0 });
+    m.decal(left + 25.8, 21, 51.6, 42, m.top, print);
+    m.decal(left + 25.8, 21, 51.6, 42, m.top + 0.01, gold, 0, { rough: 0.3, metal: 0.9 });
+  }
+  m.ports(true).aerial(left + 45, 4.8, 11, 8);
+  m.window({ kind: 'window', x: left + 25.8, y: 18, w: 17.6, d: 26, up: m.top + 0.6 }); // the LEDs, the touch logo above them and the microphone
+  const lights = grid([17.8, 21.8, 25.8, 29.8, 33.8], [14, 18, 22, 26, 30]).map(({ x, y }) => ({ x: left + x, y }));
+  m.many(new BoxGeometry(0.8, 0.3, 1.6), tin(), lights, m.top + 0.15);
+  m.many(new RoundedBoxGeometry(0.76, 0.42, 0.9, 1, 0.1), paint('#eeede4', 0.3), lights, m.top + 0.35, null);
+  for (const x of [left + 5.86, left + 45.74]) {
+    m.box(x, 21.05, 6, 6, 3.2, plastic()).box(x, 21.05, 5.7, 5.7, 0.35, steel(), { up: m.top + 3.2, round: 0.1 });
+    m.trim(spun([[1.75, 0], [1.75, 0.85], [1.6, 1], [0, 1]]), plastic(), x, 21.05, m.top + 3.55).window({ kind: 'key', x, y: 21.05, r: 4.2, up: m.top + 3.55 }); // a lid can come down to the metal, because it is open above the cap
+  }
+  // on its back: the socket for a battery, reset, the loudspeaker, both chips and what is small
+  const below = (x, y, w, d, h, material, turn = 0) => m.box(left + x, y, w, d, h, material, { up: m.floor - h, turn });
+  below(6.98, 4.2, 7.9, 7.5, 5.5, SOCKET()).box(left + 6.98, 0.42, 6, 0.2, 3.8, paint('#1a1917', 0.9), { up: m.floor - 4.8, round: 0 });
+  below(16.27, 3.14, 6, 6, 3.55, steel()).trim(new CylinderGeometry(1.75, 1.75, 1, 32), plastic(), left + 16.27, 3.14, m.floor - 4.05).claim(new BoxGeometry(3.5, 1, 3.5), left + 16.27, 3.14, m.floor - 4.05);
+  below(25.8, 20.26, 8, 8, 3, plastic('#2b2d31'), 45);
+  below(39.59, 16.85, 7, 7, 0.9, CHIP(), 45);
+  below(10.8, 17.74, 5, 5, 0.9, CHIP(), 45);
+  small(m, ...[[2.5, 0.4, 33.5, 11, 1.3], [36.5, 7, 48, 11, 1.3], [4, 11, 48.5, 22, 1.3], [2, 15, 13.5, 30, 1.3], [32, 22, 49.5, 32.5, 1.3]].map(([x0, y0, x1, y1, h]) => [left + x0, y0, left + x1, y1, h]));
+  m.plugs.push({ row: m.contacts[0].row, box: [left + 3.98, -4.5, m.floor - 5.4, left + 9.98, 0.5, m.floor - 0.4] });
+  for (const s of m.contacts) m.pins.push({ ...s, y: m.boxed ? -1.6 : 0.4, up: m.floor - 2.9, way: [0, -1] });
+  m.lift(under);
+}
+
 // HC-SR04: a blue board with two 16 mm ultrasonic transducers, T (transmitter) and R (receiver), and a 4-pin header at the front edge.
 // Its eyes are cans of 16 x 12 mm (data sheet of the TCT40-16), and their places are from photos of its back. In a case they end level with the outside, so that they don't hear the lid. On other versions of
 // it they are up to 0.7 mm closer together, so their openings are 1 mm wider
@@ -4336,7 +4425,7 @@ const ART = {
     devkitm(m, { module: 'ESP32-S2-WROVER', wide: 18, long: 30, size: 1.05, keys: [['BOOT', 7.4, 50.6], ['RST', 20.4, 50.6]], rgb: [8, 40.4], print: ['RGB@IO18', 8.9, 43.7], ldo: [13.6, 31], bridge: [14.6, 39] })
       .chip(20.6, 36, 1.4, 2.8, { legs: 2 }).chip(20.6, 42.4, 1.4, 2.8, { legs: 2 }).lamp(7.6, 30.4, '#ff5a5a', always).grains([7.4, 33.4], [7.4, 35.4], [19.4, 29, 1], [19.4, 32, 1], [11.6, 36.4, 1], [18.2, 39, 1], [13, 43.6], [16, 43.6]),
   'raspberry-pi-3': pi3, 'raspberry-pi-4': pi4, 'raspberry-pi-5': pi5, 'raspberry-pi-zero-2-w': piZero,
-  'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'feather-rp2040': featherC, 'feather-esp32-s3': featherC, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic,
+  'esp32-p4-function-ev': functionBoard, 'esp32-p4x-function-ev': functionBoard, 'esp32-s31-function-coreboard-1': coreBoard, 'feather-nrf52840': feather, 'feather-rp2040': featherC, 'feather-esp32-s3': featherC, 'mkr-wifi-1010': mkr, 'ch32v003-evt': ch32v003, 'ch32v203-evt': ch32v203, 'ch32v307-evt': ch32v307, 'nrf52840-dk': nordic, 'nrf5340-dk': nordic, 'microbit-v2': microbit,
   'xiao-esp32-c6': xiao, 'xiao-esp32-s3': xiao, 'xiao-esp32-c3': xiao, 'xiao-esp32-c5': xiao, 'xiao-nrf52840': xiao, 'xiao-ch32x035': xiao, 'xiao-rp2040': xiao, 'xiao-rp2350': xiao, 'm5stack-cores3': cores3, 'm5stack-sticks3': sticks3, 'm5stack-atoms3': atoms3, 'm5stack-cardputer': cardputer, 'm5stack-cardputer-adv': cardputer, cyd, 'lilygo-t-display-s3': tdisplay, 'heltec-lora32-v3': heltec, 'heltec-lora32-v4': heltec4,
   'waveshare-rp2040-zero': zeroRp2040, 'waveshare-s3-zero': zeroS3, 'waveshare-c6-lcd-1-47': waveshareSmall, 'waveshare-p4-touch-lcd-4-3': waveshareWide, 'waveshare-p4-touch-lcd-7b': waveshareLarge, 'waveshare-s3-amoled-1-43': roundAmoled,
   'hosyond-es3c35p': es3c35p, 'waveshare-s3-lcd-1-85': roundLcd, 'waveshare-s3-amoled-1-75': roundAmoledLarge, 'waveshare-s3-amoled-1-75c': roundInMetal,

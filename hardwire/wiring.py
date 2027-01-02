@@ -184,9 +184,17 @@ def boxes(t, w, d, size=None):
             [(x + dx * along / 2, y + dy * along / 2, (along if dx else across) / 2, (along if dy else across) / 2) for x, y, dx, dy in rooms])
 
 
+@functools.cache
+def sizes_with_pins(kind):
+    """{size: how many pins it has} of a board whose sizes differ in that. Else {}"""
+    t = TYPES[kind]
+    found = {size: len(places(t, size)) for size in t.get("settings", {}).get("size", ())} if t["kind"] == "board" and isinstance(t.get("rows"), dict) else {}
+    return found if len({*found.values()}) > 1 else {}
+
+
 def screws(t, size):
-    """Pins that stay out of a breadboard: terminals on top of the part, the contacts of its socket for a battery, and a row across its end"""
-    return {pin for row in sized(t, t.get("rows"), size) or () if row[5:] in (["screws"], ["battery"], ["short"]) for pin in row[3].split()}
+    """Pins that stay out of a breadboard: terminals on top of the part, rings for crocodile clips, the contacts of its socket for a battery, and a row across its end"""
+    return {pin for row in sized(t, t.get("rows"), size) or () if row[5:] in (["screws"], ["rings"], ["battery"], ["short"]) for pin in row[3].split()}
 
 
 class Part:
@@ -249,9 +257,15 @@ class Part:
         """What to say about a pin that isn't there, and what to choose from"""
         both = [name for name in (self.type.get("prefix", "") + text, "PIN" + text) if self.numbers and text.isdigit() and self.pin(name)]
         if not both:
-            return "%s has no pin %s" % (self.id, text), self.pins()
+            other = self.other_size(lambda there: there.pin(text))
+            return "%s has no pin %s%s" % (self.id, text, " with size %s. With size %s it has" % (self.row.get("size"), other) if other else ""), self.pins()
         ways = [name + " for the one with that number in its header, which is %s" % split(self.pin(name))[0] * name.startswith("PIN") for name in both]
         return "%s isn't clear for %s. Write %s" % (text, self.id, " or ".join(ways)), both
+
+    def other_size(self, has):
+        """Another size of this board of which that is true, if its sizes differ in their pins, as a micro:bit with crocodile clips and one in a breakout. Or None"""
+        sizes = sizes_with_pins(self.row["type"])
+        return next((size for size in sizes if size != self.row.get("size") and has(Part({**self.row, "size": size}, 0))), None)
 
     def pins(self):
         """What to choose from, for an error."""
@@ -277,7 +291,7 @@ class Part:
             if max(abs(dx - round(dx)), abs(dy - round(dy))) > 0.2 or not 1 <= c <= bread.type["columns"] or COLUMN[i:i + 1] in " " or i < 0:
                 return None
             holes[pin] = "%d%s.%s" % (c, "t" if i < 5 else "b", COLUMN[i])
-        return holes
+        return holes or None
 
     def joined(self, holes):
         """Pins that the breadboard would join, because they are in the same strip: [[1, 8], [2, 7]]"""
@@ -332,6 +346,9 @@ class Part:
                     found.append((tight, -min(free[strip] for strip in strips), abs(x - middle) + w > middle + 0.5, sum(abs(line - y) < d for line in lines), len(found), first))
             out += [(min(found)[0], {"on": "%s:%s" % (bread.id, min(found)[-1]), "turn": turn})] if found else []
         out = [place for _, place in sorted(out, key=lambda one: one[0])]
+        if self.screws >= {pin for pin, at in self.places.items() if at}:
+            other = self.other_size(lambda there: not there.screws >= there.places.keys())
+            return "Nothing of %s goes into a breadboard. Leave on away, and it lies beside that%s" % (self.id, ". With size %s it goes into one" % other if other else ""), []
         return ("It fits for example at " + ", or at ".join("%(on)s with turn %(turn)d" % f for f in out) if out else
                 "%s has no free place for %s. Without on it lies beside the breadboard" % (bread.id, self.id)), out
 
@@ -1835,10 +1852,8 @@ def card(kind):
     if part.numbers:
         out["numbers"] = "%s. %s" % (t["numbers"], ", ".join("%s %s" % (number, split(pin)[0]) for number, pin in part.numbers.items()))
     if t["kind"] == "board":
-        by_role = collections.defaultdict(list)
-        for pin, role in roles.items():
-            by_role[role].append(pin)
-        return {**out, "pins": {role: " ".join(pins) for role, pins in by_role.items()}}
+        by_role = lambda roles: {role: " ".join(pin for pin in roles if roles[pin] == role) for role in dict.fromkeys(roles.values())}
+        return {**out, "pins": {size: by_role(Part({**part.row, "size": size}, 0).roles) for size in sizes_with_pins(kind)} or by_role(roles)}
     return {**out, "pins": {pin: role + (": " + t["notes"][pin] if pin in t.get("notes", ()) else "") for pin, role in roles.items()}}
 
 

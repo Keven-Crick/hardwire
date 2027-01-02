@@ -16,7 +16,7 @@ import { remember, remembered, set, state, watch } from './js/store.js';
 import { Case, PIECE } from './case3d.js';
 import { cellsIn, extrasOf, fit, given, isBattery, partsInside, partsOutside, wishes } from './enclosure.js';
 import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, holesAlong, holesOf, isError, nameOf, numberOf, partOf, pinOf, placeOf, plugs, sizeNamed, turned, typeOf, WIRE_COLORS } from './netlist.js';
-import { bareWire, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
+import { bareWire, CLIP, crocodileClip, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
 import { boxOf, surfaceIn } from './solid.js';
 
 const BREAD = 8.5; // mm: height of a breadboard
@@ -59,7 +59,7 @@ export class Desk {
   models = new Map(); // what a part looks like -> its Model, kept while the plan changes around it
   placed = new Map(); // part id -> Model
   wires = [];
-  tips = {}; // what is at the ends of the wires: plugs and bare metal
+  tips = {}; // what is at the ends of the wires: plugs, crocodile clips and bare metal
   marks = []; // { at, element }: warning signs in the picture
   felt = []; // problems that only show while the circuit runs
   hovered = null;
@@ -992,24 +992,27 @@ export class Desk {
   layWires(told, spots) {
     const ends = spots.map((pair) => pair.map((spot) => this.plugAt(spot)));
     const curves = this.case ? this.waysInCase(ends) : waysOverDesk(ends, [...this.placed.values()]);
-    const [plugs, bare] = [[], []];
+    const stands = { plug: [], clip: [], bare: [] };
     this.wires = told.map((wire, i) => {
       const thick = Math.min(!this.case ? 0.68 : ends[i].every(({ spot }) => this.placed.get(spot.part).boxed) ? 0.45 : 0.58, ...ends[i].map(({ spot }) => this.placed.get(spot.part).narrow));
       const mesh = new Mesh(new BufferGeometry(), this.coat(wire.color));
       mesh.receiveShadow = true;
       this.scene.add(mesh);
-      const tips = ends[i].map((end) => (end.tip ? { kind: end.tip, index: { plug: plugs, bare }[end.tip].push(end.stand) - 1 } : null));
+      const tips = ends[i].map((end) => (end.tip ? { kind: end.tip, index: stands[end.tip].push([end.stand, WIRE_COLORS[wire.color]]) - 1 } : null));
       return this.lead({ ...wire, pin: wire.gpio && pinOf(wire.gpio), ways: this.case && { [this.case.open]: curves[i] }, ends: ends[i], thick, mesh, tips, get note() { return [wire.note, this.isGuide && GUIDE].filter(Boolean).join(' '); } }, curves[i]);
     });
-    const many = (stands) => ([shape, surface]) => {
-      const mesh = new InstancedMesh(shape, surface, stands.length);
-      stands.forEach((stand, i) => mesh.setMatrixAt(i, stand));
+    const many = (some) => ([shape, surface, isColored]) => {
+      const mesh = new InstancedMesh(shape, surface, some.length);
+      some.forEach(([stand, color], i) => {
+        mesh.setMatrixAt(i, stand);
+        if (isColored) mesh.setColorAt(i, new Color(color));
+      });
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.frustumCulled = false; // they move with their wires
       this.scene.add(mesh);
       return mesh;
     };
-    this.tips = { plug: jumperPlug().map(many(plugs)), bare: bareWire().map(many(bare)) };
+    this.tips = { plug: jumperPlug().map(many(stands.plug)), clip: crocodileClip().map(many(stands.clip)), bare: bareWire().map(many(stands.bare)) };
   }
 
   // Lays a wire along its way. While that moves, only the corners of its skin do.
@@ -1061,6 +1064,7 @@ export class Desk {
     const world = (u, v) => new Vector3(u, 0, v).applyAxisAngle(UP, model.turn);
     const out = flat ? world(...way) : UP.clone();
     const point = model.group.localToWorld(new Vector3(x, up, y));
+    if (spot.ring) return { spot, point, way: out, leaves: point.clone().addScaledVector(out, CLIP - 0.8), tip: 'clip', stand: standing(point, out, UP) };
     if (model.pads || pad || spot.screw || spot.cable) return { spot, point, way: out, leaves: point.clone().addScaledVector(out, flat ? -0.9 : 1), tip: flat ? null : 'bare', stand: standing(point, out, FRONT) }; // no plug fits there
     // the window of a plug looks away from its neighbours and from the middle of the part
     const next = !flat && !model.type.columns && model.pins.find((p) => p.pin !== spot.pin && Math.hypot(p.x - x, p.y - y) < 2.7);
@@ -1963,7 +1967,10 @@ function standingOn(models, ends) {
       return [Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), a.y, part.id];
     }),
   );
-  const plugs = ends.filter(({ tip }) => tip === 'plug').map(({ point: a, leaves: b, spot }) => [Math.min(a.x, b.x) - 1.2, Math.min(a.z, b.z) - 1.2, Math.max(a.x, b.x) + 1.2, Math.max(a.z, b.z) + 1.2, b.y + 0.9, spot.part]);
+  const plugs = ends.filter(({ tip }) => tip === 'plug' || tip === 'clip').map(({ point: a, leaves: b, spot, tip }) => {
+    const [beside, above] = tip === 'clip' ? [4, 4.2] : [1.2, 0.9];
+    return [Math.min(a.x, b.x) - beside, Math.min(a.z, b.z) - beside, Math.max(a.x, b.x) + beside, Math.max(a.z, b.z) + beside, b.y + above, spot.part];
+  });
   return [...boxes, ...plugs];
 }
 

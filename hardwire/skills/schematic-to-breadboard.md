@@ -84,7 +84,7 @@ For a part that Hardwire doesn't know, the last word says where it goes:
 Behind that goes what else you know: name, logic (volts of its signals), takes (volts at its supply pin) and ma. With logic the check finds 5 V at a pin of a board for 3.3 V, and at one of a module or chip whose name says that it is a signal, such as SDA, TX, DIN, IN1 or SIG. Of its other pins review_items says how many volts reach them:
 
 ```
-XMB 3V:3V3 P0:SOIL P1:LIGHT GND:0 board name="micro:bit V2" logic=3.3
+XPH 3V3:3V3 A0:SOIL A1:LIGHT GND:0 board name="Particle Photon 2" logic=3.3
 XQ1 C:3V3 E:LIGHT phototransistor
 R1 LIGHT 0 10k
 XS2 VCC:3V3 GND:0 DO:SOIL module name="Soil sensor" takes=3-5.5 ma=20

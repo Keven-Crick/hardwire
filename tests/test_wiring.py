@@ -563,6 +563,10 @@ class Checks(unittest.TestCase):
         for part, more, wires in (({**CHIP, "on": "bb:9b.a"}, [], []), ({**PICO, "on": "bb:20t.j", "turn": 90}, [OLED], I2C)):     # a place it suggests has to work
             tried = [[p for p in look([BREAD, {**part, **place}, *more], wires) if more or p["level"] == "error"] for place in look([BREAD, part, *more], wires)[0]["accepted"]]
             self.assertEqual(tried, [[], []])
+        micro = {"id": "mcu", "type": "microbit-v2"}                                              # its five rings take crocodile clips. In a breakout it has all of its pins, and goes into a breadboard
+        self.assertIn("has no pin P8 with size crocodile clips. With size breakout it has", str(wiring.complete(plan([micro, BUTTON], ["mcu:P8 b:1"]))))
+        self.assertIn("With size breakout it goes into one", str(wiring.complete(plan([BREAD, {**micro, "on": "bb"}], []))))
+        self.assertEqual(look([BREAD, {**micro, "size": "breakout", "on": "bb"}, BUTTON], ["mcu:P8 b:1", "mcu:GND b:2"]), [])
         for data in ({}, [], {**plan([PICO], []), "extra": 1}, {**plan([PICO], []), "schema": "hardwire-wiring/2"}):
             self.assertIsNone(wiring.complete(data)[0])
         for path in ("../../secret.glb", "/secret.glb", "C:secret.glb", "C:\\secret.glb", "\\\\host\\share\\secret.glb"):

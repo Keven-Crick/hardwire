@@ -33,7 +33,7 @@
       ],
       "traps": [
         "The 25 LEDs are a matrix. One is on while its row is high and its column is low, so a program draws the picture row by row, over and over. LED_BUILTIN is none of them.",
-        "Pins 3, 4, 6, 7 and 10 also drive the LEDs, and 5 and 11 are the buttons. Free for your parts are 0, 1, 2, 8, 9 and 12 to 16, and 19 and 20 for I2C.",
+        "Pins 3, 4, 6, 7 and 10 also drive the LEDs, and 5 and 11 are the buttons. Free for your parts are 0, 1, 2, 8, 9 and 13 to 16, and 19 and 20 for I2C. The maker keeps 12 for accessibility.",
         "The motion sensor is on Wire1, not Wire: an LSM303AGR at 0x19 and 0x1E, or on some boards an FXOS8700CQ at 0x1F.",
         "A .hex file from MakeCode or the Python editor is for V1 and V2 at once, and probe-rs sees only the part for V1. Copy such a file to the drive MICROBIT instead of flashing it here."
       ],

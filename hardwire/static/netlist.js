@@ -100,6 +100,12 @@ export const socketsOf = (part) => sized(typeOf(part).usb_at, part) ?? [];
 // The plug of the cable that it needs, or undefined. Some boards take one or the other
 export const usbOf = (part) => sized(typeOf(part).usb, part);
 
+// Does it take crocodile clips?
+export const hasRings = (part) => (sized(typeOf(part).rows, part) ?? []).some(([, , , , , kind]) => kind === 'rings');
+
+// What else somebody has to buy for a board of this size: [its name, more about it], or undefined
+export const extraOf = (part) => sized(typeOf(part).buy, part);
+
 // Width, depth and, if somebody knows it, height in mm: what the part says itself, or else its type
 export const bodyOf = (part) => (typeOf(part).columns ? null : part.mm) ?? sized(typeOf(part).mm, part); // mm of a breadboard is what it becomes in the finished device
 
@@ -113,8 +119,8 @@ export function sizeOf(part) {
   return t.kind === 'board' ? [25.4, Math.ceil(n / 2) * PITCH + 8] : [Math.max(n * PITCH + 3, 14), 16];
 }
 
-// [{ pin, x, y, row, bare, screw, cable, pad }] in mm from the far left corner, as seen from above. Pins that share a name are numbered: GND.1, GND.2.
-// row counts the rows of parts.json. bare: a pin that sticks out, on a board that otherwise has sockets. screw: a terminal on top, not a pin. cable: what fits
+// [{ pin, x, y, row, bare, screw, ring, cable, pad }] in mm from the far left corner, as seen from above. Pins that share a name are numbered: GND.1, GND.2.
+// row counts the rows of parts.json. bare: a pin that sticks out, on a board that otherwise has sockets. screw: a terminal on top, not a pin. ring: takes a crocodile clip. cable: what fits
 // there if jumper wires don't.
 // pad: only for what the plan leads there, mostly a battery. It is a pad on the back of a board that has pins, too, or a contact of its socket for a battery.
 // short: a row across the end of a board. On a breadboard it has no pins, so wires are soldered to it.
@@ -148,7 +154,7 @@ export function places(part) {
   if (!rows) return Object.keys(t.pins).map((pin) => ({ pin }));
   const colorOf = (names, i) => t.cable_colors?.split(' ').at(names.startsWith('GND') ? i : -1 - i);
   const spots = rows.flatMap(([x, y, way, names, step = PITCH, kind], row) =>
-    names.split(' ').map((pin, i) => ({ pin, x: x + (way === 'right' ? i * step : 0), y: y + (way === 'down' ? i * step : 0), row, bare: kind === 'pins', screw: kind === 'screws', pad: kind === 'battery', short: kind === 'short', cable: kind === 'battery' ? `${t.plug} cable, 2 wires with loose ends` : step === PITCH ? undefined : t.cable, color: kind === 'battery' || step === PITCH ? undefined : colorOf(names, i) })),
+    names.split(' ').map((pin, i) => ({ pin, x: x + (way === 'right' ? i * step : 0), y: y + (way === 'down' ? i * step : 0), row, bare: kind === 'pins', screw: kind === 'screws', ring: kind === 'rings', pad: kind === 'battery', short: kind === 'short', cable: kind === 'battery' ? `${t.plug} cable, 2 wires with loose ends` : step === PITCH ? undefined : t.cable, color: kind === 'battery' || step === PITCH ? undefined : colorOf(names, i) })),
   );
   const total = Map.groupBy(spots, (s) => s.pin);
   const pads = Object.keys(t.pads ?? {}).map((pin) => ({ pin, pad: true }));
@@ -170,10 +176,10 @@ export function holesAlong(long) {
   return Array.from({ length: n }, (_, i) => long / 2 + (i - (n - 1) / 2) * PITCH);
 }
 
-// Map(pin -> hole) for a part that is plugged into a breadboard. Screw terminals, pads and a row across its end stay out of it.
+// Map(pin -> hole) for a part that is plugged into a breadboard. Screw terminals, rings, pads and a row across its end stay out of it.
 export function holesOf(part) {
   const [, column, letter] = pinOf(part.on).match(/^(\d+)[tb]\.([a-j])$/);
-  const spots = places(part).filter((s) => !s.screw && !s.pad && !s.short);
+  const spots = places(part).filter((s) => !s.screw && !s.ring && !s.pad && !s.short);
   return new Map(
     spots.map(({ pin, x, y }) => {
       const [dx, dy] = turned([(x - spots[0].x) / PITCH, (y - spots[0].y) / PITCH], part.turn);
@@ -521,8 +527,8 @@ export function ending(parts, end, spot) {
 // A model may overhang the pins. Leave room for it without moving those pins.
 export const footprint = (part) => sizeOf(part).map((n, i) => Math.max(n, part.model_mm?.size[i] ?? 0));
 
-const GAP = 13; // mm between parts, so that wires and names have room. Twice as much where plugs stick out at the side
-const gapOf = ({ type }) => (TYPES[type].sideways ? 2 * GAP : GAP);
+const GAP = 13; // mm between parts, so that wires and names have room. Twice as much where plugs stick out at the side, and four times as much where crocodile clips do
+const gapOf = (part) => (hasRings(part) ? 4 : TYPES[part.type].sideways ? 2 : 1) * GAP;
 
 // Where every part lies: Map(id -> { part, x, y, w, d, turn, on }). x and y are its middle in mm, right and towards you; w and d
 // its size as it lies. A part without a place of its own goes where its wires are shortest.
@@ -626,7 +632,7 @@ function spotFor(part, links, desk) {
   return [best.x, best.y];
 }
 
-// For each wire the two places where it is plugged in: [{ end, part, pin, x, y, row, bare, screw, cable }, ...]. A wire to a part on a breadboard goes into
+// For each wire the two places where it is plugged in: [{ end, part, pin, x, y, row, bare, screw, ring, cable }, ...]. A wire to a part on a breadboard goes into
 // a free hole of the same strip, so part is then the breadboard and pin the hole. x and y are missing for a solder pad.
 export function plugs(plan, desk = arrange(plan)) {
   const taken = new Set(); // holes and pins that hold something
@@ -652,7 +658,7 @@ export function plugs(plan, desk = arrange(plan)) {
     const strips = stripsOf(end);
     const home = desk.get(partOf(strips[0])); // the part itself, or the breadboard that this pin is in
     const spots = places(home.part)
-      .map((p) => ({ end, part: home.part.id, pin: p.pin, row: p.row, bare: p.bare, screw: p.screw, cable: p.cable, color: p.color, pad: p.pad || (p.short && !!home.on), ...(p.x === undefined ? {} : spotOf(home, p)) }))
+      .map((p) => ({ end, part: home.part.id, pin: p.pin, row: p.row, bare: p.bare, screw: p.screw, ring: p.ring, cable: p.cable, color: p.color, pad: p.pad || (p.short && !!home.on), ...(p.x === undefined ? {} : spotOf(home, p)) }))
       .filter((s) => strips.includes(stripOf(s)));
     const free = spots.filter((s) => !taken.has(`${s.part}:${s.pin}`));
     const all = TYPES[home.part.type].columns ? free.filter((s) => !under(s, bodies)) : free;

@@ -5,7 +5,7 @@ import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom }
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { isBattery, partsInside } from './enclosure.js';
-import { askToFix, base, Circuit, describe, drawingOf, ending, hasPins, holeName, holesOf, isError, isPrint, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, starter, TYPES, typeOf, typeOn, usbOf, WIRE_COLORS } from './netlist.js';
+import { askToFix, base, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, isError, isPrint, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, starter, TYPES, typeOf, typeOn, usbOf, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
 
@@ -32,10 +32,12 @@ export function buildSteps({ parts }, wires) {
 }
 
 // What one has to know before the first wire goes in
-export const beforeWires = ({ parts }) => [
+export const beforeWires = ({ parts, wires }) => [
   ...parts.filter((part) => typeOf(part).supply).map((part) => `Shut ${nameOf(part)} down and then unplug its power supply. Leave it out until the last wire is in.`),
   ...(parts.some((part) => typeOf(part).supply) && !parts.some(usbOf) ? [] : ['Unplug the USB cable first, and leave it out until the last wire is in.']),
   ...parts.filter((part) => typeOf(part).numbers).map((part) => `Nothing is printed beside the pins of ${nameOf(part)}, so count them. ${typeOf(part).numbers}. Then it goes on from side to side.`),
+  ...parts.filter((part) => hasRings(part) && wires.length).map((part) => `Each crocodile clip goes over the edge of ${nameOf(part)} and into one of its rings. It must not touch the clip or the gold beside it. Between 3V and GND that is a short circuit.`),
+  ...parts.filter(extraOf).map((part) => `${nameOf(part)} goes into its breakout first, with its front up.`),
   ...new Set(parts.filter(({ type }) => TYPES[type].kind === 'breadboard').flatMap((part) => typeOf(part).about ?? [])),
   ...parts.filter(({ type, note }) => note && TYPES[type].kind === 'board').map((part) => `${nameOf(part)}: ${part.note}`),
 ];
@@ -325,15 +327,18 @@ class Guide {
     }
     for (const line of lines.values()) line.detail = [line.detail, line.called.join(', ')].filter(Boolean).join(': '); // 10k: Horizontal, Vertical
     for (const part of plan.parts) if (typeOf(part).supply) add(typeOf(part).supply, { glyph: 'usb', name: typeOf(part).supply, detail: `for ${nameOf(part)}`, count: 1, queries: [typeOf(part).supply.split(',')[0]] });
+    for (const [name, detail] of plan.parts.map(extraOf).filter(Boolean)) add(name, { glyph: 'table', name, detail, count: 1, queries: [name.split(' with')[0]] });
     for (const usb of plan.parts.map(usbOf).filter(Boolean)) add(usb, { glyph: 'usb', name: `USB cable, ${usb}`, detail: 'one that carries data; many only charge', count: 1, queries: usb.split(' or ').map((one) => `${one} cable`) });
     if (this.wires.length) {
       const cables = new Map(this.spots.flat().filter((s) => s.cable && !(s.pad && fed.some((it) => it?.part === s.part && it.row === s.row))).map((s) => [`${s.part} ${s.row}`, s])); // for sockets that take no jumper wires
       const colors = '. The colours below are those of the cable that the maker of the board sells. Others can have them in another order, so count the wires from GND';
       for (const [name, all] of Map.groupBy(cables.values(), ({ cable }) => cable)) add(name, { glyph: 'cable', name, detail: `one for each socket that you use${all.some((s) => s.color) ? colors : ''}`, count: all.length, queries: [name.split(/,| with/)[0]] });
-      const jumpers = this.spots.filter((spots) => !spots.some((s) => s.cable || TYPES[this.parts.get(s.part).type].own_wires));
-      const kinds = Map.groupBy(jumpers, (spots) => spots.map((s) => plugOf(this.parts.get(s.part), s)).sort().join());
-      const detail = Object.entries(WIRES).filter(([ends]) => kinds.has(ends)).map(([ends, words]) => `${kinds.get(ends).length} ${words}`).join(', ');
-      if (jumpers.length) add('wires', { glyph: 'cable', name: 'Jumper wires', detail, count: jumpers.length, queries: ['jumper wire'], packs: true });
+      const loose = this.spots.filter((spots) => !spots.some((s) => s.cable || TYPES[this.parts.get(s.part).type].own_wires));
+      for (const [hasClip, some] of Map.groupBy(loose, (spots) => spots.some((s) => s.ring))) {
+        const kinds = Map.groupBy(some, (spots) => spots.map((s) => plugOf(this.parts.get(s.part), s)).sort().join());
+        const detail = Object.entries(WIRES).filter(([ends]) => kinds.has(ends)).map(([ends, words]) => `${kinds.get(ends).length} ${words}`).join(', ');
+        add(`wires ${hasClip}`, { glyph: 'cable', name: hasClip ? 'Crocodile clip wires' : 'Jumper wires', detail, count: some.length, queries: hasClip ? ['crocodile clip', 'alligator clip'] : ['jumper wire'], packs: true });
+      }
     }
     this.lines = [...lines.values()];
     this.caseBody = h('tbody');
@@ -668,12 +673,15 @@ export function linesForCase(plan, { size, grams, filament, screws, wires, hung,
 }
 
 // Kinds of jumper wires by their two ends
-const WIRES = { 'pin,pin': 'with pins (male to male)', 'pin,socket': 'with a pin and a socket (male to female)', 'socket,socket': 'with sockets (female to female)', 'bare,pin': 'with a pin and a bare end', 'bare,socket': 'with a socket and a bare end', 'bare,bare': 'with bare ends' };
+const WIRES = {
+  'pin,pin': 'with pins (male to male)', 'pin,socket': 'with a pin and a socket (male to female)', 'socket,socket': 'with sockets (female to female)', 'bare,pin': 'with a pin and a bare end', 'bare,socket': 'with a socket and a bare end', 'bare,bare': 'with bare ends',
+  'clip,pin': 'with a clip and a pin (male)', 'clip,socket': 'with a clip and a socket (female)', 'bare,clip': 'with a clip and a bare end', 'clip,clip': 'with two clips',
+};
 
-// What the end of a jumper wire has to be to fit there
-function plugOf(part, { bare, screw, pad }) {
+// What the end of a wire has to be to fit there
+function plugOf(part, { bare, screw, ring, pad }) {
   const t = TYPES[part.type];
-  return t.kind === 'breadboard' || (t.sockets && !bare) ? 'pin' : t.solder === 'wires' || screw || pad ? 'bare' : 'socket';
+  return ring ? 'clip' : t.kind === 'breadboard' || (t.sockets && !bare) ? 'pin' : t.solder === 'wires' || screw || pad ? 'bare' : 'socket';
 }
 
 const capital = (text) => text[0].toUpperCase() + text.slice(1);

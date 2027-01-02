@@ -5,7 +5,7 @@
     "like": "starts from another entry and says only what differs",
     "mm": "width and depth of the part. x goes right and y towards you, from its far left corner, as seen from above",
     "holes": "[x, y, diameter] of each screw hole, in mm",
-    "rows": "[x, y, right or down, pin names, pitch]: where the pins are, in mm. The pitch is 2.54 unless it says otherwise. A name that occurs more than once is numbered in this order: GND.1, GND.2. All pins that share the name before the dot are one pin inside the part. A sixth value says what else it is: pins a row of bare pins on a board that otherwise has sockets, screws one of terminals on top, battery the two contacts of the socket for a battery, and short a row across the end of a board, whose pins would all be in one strip of a breadboard. The last three stay out of one",
+    "rows": "[x, y, right or down, pin names, pitch]: where the pins are, in mm. The pitch is 2.54 unless it says otherwise. A name that occurs more than once is numbered in this order: GND.1, GND.2. All pins that share the name before the dot are one pin inside the part. A sixth value says what else it is: pins a row of bare pins on a board that otherwise has sockets, screws one of terminals on top, rings one of large rings at the edge that take a crocodile clip, battery the two contacts of the socket for a battery, and short a row across the end of a board, whose pins would all be in one strip of a breadboard. The last three stay out of one",
     "cable": "for pins that are not 2.54 mm apart, so that jumper wires don't fit: the cable that does, one for each row",
     "cable_colors": "the colours of its wires, counted from GND, if the maker of the board sells such a cable. One from somebody else can have them in another order",
     "plug": "the plug that a battery needs for the socket of this board, as the maker calls it. plus: which of the two contacts there is plus. Batteries are sold both ways round",
@@ -43,6 +43,7 @@
     "looks": "the settings that change how it looks. Each has a picture of its own in static/parts/, made by scripts/pictures.mjs",
     "called": "a pattern for what people call such a part, so that the Hardware Explorer can show one that somebody owns. A board goes by its names in the board files",
     "usb": "the plug of the cable that a board needs",
+    "buy": "{size: [name, more about it]}: what else somebody needs for a board of this size, and it is no part of the plan",
     "supply": "the power supply that a board needs instead, because it is a computer of its own. Before somebody unplugs it, it has to be shut down",
     "usb_at": "[kind, x, y, side]: its USB sockets. x and y are the middle of the mouth in mm, side is the edge that it points away from. x is null for the middle of a board of any size. a-up is USB-A standing on its edge, and a2 two of them, one above the other. The drawing puts the sockets there, and on a breadboard the room for the plug is kept clear",
     "buttons": "{name: [x, y, side, height, width]}: what one presses or pushes at the edge of a board. x and y are the middle of its face, side is where that looks to, height counts from the underside of the board, all in mm, and width is that of the opening which a case needs for it. cutouts can make one",
@@ -1333,6 +1334,37 @@
       "analog": ["P0.04", "P0.05", "P0.06", "P0.07", "P0.25", "P0.26", "P0.27", "P0.28"],
       "careful": {"P0.00": "has no connection to the chip until you close the solder bridge SB4, because the clock crystal uses it", "P0.01": "has no connection to the chip until you close the solder bridge SB3, because the clock crystal uses it", "P0.02": "has no connection to the chip until you move a resistor on the board, because NFC uses it", "P0.03": "has no connection to the chip until you move a resistor on the board, because NFC uses it", "P0.13": "has no connection to the chip until you close the solder bridge SB22, because the memory uses it", "P0.14": "has no connection to the chip until you close the solder bridge SB24, because the memory uses it", "P0.15": "has no connection to the chip until you close the solder bridge SB25, because the memory uses it", "P0.16": "has no connection to the chip until you close the solder bridge SB20, because the memory uses it", "P0.17": "has no connection to the chip until you close the solder bridge SB21, because the memory uses it", "P0.18": "has no connection to the chip until you close the solder bridge SB23, because the memory uses it", "P0.20": "sends to the serial monitor", "P0.22": "receives from the serial monitor"},
       "notes": {"P0.28": "The board's LED1 is on this pin and lights when it is low", "P0.29": "The board's LED2 is on this pin and lights when it is low", "P0.30": "The board's LED3 is on this pin and lights when it is low", "P0.31": "The board's LED4 is on this pin and lights when it is low", "P0.23": "Button 1 on the board connects it to ground", "P0.24": "Button 2 on the board connects it to ground", "P0.08": "Button 3 on the board connects it to ground", "P0.09": "Button 4 on the board connects it to ground"}
+    },
+    "microbit-v2": {
+      "kind": "board", "name": "BBC micro:bit V2", "chip": "nRF52833", "called": "^(?!.*(?:breakout|connector|adapter|holder|case|cover|\\bfor\\b|\\bv1)).*\\bmicro[ :_-]?bit\\b", "settings": {"size": ["crocodile clips", "breakout"]}, "down": true,
+      "usb": "Micro-USB", "usb_at": {"crocodile clips": [["micro", 25.93, -1.3, "far"]], "breakout": [["micro", 34.42, -1.3, "far"]]},
+      "mm": {"crocodile clips": [51.6, 42], "breakout": [68.58, 58.11]},
+      "holes": {"crocodile clips": [[4.21, 35.14, 4], [14.37, 35.14, 4], [25.8, 35.14, 4], [37.23, 35.14, 4], [47.39, 35.14, 4]], "breakout": [[2.54, 39.06, 3.3], [66.04, 39.06, 3.3]]},
+      "buy": {"breakout": ["micro:bit breakout with pins", "SparkFun BOB-16446. Others can have their pins in another order. Then the holes below are wrong, so go by the names beside the pins"]},
+      "rows": {
+        "crocodile clips": [
+          [4.21, 35.14, "right", "P0", 2.54, "rings"], [14.37, 35.14, "right", "P1", 2.54, "rings"], [25.8, 35.14, "right", "P2", 2.54, "rings"], [37.23, 35.14, "right", "3V", 2.54, "rings"], [47.39, 35.14, "right", "GND", 2.54, "rings"],
+          [5.98, 4.6, "right", "BAT+ BAT-", 2, "battery"]
+        ],
+        "breakout": [
+          [7.62, 56.84, "right", "GND GND 3V P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P19 P20"],
+          [14.47, 4.6, "right", "BAT+ BAT-", 2, "battery"]
+        ]
+      },
+      "prefix": "P", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["P5", "P11", "P19", "P20"],
+      "gives": {"3V": [3.3, 190]}, "takes": {"3V": [1.7, 3.6], "BAT+": [2, 3.6]}, "from_usb": {"3V": 3.3}, "same": {"BAT-": "GND"}, "plug": "JST PH 2.0 mm", "plus": "the contact at the + on the back of the board",
+      "also": {"SDA": "P20", "SCL": "P19", "SCK": "P13", "MISO": "P14", "MOSI": "P15", "BTN_A": "P5", "BTN_B": "P11", "3V3": "3V", "3.3V": "3V", "VCC": "3V", "0V": "GND"},
+      "analog": ["P0", "P1", "P2", "P3", "P4", "P10"],
+      "careful": {
+        "P3": "drives a column of the LEDs. It is free only while your program has the display switched off", "P4": "drives a column of the LEDs. It is free only while your program has the display switched off", "P6": "drives a column of the LEDs. It is free only while your program has the display switched off",
+        "P7": "drives a column of the LEDs. It is free only while your program has the display switched off", "P10": "drives a column of the LEDs. It is free only while your program has the display switched off",
+        "P5": "is button A, so a press pulls it to ground", "P11": "is button B, so a press pulls it to ground", "P12": "is kept for accessibility. The maker asks to leave it free"
+      },
+      "notes": {
+        "3V": "Gives 3.3 V while USB powers the board. It also takes 1.7 to 3.6 V from outside, and more destroys the chips", "BAT+": "For two AA or AAA cells. The maker advises against a LiPo, because that can have more than the chips take",
+        "P5": "Button A. The board pulls it up with 10k", "P11": "Button B. The board pulls it up with 10k", "P19": "The board pulls it up with 4.7k", "P20": "The board pulls it up with 4.7k"
+      },
+      "about": ["size says how its wires are connected. With crocodile clips it has its five large rings: 0, 1, 2, 3V and GND. In a breakout it has all of its pins in one row, for a breadboard or for wires with sockets.", "Take crocodile clips if three pins are enough. There is room for one clip on each ring, so with several parts lead 3V and GND to a breadboard first. A lead with two clips also holds the long legs of an LED or of a motor.", "The breakout is the one of SparkFun, BOB-16446. Others can have their pins in another order.", "3V gives 190 mA at most. A servo, a motor or many NeoPixels need a supply of their own.", "A pin gives about 5 mA, so an LED needs 220 ohms or more."]
     },
     "teensy40": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 8.9, -1.4, "far"]], "name": "Teensy 4.0", "chip": "IMXRT1062", "mm": [17.8, 35.6], "solder": "headers",
