@@ -271,7 +271,7 @@ class Inventory:
                         continue
                 else:
                     old = c.execute("SELECT * FROM parts WHERE key = ? AND status = ? ORDER BY id", (key(p["name"]), p.get("status", "in_stock"))).fetchone()
-                    p = what_is_new(old, p) if old else {"status": "in_stock", **facts.of_name(p["name"]), **p}
+                    p = what_is_new(old, p) if old else {"status": "in_stock", **enricher.of_name(p["name"]), **p}
                 fields, was = columns(p), old["qty"] if old else 0
                 qty = p.get("qty", was + p.get("add", 0 if old else 1))
                 if qty < 0:

@@ -14,7 +14,7 @@ import json
 import re
 import sys
 
-from . import documents, facts
+from . import documents, enricher, facts
 from .contract import Refused
 from .documents import LINKS, cell
 
@@ -256,7 +256,7 @@ def part_of(name, qty, url=None, notes="", category="", **known):
     if adafruit:
         name, url = name.replace(adafruit[0], ""), url or "https://www.adafruit.com/product/" + adafruit[1]
     name = name.strip(" \t,;:-–|")[:200].rstrip()
-    part = {"name": name, "add": min(qty, 1000000), **facts.of_name(name)}
+    part = {"name": name, "add": min(qty, 1000000), **enricher.of_name(name)}
     if category.lower().removesuffix("s") in {c for c, _ in facts.CATEGORIES}:
         part["category"] = category.lower().removesuffix("s")
     elif category and part["category"] == "other":

@@ -87,7 +87,7 @@
       }
     },
     "pins": {"type": "object", "description": "what a pin is for, and its name as you write it in code", "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 60}},
-    "screen": {"type": "object", "required": ["driver", "w", "h", "bus"], "additionalProperties": false, "properties": {"driver": {"$ref": "#/$defs/word"}, "w": {"type": "integer"}, "h": {"type": "integer"}, "bus": {"enum": ["spi", "qspi", "i2c", "parallel8", "parallel16", "rgb", "mipi-dsi"]}, "touch": {"$ref": "#/$defs/word"}}},
+    "screen": {"type": "object", "required": ["driver", "inch", "w", "h", "bus"], "additionalProperties": false, "properties": {"driver": {"$ref": "#/$defs/word"}, "inch": {"type": "number", "description": "from corner to corner, as its maker says"}, "w": {"type": "integer"}, "h": {"type": "integer"}, "bus": {"enum": ["spi", "qspi", "i2c", "parallel8", "parallel16", "rgb", "mipi-dsi"]}, "touch": {"$ref": "#/$defs/word"}}},
     "usb": {
       "type": "array",
       "items": {

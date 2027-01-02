@@ -36,7 +36,7 @@
       "id": "esp32-p4-function-ev", "name": "ESP32-P4-Function-EV-Board", "aliases": ["p4 function ev"], "flash_kb": 16384, "psram_kb": 32768, "usb": [{"id": "303a:1001", "is": "app"}, {"id": "10c4:ea60", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32p4:ChipVariant=prev3,CDCOnBoot=cdc,PSRAM=enabled,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": null,
-      "screen": {"driver": "EK79007", "w": 1024, "h": 600, "bus": "mipi-dsi", "touch": "GT911"},
+      "screen": {"driver": "EK79007", "w": 1024, "h": 600, "inch": 7, "bus": "mipi-dsi", "touch": "GT911"},
       "pins": {
         "screen reset": "27", "backlight": "26", "SD CLK": "43", "SD CMD": "44", "SD D0 to D3": "39 to 42", "SD power (on when low)": "45", "audio MCLK": "13", "audio BCLK": "12", "audio LRCK": "10",
         "audio to the speaker": "9", "audio from the microphone": "11", "loudspeaker on": "53", "radio chip reset": "54", "radio chip SDIO": "14 to 19"
@@ -58,7 +58,7 @@
       "id": "esp32-p4x-function-ev", "name": "ESP32-P4X-Function-EV-Board", "aliases": ["p4x function ev"], "flash_kb": 16384, "psram_kb": 32768, "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32p4:ChipVariant=postv3,CDCOnBoot=cdc,PSRAM=enabled,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": {"runner": "qemu", "machine": "esp32p4", "build": {"arduino": {"fqbn": "esp32:esp32:esp32p4:ChipVariant=postv3,CDCOnBoot=default,PSRAM=enabled,FlashSize=8M,PartitionScheme=default_8MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}}},
-      "screen": {"driver": "EK79007", "w": 1024, "h": 600, "bus": "mipi-dsi", "touch": "GT911"},
+      "screen": {"driver": "EK79007", "w": 1024, "h": 600, "inch": 7, "bus": "mipi-dsi", "touch": "GT911"},
       "pins": {
         "screen reset": "27", "backlight": "26", "SD CLK": "43", "SD CMD": "44", "SD D0 to D3": "39 to 42", "SD power (on when low)": "45", "audio MCLK": "13", "audio BCLK": "12", "audio LRCK": "10",
         "audio to the speaker": "9", "audio from the microphone": "11", "loudspeaker on": "53", "radio chip reset": "54", "radio chip SDIO": "14 to 19"
@@ -76,7 +76,7 @@
       "usb": [{"id": "1a86:55d3", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32p4:ChipVariant=postv3,CDCOnBoot=default,PSRAM=enabled,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": null,
-      "screen": {"driver": "ST7701", "w": 480, "h": 800, "bus": "mipi-dsi", "touch": "GT911"},
+      "screen": {"driver": "ST7701", "w": 480, "h": 800, "inch": 4.3, "bus": "mipi-dsi", "touch": "GT911"},
       "pins": {
         "screen reset": "27", "backlight (low is bright)": "26", "touch reset": "23", "SPI MOSI": "49", "SPI MISO": "50", "SPI SCK": "51", "SPI CS": "52", "SD CLK": "43", "SD CMD": "44", "SD D0 to D3": "39 to 42", "SD power (on when low)": "45", "audio MCLK": "13",
         "audio BCLK": "12", "audio LRCK": "10", "audio to the speaker": "9", "audio from the microphones": "11", "loudspeaker on": "53", "a third of the battery voltage": "20", "radio chip reset": "54", "radio chip SDIO": "14 to 19",
@@ -105,7 +105,7 @@
       "usb": [{"id": "1a86:55d3", "is": "bridge"}, {"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32p4:ChipVariant=postv3,CDCOnBoot=default,PSRAM=enabled,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": null,
-      "screen": {"driver": "EK79007", "w": 1024, "h": 600, "bus": "mipi-dsi", "touch": "GT911"},
+      "screen": {"driver": "EK79007", "w": 1024, "h": 600, "inch": 7, "bus": "mipi-dsi", "touch": "GT911"},
       "pins": {
         "screen reset": "33", "backlight (low is bright)": "32", "touch reset": "23", "CAN TX": "22", "CAN RX": "21", "RS485 TX": "26", "RS485 RX": "27", "SPI MOSI": "49", "SPI MISO": "50", "SPI SCK": "51", "SPI CS": "52", "SD CLK": "43", "SD CMD": "44",
         "SD D0 to D3": "39 to 42", "SD power (on when low)": "45", "audio MCLK": "13", "audio BCLK": "12", "audio LRCK": "10", "audio to the speaker": "9", "audio from the microphones": "11", "loudspeaker on": "53", "a third of the battery voltage": "20",

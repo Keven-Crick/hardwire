@@ -34,7 +34,7 @@ CATEGORIES = [(category, re.compile(r"\b(?:%s)\b" % words, re.I)) for category, 
 # The names are those of the board files, so an agent gets from a part to its card.
 CHIPS = [(re.compile(words, re.I), id) for words, id in (
     (r"esp-?32[- ]?([schp]\d\d?)(?!\d)", r"esp32-\1"),
-    (r"cores3|t-display[- ]s3", "esp32-s3"),
+    (r"cores3|t-display[- ]s3|\bnano esp32\b", "esp32-s3"),
     (r"esp-?32|nodemcu[ -]?32s?\b", "esp32"),             # ESP-32S is a module with it
     (r"esp8266|\besp-?(?:01|07|12)\w?\b|nodemcu|wemos d1|\bd1[ -]?mini\b", "esp8266"),
     (r"rp2350|\bpico ?2", "rp2350"),
@@ -70,6 +70,7 @@ SUPPLY = re.compile(r"(?:operating|operation|supply|working|input|power supply)\
 
 def head(name):
     """The part itself, without what it is for: 'Display for Arduino' -> 'Display'"""
+    name = re.sub("[®™©]", "", name)             # Arduino® UNO™
     first = re.split(r"\b(?:for|compatible with|kompatibel mit|f[üu]r|voor|pour|para)\b", name, maxsplit=1, flags=re.I)[0]
     return first if first.strip(" ,-") else name
 
@@ -103,12 +104,3 @@ def supply(text):
         return None
     volts = sorted({float(v) for v in found.pop()})
     return "-".join("%g" % v for v in volts) if 0 < volts[0] and volts[-1] <= 60 else None
-
-
-def of_name(name):
-    """-> the fields that a name alone settles"""
-    kind = category(name)
-    found = {"category": kind, "interfaces": buses(head(name), kind == "board")}
-    if kind == "board":
-        found["mcu_family"] = chip(name)
-    return {k: v for k, v in found.items() if v}

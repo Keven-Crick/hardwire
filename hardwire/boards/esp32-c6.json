@@ -74,7 +74,7 @@
       "id": "waveshare-c6-lcd-1-47", "name": "Waveshare ESP32-C6-LCD-1.47", "aliases": ["esp32-c6-lcd-1.47", "esp32-c6-lcd-1.47-m", "c6 lcd 1.47"], "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32c6:CDCOnBoot=cdc", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 172x320 ST7789", "light": "the RGB LED on the board, a WS2812 at GPIO8", "boot": "the BOOT button, from GPIO9 to ground"}},
-      "screen": {"driver": "ST7789", "w": 172, "h": 320, "bus": "spi"},
+      "screen": {"driver": "ST7789", "w": 172, "h": 320, "inch": 1.47, "bus": "spi"},
       "pins": {
         "SPI MOSI": "6", "SPI SCK": "7", "SPI MISO": "5", "SPI CS": "4 (SD card)", "screen CS": "14", "screen DC": "15", "screen reset": "21", "backlight": "22", "RGB LED": "8",
         "I2C SDA": "0", "I2C SCL": "1", "free on the pin rows": "0 to 3, 9, 12, 13, 18 to 20, 23"

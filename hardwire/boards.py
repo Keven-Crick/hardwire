@@ -133,7 +133,7 @@ def card(app, b, chat=None):
         lines += ["Pins: " + ", ".join("%s %s" % p for p in b["pins"].items())]
     if b.get("screen"):
         s = b["screen"]
-        lines += ["Screen: %s, %dx%d, %s%s" % (s["driver"], s["w"], s["h"], s["bus"], ", touch " + s["touch"] if "touch" in s else "")]
+        lines += ["Screen: %s, %g inch, %dx%d, %s%s" % (s["driver"], s["inch"], s["w"], s["h"], s["bus"], ", touch " + s["touch"] if "touch" in s else "")]
     if papers(b):
         lines += ["Documents, for lookup: " + " ".join(papers(b))]
     lines += ["Build with:"]

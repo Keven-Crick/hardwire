@@ -24,7 +24,7 @@ from unittest import mock
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from hardwire import contract, drawings, enricher, facts, inventory, media, schema  # noqa: E402
+from hardwire import boards, contract, drawings, enricher, facts, inventory, media, schema  # noqa: E402
 from hardwire.contract import Refused  # noqa: E402
 from hardwire.wiring import TYPES  # noqa: E402
 
@@ -292,10 +292,19 @@ class InventoryTest(unittest.TestCase):
                 "LCD 1602 with I2C backpack": "lcd1602-i2c-blue", "Arduino Nano Every": None, "Pro Micro 5V": None, "Arduino Uno proto shield": None, "Button battery CR2032": None, "LiPo battery 3.7V 1200mAh JST PH connector": "battery-LiPo", "9V battery": "battery-9V", "LiPo battery connector": None, "LiPo fuel gauge MAX17048": None, "LED driver TLC5940": None, "Photoresistor 5mm": None,
                 "2-channel relay module": None, "Ceramic capacitor 100nF": "capacitor-ceramic", "2N2222 NPN transistor": "transistor", "IRLZ44N logic level MOSFET": "mosfet", "LM358P dual op-amp DIP-8": "lm358-LM358", "SN74HC08N quad AND gate": "74hc00-74HC08", "74AHCT125 - Quad Level-Shifter (3V to 5V)": "74ahct125-74AHCT125", "SN74HCT125N": "74ahct125-74HCT125", "SN74HC125N": None, "SN74HC595N": "74hc595", "SN74HC595DR": None, "LM2904N": None, "TL082CP": None, "RC4558P dual op-amp": None, "TLC555CP": None, "NE555P": "ne555", "IC 555 timer": "ne555", "74HC 595 shift register": "74hc595", "1N4002": "diode-1N4007", "Phototransistor TEPT5600 5mm": "phototransistor", "IR phototransistor, black": None, "74HC14D SOIC-14": None, "SRD-05VDC-SL-C relay 5V": "bare-relay", "Solid state relay SSR-25DA": None, "Trimmer potentiometer 10k": "trimmer-3362P", "3296W-1-103 trimpot": "trimmer-3296W", "Trimmer capacitor 30pF": None, "LM358 microphone amplifier module": None, "MCP6002-I/P": "lm358-MCP6002", "L7805CV voltage regulator 5V": "regulator", "LM317T adjustable regulator": "lm317", "LM317 buck converter module": None, "Voltage regulator kit 7805 7809 7812": None, "IRF520 MOSFET driver module": None, "NE555 timer IC": "ne555", "Breadboard 830 points": "breadboard-full", "Breadboard": "breadboard", "Pico Display Pack": None, "Micro servo": "sg90", "SG90": "sg90", "MG996R servo": None, "ESP32-C3 Super Mini development board": "esp32-c3-supermini", "DRV8833 motor driver": "drv8833", "N20 DC motor": "dc-motor", "TP4056 LiPo charger": "tp4056", "1N5817 Schottky diodes (20 pcs)": "diode-1N5817", "1N4001 to 1N4007 diode kit": "diode-1N4007", "1N4148 diode": "diode-1N4148", "1N4148W SOD-123 diode": None, "BZX55C3V3": "zener", "Fuse 1A glass 5x20mm": "fuse-glass", "PTC resettable fuse 500mA": "fuse-polyfuse", "Polyfuse RXEF050": "fuse-polyfuse", "Blade fuse 10A": None, "Fuse holder 5x20mm": None, "Zener diode 5.1V 1N4733A": "zener", "BZT52C3V3 zener diode SOD-123": None,
                 "Raspberry Pi 4 Model B 4GB": "raspberry-pi-4", "CanaKit Raspberry Pi 5 Starter Kit": "raspberry-pi-5", "Raspberry Pi Zero 2 WH": "raspberry-pi-zero-2-w", "Raspberry Pi 5 Active Cooler": None, "Raspberry Pi 4 Case": None, "Raspberry Pi Compute Module 4": None,
-                "NodeMCU Lolin V3 ESP8266 CH340": "nodemcu-V3", "NodeMCU ESP-32S Development Board": None, "LOLIN D1 mini V4.0.0": "d1-mini", "WeMos D1 R2": None, "D1 mini Relay Shield": None,
+                "NodeMCU Lolin V3 ESP8266 CH340": "nodemcu-V3", "NodeMCU ESP-32S Development Board": "esp32-devkitc", "LOLIN D1 mini V4.0.0": "d1-mini", "WeMos D1 R2": None, "D1 mini Relay Shield": None,
+                "Arduino® Nano ESP32 with headers": "nano-esp32", "STM32F103C8T6 Blue Pill": "bluepill", "M5Stack CoreS3 ESP32S3 IoT Development Kit": "m5stack-cores3", "Spare Pico W (soldered)": "pico-w",            # with their name goes much that is another thing
+                "Pico GFX Pack": None, "Badger 2040 W (Pico W Aboard)": None, "Programming the Pico - Second Edition": None, "Official micro:bit Battery Pack": None, "M5Stack ATOMS3 Lite": None, "Arduino UNO Q": None, "Adafruit Feather RP2040 with USB Type A Host": None,
+                "Raspberry Pi 5 Official 27W PSU": None, "Raspberry Pi 2, 3, 3B+ Blox Case - Black": None, "Raspberry Pi 3A+": None, "Learn Robotics with Raspberry Pi": None,
                 "Arduino Uno R3 with USB cable and power supply": "uno"}.items():
             with self.subTest(name):
                 self.assertEqual(drawings.drawing(name), picture and "/static/parts/%s.webp" % picture)
+        for name, b in ((name, b) for b in boards.all().values() if b["id"] != b["chip"] for name in (b["name"], *b["aliases"])):
+            with self.subTest(name):
+                is_drawn = drawings.drawing(name)
+                self.assertEqual(bool(is_drawn), b["id"] in TYPES)
+                self.assertTrue(not is_drawn or is_drawn.startswith("/static/parts/" + b["id"]))
+                self.assertEqual({**enricher.of_name(name), "interfaces": None}, {"category": "board", "mcu_family": b["chip"], "interfaces": None})         # a Heltec LoRa 32 is no radio, and a Nano ESP32 has an ESP32-S3
         for category, names in {"chip": "TLC555CP SN74HC595N CD74HC4067E HEF4017BP LM2904N RC4558P MAX232N PC817 24LC256", "power": "TC4056A TP4056 LM2940CT-5.0 XL6009", "display": "MAX7219 HD44780"}.items():
             for name in names.split():
                 with self.subTest(name):

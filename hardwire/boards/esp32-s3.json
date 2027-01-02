@@ -55,7 +55,7 @@
       "usb": [{"id": "303a:8119", "is": "app"}, {"id": "303a:811a", "is": "app"}, {"id": "303a:811b", "is": "bootloader"}, {"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:m5stack_cores3", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "m5stack-cores3"}},
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 320x240, with its touch panel"}},
-      "screen": {"driver": "ILI9342C", "w": 320, "h": 240, "bus": "spi", "touch": "FT6336U"},
+      "screen": {"driver": "ILI9342C", "w": 320, "h": 240, "inch": 2, "bus": "spi", "touch": "FT6336U"},
       "pins": {"I2C SDA": "12", "I2C SCL": "11", "port A SDA": "2", "port A SCL": "1", "port B": "8, 9", "port C": "17, 18", "SPI MOSI": "37", "SPI MISO": "35", "SPI SCK": "36", "SPI CS": "4 (SD card)", "screen CS": "3", "screen DC": "35"},
       "facts": ["Touch screen, camera, two microphones, speaker, motion sensor, SD slot, battery.", "In an Arduino sketch for this board, Serial is the USB port."],
       "traps": [
@@ -70,7 +70,7 @@
       "usb": [{"id": "303a:813e", "is": "app"}, {"id": "303a:813f", "is": "app"}, {"id": "303a:8140", "is": "bootloader"}, {"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:lilygo_t_display_s3", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "lilygo-t-display-s3"}},
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 170x320, with its touch panel", "left": "the button at GPIO0", "right": "the button at GPIO14"}},
-      "screen": {"driver": "ST7789", "w": 320, "h": 170, "bus": "parallel8"},
+      "screen": {"driver": "ST7789", "w": 320, "h": 170, "inch": 1.9, "bus": "parallel8"},
       "pins": {"screen power": "15", "backlight": "38", "screen D0 to D7": "39, 40, 41, 42, 45, 46, 47, 48", "screen WR": "8", "screen RD": "9", "screen DC": "7", "screen CS": "6", "screen reset": "5", "left button": "0", "right button": "14", "battery voltage": "4", "I2C SDA": "18", "I2C SCL": "17"},
       "facts": ["One version has a touch panel (CST816, early ones CST328) on the same I2C pins, with interrupt on GPIO16 and reset on GPIO21. The circle below its picture is a touch key. In LilyGO's example it is at x 85, y 360, outside of the picture.", "In an Arduino sketch for this board, Serial is the USB port.",
         "Its battery socket takes one LiPo cell of 3.7 V with a JST 1.25 mm plug and charges it with up to 580 mA. Plus is the contact at the + on the board. Cells are sold both ways round: compare before you plug one in."],
@@ -113,7 +113,7 @@
       "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 466x466, with its touch panel", "boot": "the BOOT button, from GPIO0 to ground"}},
-      "screen": {"driver": "CO5300", "w": 466, "h": 466, "bus": "qspi", "touch": "FT3168"},
+      "screen": {"driver": "CO5300", "w": 466, "h": 466, "inch": 1.43, "bus": "qspi", "touch": "FT3168"},
       "pins": {
         "screen CS": "9", "screen SCK": "10", "screen D0 to D3": "11, 12, 13, 14", "screen RST": "21", "screen EN": "42 (R9 marked NC, LCD_TE on V1.2)",
         "I2C SDA": "47", "I2C SCL": "48", "IMU interrupt": "8", "RTC interrupt": "15", "battery ADC": "4 (3:1 divider)",
@@ -142,7 +142,7 @@
         "runner": "browser",
         "parts": {"screen": "the round display of the board, 360x360", "speaker": "the loudspeaker, over I2S", "boot": "the BOOT button, from GPIO0 to ground"}
       },
-      "screen": {"driver": "ST77916", "w": 360, "h": 360, "bus": "qspi"},
+      "screen": {"driver": "ST77916", "w": 360, "h": 360, "inch": 1.85, "bus": "qspi"},
       "pins": {
         "screen CS": "21", "screen SCK": "40", "screen D0 to D3": "46, 45, 42, 41", "screen backlight": "5 (active high)", "screen reset": "pin 1 of the expander (active low)",
         "I2C SDA": "11", "I2C SCL": "10", "audio BCLK": "48", "audio LRCK": "38", "audio to the speaker": "47",
@@ -178,7 +178,7 @@
           "light": "the RGB LED on the back, a WS2812 at GPIO40", "boot": "the BOOT button, from GPIO0 to ground"
         }
       },
-      "screen": {"driver": "ST77922", "w": 320, "h": 480, "bus": "qspi", "touch": "ST77922"},
+      "screen": {"driver": "ST77922", "w": 320, "h": 480, "inch": 3.5, "bus": "qspi", "touch": "ST77922"},
       "pins": {
         "screen CS": "10", "screen SCK": "12", "screen D0 to D3": "11, 13, 14, 9", "screen TE": "42",
         "screen backlight": "41 (active high)", "touch RST": "48 (active low)", "touch INT": "47",
@@ -211,7 +211,7 @@
       "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:waveshare_esp32_s3_touch_amoled_241:CDCOnBoot=cdc,PSRAM=enabled,PartitionScheme=app3M_fat9M_16MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 450x600 (600x450 landscape), with its touch panel", "boot": "the BOOT button, from GPIO0 to ground"}},
-      "screen": {"driver": "RM690B0", "w": 450, "h": 600, "bus": "qspi", "touch": "FT6336"},
+      "screen": {"driver": "RM690B0", "w": 450, "h": 600, "inch": 2.41, "bus": "qspi", "touch": "FT6336"},
       "pins": {
         "screen CS": "9",
         "screen SCK": "10",
@@ -258,7 +258,7 @@
       "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=32M,PartitionScheme=app5M_fat24M_32MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 466x466 round, with its CST9217 touch panel", "boot": "the BOOT button, from GPIO0 to ground"}},
-      "screen": {"driver": "CO5300", "w": 466, "h": 466, "bus": "qspi", "touch": "CST9217"},
+      "screen": {"driver": "CO5300", "w": 466, "h": 466, "inch": 1.75, "bus": "qspi", "touch": "CST9217"},
       "pins": {
         "screen CS": "12", "screen SCK": "38", "screen D0 to D3": "4, 5, 6, 7", "screen RST": "1", "screen TE": "13",
         "I2C SDA": "15", "I2C SCL": "14", "touch INT": "11", "touch RST": "2", "IMU interrupt": "21 (QMI8658 INT1)",
@@ -285,7 +285,7 @@
       "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 466x466 round, with its CST9217 touch panel", "boot": "the BOOT button, from GPIO0 to ground"}},
-      "screen": {"driver": "CO5300", "w": 466, "h": 466, "bus": "qspi", "touch": "CST9217"},
+      "screen": {"driver": "CO5300", "w": 466, "h": 466, "inch": 1.75, "bus": "qspi", "touch": "CST9217"},
       "pins": {
         "screen CS": "12", "screen SCK": "38", "screen D0 to D3": "4, 5, 6, 7", "screen RST": "39", "screen TE": "13",
         "I2C SDA": "15", "I2C SCL": "14", "touch INT": "11", "touch RST": "40", "IMU INT2": "21 (INT1 on TCA9554 EXIO6)",
@@ -309,7 +309,7 @@
       "usb": [{"id": "303a:1001", "is": "app"}, {"id": "303a:8255", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 368x448, with its touch panel", "boot": "the BOOT button, from GPIO0 to ground"}},
-      "screen": {"driver": "CO5300", "w": 368, "h": 448, "bus": "qspi", "touch": "CST820"},
+      "screen": {"driver": "CO5300", "w": 368, "h": 448, "inch": 1.8, "bus": "qspi", "touch": "CST820"},
       "pins": {
         "screen D0 to D3": "4, 5, 6, 7", "screen SCK": "11", "screen CS": "12", "screen TE": "13", "touch interrupt": "21", "I2C SDA": "15", "I2C SCL": "14", "SPI MOSI": "1 (SD card)", "SPI MISO": "3 (SD card)", "SPI SCK": "2 (SD card)",
         "SPI CS": "pin 7 of the expander (SD card)", "audio MCLK": "16", "audio BCLK": "9", "audio LRCK": "45", "audio to the speaker": "8", "audio from the microphone": "10", "loudspeaker on": "46", "free on small pads": "17, 18, 38 to 42"
@@ -330,10 +330,10 @@
       "sources": ["https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.8", "https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.8/ESP32-S3-Touch-AMOLED-1.8.pdf", "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.8"]
     },
     {
-      "id": "m5stack-sticks3", "name": "M5Stack StickS3", "aliases": ["sticks3", "m5sticks3", "m5stick s3"], "flash_kb": 8192, "psram_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
+      "id": "m5stack-sticks3", "name": "M5Stack StickS3", "aliases": ["sticks3", "m5sticks3", "m5stick s3", "m5sticks3 mini iot dev kit"], "flash_kb": 8192, "psram_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PartitionScheme=default_8MB,PSRAM=opi", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": null,
-      "screen": {"driver": "ST7789", "w": 135, "h": 240, "bus": "spi"},
+      "screen": {"driver": "ST7789", "w": 135, "h": 240, "inch": 1.14, "bus": "spi"},
       "pins": {
         "front button": "11", "side button": "12", "port SDA": "9", "port SCL": "10", "I2C SDA": "47", "I2C SCL": "48", "SPI MOSI": "39 (screen)", "SPI SCK": "40 (screen)", "SPI MISO": "none", "SPI CS": "41 (screen)", "screen DC": "45", "screen reset": "21",
         "backlight": "38", "infrared out": "46", "infrared in": "42", "audio MCLK": "18", "audio BCLK": "17", "audio LRCK": "15", "audio to the speaker": "14", "audio from the microphone": "16", "free on the 16-pin socket": "1 to 8, 43, 44"
@@ -383,7 +383,7 @@
       "sources": ["https://docs.arduino.cc/hardware/nano-esp32/", "https://docs.arduino.cc/tutorials/nano-esp32/cheat-sheet/", "https://docs.arduino.cc/resources/datasheets/ABX00083-datasheet.pdf", "https://docs.arduino.cc/resources/schematics/ABX00083-schematics.pdf"]
     },
     {
-      "id": "waveshare-s3-zero", "name": "Waveshare ESP32-S3-Zero", "aliases": ["esp32-s3-zero", "s3 zero"], "psram_kb": 2048, "usb": [{"id": "303a:822b", "is": "app"}, {"id": "303a:1001", "is": "app"}],
+      "id": "waveshare-s3-zero", "name": "Waveshare ESP32-S3-Zero", "aliases": ["esp32-s3-zero", "s3 zero", "esp32-s3 zero mini"], "psram_kb": 2048, "usb": [{"id": "303a:822b", "is": "app"}, {"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:waveshare_esp32_s3_zero:PSRAM=enabled", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "waveshare_esp32_s3_zero"}},
       "sim": {
         "runner": "browser",
@@ -446,7 +446,7 @@
       "id": "m5stack-atoms3", "name": "M5Stack AtomS3", "aliases": ["atoms3", "m5atoms3", "atom s3"], "flash_kb": 8192, "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:m5stack_atoms3:PartitionScheme=default_8MB", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "m5stack-atoms3"}},
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 128x128", "button": "the button under the display, from GPIO41 to ground"}},
-      "screen": {"driver": "GC9107", "w": 128, "h": 128, "bus": "spi"},
+      "screen": {"driver": "GC9107", "w": 128, "h": 128, "inch": 0.85, "bus": "spi"},
       "pins": {
         "button": "41", "port SDA": "2", "port SCL": "1", "I2C SDA": "38", "I2C SCL": "39", "SPI MOSI": "21 (screen)", "SPI SCK": "17 (screen)", "SPI MISO": "none", "SPI CS": "15 (screen)", "screen DC": "33", "screen reset": "34", "backlight": "16",
         "free on the back": "5, 6, 7, 8, 38, 39"
@@ -456,7 +456,7 @@
         "Wire.begin() takes GPIO38 and 39, the bus of the motion sensor and of the pins on the back. A part on the port needs Wire.begin(2, 1).",
         "If flashing doesn't start, hold the reset button until the green LED inside lights up, then let go.",
         "Use the library M5Unified. The AtomS3 is sold with two different screens (GC9107 and ST7735S), and it recognises which one the board has. In other libraries the numbers for one give wrong colours and a shifted picture on the other.",
-        "The AtomS3R looks the same, but its screen has other pins and its backlight hangs on I2C. The AtomS3 Lite has an RGB LED on GPIO35 instead of a screen.",
+        "The AtomS3R and the AtomS3 Lite are other boards. The R looks the same, but its screen has other pins and its backlight hangs on I2C. The Lite has an RGB LED on GPIO35 instead of a screen.",
         "The virtual one has no motion sensor: nothing answers at 0x68 there."
       ],
       "sources": ["https://docs.m5stack.com/en/core/AtomS3", "https://github.com/m5stack/M5GFX", "https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/472/Sch_M5_AtomS3_v1.0.pdf", "https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/472/Sch_AtomS3_IMU.pdf"]
@@ -470,7 +470,7 @@
         "light": "the RGB LED inside, a WS2812 at GPIO21",
         "g0": "the button G0, from GPIO0 to ground"
       }},
-      "screen": {"driver": "ST7789", "w": 240, "h": 135, "bus": "spi"},
+      "screen": {"driver": "ST7789", "w": 240, "h": 135, "inch": 1.14, "bus": "spi"},
       "pins": {
         "button G0": "0", "keyboard, picks the row": "8, 9, 11", "keyboard, reads": "13, 15, 3, 4, 5, 6, 7", "port SDA": "2", "port SCL": "1", "I2C SDA": "2 (port)", "I2C SCL": "1 (port)", "SPI MOSI": "14 (SD card)", "SPI MISO": "39 (SD card)", "SPI SCK": "40 (SD card)",
         "SPI CS": "12 (SD card)", "screen MOSI": "35", "screen SCK": "36", "screen CS": "37", "screen DC": "34", "screen reset": "33", "backlight": "38", "loudspeaker": "41, 42, 43", "microphone": "43, 46", "infrared out": "44", "battery voltage": "10", "RGB LED": "21"
@@ -495,7 +495,7 @@
         "light": "the RGB LED inside, a WS2812 at GPIO21",
         "g0": "the button G0, from GPIO0 to ground"
       }},
-      "screen": {"driver": "ST7789", "w": 240, "h": 135, "bus": "spi"},
+      "screen": {"driver": "ST7789", "w": 240, "h": 135, "inch": 1.14, "bus": "spi"},
       "pins": {
         "button G0": "0", "keyboard I2C SDA": "8 (TCA8418 at 0x34)", "keyboard I2C SCL": "9 (TCA8418 at 0x34)", "keyboard INT": "11 (active low)",
         "I2C SDA": "8 (internal: TCA8418 0x34, ES8311 0x18, BMI270 0x69)", "I2C SCL": "9 (internal)", "port SDA": "2", "port SCL": "1",
@@ -520,7 +520,7 @@
       "id": "heltec-lora32-v3", "name": "Heltec WiFi LoRa 32 V3", "aliases": ["heltec v3", "heltec lora 32 v3", "heltec wifi lora 32", "htit-wb32la"], "flash_kb": 8192, "usb": [{"id": "10c4:ea60", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:heltec_wifi_lora_32_V3", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "heltec_wifi_lora_32_V3"}},
       "sim": {"runner": "browser", "parts": {"screen": "the display of the board, 128x64, dark until GPIO36 is low", "lamp": "the white LED on the board at GPIO35", "boot": "the button PRG, from GPIO0 to ground"}},
-      "screen": {"driver": "SSD1306", "w": 128, "h": 64, "bus": "i2c"},
+      "screen": {"driver": "SSD1306", "w": 128, "h": 64, "inch": 0.96, "bus": "i2c"},
       "pins": {
         "LED": "35", "button": "0", "screen SDA": "17", "screen SCL": "18", "screen reset": "21", "power for the screen (on when low)": "36", "I2C SDA": "41", "I2C SCL": "42", "SPI MOSI": "10 (LoRa)", "SPI MISO": "11 (LoRa)", "SPI SCK": "9 (LoRa)", "SPI CS": "8 (LoRa)",
         "LoRa reset": "12", "LoRa busy": "13", "LoRa DIO1": "14", "battery voltage": "1", "measure the battery": "37"
@@ -544,7 +544,7 @@
       "id": "heltec-lora32-v4", "name": "Heltec WiFi LoRa 32 V4", "aliases": ["heltec v4", "heltec v4.3", "heltec lora 32 v4", "htit-wb32laf"], "flash_kb": 16384, "psram_kb": 2048, "usb": [{"id": "303a:1001", "is": "app"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:heltec_wifi_lora_32_V4:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=enabled", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "heltec_wifi_lora_32_V4"}},
       "sim": null,
-      "screen": {"driver": "SSD1306", "w": 128, "h": 64, "bus": "i2c"},
+      "screen": {"driver": "SSD1306", "w": 128, "h": 64, "inch": 0.96, "bus": "i2c"},
       "pins": {
         "LED": "35", "button": "0", "screen SDA": "17", "screen SCL": "18", "screen reset": "21", "power for the screen (on when low)": "36", "I2C SDA": "3", "I2C SCL": "4", "SPI MOSI": "10 (LoRa)", "SPI MISO": "11 (LoRa)", "SPI SCK": "9 (LoRa)", "SPI CS": "8 (LoRa)",
         "LoRa reset": "12", "LoRa busy": "13", "LoRa DIO1": "14", "power for the LoRa amplifier (on when high)": "7", "LoRa amplifier (on when high)": "2", "LoRa amplifier mode": "5 on V4.3, 46 on V4.2", "battery voltage": "1", "measure the battery (on when high)": "37",

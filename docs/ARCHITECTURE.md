@@ -54,7 +54,7 @@ This page describes the design. [Status](#status) says what has been run so far.
 | `inventory.py` | the parts the user owns, and parts lists |
 | `documents.py`, `pdf_text.py` | open a dropped file and give its tables and text |
 | `importers.py`, `facts.py` | which rows of a file are parts, and what a name says about a part |
-| `enricher.py` | pictures, datasheets and buses from the web |
+| `enricher.py` | which of our boards a name means, and pictures, datasheets and buses from the web |
 | `drawings.py` | which of our own pictures shows a part that has no photo. They are in `static/parts/`, made from the 3D models by `scripts/pictures.mjs`. A number on one of them is always that of the part: a TL082 gets no picture of a TL072, and where one stands for all transistors, nothing is printed on it |
 | `inventory_export.py` | CSV, Markdown and HTML |
 | `updates.py` | a newer version of Hardwire, and how it starts again |

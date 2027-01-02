@@ -63,7 +63,7 @@
       "usb": [{"id": "1a86:7523", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:jczn_2432s028r", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}},
       "sim": null,
-      "screen": {"driver": "ILI9341", "w": 320, "h": 240, "bus": "spi", "touch": "XPT2046"},
+      "screen": {"driver": "ILI9341", "w": 320, "h": 240, "inch": 2.8, "bus": "spi", "touch": "XPT2046"},
       "pins": {
         "screen DC": "2", "screen CS": "15", "screen SCK": "14", "screen MOSI": "13", "screen MISO": "12", "backlight": "21",
         "touch IRQ": "36", "touch MOSI": "32", "touch MISO": "39", "touch CLK": "25", "touch CS": "33",
@@ -82,7 +82,7 @@
       "id": "m5stack-stickc-plus2", "name": "M5Stack StickC Plus2", "aliases": ["m5stickc plus2", "m5stick c plus 2", "stickc plus2"], "flash_kb": 8192, "psram_kb": 2048, "usb": [{"id": "1a86:55d4", "is": "bridge"}],
       "build": {"arduino": {"fqbn": "esp32:esp32:m5stack_stickc_plus2", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "m5stick-c"}},
       "sim": null,
-      "screen": {"driver": "ST7789", "w": 135, "h": 240, "bus": "spi"},
+      "screen": {"driver": "ST7789", "w": 135, "h": 240, "inch": 1.14, "bus": "spi"},
       "pins": {
         "stay on": "4", "button A": "37", "button B": "39", "power button": "35", "LED and infrared out": "19", "buzzer": "2", "port SDA": "32", "port SCL": "33", "I2C SDA": "32", "I2C SCL": "33", "inner I2C": "21 (SDA), 22 (SCL)", "SPI MOSI": "15 (screen)", "SPI SCK": "13 (screen)",
         "SPI MISO": "none", "SPI CS": "5 (screen)", "screen DC": "14", "screen reset": "12", "backlight": "27", "microphone": "0 (clock), 34 (data)", "battery voltage": "38 (half of it)", "free on top": "0, 25, 26, 36"

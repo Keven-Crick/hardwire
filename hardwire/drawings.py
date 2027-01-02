@@ -7,21 +7,26 @@ import functools
 import re
 import unicodedata
 
-from . import boards, facts
+from . import boards, enricher, facts
 from .wiring import TYPES, alike
+
+# All that the name of a Raspberry Pi may say about it, and it has to say which one it is. An A+ has another shape
+A_PI = re.compile(r"raspberry|r?pi|zero|model|\d?b|\d|plus|wh?|h|computer|single|sbc", re.I)
+
+
+def computer_of(name):
+    """The Raspberry Pi that a thing with this name is, or None. Hardwire has no card for these, because nobody programs them with it"""
+    said = re.split(r"[(\[,;|]| [-\u2013] |\bw(?:ith\b|/)", facts.head(name))[0]
+    kind = next((kind for kind, t in TYPES.items() if t["kind"] == "board" and "called" in t and kind not in boards.all() and re.search(t["called"], said.lower())), None)
+    return kind if kind and re.search(r"\d|zero", said, re.I) and not enricher.isFor(facts.head(name)) and all(A_PI.fullmatch(w) or enricher.PLAIN.fullmatch(w) for w in enricher.WORD.findall(said) if enricher.words(w)) else None
 
 
 @functools.cache
 def drawing(name):
-    """-> the address of the picture, or None. A wrong picture is worse than none, so the category and the microcontroller have to be the same, and the number of a chip, because that is printed on it. See drawingOf() in static/netlist.js"""
-    said, category, chip = re.sub(r"(?<=\d)\s*×\s*(?=\d)", "x", unicodedata.normalize("NFKC", facts.head(name)).lower()), facts.category(name), facts.chip(name)
-    if category == "board" and not re.search(r"\b(?:shield|hat|expansion|carrier|adapter|cooler|fan|heat ?sink|power supply)\b", re.split(r"\bwith\b", said)[0]):
-        known = [(len(n), id) for id, b in boards.all().items() if b["chip"] == chip for n in (id, b["name"], *b["aliases"])
-                 if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % r"[\W_]*".join(re.findall(r"[a-z]+|\d+", n.lower())), said)]
-        kind = max(known, default=(0, None))[1] or next((kind for kind, t in TYPES.items() if t["kind"] == "board" and "called" in t and re.search(t["called"], said)), None)
-        if "called" in TYPES.get(kind, ()) and not re.search(TYPES[kind]["called"], said):           # the name of its maker alone says too little: a WeMos D1 R2 is no D1 mini
-            return None
-    else:
+    """-> the address of the picture, or None. A wrong picture is worse than none, so a board has to be that board, anything else has to be of the same category, and the number of a chip has to be its own, because that is printed on it. See drawingOf() in static/netlist.js"""
+    said, category = re.sub(r"(?<=\d)\s*×\s*(?=\d)", "x", unicodedata.normalize("NFKC", facts.head(name)).lower()), facts.category(name)
+    kind = (enricher.board_of(name) or {}).get("id") or computer_of(name)
+    if not kind and category != "board":
         kind = next((kind for kind, t in TYPES.items() if "called" in t and t["kind"] != "board" and re.search(t["called"], said) and facts.category(t["name"]) in (category, "other")), None)
     if kind not in TYPES:                               # nothing fits, or a board that has no 3D model
         return None
