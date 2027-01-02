@@ -238,6 +238,12 @@ function regulator(join, sense, { volts, above, loses, carries }) {
   Object.assign(join(LOWER, 'OUT'), { taps: [[lacks('OUT'), 1], [lacks(LOWER), -1]], limit: carries / 1e3 });
 }
 
+function knob(part, join) {
+  const ohms = ohmsOf(part);
+  const [above, below] = [join('VCC', 'OUT'), join('OUT', 'GND')];
+  return (percent = 50) => ([above.ohms, below.ohms] = [(1 - share(percent)) * ohms, share(percent) * ohms]);
+}
+
 // What each type of part consists of. join(from, to) puts a branch between two of its pins, and sense(from, to) only looks at the volts there. Whoever has a control returns what moves it,
 // and that without a value puts it where it is at the start. Types, pins and settings are those of parts.json. flow: of a transistor, from which pin to which the current goes.
 const PARTS = {
@@ -284,11 +290,8 @@ const PARTS = {
     const [one, two] = [join('COM', '1'), join('COM', '2')];
     return (isOn = false) => ([one.ohms, two.ohms] = isOn ? [Infinity, 0] : [0, Infinity]);
   },
-  potentiometer: (part, join) => {
-    const ohms = ohmsOf(part);
-    const [above, below] = [join('VCC', 'OUT'), join('OUT', 'GND')];
-    return (percent = 50) => ([above.ohms, below.ohms] = [(1 - share(percent)) * ohms, share(percent) * ohms]);
-  },
+  potentiometer: knob,
+  trimmer: knob,
   // A photoresistor above 10k. With nothing else on OUT that gives the share of the supply that parts.js says.
   'light-sensor': (part, join) => {
     const above = join('VCC', 'OUT');

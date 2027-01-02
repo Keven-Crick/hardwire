@@ -671,6 +671,7 @@ class Analog {
   constructor({ type }) {
     this.toVolts = {
       potentiometer: (percent, supply) => (percent / 100) * supply,
+      trimmer: (percent, supply) => (percent / 100) * supply,
       'light-sensor': (percent, supply) => (percent / 100) * supply, // more light, more volts
       tmp36: (celsius) => 0.5 + celsius / 100, // 0.5 V at 0 degrees, 10 mV per degree
       'soil-moisture': (percent) => 2.5 - percent / 80, // the wetter, the fewer volts, on any supply
@@ -739,6 +740,7 @@ const TYPES = {
   resistor: Resistor,
   '74hc595': ShiftRegister,
   potentiometer: Analog,
+  trimmer: Analog,
   'light-sensor': Analog,
   tmp36: Analog,
   'soil-moisture': Analog,

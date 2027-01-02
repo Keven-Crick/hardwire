@@ -3681,6 +3681,47 @@ function knob(m) {
   });
 }
 
+// What is printed on a resistor of this size: two digits, and how many zeros follow. 10k is 103
+function codeOf(value) {
+  const [, number, unit = ''] = /^([\d.]+)([a-z]?)/i.exec(value ?? '10k') ?? [null, '10', 'k'];
+  const ohms = Math.round(number * ({ k: 1e3, m: 1e6 }[unit.toLowerCase()] ?? 1));
+  const zeros = Math.max(String(ohms).length - 2, 0);
+  return ohms < 10 ? `${ohms}R` : `${String(ohms).slice(0, 2)}${zeros}`;
+}
+
+// A blue box that stands on the breadboard. One is turned at a dial of white plastic, the other one at a small screw of brass at the corner over leg 1
+function trimmer(m) {
+  const isTall = m.part.size === '3296W';
+  const [high, [x, y], r] = isTall ? [10.03, [1.27, 1.27], 1.1] : [4.88, [m.w / 2, m.d - 3.84], 2.35];
+  const up = (m.top = m.plugged ? 0.5 : 0.9);
+  const blue = paint('#1b5fae', 0.42);
+  m.legs().claim(new BoxGeometry(m.w, high, m.d), m.w / 2, m.d / 2, up + high / 2);
+  m.trim(new RoundedBoxGeometry(m.w, high - 0.3, m.d, 2, 0.22), blue, m.w / 2, m.d / 2, up + (high + 0.3) / 2);
+  for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) m.trim(new BoxGeometry(1.1, 0.6, 1.1), blue, 0.6 + a * (m.w - 1.2), 0.6 + b * (m.d - 1.2), up + 0.3); // it stands on four feet
+  if (isTall) front(m, 9, 9, [m.w / 2, m.d + 0.02, up + high / 2], (ink) => [['W', 2.2, 1.9], [codeOf(m.part.value), 4.6, 2.2], ['3296', 6.9, 1.5]].forEach(([line, at, size]) => ink.text(line, 4.5, at, size, { color: '#e9edf2', font: SANS })));
+  else front(m, 6.4, 4, [m.w / 2, m.d + 0.02, up + high / 2], (ink) => ink.text(`P${codeOf(m.part.value)}`, 3.2, 2.1, 1.7, { color: '#e9edf2', font: SANS }));
+  const turn = new Group();
+  turn.position.set(x, up + high, y);
+  m.group.add(turn);
+  m.proud.push([x - r, y - r, x + r, y + r, up + high, up + high + (isTall ? 1.52 : 0.2)]);
+  const parts = isTall
+    ? [[new CylinderGeometry(r, r, 1.5, 28).translate(0, 0.76, 0), paint('#d2a94e', 0.3, 0.9)], [new BoxGeometry(2.3, 0.5, 0.56).translate(0, 1.28, 0), paint('#3a2f14', 0.8)]]
+    : [[new CylinderGeometry(r, r, 0.25, 36).translate(0, 0.02, 0), paint('#eceae4', 0.5)], ...[0, Math.PI / 2].map((way) => [new BoxGeometry(2.77, 0.12, 0.64).rotateY(way).translate(0, 0.1, 0), paint('#55524b', 0.8)]), [new BoxGeometry(0.5, 0.1, 0.9).translate(0, 0.11, -1.75), paint('#55524b', 0.8)]]; // a cross, and a mark that says where it is
+  for (const [geometry, material] of parts) {
+    const mesh = new Mesh(shaded(geometry, 0.35), material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    turn.add(mesh);
+  }
+  let was = 50;
+  m.live((mine) => {
+    const now = mine?.value ?? 50;
+    if (now === was) return false;
+    was = now;
+    turn.rotation.y = (0.5 - now / 100) * (isTall ? 50 : 1.5) * Math.PI; // 25 turns, or 270 degrees
+    return true;
+  });
+}
+
 function button(m) {
   const big = m.part.size === '12mm';
   const color = { black: '#17181b', red: '#c02029', yellow: '#e3ad17', green: '#1f8f4c', blue: '#1d5fbd', white: '#ecece8' }[m.part.color];
@@ -4277,7 +4318,7 @@ const ART = {
   // its laser and its receiver are 3 mm apart and look out in cones of 35 and 25 degrees (data sheet), which the hole in a lid stays clear of
   vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1]).window({ kind: 'eye', x: m.w / 2, y: m.d * 0.58, r: 3, up: m.top + 1 })),
   hcsr04: hcsr04,
-  tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
+  tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, trimmer, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
   'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, fuse, capacitor, 'capacitor-ceramic': (m) => disc(m, picofarads(m.part.value), '#b9783a'), diode: (m) => (m.part.size === '1N4148' ? inGlass(m) : ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5))), zener: inGlass,
   transistor, mosfet: (m) => to220(m, markOf(m.part), 'N  526K'), regulator: (m) => to220(m, markOf(m.part), 'CHN 526'), lm317: (m) => to220(m, 'LM317T', 'CHN 526'), 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
   module: plain, chip: dip, ne555: dip, lm358: dip, '74hc595': dip, board: plain,

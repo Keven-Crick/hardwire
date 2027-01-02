@@ -1639,6 +1639,14 @@
       "settings": {"value": {"default": "10k"}},
       "notes": {"OUT": "0 V to VCC as you turn it"}
     },
+    "trimmer": {
+      "like": "potentiometer", "name": "Trimmer", "called": "^(?!.*(?:sm[dt]|capacitor|digital|tool)).*(?:\\btrim(?:mer|pot|ming)?s?\\b|\\b3296[wpx]?\\b|\\b3362[pw]?\\b)", "looks": ["size"],
+      "mm": {"3362P": [6.6, 6.99], "3296W": [9.53, 4.83]},
+      "rows": {"3362P": [[0.76, 3.46, "right", "GND VCC", 5.08], [3.3, 0.92, "right", "OUT"]], "3296W": [[2.22, 2.41, "right", "GND OUT VCC"]]},
+      "settings": {"size": ["3362P", "3296W"], "value": {"default": "10k"}},
+      "notes": {"GND": "Leg 1", "OUT": "Leg 2, 0 V to VCC as you turn it", "VCC": "Leg 3. Clockwise goes towards it"},
+      "about": ["A small potentiometer that stands on the breadboard and is turned with a screwdriver, for what is set once: the contrast of an LCD1602 or the threshold of a comparator. size is what is printed on it: a 3362P is square and goes from end to end in less than one turn, a 3296W is narrow and high and needs 25."]
+    },
     "button": {
       "kind": "input", "name": "Button", "called": "^(?!.*(?:cell|batter|arcade|illuminated|led|metal|touch|capacitive|keypad|matrix|emergency|membrane|module)).*(?:\\btact|\\bbuttons?\\b)", "looks": ["size", "color"],
       "mm": {"6mm": [6, 6], "12mm": [12, 12]},

@@ -46,6 +46,7 @@ SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (
 CLOSED = 0.01                                                              # ohms of a closed contact
 DROP = TYPES["diode"]["drops"]["1N5817"]                                    # of a Schottky diode
 GLOWS = 1.8                                                                # volts that a red LED takes, and any other more
+KNOBS = "potentiometer", "trimmer"
 CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch", "zener", "fuse"}        # they bring no voltage of their own
 HEAT = 1.5                                                                 # W that a TO-220 can take without a heat sink: 50 degrees hotter for each, as the datasheets have it, and 125 at most
 ADJUST = 1.25                                                              # V between OUT and ADJ of an LM317
@@ -819,7 +820,7 @@ class Circuit:
         """[least, most] ohms from this net to those where ends(net) is true, through resistors and potentiometers, side by side and one behind the other. None if there is no way"""
         ways = [(other, r, r) for id, other, r, _ in self.ways.get(net, ()) if self.parts[id].row["type"] == "resistor"]
         for id, pin in self.net.get(net, ()):
-            if self.parts[id].row["type"] == "potentiometer":
+            if self.parts[id].row["type"] in KNOBS:
                 size, far = ohms(self.parts[id].row["value"]), {self.nets.root((id, end)) for end in ("GND", "VCC", "OUT") if (id, end) in self.field} - {net}
                 ways += [(other, 0, size) for other in far]
         found = []
@@ -913,7 +914,7 @@ def connected(c):
             continue
         if part.kind == "board":
             needs = ["GND"] if "GND" in part.roles else []
-        if part.row["type"] == "potentiometer" and "OUT" in wired and len(wired) == 2 and not c.with_role(c.net[c.nets.root((part.id, "OUT"))], "io"):
+        if part.row["type"] in KNOBS and "OUT" in wired and len(wired) == 2 and not c.with_role(c.net[c.nets.root((part.id, "OUT"))], "io"):
             continue                                            # a resistor that one can turn, such as at an LM317
         ends = {c.nets.root((part.id, pin)) for pin in needs}
         if len(ends) < len(needs) and all(part.roles[pin] in ("contact", "anode", "cathode") for pin in needs):

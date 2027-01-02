@@ -54,7 +54,7 @@ export function seatOf(part) {
 export function inWords(part) {
   const { kind, name } = TYPES[part.type];
   const isLoose = ['light', 'small', 'input'].includes(kind);
-  const value = ['resistor', 'potentiometer'].includes(part.type) && part.value ? `${part.value.replace(/r$/i, '')} ohm` : (part.value ?? (part.volts && !TYPES[part.type].loses && `${part.volts} V`));
+  const value = ['resistor', 'potentiometer', 'trimmer'].includes(part.type) && part.value ? `${part.value.replace(/r$/i, '')} ohm` : (part.value ?? (part.volts && !TYPES[part.type].loses && `${part.volts} V`));
   const size = sizeNamed(part);
   const look = isLoose && (value ?? part.color ?? (size?.includes(' ') ? null : size)); // NPN ECB is no name that is printed on it
   const usual = name.replace(/^(?!Schottky|Zener)[A-Z](?=[a-z]+( [a-z]|$))/, (letter) => letter.toLowerCase());

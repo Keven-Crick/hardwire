@@ -136,7 +136,7 @@ FAULTS = {
     "an LM317 with the wrong resistor": (([FROM(12), ADJ, {**R, "value": "240"}, {**R2, "value": "680"}], SETS, "parts.1", "reg gives 4.79 V and not 9 V: that follows from 240 ohms between OUT and ADJ and 680 ohms between ADJ and ground. Take 1.5k"),
                                          ([FROM(12), ADJ, {**R, "value": "240"}, {**R2, "value": "1.5k"}], SETS)),
     "an LM317 with only one resistor": (([FROM(12), ADJ, {**R, "value": "240"}, {**R2, "value": "1.5k"}], SETS[:3] + ["r2:1 reg:OUT", "r2:2 psu:-"], "parts.1", "reg has no resistor from ADJ to ground, so nearly all that comes in goes out again. Put 1.5k there"),
-                                        ([FROM(12), ADJ, {**R, "value": "240"}, KNOB], SETS[:3] + ["pot:OUT reg:ADJ", "pot:GND psu:-"])),                # a knob has only two wires there
+                                        ([FROM(12), ADJ, {**R, "value": "240"}, {**KNOB, "type": "trimmer"}], SETS[:3] + ["pot:OUT reg:ADJ", "pot:GND psu:-"])),                # one that is turned has only two wires there
     "too many volts for an op-amp": (([FROM(9), {**OPAMP, "size": "MCP6002"}], ["psu:+ amp:VCC", "psu:- amp:GND"], "wires.0", "VCC of amp gets 9 V and takes 6 V at most"), ([UNO, OPAMP, WARM, R, R2], TIMES)),                # its input is no second user of A1
     "no common ground": (([PICO, OLED], I2C[:1] + I2C[2:], "parts.1", "no common ground"), ([PICO, OLED], I2C)),
     "no common ground behind a relay": (([PICO, *TANK, {**SENSOR, "logic": 3.3}], FILL + ["rel:NO far:VCC", "far:GND psu:-", "far:ECHO mcu:GP2"], "wires.5", "no common ground"),

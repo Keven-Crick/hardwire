@@ -39,7 +39,7 @@ const FALL = 34; // mm that a new part comes down from
 const ABOVE_HOLE = new Vector3(0, 1.5, -1.5); // from a hole to its name, so that this doesn't lie on the ring around it
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 // Controls that take a number: lowest, highest, unit
-const RANGES = { potentiometer: [0, 100, ' %'], 'light-sensor': [0, 100, ' %'], tmp36: [-40, 125, ' \u00b0C'], 'soil-moisture': [0, 100, ' %'] };
+const RANGES = { potentiometer: [0, 100, ' %'], trimmer: [0, 100, ' %'], 'light-sensor': [0, 100, ' %'], tmp36: [-40, 125, ' \u00b0C'], 'soil-moisture': [0, 100, ' %'] };
 
 export function mountWiring3D(element, host) {
   try {
