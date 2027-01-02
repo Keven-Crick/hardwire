@@ -527,7 +527,7 @@ A regulator loses as much as its datasheet says: from 6 V an L7805 gives 4.5 V, 
 them. Nothing comes back through a regulator, and what it gives it takes from its supply. `checks.py` also works out how hot it gets, and so it does for each
 resistor, but the virtual board doesn't. From how many mA on a pin gives too much, `strength()` in there says for an LED, a resistor and a buzzer alike.
 What a supply pin has to give is in `supplied()`: the `ma` of all parts on it, and what goes through resistors, LEDs and diodes, which `flows` in `circuit.py` works out.
-A power supply or a battery can give 2 A, unless its name says another number, such as 5V 10A or 12V 60W.
+A power supply or a battery can give 2 A, unless its name or its id says another number, such as 5V 10A, 12V 60W or psu_5v_10a.
 A 9V block, AA cells and a coin cell give less: in `SIZED` of `names.py` each has the largest current for which a maker still shows a curve. What hangs on the pins of a board also counts at the battery or supply that feeds the board,
 but not at one that only keeps its clock running (`clock` in `parts.json`) or only charges its battery (`charges`).
 Many boards make their 5 V from VIN with a small linear regulator, which turns the rest into heat. In `parts.json` such a board has `linear`: the pin where more volts come in, and how many watts that regulator can take.

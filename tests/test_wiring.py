@@ -1068,6 +1068,8 @@ class Checks(unittest.TestCase):
                     part = done["parts"][0]
                     self.assertEqual((found, "name" in part, " ".join(str(part[key]) for key in wiring.TYPES[kind]["settings"] if key in part) + "?" * bool(done.get("unresolved"))), ([], False, has))
                     self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
+        for row, most in (({"id": "psu_5v_10a"}, 10000), ({"id": "psu_12v_60w"}, 12000), ({"id": "psu_5v_10a", "name": "5V 2A"}, 2000), ({"id": "psu2"}, None)):              # how many mA a supply of 5 V gives. Its name comes first
+            self.assertEqual(names.most_from({"type": "supply", **row}, 5)[0], most, row)
         for more, volts, asks in (({"name": "Main supply"}, 12, False), ({"name": "12V adapter"}, 12, False), ({"name": "9V adapter"}, 5, True), ({"volts": 5}, 5, False), ({"id": "lipo_3s", "type": "battery", "name": "LiPo battery"}, 11.1, False),
                                   ({"id": "lipo", "type": "battery", "name": "3S LiPo"}, 11.1, False), ({"id": "bat_aa", "type": "battery", "name": "4xAA holder"}, 6, False)):              # 5 V are what is usual, but one of them has been chosen
             done, _ = wiring.complete(plan([{"id": "psu_12v", "type": "supply", **more}], []))

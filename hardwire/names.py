@@ -539,13 +539,15 @@ def as_battery(row):
 
 
 def most_from(row, volts):
-    """(how many mA this supply or battery can give, why if its name doesn't say it): (2000, "") for 5V 2A, (5000, "") for 12V 60W, and (250, "a 9V block does") for one of these. The most if it says several, as a charger does. (None, "") if nobody knows"""
-    name, size = facts.head(plainly(row.get("name", ""))), row.get("size", "")
-    amps, watts = [amount(m[1]) for m in AMPS.finditer(spread(name, AMP)) if not m.string[:m.start()][-1:].isalpha()], watts_in(name)           # but not 123 of a CR123A
-    if amps or watts and volts:
-        return 1e3 * max(amps) if amps else 1e3 * watts / volts, ""
-    isStrong = any(re.search(words, name, ANY) for _, words, *_ in MADE_OF)              # also a 9V block made of LiPo
-    cells = cells_in("%s %s" % (name, "PP3" if size == "9V" else size)) if row["type"] == "battery" and not isStrong else ()
+    """(how many mA this supply or battery can give, why if nobody has written it): (2000, "") for one called 5V 2A or with the id psu_5v_2a, (5000, "") for 12V 60W, and (250, "a 9V block does") for one of these. The most if it says several, as a charger does. (None, "") if nobody knows"""
+    texts, size = [facts.head(plainly(text)) for text in (row.get("name", ""), words_of(row))], row.get("size", "")
+    for text in texts:                              # what the name says comes first
+        amps, watts = [amount(m[1]) for m in AMPS.finditer(spread(text, AMP)) if not m.string[:m.start()][-1:].isalpha()], watts_in(text)           # but not 123 of a CR123A
+        if amps or watts and volts:
+            return 1e3 * max(amps) if amps else 1e3 * watts / volts, ""
+    text = " ".join(texts)
+    isStrong = any(re.search(words, text, ANY) for _, words, *_ in MADE_OF)              # also a 9V block made of LiPo
+    cells = cells_in("%s %s" % (text, "PP3" if size == "9V" else size)) if row["type"] == "battery" and not isStrong else ()
     return next((cell.most for cell in cells if cell.most), (None, ""))
 
 
