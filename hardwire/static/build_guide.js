@@ -636,6 +636,8 @@ const NO_LEGS = /(?<![a-z0-9])(?<!(?:non|not|no)[ -])(?:sm[dt]|surface[ -]?mount
 // How makers go on after the number of a part with legs: how it was sorted, as in BC547B and BC33725, and then how it is packed, as in 2N3904BU, 1N4007RLG and IRLZ44NPBF. With anything else it is
 // another part: a 1N4148W and an IRLZ44NS have no legs. We took that from the order codes of 670 diodes and transistors.
 const SORTED = '(?:[a-d]|16|25|40)?(?:b[uk]|tap|t[afr]r?|[rz]l\\w*|f*g|gp|pb?f)?';
+// The same for regulators in a TO-220, from the data sheets of ST, onsemi, Fairchild and TI: L7805CV, MC7805ABTG, KA7805ETU, UA7805CKCS. An L7805CDT, an MC7805BDTG and a UA7805CKTTR have no legs.
+const REGULATED = '(?:a?e?[bc]?(?:v|p|tg?|kc[st](?:e3)?)?|a?etu)';
 
 // The part of yours for a line, out of what a search has found, or null. Its picture says what a thing is: a ring of 16 LEDs is no LED, and a red LED is no green
 // one. But a kit can have other kinds of parts in it, too, and no picture says what a module of your own is. What somebody has chosen for the line stays, also if there is none of it left.
@@ -655,7 +657,7 @@ export function mineOf({ type, color, drawing, watts, volts, item, count, packs 
   };
   const needsLegs = needed && !needed.solder && (needed.dip || ['small', 'light', 'input'].includes(needed.kind)); // else it comes on a board of its own, and that can say SMD
   const caseOf = ({ name, specs }) => [name, ...Object.entries(specs ?? {}).filter(([what]) => /package|case|footprint|mounting|geh\u00e4use/i.test(what)).map(([, words]) => words)].join(' '); // an order has a column for it
-  const number = needed?.kind === 'small' && isPrint(query) && new RegExp(`(?<![a-z0-9])${query.match(/\d+|[a-z]+/gi).join('[ _-]?')}${SORTED}(?![a-z0-9])`, 'i');
+  const number = needed?.kind === 'small' && isPrint(query) && new RegExp(`(?<![a-z0-9])${query.match(/\d+|[a-z]+/gi).join('[ _-]?')}${needed.loses ? REGULATED : SORTED}(?![a-z0-9])`, 'i');
   const isAnother = (p) => (needsLegs && NO_LEGS.test(caseOf(p))) || (number && !number.test(p.name)) || (/^\d+$/.test(query) && typeOn(p.drawing) !== type); // 7805 alone could be anything
   const isOtherChip = ({ drawing: pic, pack }) => isFamily(needed) && pic !== drawing && (pic || !pack); // its picture says which of them it is. Without one it is a module with such a chip on it, or a kit
   const isBoard = needed?.kind === 'board' && !needed.own;
