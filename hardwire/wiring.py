@@ -2199,6 +2199,39 @@ def free(c, board, among=None):
     return [pin for pin in (part.roles if among is None else among) if part.roles[pin] == "io" and (board, pin) not in c.field and pin not in skip and pin not in part.type.get("same", ()) and not pin.startswith("QWIIC")][:16]
 
 
+def settable(part):
+    """The I2C addresses that a pin, a jumper or a resistor on this part chooses from. Any other one belongs to another version of it"""
+    known, versions = part.type.get("settings", {}).get("address", ()), part.type.get("versions") or {}
+    return versions.get(part.row.get("size")) or next((some for some in versions.values() if part.row.get("address") in some), known)
+
+
+def kept_off(c, ids):
+    """Which of these parts the program can keep off, each at a pin of its own, while it gives another one a new address"""
+    pins = {id: c.board_pin((id, c.parts[id].type["renames"])) for id in ids if c.parts[id].type.get("renames")}
+    return {id for id, pin in pins.items() if pin and [*pins.values()].count(pin) == 1}
+
+
+def another_address(c, nodes, id, other, taken):
+    """What helps if this part has the same I2C address as another one, or as a chip of the board itself: (the id of the part to change, how, the addresses that are left for it)"""
+    both, board = [c.parts[one] for one in (id, other) if one in c.parts], next((n[0] for n in c.with_role(nodes, "io")), None)
+    left = {part.id: some for part in both if (some := [a for a in settable(part) if a.lower() not in taken])}
+    if left:
+        one = next(iter(left))
+        return one, "Change one of them" if len(left) > 1 else "Give %s another one%s" % (one, "" if both[1:] else ", or other pins"), left[one]
+    if both[1:] and all(part.type.get("renames") for part in both):
+        return id, "Wire %s of %s to a pin of its own on %s. Then the program can give %s another one while %s is off" % (both[0].type["renames"], id, board or "the board", other, id), []
+    if not all(map(settable, both)):                            # a part of the user's own. Nobody here knows it
+        why = "%s, if it has a jumper for that. Else" % ("Change one of them" if both[1:] else "Give %s another one" % id)
+    elif settable(both[0])[1:]:
+        why = "All others that %s can have are taken, so" % id
+    else:
+        versions = {} if "size" in both[0].row else both[0].type.get("versions") or {}
+        more = ["%s has %s" % (name, *some) for name, some in versions.items() if both[0].row["address"] not in some]
+        why = "It is fixed in %s%s, so" % (id, " (%s)" % listed(more) if more else "")
+    isOnly = board and len(c.parts[board].type.get("i2c") or ()) == 1             # without a list any pins will do
+    return id, "%s %sput an I2C multiplexer such as a TCA9548A in between" % (why, "" if isOnly else "give %s other pins, if %s has a second I2C bus, or " % (id, board or "the board")), []
+
+
 def buses(c):
     """I2C, SPI and serial on pins that can do it, the right way round, with pull-ups and without two equal addresses"""
     for nodes in c.signal.values():
@@ -2211,14 +2244,17 @@ def buses(c):
                 yield problem(c.field[line], "%s has no pull-up. Put a 4.7k resistor from %s to %g V" % (name(line), line[1], c.logic(line) or 3.3), "warning")
         seen = {a.lower(): "%s's %s" % (id, what) for id, pin in nodes for a, what in (c.parts[id].type.get("on_i2c") or {}).get(pin, {}).items()}          # chips of the board itself
         taken = {*seen, *(c.parts[id].row.get("address", "").lower() for id, _ in sda)}
-        for n in sda:
-            address = c.parts[n[0]].row.get("address")
-            other = seen.setdefault(address.lower(), n[0]) if address else n[0]
-            if other != n[0]:
-                known = [*c.parts[n[0]].type.get("settings", {}).get("address", ())]
-                unused = [a for a in known if a.lower() not in taken]
-                advice = "All others that %s can have are taken, so give it other pins" % n[0] if known[1:] and not unused else "Change one of them" if other in c.parts else "Give %s another one, or other pins" % n[0]
-                yield problem(c.parts[n[0]].field, "%s and %s both have the I2C address %s, so neither can be reached. %s" % (other, n[0], address, advice), "warning" if other.endswith(")") else "error", accepted=unused or None)
+        quiet = kept_off(c, [id for id, _ in sda])
+        for id, _ in sda:
+            part, address = c.parts[id], c.parts[id].row.get("address")
+            if address and part.type.get("versions") and address not in settable(part):
+                yield problem(part.field, "%s can't have the I2C address %s. One with %s dots always has %s" % (id, address, part.row["size"], listed(settable(part))), "warning", accepted=settable(part))
+            other = seen.setdefault(address.lower(), id) if address else id
+            if other == id or part.type.get("renames") and other in c.parts and c.parts[other].type.get("renames") and {id, other} & quiet:
+                seen.update({address.lower(): id} if other in quiet else {})                # the one that the program can't keep off is there first
+                continue
+            changed, advice, left = another_address(c, nodes, id, other, taken)
+            yield problem(c.parts[changed].field, "%s and %s both have the I2C address %s, so neither can be reached. %s" % (other, id, address, advice), "warning" if other.endswith(")") else "error", accepted=left or None)
     told = set()
     for part in c.parts.values():
         for bus, keys in BUSES.items():
@@ -2861,7 +2897,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "sd", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "levels", "max", "pin_ma", "needs", "i2c", "on_i2c", "spi", "i2s", "analog", "input_only", "careful", "supply", "about", "planning") if t.get(k) not in (None, {})}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "sd", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "levels", "max", "pin_ma", "needs", "versions", "i2c", "on_i2c", "spi", "i2s", "analog", "input_only", "careful", "supply", "about", "planning") if t.get(k) not in (None, {})}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}

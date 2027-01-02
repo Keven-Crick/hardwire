@@ -119,6 +119,8 @@ SINGLE = [*(w.replace("bb:bn", "bb:tn") for w in SPLIT if "b2" not in w), "r:2 b
 TIMES = ["mcu:5V amp:VCC", "mcu:GND amp:GND", "mcu:5V t:VCC", "mcu:GND t:GND", "t:OUT amp:IN1+", "t:OUT mcu:A1", "amp:OUT1 mcu:A0", "amp:OUT1 r:1", "r:2 amp:IN1-", "r2:1 amp:IN1-", "r2:2 mcu:GND"]              # an amplifier
 BIAS = [UNO, OPAMP, CAN, *({"id": id, "type": "resistor", "value": "10k"} for id in ("r", "r2", "r3"))]
 BIASED = ["mcu:5V amp:VCC", "mcu:GND amp:GND", "mcu:5V r:1", "r:2 amp:IN1+", "r2:1 amp:IN1+", "r2:2 mcu:GND", "c:+ amp:IN1+", "c:- r3:1", "r3:2 mcu:GND", "amp:OUT1 amp:IN1-", "amp:OUT1 mcu:A0"]              # it follows a signal that stands at half of its supply
+MUX = {"id": "mux", "type": "module", "name": "TCA9548A", "address": "0x70", "takes": [3, 5], "ma": 1, "pullups": ["SDA", "SCL"], "pins": ["VIN power", "GND ground", "SDA i2c-sda", "SCL i2c-scl", "SD0 contact", "SC0 contact", "SD1 contact", "SC1 contact"]}
+ON_BUS = lambda *ids, sda="mcu:GP4", scl="mcu:GP5": [wire for id in ids for wire in ("mcu:3V3 %s:VIN" % id, "mcu:GND %s:GND" % id, "%s %s:SDA" % (sda, id), "%s %s:SCL" % (scl, id))]
 CHIPS = [{"id": id, "type": "module", "name": id, "ma": 20, "pins": ["VCC power", "GND ground", *pins]} for id, *pins in (("lan", "SCLK in", "MOSI in", "MISO out", "CS in"), ("radio", "SCK in", "SDI in", "SDO out", "CSN in"), ("wet", "DO out"), ("hot", "DO out"))]
 PLUG = {"id": "j", "type": "module", "name": "Conn 01x02", "pins": ["1 contact", "2 contact"]}
 FED = lambda *ids: ["mcu:%s %s:%s" % (own, id, pin) for id in ids for own, pin in (("3V3", "VCC"), ("GND", "GND"))]
@@ -228,7 +230,13 @@ FAULTS = {
     "SDA and SCL swapped": (([PICO, OLED], I2C[:2] + ["mcu:GP5 oled:SDA", "mcu:GP4 oled:SCL"], "wires.3", "are swapped"), ([PICO, OLED], I2C)),
     "two equal addresses": (([PICO, OLED, {**OLED, "id": "two"}], I2C + [w.replace("oled", "two") for w in I2C], "parts.2", "address 0x3C"),
                             ([PICO, OLED, {**OLED, "id": "two", "address": "0x3D"}], I2C + [w.replace("oled", "two") for w in I2C])),
-    "the address of a chip on the board": (([{"id": "mcu", "type": "nano-rp2040-connect"}, {**GYRO, "address": "0x6A"}], ON_A4, "parts.1", "mcu's motion sensor and imu both have the I2C address 0x6A, so neither can be reached. Give imu another one, or other pins"),
+    "two addresses that nothing on the parts can change": (([PICO, SHT, {**SHT, "id": "b"}], ON_BUS("sht", "b"), "parts.2", "sht and b both have the I2C address 0x44, so neither can be reached. It is fixed in b, so give b other pins, if mcu has a second I2C bus, or put an I2C multiplexer such as a TCA9548A in between"),
+                                                           ([PICO, MUX, SHT, {**SHT, "id": "b"}], [*ON_BUS("mux"), *ON_BUS("sht", sda="mux:SD0", scl="mux:SC0"), *ON_BUS("b", sda="mux:SD1", scl="mux:SC1")])),
+    "two addresses that belong to the version of the chip": (([PICO, {"id": "a", "type": "sht40"}, {"id": "b", "type": "sht40"}], ON_BUS("a", "b"), "parts.2", "It is fixed in b (SHT40-BD1B has 0x45 and SHT40-CD1B has 0x46), so give b other pins"),
+                                                             ([PICO, {"id": "a", "type": "sht40"}, {"id": "b", "type": "sht40"}], [*ON_BUS("a"), *ON_BUS("b", sda="mcu:GP6", scl="mcu:GP7")])),
+    "two addresses that the program can change": (([PICO, {"id": "a", "type": "vl53l0x"}, {"id": "b", "type": "vl53l0x"}], ON_BUS("a", "b"), "parts.2", "Wire XSHUT of b to a pin of its own on mcu. Then the program can give a another one while b is off"),
+                                                  ([PICO, {"id": "a", "type": "vl53l0x"}, {"id": "b", "type": "vl53l0x"}], [*ON_BUS("a", "b"), "mcu:GP6 b:XSHUT"])),
+    "the address of a chip on the board": (([{"id": "mcu", "type": "nano-rp2040-connect"}, {**GYRO, "address": "0x6A"}], ON_A4, "parts.1", "mcu's motion sensor and imu both have the I2C address 0x6A, so neither can be reached. Give imu another one, if it has a jumper for that. Else give imu other pins"),
                                            ([{"id": "mcu", "type": "nano-rp2040-connect"}, {**GYRO, "address": "0x6B"}], ON_A4)),
     "LED backwards": (([PICO, LED, R], ["mcu:GP6 led:C", "led:A r:1", "r:2 mcu:GND"], "wires.1", "wrong way round"), ([PICO, LED, R], ["mcu:GP6 led:A", "led:C r:1", "r:2 mcu:GND"])),
     "loudspeaker straight on a pin": (([PICO, SPEAKER], ["mcu:GP2 voice:+", "mcu:GND voice:-"], "wires.0", "Put a max98357a in between"), ([PICO, AMP, SPEAKER], SOUND)),
@@ -304,6 +312,7 @@ WARNINGS = {
     "a pin that the board comes with at ground": ([SMALL32, SENSOR], ["mcu:5V far:VCC", "mcu:GND far:GND", "mcu:D2 far:TRIG", "far:ECHO mcu:D12"], "wires.2", "D2 of mcu is joined with GND by a jumper that the board comes with. Pull that off first"),
     "the wire that an upload needs": ([CAM, FTDI], [*UPLOAD, "mcu:IO0 mcu:GND"], "wires.4", "Lead it to ground only for an upload, and leave it open afterwards"),
     "a reset that looks like a ground": ([CAM, {"id": "psu", "type": "supply"}, BUTTON], ["psu:+ mcu:5V", "psu:- mcu:GND", "mcu:GPIO13 b:1", "b:2 mcu:GND/R"], "wires.3", "GND/R of mcu is the reset on newer boards"),
+    "an address that no display of this size has": ([PICO, {**OLED, "size": "128x32", "address": "0x3D"}], I2C, "parts.1", "oled can't have the I2C address 0x3D. One with 128x32 dots always has 0x3C"),
     "the address of a chip that only some of these boards have": ([{"id": "mcu", "type": "lilygo-t-display-s3", "size": "touch"}, {**GYRO, "address": "0x15"}], ON_SDA, "parts.1", "mcu's touch panel (if it is a CST816) and imu both have"),
     "a battery at a pin for 5 V, beside a socket for it": ([{**MKR, "type": "waveshare-s3-amoled-1-43"}, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "needs at least 4.5 V. Wire + of cell to BAT+ of mcu instead"),
     "a battery where the board gives its voltage": ([{**MKR, "type": "waveshare-p4-touch-lcd-7b"}, CELL], ["cell:+ mcu:BAT", "cell:- mcu:GND"], "wires.0", "Wire + of cell to BAT+ of mcu instead"),
@@ -800,6 +809,7 @@ class Checks(unittest.TestCase):
                 ([PICO], ["mcu:GP4 oled:SDA"], "wires.0.to", "mcu"),
                 ([{"id": "mcu", "type": "arduino"}], [], "parts.0.type", "uno"),
                 ([{**OLED, "size": "64x64"}], [], "parts.0.size", "128x32"),
+                ([{**SHT, "address": "0x45"}], [], "parts.0.address", "0x44"),
                 ([BREAD, {**PICO, "on": "bb:5t.h"}], [], "parts.1.on", {"on": "bb:30t.h", "turn": 90})):
             done, found = wiring.complete(plan(parts, wires))
             self.assertIsNone(done)
@@ -812,7 +822,13 @@ class Checks(unittest.TestCase):
             rows = [{**OLED, "id": id, "address": address} for id, address in [("oled", "0x3C"), *more]]
             wires = ["mcu:%s %s:%s" % (pin, row["id"], own) for row in rows for pin, own in (("3V3", "VCC"), ("GND", "GND"), ("GPIO17", "SDA"), ("GPIO18", "SCL"))]
             for some in (rows, rows[::-1]):
-                self.assertEqual([(p.get("accepted"), "so give it other pins" in p["message"]) for p in look([{"id": "mcu", "type": "heltec-lora32-v4"}, *some], wires) if "I2C address" in p["message"]], [(unused, not unused)])
+                self.assertEqual([(p.get("accepted"), " can have are taken, so give " in p["message"]) for p in look([{"id": "mcu", "type": "heltec-lora32-v4"}, *some], wires) if "I2C address" in p["message"]], [(unused, not unused)])
+        for kind, address, last in (("lcd1602-i2c", "0x27", "0x20"), ("lcd1602-i2c", "0x3F", "0x38"), ("ads1115", "0x48", "0x4B")):            # a jumper changes the last digits only. The others belong to another chip
+            both = [{"id": id, "type": kind, "address": address} for id in ("a", "b")]
+            self.assertEqual([p["accepted"][-1] for p in look([UNO, *both], [wire.replace("3V3", "5V").replace("VIN", "VCC" if "lcd" in kind else "VDD") for wire in ON_BUS("a", "b", sda="mcu:A4", scl="mcu:A5")]) if "I2C address" in p["message"]], [last])
+        for kept, clashes in (("", 2), ("a", 1), ("ac", 0), ("abc", 0)):                      # of three with the same address that the program changes, it has to keep two off
+            three = look([PICO, *({"id": id, "type": "vl53l0x"} for id in "abc")], [*ON_BUS(*"abc"), *("mcu:GP%d %s:XSHUT" % pin for pin in enumerate(kept, 10))])
+            self.assertEqual(sum("I2C address" in p["message"] for p in three), clashes)
         for parts, wires, words in (([UNO, SHT], chain("mcu", "sht"), "mcu has no socket for a Qwiic cable. Take a cable with loose ends"), ([R4, {"id": "p", "type": "bmp280"}], chain("mcu", "p"), "If this one has, its type is bmp280-stemma-qt"), ([R4, GYRO], chain("mcu", "imu"), "With qwiic it says how many it has"),
                                     ([R4, SHT], ["mcu:QWIIC sht:SDA"], "mcu:QWIIC is a whole socket, and the other end isn't one"), ([R4, SHT], ["mcu:QWIIC.2 sht:QWIIC"], "mcu has no pin QWIIC.2"), ([{**CO2, "pins": ["QWIIC_SDA i2c-sda"]}], [], "comes along with qwiic"), ([{**CO2, "type": "chip", "pins": ["1 in"]}], [], "A chip has no such socket"),
                                     ([BREAD, {**CO2, "on": "bb"}], [], "Nothing of co2 goes into a breadboard"), ([{"id": "x", "type": "module", "name": "Bare", "pins": []}], [], "is missing. A module needs it")):
