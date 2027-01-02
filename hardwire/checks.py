@@ -17,8 +17,9 @@ HEAT = 1.5                                                                 # W t
 ADJUST = 1.25                                                              # V between OUT and ADJ of an LM317
 WATTS = (0.5, 1, 2, 3, 5, 10, 25, 50, 100)                                 # for which resistors are sold, above the usual quarter of one
 STARTS = 400                                                               # mA that a small motor takes at least, until it turns
-# mA that all pins of a chip may give together, and as many that they may take, as the datasheets have it. Of an ESP32 it is so much that nobody gets there
+# mA that all pins of the chip on a board may give together, and as many that they may take, as the datasheets have it. Of an ESP32 it is so much that nobody gets there. A chip that is a part of its own has it in parts.json
 TOGETHER = {"RP2040": 50, "RP2350": 100, "RA4M1": 60, "ATtiny85": 60, "STM32G4": 100, "STM32L4": 100, "STM32F411": 120}
+VARIES = 0.3                                                               # volts that a usual LED needs more or less than glow() says. Red digits have 1.8 to 2 V at 10 mA, and it counts with 1.8
 BUSES = {"i2c": {"i2c-sda": "sda", "i2c-scl": "scl"}, "spi": {"spi-sck": "sck", "spi-mosi": "mosi", "spi-miso": "miso"},
          "uart": {"uart-rx": "tx", "uart-tx": "rx"}, "i2s": {"i2s-sck": "sck", "i2s-ws": "ws"}}       # what a part receives, the board sends
 SHARED = ("i2c-sda", "i2c-scl", "spi-sck", "spi-mosi", "spi-miso", "i2s-sck", "i2s-ws")
@@ -800,18 +801,23 @@ def called(c, rows):
 
 
 def crowds(c):
-    """What several pins of a board give or take together, for each chip of which somebody names the limit, and for all that surely is on at once: [(the board, do they give it, {a pin: mA}, [a Row for each LED there], the limit), ...]. The segments of a digit are on at once. Of LEDs at different pins nobody knows it"""
+    """What several pins of a chip give or take together, if somebody names the limit for that, and for all that surely is on at once: [(its part, do they give it, {a pin: mA}, [a Row for each LED there], the limit), ...]. The segments of a digit are on at once. Of LEDs at different pins nobody knows it"""
     on = collections.defaultdict(dict)                          # what is so -> {a pin: mA}
     for scene in c.scenes:
         on[scene.state].update(scene.pins)
-    limits = {part.id: limit for part in c.parts.values() for chip, limit in TOGETHER.items() if part.type.get("chip", "").startswith(chip)}
+    limits = {id: limit for id, part in c.parts.items() if (limit := part.together or next((ma for chip, ma in TOGETHER.items() if part.type.get("chip", "").startswith(chip)), None))}
     found = [(id, high, {n: ma for n, ma in pins.items() if n[0] == id and (n, high) in state}, state, limit) for (state, pins), (id, limit), high in itertools.product(on.items(), limits.items(), (True, False))]
     return [(id, high, pins, [row for row in c.lit if row.needs <= state and {*pins} & {*dict(row.needs)}], limit) for id, high, pins, state, limit in found if len(pins) > 1]
 
 
+def unsure(rows):
+    """By which share the mA through these rows can be more or less, because a real LED doesn't take just as many volts as it says here"""
+    return max(VARIES * len(row.leds) / max(row.left, 0.01) for row in rows)
+
+
 def divided(rows, ma):
-    """With so many ohms in each resistor of these rows, no more than so many mA go through all of them together"""
-    return 1e3 * sum({row.behind or row.key: row.left for row in sorted(rows, key=lambda row: row.left)}.values()) / ma
+    """With so many ohms in each resistor of these rows, no more than so many mA go through all of them together, whatever their LEDs are like"""
+    return 1e3 * sum({row.behind or row.key: row.left + VARIES * len(row.leds) for row in sorted(rows, key=lambda row: row.left)}.values()) / ma
 
 
 def shining(c):
@@ -820,7 +826,7 @@ def shining(c):
     # found: what is wrong -> (how much, the Rows of the LEDs, the words, what to put there). single: where only the one resistor of some LEDs needs another size, (the pin that gives too much, or None, the key of an LED) -> (mA, the Rows, what says the harm)
     # enough: the resistors on a way -> so many ohms. told: the keys of the LEDs that something is said about
     fits = lambda volts, ma: max(1, 1e3 * volts / min(ma, 200 / max(volts, 1)))             # ohms. A usual resistor can take a quarter of a watt
-    crowd = [(rows, 0.8 * limit) for *_, pins, rows, limit in every if sum(pins.values()) > 0.8 * limit]
+    crowd = [(rows, limit) for *_, pins, rows, limit in every if sum(pins.values()) * (1 + unsure(rows)) > limit]
 
     def say(where, key, much, rows, *more):
         """Of the same thing in several scenes only the worst"""
@@ -874,11 +880,11 @@ def shining(c):
             "%s in series%s instead of %.3g ohms" % (ohms, " with each" * (len({row.behind for row in rows}) > 1), rows[0].ohms))
     for id, high, pins, rows, limit in [one for one in every if not {row.key for row in one[3]} <= told]:            # else what is said above is enough for this, too
         total, resistors = sum(pins.values()), frozenset(row.behind for row in rows)
-        if total > 1.25 * limit:                                # what an LED takes is an estimate
+        if total * (1 - unsure(rows)) > limit:
             who, one = called(c, rows)
             where = "in series with each" + " of its LEDs" * one if len(resistors) > 1 else "in series instead of %.3g ohms" % rows[0].ohms
             say(found, resistors, total, rows, "%s get%s about %d mA %s %d pins of %s, and all its pins together may %s %d at most" % (
-                who, "s" * one, round(float("%.2g" % total)), "from" if high else "that go into", len(pins), id, "give" if high else "take", limit), "%s %s" % (resistor(divided(rows, 0.8 * limit)), where))
+                who, "s" * one, round(float("%.2g" % total)), "from" if high else "that go into", len(pins), id, "give" if high else "take", limit), "%s %s" % (resistor(divided(rows, limit)), where))
     yield from (problem(c.parts[rows[0].leds[0][0]].field, "%s. Put %s" % (words, fix), "warning") for _, rows, words, fix in found.values())
 
 

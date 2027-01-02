@@ -538,6 +538,8 @@ For the Nucleos ST also says how much may come in with other volts, only 250 mA 
 So there the highest number in the datasheets counts, `amplifies` in `parts.json`, and only what surely is too little gets a warning.
 
 Some chips also name a limit for all pins together, 50 mA for that of a Pico. `TOGETHER` in `checks.py` has the numbers, and `shining()` compares them with what surely is on at once, such as the segments of a digit.
+A chip that is a part of its own, such as a 74HC595, has `together` in `parts.json`.
+How many volts an LED needs is an estimate. So there is a warning if it is too much even with `VARIES`, 0.3 V, more for each of them, and the suggested resistor is enough also with 0.3 V less.
 If several limits are crossed, each resistor still gets one number, which is enough for all of them.
 
 The check of a plan solves the same circuit in Python, in `currents()` of `circuit.py`, because it also has to work where there is no Node.js. There it is only about what goes through LEDs, resistors

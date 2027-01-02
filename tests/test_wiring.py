@@ -104,6 +104,7 @@ COILED = ["mcu:5V k:COIL1", "k:COIL2 q:C", "q:E mcu:GND", "mcu:D7 r:1", "r:2 q:B
 EYE = {"id": "eye", "type": "phototransistor"}
 ANDS = {"id": "g", "type": "74hc00", "size": "74HC08"}
 GATED = ["mcu:5V g:VCC", "mcu:GND g:GND", "mcu:D2 g:1A", "mcu:D3 g:1B", "mcu:D2 g:2A", "mcu:D3 g:2B", "g:1Y r:1", "r:2 led:A", "led:C mcu:GND"]         # two gates at the same pins
+REGISTER, REGISTERED = {"id": "sr", "type": "74hc595"}, ["mcu:5V sr:VCC", "mcu:GND sr:GND", "mcu:5V sr:SRCLR", "mcu:GND sr:OE", "mcu:D2 sr:SER", "mcu:D3 sr:SRCLK", "mcu:D4 sr:RCLK", *(re.sub(r"mcu:D\d r(.)", r"sr:Q\1 r\1", wire) for wire in SEGMENTED)]          # a digit at seven outputs of a chip
 SHIFT, RING = {"id": "ls", "type": "74ahct125"}, {"id": "ring", "type": "neopixel-ring", "count": 8}
 SHIFTED = ["mcu:VBUS ls:VCC", "mcu:GND ls:GND", "mcu:VBUS ring:VCC", "mcu:GND ring:GND", "mcu:GP2 ls:1A", "mcu:GND ls:1OE", "ls:1Y ring:DIN"]                         # 3.3 V from a Pico become 5 V for a ring
 QWIIC = ["mcu:QWIIC_3V3 air:VIN", "mcu:QWIIC_GND air:GND", "mcu:QWIIC_SDA air:SDA", "mcu:QWIIC_SCL air:SCL"]
@@ -363,6 +364,8 @@ WARNINGS = {
     "an RGB LED with one resistor for all that is too small": ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "10"}], ["mcu:D9 rgb:R", "mcu:D10 rgb:G", "mcu:D11 rgb:B", "rgb:COM r:1", "r:2 mcu:GND"], "parts.1", "Each LED of rgb gets up to about 54 mA, and more than 25 ruins a usual LED. Put 220 ohms in series instead of 10 ohms"),
     "a digit that takes more than all pins of a board together may give": ([PICO, DIGIT, *({**one, "value": "68"} for one in SEGMENTS)], [*(wire.replace("mcu:D", "mcu:GP") for wire in SEGMENTED), "d:COM mcu:GND"], "parts.1", "d gets about 97 mA from 7 pins of mcu, and all its pins together may give 50 at most. Put 270 ohms in series with each of its LEDs"),
     "a digit that gives more than all pins of a board together may take": ([PICO, {**DIGIT, "common": "anode"}, *({**one, "value": "68"} for one in SEGMENTS)], [*(wire.replace("mcu:D", "mcu:GP") for wire in SEGMENTED), "d:COM mcu:3V3"], "parts.1", "d gets about 97 mA that go into 7 pins of mcu, and all its pins together may take 50 at most"),
+    "a digit that takes more than all outputs of a shift register together may give": ([UNO, REGISTER, DIGIT, *SEGMENTS], [*REGISTERED, "d:COM mcu:GND"], "parts.2", "d gets about 87 mA from 7 pins of sr, and all its pins together may give 70 at most. Put 390 ohms in series with each of its LEDs"),
+    "a digit that gives more than all outputs of a shift register together may take": ([UNO, REGISTER, {**DIGIT, "common": "anode"}, *SEGMENTS], [*REGISTERED, "d:COM mcu:5V"], "parts.2", "d gets about 87 mA that go into 7 pins of sr, and all its pins together may take 70 at most. Put 390 ohms in series with each of its LEDs"),
     "a transistor that is too small for a pump and feeds the base of another one": ([PICO, {**NPN, "size": "2N3904"}, {**NPN, "id": "p"}, TANK[1], PUMP, FAN, R], ["psu:- mcu:GND", *DRIVEN[:2], "q:E p:B", "p:E psu:-", "pump:- q:C", "pump:+ psu:+", "fan:- p:C", "fan:+ psu:+"], "parts.1", "q carries 200 mA at most, but pump takes up to 300"),
     "a base resistor that is too large for a pump": ([PICO, NPN, TANK[1], PUMP, {**R, "value": "10k"}], ["psu:- mcu:GND", *DRIVEN[:2], "q:E psu:-", "pump:- q:C", "pump:+ psu:+"], "parts.4", "q lets no more than 78 mA through, but pump takes up to 300. Only 0.26 mA get to its base through r, and a 2N2222 makes 300 times as much of that at most. Take 270 ohms instead of 10k"),
     "a base resistor and a pull-down that are swapped": ([PICO, NPN, TANK[1], PUMP, {**R, "value": "10k"}, {**R2, "value": "1k"}], ["psu:- mcu:GND", *DRIVEN[:2], "r2:1 q:B", "r2:2 mcu:GND", "q:E psu:-", "pump:- q:C", "pump:+ psu:+"], "parts.4", "q never opens, and pump takes up to 300. What comes through r goes on through r2, so nothing gets to its base. Take 220 ohms instead of 10k for r"),
@@ -551,12 +554,14 @@ class Checks(unittest.TestCase):
                 self.assertEqual([len(load("%.3g" % (share * edge))) for share in (0.96, 1.04)], [1, 0])
                 value, = re.findall(r"ake ([\d.]+k?)(?: ohms)? or more", load("%.3g" % (edge / 10))[0]["message"])
                 self.assertEqual(load(value), [])
-        for board, common, color, isShared in itertools.product(("uno", "pico", "nano-rp2040-connect", "pico2"), ("cathode", "anode"), ("red", "green"), (False, True)):            # a digit at seven pins, with a resistor for each segment or one for all
-            pin, rail = "mcu:GP" if "pico" in board else "mcu:D", "mcu:GND" if common == "cathode" else "mcu:5V" if board == "uno" else "mcu:3V3"
-            wires = [*("%s%d d:%s" % (pin, i, segment) for i, segment in enumerate("ABCDEFG", 2)), "d:COM r:1", "r:2 " + rail] if isShared else [*(wire.replace("mcu:D", pin) for wire in SEGMENTED), "d:COM " + rail]
-            digit = lambda value: [p["message"] for p in look([{"id": "mcu", "type": board}, {**DIGIT, "common": common, "color": color}, *({**one, "value": value} for one in ([R] if isShared else SEGMENTS))], wires) if "room for" not in p["message"]]
-            for value in ("10", "47", "100"):
-                with self.subTest(board, common=common, color=color, isShared=isShared, value=value):
+        for chip, common, color, isShared in itertools.product(("uno", "pico", "nano-rp2040-connect", "pico2", "74hc595"), ("cathode", "anode"), ("red", "green"), (False, True)):            # a digit at seven pins, with a resistor for each segment or one for all
+            isPart = chip == REGISTER["type"]
+            pin, rail = "mcu:GP" if "pico" in chip else "mcu:D", "mcu:GND" if common == "cathode" else "mcu:5V" if chip == "uno" or isPart else "mcu:3V3"
+            wires = REGISTERED if isPart else [wire.replace("mcu:D", pin) for wire in SEGMENTED]
+            wires = [*(re.sub(r" r.:1$", " d:" + wire[-3], wire) for wire in wires if " d:" not in wire), "d:COM r:1", "r:2 " + rail] if isShared else [*wires, "d:COM " + rail]
+            digit = lambda value: [p["message"] for p in look([{"id": "mcu", "type": "uno" if isPart else chip}, *[REGISTER] * isPart, {**DIGIT, "common": common, "color": color}, *({**one, "value": value} for one in ([R] if isShared else SEGMENTS))], wires) if "room for" not in p["message"]]
+            for value in ("10", "47", "100", "220"):
+                with self.subTest(chip, common=common, color=color, isShared=isShared, value=value):
                     found = digit(value)
                     self.assertEqual((len(found[1:]), [said for one in found for said in digit(re.search(r"Put ([\d.]+k?)(?: ohms)? in series", one)[1])]), (0, []))               # one message, and what it suggests is enough
         for (_, most, board), (size, ma) in itertools.product(boards, (("2N2222", 300), ("2N3904", 80), ("BC547", 50), ("BC327", 200), ("S8550", 30))):            # a base resistor: with the one that it suggests the transistor opens, and the pin can take it
@@ -687,6 +692,7 @@ class Checks(unittest.TestCase):
                              *(([board, {**CELL, "name": "CR2032"}, {**PUMP, "ma": 100}], ["cell:+ mcu:" + pin, "cell:- mcu:GND", "mcu:%s pump:+" % out, "mcu:GND pump:-"]) for board, pin, out in ((R4, "VRTC", "5V"), (BLACK, "VBAT", "3V3"))),              # that one only keeps the clock running
                              ([{"id": "mcu", "type": "heltec-lora32-v4"}, CELL, {**FROM(5), "name": "Solar panel 5V 1W"}, {**PUMP, "ma": 400}], ["cell:+ mcu:BAT+", "cell:- mcu:BAT-", "psu:+ mcu:SOL+", "psu:- mcu:SOL-", "mcu:3V3 pump:+", "mcu:GND pump:-"]),              # and that one only charges the battery
                              ([PICO, DIGIT, *SEGMENTS], [*(wire.replace("mcu:D", "mcu:GP") for wire in SEGMENTED), "d:COM mcu:GND"]),             # 38 of the 50 mA that all pins of a Pico may give together
+                             ([UNO, REGISTER, DIGIT, *({**one, "value": "270"} for one in SEGMENTS)], [*REGISTERED, "d:COM mcu:GND"]),                 # about 74 of 70 mA, but a digit that needs 2 V takes less
                              ([PICO, *({**LED, "id": "l%d" % i} for i in range(7)), *({**R, "id": "r%d" % i, "value": "68"} for i in range(7))], [wire for i in range(7) for wire in ("mcu:GP%d r%d:1" % (i + 2, i), "r%d:2 l%d:A" % (i, i), "l%d:C mcu:GND" % i)]),              # nobody knows if they are ever on together
                              *(([PICO, TANK[1], NPN, {**NPN, "id": "p", "size": size}, {**R, "value": "100k"}, PUMP], ["psu:- mcu:GND", *DRIVEN[:2], "q:E p:B", "p:E psu:-", "q:C pump:-", "p:C pump:-", "pump:+ psu:+"]) for size in ("2N2222", "BC337")),         # two in a row amplify a lot
                              ([UNO, TANK[1], {**NPN, "size": "BC547"}, {**NPN, "id": "p", "size": "BC327"}, R, PUMP], ["psu:- mcu:GND", "mcu:D3 r:1", "r:2 q:B", "q:C p:B", "p:E psu:+", "q:E pump:+", "p:C pump:+", "pump:- psu:-"]),             # and so do an NPN and a PNP one. The first one only takes what the base of the other one does
