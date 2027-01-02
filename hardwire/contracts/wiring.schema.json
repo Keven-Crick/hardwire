@@ -110,6 +110,7 @@
         "active": {"enum": ["low", "high"], "description": "the level that switches it on"},
         "volts": {"type": "number", "minimum": 1, "maximum": 60, "description": "of a power supply, a battery, a zener diode or a regulator"},
 
+        "cable_mm": {"type": "number", "minimum": 5, "maximum": 5000, "description": "how long the cable is that it comes with, in mm up to the end of its plug, such as that of a battery or a loudspeaker. A printed case says if it doesn't reach"},
         "on": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}(:[0-9]{1,2}[tb]\\.[a-j])?$", "description": "plugged into a breadboard. Its id alone, such as bb: Hardwire finds a free place and writes it down. Or the hole of the first pin, such as bb:3t.j"},
         "at": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": -2000, "maximum": 2000}, "description": "middle of the part on the desk in mm: right, towards you. Default: Hardwire finds a place"},
         "turn": {"enum": [0, 90, 180, 270], "description": "degrees clockwise"},
@@ -144,6 +145,14 @@
         "h": {"type": "number", "minimum": 1, "maximum": 200, "description": "its height. Of a battery as new: it gets thicker with age, and below a board the case leaves room for that"},
         "wall": {"type": "number", "minimum": 1.4, "maximum": 6, "description": "thickness in mm of the fences at its corners. Default 1.4"},
         "vent": {"type": "boolean", "description": "slots through the back of the case below it, for the sound of a loudspeaker or for air"},
+        "cable": {
+          "type": "object", "required": ["mm", "part", "at"], "additionalProperties": false, "description": "the cable that it comes with and where that is plugged in, such as {\"mm\": 50, \"part\": \"mcu\", \"at\": [52, 74]}: 50 mm long, up to the end of its plug, and the socket for it is there on mcu. The case says if it doesn't reach",
+          "properties": {
+            "mm": {"type": "number", "minimum": 5, "maximum": 5000, "description": "how long it is in mm, up to the end of its plug"},
+            "part": {"$ref": "#/$defs/id", "description": "the part that it is plugged into"},
+            "at": {"$ref": "#/$defs/at"}
+          }
+        },
         "part": {"$ref": "#/$defs/id", "description": "a part that at counts from. It lies below that part, if they meet"},
         "at": {"$ref": "#/$defs/at"}
       }

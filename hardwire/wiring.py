@@ -39,7 +39,7 @@ PART = SCHEMA["$defs"]["part"]["properties"]
 MOST_VOLTS = PART["volts"]["maximum"]                # more is dangerous to touch, and no breadboard is made for it
 
 FILE = "wiring.json"
-EVERY = {"id", "type", "name", "note", "item", "on", "at", "turn", "model", "avg_ma", "sleep_ma", "duty"}  # fields that any part can have
+EVERY = {"id", "type", "name", "note", "item", "on", "at", "turn", "model", "avg_ma", "sleep_ma", "duty", "cable_mm"}  # fields that any part can have
 OWN = {"pins", "qwiic", "takes", "gives", "ma", "logic", "max", "pullups", "mm"}     # what a module or board brings along itself
 QWIIC = {"QWIIC_GND": "ground", "QWIIC_3V3": "power", "QWIIC_SDA": "i2c-sda", "QWIIC_SCL": "i2c-scl"}       # the contacts of a socket for a Qwiic or STEMMA QT cable in their order, and what they do for a part that isn't a board
 LOCK = threading.Lock()                                                    # several agents can change the plan of one folder
@@ -1001,6 +1001,8 @@ def complete(data, folder=None):
         names.add(row["id"].lower())
         if "part" in row and row["part"] not in known and row["part"] not in broken:
             found.append(problem(field + "part", "there is no part%s called %s" % (" or bay" * (kind != "bays"), row["part"]), accepted=known))
+        if "cable" in row and row["cable"]["part"] not in parts and row["cable"]["part"] not in broken:
+            found.append(problem(field + "cable.part", "there is no part called %s" % row["cable"]["part"], accepted=[*parts]))
         if kind == "cutouts" and row.keys() & {"w", "h", "diameter"} not in ({"w", "h"}, {"diameter"}):
             found.append(problem(field + "w", "needs w and h, or only diameter"))
         if "z" in row and row["face"] in ("base", "lid"):

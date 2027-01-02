@@ -37,6 +37,7 @@ const NOTCH = 18; // how wide the way to an SD card is, for a finger
 const HOLD = 1.2; // of the wall that stays in front of a board whose USB plug is part of it. By the drawings of USB a socket touches a plug 3.9 deep, give or take 0.45, and on a Digispark the contacts for the data begin 2.05 behind its tip. So 6.4 mm of it have to come out, also when it pushes the board back
 const GIVE = 0.9; // of what is around a plug: few are as wide as the standard allows, and the opening for one also goes through a post, up to 0.8 mm from the screw
 const SKIN = 0.8; // what stays between a pocket and the outside
+const BEND = 10; // what a cable needs besides the way to its plug, so that it can turn there and nothing pulls at it
 const AERIAL = 10; // between the aerial of a board and metal beside the board, such as a battery. So says u-blox for its radio modules. Espressif recommends 15, if there is room
 const SLOT = 1.7; // width of the slots for sound and air, and of what stays between them
 const DENSITY = { PLA: 1.24, PETG: 1.27, ABS: 1.04, ASA: 1.07, TPU: 1.21 }; // grams in a cubic cm
@@ -284,6 +285,7 @@ export function cellsIn(plan, { bays = [] }) {
 // dips: the boards whose sockets for plain wires are in use. If these open downwards, the wires go in there from below
 // boards: the boards with holes, see soldering()
 // switches: what somebody has to reach from outside: the button that a board needs to run from its battery, unless the plan has an opening there, and with sd its SD card
+// leads: what brings a cable of its own that has to reach something in the case, as [{ id, field, long, ends: [[{ part, at, name }, ...], ...] }, ...]. Each wire of it has one end, at any of the pins that are joined there
 export function wishes(plan) {
   const [circuit, outside] = [new Circuit(plan), partsOutside(plan)];
   const cables = plan.parts.flatMap((part) => {
@@ -310,7 +312,14 @@ export function wishes(plan) {
     const [x, y, face, z] = TYPES[type].sd ?? [];
     if (face) switches.push({ name: `the SD card of ${id}`, part: id, face, at: [x, y], z, card: true });
   }
-  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, ...baysOf(plan), cables, pads, plugged, dips, switches, boards: soldering(plan) };
+  const leads = (plan.enclosure?.bays ?? []).flatMap(({ id, cable }, i) => (cable ? [{ id, field: `enclosure.bays.${i}.cable`, long: cable.mm, ends: [[{ ...cable, name: `its plug on ${cable.part}` }]] }] : []));
+  plan.parts.forEach((part, i) => {
+    if (!part.cable_mm) return;
+    const beside = (pin) => circuit.net(`${part.id}:${pin}`).map((end) => end.split(':')).filter(([id]) => id !== part.id);
+    const places = ([id, its]) => pinsOf(plan.parts.find((other) => other.id === id)).filter(({ pin }) => nameOnly(pin) === its).map(({ x, y }) => ({ part: id, at: [x, y], name: `${its} of ${id}` }));
+    leads.push({ id: part.id, field: `parts.${i}.cable_mm`, long: part.cable_mm, ends: [...new Set(pinsOf(part).map(({ pin }) => nameOnly(pin)))].map((pin) => beside(pin).flatMap(places)) });
+  });
+  return { ring: /\bkey ?(chain|ring|fob)/i.test(plan.title ?? ''), ...plan.enclosure, ...baysOf(plan), cables, pads, plugged, dips, switches, leads, boards: soldering(plan) };
 }
 
 // ---- Boards with holes ---------------------------------------------------------------------
@@ -1104,7 +1113,7 @@ export function fit(parts, wants = {}) {
     places: new Map(all.map((p) => [p.part.id, p])), seam, inside,
     size: [W + 2 * wall, L + 2 * wall, top], room: [W, L],
     screws: { at: screws, thread, heads, long, start, insert: inserts ? bush : 0, wide: own || (inserts ? INSERTS[thread] : 0), shaft: shaft - 0.3, head: head - 0.2, sunk, from: upper, hold, end: upper + depth, good: [0, deepest].map((by) => lengths.filter((l) => start + l + by >= hold - 0.01)).find((some) => some.length) },
-    exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn, rooms, gates, lost, missing: homeless.map(({ id }) => id), bays: cells, mounting: bolted ? 'board-holes' : 'corners', why: refused?.why,
+    exits: new Map(exits.map((e) => [e.id, e])), wall, loose, air, turn, rooms, gates, lost, missing: homeless.map(({ id }) => id), bays: cells, leads: wants.leads, mounting: bolted ? 'board-holes' : 'corners', why: refused?.why,
   };
   // If the plan leaves it open, they go through the board only if nothing speaks against it
   const against = bolted && mounting === 'auto' && checked(made).issues.find(({ check }) => check === 'screws');
@@ -1374,7 +1383,7 @@ export function given(shapes, { parts, high, pieces = {} }, { base, lid, more = 
 // -> { mounting: board-holes or corners, mounting_reason: why it isn't board-holes, if the plan didn't say so, checks: { name of a check: ok, warning, error or unknown },
 // issues: [{ check, field, message, level, accepted }, ...], errors first }
 export function checked(made, bed = null) {
-  const { rooms, lost = [], gates = [], screws, size, turn, lid, beside, pieces = [], mounting, why } = made;
+  const { rooms, lost = [], gates = [], leads = [], bays = [], places, screws, size, turn, lid, beside, pieces = [], mounting, why } = made;
   const issues = lost.map((it) => ({ check: 'interference', level: 'error', ...it }));
   const wrong = (check, field, message, level = 'error', accepted = []) => issues.push({ check, field, message: message.replace(/^the /, 'The '), level, ...(accepted.length ? { accepted } : {}) });
 
@@ -1418,6 +1427,17 @@ export function checked(made, bed = null) {
   for (const gate of gates.filter(({ away, most, blocked }) => away > most && !blocked)) {
     const { name, field, away, most } = gate;
     wrong('plugs', field ?? 'enclosure', `${name} is ${mm(away)} mm behind the wall, so it has no opening. Nothing gets further than ${most} mm`, field || (isUsb(gate) && !plugged) ? 'error' : 'warning');
+  }
+
+  // Nobody has said on which side of a part its cable leaves, so the way counts from its middle
+  for (const { id, field, long, ends } of leads) {
+    const from = bays.find(({ bay }) => (bay.cell ?? bay.id) === id) ?? places.get(id);
+    const ways = ends.flatMap((some) => some.filter(({ part }) => from && places.has(part)).map(({ part, at, name }) => {
+      const [x, y] = places.get(part).at(...at);
+      return { name, far: Math.hypot(x - from.x, y - from.y) };
+    }).sort((a, b) => a.far - b.far).slice(0, 1));
+    const { name, far } = ways.sort((a, b) => b.far - a.far)[0] ?? { far: 0 };
+    if (long < far + BEND) wrong('plugs', field, `The cable of ${id} is ${mm(long)} mm long, but from the middle of ${id} to ${name} it is ${mm(far)} mm, and it needs some ${BEND} more for a bend. Put them nearer to each other, or take a longer one`, 'warning');
   }
 
   if (screws) {

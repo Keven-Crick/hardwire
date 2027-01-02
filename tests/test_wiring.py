@@ -2175,6 +2175,20 @@ class Verb(unittest.TestCase):
                 self.assertTrue(all(size <= high for size, high in zip(about["size"], most)), about["size"])
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_cable_gets_to_its_plug(self):
+        """A loudspeaker with 50 mm of cable lay at the far end of a real case, 58 mm from its socket. Beside that it was fine. A battery counts from its middle as well, and to the farther one of its two contacts."""
+        ask, board = agent(self, self.folder), {"id": "mcu", "type": "hosyond-es3c35p"}
+        speaker = lambda y, part="mcu": {"bays": [{"id": "speaker", "part": "mcu", "at": [27.25, y], "w": 40, "d": 28, "h": 12.5, "vent": True, "cable": {"mm": 50, "part": part, "at": [51.9, 74.4]}}]}
+        cell = lambda long: {**CELL, "mm": [34, 52, 6], "cable_mm": long}
+        for parts, wires, case, field, words in (([board], [], speaker(21.75), "enclosure.bays.0.cable", "to its plug on mcu it is 58.1 mm"), ([board], [], speaker(79.6), "", ""),
+                                                 ([{**MKR, "type": "feather-esp32-s3"}, cell(20)], IN_SOCKET, {}, "parts.1.cable_mm", "to BAT- of mcu it is"), ([{**MKR, "type": "feather-esp32-s3"}, cell(30)], IN_SOCKET, {}, "", "")):
+            with self.subTest(field, case=case):
+                about = ask(plan={**plan(parts, wires), "enclosure": case}, enclosure_export="case.3mf")[1]["enclosure"]
+                self.assertEqual(([(it["field"], it["level"]) for it in about["issues"]], about["checks"]["plugs"]), ([(field, "warning")] if field else [], "warning" if field else "ok"))
+                self.assertIn(words, str(about["issues"]))
+        self.assertEqual(wiring.complete({**plan([board], []), "enclosure": speaker(79.6, "mpu")})[1][0]["accepted"], ["mcu"])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_the_opening_for_a_plug_is_as_high_as_its_socket(self):
         """A case holds the board from below, and its USB socket lies on top of it. So the opening also depends on how thick the board is. Both are from the makers' 3D models, with the middle of the socket above
         the underside of the board. And it is so deep that the plug gets all the way in, also when that pushes the board back."""
