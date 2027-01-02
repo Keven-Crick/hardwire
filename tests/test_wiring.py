@@ -669,7 +669,7 @@ class Checks(unittest.TestCase):
                  wiring.complete(plan([PICO, DIODE, R, BUTTON], ["mcu:GP2 d:A", "d:K r:1", "r:2 b:1", "b:2 mcu:GND"]))[0],          # one signal, also behind a diode
                  wiring.complete(plan([DOIT, NINES[0], SWITCH, DIODE], ["b1:+ s:COM", "s:1 d:A", "d:K mcu:VIN", "b1:- mcu:GND", "mcu:3V3 mcu:EN"]))[0],            # VIN takes that, and gives nothing any more
                  wiring.complete(plan([PICO, CELL, SWITCH, DIODE], GUARDED))[0]]
-        script = """import { Circuit, describe, numberOf, places, plugs, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
+        script = """import { chipOf, Circuit, describe, numberOf, places, plugs, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
             globalThis.document = { createElement: () => ({ getContext: () => ink }) };
             const { Model } = await import(%s), { BENCHES } = await import(%s);
@@ -684,11 +684,13 @@ class Checks(unittest.TestCase):
               const [{ pins }, there] = [new Model(r), new Map(places(r).filter((p) => p.x !== undefined).map((p) => [p.pin, p]))];
               return pins.flatMap((a, i) => pins.slice(i + 1).filter((b) => there.has(a.pin) && there.has(b.pin) && long(a, b) < Math.min(2.54, long(there.get(a.pin), there.get(b.pin))) - 0.05).map((b) => `${a.pin} and ${b.pin} of ${r.type}`));
             });
-            console.log(JSON.stringify({ close, bare, dead: Object.fromEntries(dead.filter(([, pins]) => pins)), colors: plans.map((plan) => describe(plan, plugs(plan)).map(({ color }) => color)),
+            console.log(JSON.stringify({ close, bare, chips: rows.map((r) => chipOf(r) ?? null), dead: Object.fromEntries(dead.filter(([, pins]) => pins)), colors: plans.map((plan) => describe(plan, plugs(plan)).map(({ color }) => color)),
               cables: rows.flatMap((r) => places(r).filter((p) => p.color).map((p) => `${p.pin.split('.')[0]} ${p.color}`)), sizes: rows.map((r) => sizeOf(r)), numbers: rows.map((r) => places(r).map((p) => numberOf(r, p.pin) ?? 0)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(rolesOf(r))),
               nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % tuple(json.dumps((ROOT / "hardwire" / "static" / name).as_uri()) for name in ("netlist.js", "parts3d.js", "js/sim/bench.js"))
         page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "whole": whole, "plans": plans})], capture_output=True, text=True, check=True).stdout)
         self.assertEqual(page["bare"], [])
+        self.assertEqual(page["chips"], [wiring.chip_of(row) for row in rows])
+        self.assertEqual(wiring.chip_of({"type": "lm358", "size": "TL072"}), "TL072")                 # the type is called like one of the four chips that it stands for
         self.assertEqual((page["close"], page["colors"][-1]), ([], ["red", "red", "red", "black"]))            # plus of a battery stays red behind a switch and a diode
         self.assertEqual(page["colors"][0], ["brown", "black", "yellow", "white", "orange", "black", "blue", "yellow"])   # in the cable SDA is yellow and SCL white. Elsewhere SDA is blue and SCL yellow
         self.assertEqual(page["colors"][1], ["red", "black", "yellow", "green", "white", "blue", "gray", "brown", "purple"])   # no two wires to the same part look the same
@@ -1163,7 +1165,7 @@ class Checks(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_is_yours(self):
         """A search for an LED also finds a ring of 16 LEDs. The build guide doesn't take that for the LED, unless somebody has chosen it. Nor does it look for a 1N4001 if the plan needs a 1N4007, which withstands 1000 V and not 50.
-        And a 1N4148W has no legs: what goes onto a circuit board doesn't count for a breadboard."""
+        And a 1N4148W has no legs: what goes onto a circuit board doesn't count for a breadboard. Four gates that do AND are not the same as four that do NAND, although one type stands for both."""
         ring, led, lamp, kit, amp, air = "NeoPixel ring, 16 LEDs", "LED, green", "LEDs out of an old lamp", "LED and resistor assortment", "MAX98357A amplifier", "BME280 sensor"
         red, generic, multi = "LED 5 mm red", "5 mm LED assortment", "LED 5 mm kit (red, green, yellow)"
         cases = [({"type": "led"}, [ring], None), ({"type": "led"}, [ring, led], led), ({"type": "led", "item": 1}, [ring], ring),
@@ -1180,11 +1182,15 @@ class Checks(unittest.TestCase):
         codes = [("LM7805", "regulator", ["LM7805 voltage regulator"], "LM7805 voltage regulator"), ("7805", "regulator", ["Buck converter 5V, like a 7805", "7805 voltage regulator"], "7805 voltage regulator"), ("1N4148", "diode", [flat], None), ("1N4148", "diode", [tube], tube), ("1N4148", "diode", [strip, tube], tube), ("1N4007", "diode", ["1N4007RLG"], "1N4007RLG"), ("BC547", "transistor", ["BC 547B"], "BC 547B"), ("2N3904", "transistor", ["2N3904BU TRANS NPN TO92-3"], "2N3904BU TRANS NPN TO92-3"),
                  ("S8050", "transistor", ["S8050 J3Y SOT-23"], None), ("IRLZ44N", "mosfet", ["IRLZ44NS", "IRLZ44NPBF"], "IRLZ44NPBF"), ("1N5819", "diode", [("1N5819 Schottky diode", {"Package": "SMA"})], None), ("1N5819", "diode", [("1N5819 Schottky diode", {"Package": "DO-41", "Manufacturer": "SMC"})], "1N5819 Schottky diode")]
         cases += [({"type": kind, "query": query}, names, right) for query, kind, names, right in codes] + [({"type": "diode", "query": "1N4148", "item": 1}, [flat], flat)]
+        cases += [({"type": kind, "drawing": "/static/parts/%s-%s.webp" % (kind, chip)}, [name], right) for kind, chip, name, right in (
+            ("lm358", "TL072", "LM358N dual op-amp", None), ("lm358", "TL072", "TL072CP", "TL072CP"), ("lm358", "TL072", "TL072CDR SOIC-8", None), ("lm358", "LM358", "LM358 amplifier module", None),
+            ("lm358", "TL072", "Op-amp kit: LM358, TL072, NE5532", "Op-amp kit: LM358, TL072, NE5532"), ("74hc00", "74HC08", "SN74HC00N", None), ("74hc00", "74HC08", "SN74HC08N", "SN74HC08N"))]
         named = [(line, [n if isinstance(n, tuple) else (n, {}) for n in names]) for line, names, _ in cases]
         found = [(line, [{"name": n, "qty": 1, "status": "in_stock", "specs": specs, "drawing": drawings.drawing(n), "pack": facts.is_pack(n)} for n, specs in names]) for line, names in named]
         prints = [({"type": "diode", "size": "1N4007"}, ["1N4007"]), ({"type": "diode", "size": "1N4007", "name": "1N4001"}, ["1N4001"]), ({"type": "diode", "size": "1N4007", "name": "1N4001 flyback diode"}, ["1N4001"]),
                   ({"type": "transistor", "size": "BC547", "name": "BC547B"}, ["BC547B", "BC547"]), ({"type": "transistor", "size": "NPN CBE", "name": "BC548"}, ["BC548"]), ({"type": "transistor", "size": "NPN CBE", "name": "Pump"}, ["BC547", "BC337", "NPN Transistor"]),
-                  ({"type": "zener", "volts": 3.3, "name": "BZX55C3V3"}, ["BZX55C3V3"]), ({"type": "resistor", "value": "10k", "name": "10k"}, None), ({"type": "regulator", "size": "L7805"}, ["L7805", "LM7805", "MC7805", "KA7805", "UA7805", "7805"])]
+                  ({"type": "zener", "volts": 3.3, "name": "BZX55C3V3"}, ["BZX55C3V3"]), ({"type": "resistor", "value": "10k", "name": "10k"}, None), ({"type": "lm358", "size": "TL072", "name": "TL072CP"}, ["TL072CP", "TL072"]),
+                  ({"type": "74hc00", "size": "74HC08"}, ["74HC08", "SN74HC08", "CD74HC08", "MC74HC08", "MM74HC08", "TC74HC08", "M74HC08"]), ({"type": "regulator", "size": "L7805"}, ["L7805", "LM7805", "MC7805", "KA7805", "UA7805", "7805"])]
         script = "const [{ mineOf }, { printsOf }] = await Promise.all(process.argv.slice(1, 3).map((file) => import(file))); const [found, parts] = JSON.parse(process.argv[3]); " \
                  "console.log(JSON.stringify([found.map(([line, some]) => mineOf({ count: 1, ...line }, some, line.query)?.name ?? null), parts.map(printsOf)]))"
         files = [(ROOT / "hardwire" / "static" / name).as_uri() for name in ("build_guide.js", "netlist.js")]

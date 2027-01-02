@@ -90,7 +90,7 @@ function verify(plan, sch, net, native = false) {
     const id = fields.get('Hardwire'), {part,roles,type} = circuit.parts.get(id);
     put(components,id,ref);
     assert.equal(fields.get('Type'),part.type);
-    const printed = type.kind==='small' && /^\S+$/.test(part.size ?? '') && sizeNamed(part); // a transistor says 2N3904, and one of the kind NPN EBC its name
+    const printed = (type.kind==='small' || type.settings?.size?.includes(type.chip)) && /^\S+$/.test(part.size ?? '') && sizeNamed(part); // a transistor says 2N3904, an op-amp TL072, and one of the kind NPN EBC its name
     assert.equal(value,part.value ?? (part.volts ? part.volts+'V' : printed || nameOf(part)));
     for (const k in type.settings) if (part[k]!=null && k!=='value') assert.equal(fields.get(k),String(part[k]));
     const spots = places(part), sources = new Set();

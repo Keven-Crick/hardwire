@@ -1,6 +1,6 @@
 // Embedded, single-sheet KiCad 8 (also read by 9). No external symbol libraries or CAD runtime.
 // Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT
-import { base, Circuit, holesOf, nameOf, numberOf, partOf, pinOf, places, sizeNamed, TYPES, usual } from './netlist.js';
+import { base, Circuit, holesOf, isFamily, nameOf, numberOf, partOf, pinOf, places, sizeNamed, TYPES, usual } from './netlist.js';
 
 const electrical = {
   ground: 'power_in', power: 'power_in', supply: 'power_out', io: 'bidirectional',
@@ -114,7 +114,7 @@ function extract(circuit, uuid) {
     const prefix = prefixes[part.type] ?? 'U';
     counts.set(prefix, (counts.get(prefix) ?? 0) + 1);
     const ref = prefix + counts.get(prefix), key = `${part.type}_${ref}`;
-    const size = type.kind === 'small' && sizeNamed(part);
+    const size = (type.kind === 'small' || isFamily(type)) && sizeNamed(part);
     const value = part.value ?? (part.volts ? `${part.volts}V` : size && !size.includes(' ') ? size : nameOf(part));
     const fields = { Hardwire: id, Type: part.type };
     for (const k of Object.keys(type.settings ?? {}).sort()) if (part[k] != null && k !== 'value') fields[k] = String(part[k]);

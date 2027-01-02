@@ -360,6 +360,12 @@ def usual(t, setting, size):
     return sized(t, value, size)
 
 
+def chip_of(row):
+    """The chip of a part, or None. A type can stand for several of them, and then the size says which one it is: a TL072 is of the type lm358"""
+    t = TYPES[row["type"]]
+    return row.get("size", t.get("chip")) if t.get("chip") in t.get("settings", {}).get("size", ()) else t.get("chip")
+
+
 CALLED_BATTERY = re.compile(r"^(?!.*solar).*(batt?er|akku|18650|21700|(^|[^a-z])(li-?(po|ion|fepo)|(batt?|cells?|aaa?)(?![a-z])))", re.I)
 
 
@@ -1782,7 +1788,7 @@ def parts(plan):
             n = c.board_pin((part.id, pin))
             if n and role not in ("power", "ground"):
                 where.append("%s %s" % (pin, n[1]))
-        what = [" ".join(str(x) for x in (part.type.get("chip") or row.get("name") or part.type["name"], row.get("size"), row.get("color")) if x)]
+        what = [" ".join(str(x) for x in dict.fromkeys((chip_of(row) or row.get("name") or part.type["name"], row.get("size"), row.get("color"))) if x)]
         what += ["%d pixels" % row["count"]] if "count" in row else []
         what += ["I2C %s" % row["address"]] if "address" in row else []
         out[part.id] = ", ".join(what) + (": " + ", ".join(where) if where else "")

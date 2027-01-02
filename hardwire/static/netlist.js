@@ -20,10 +20,13 @@ export const nameOf = (part) => part.name ?? TYPES[part.type].name;
 export const isPrint = (name) => /^(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+$/i.test(name ?? ''); // BC548, but not D12
 // The numbers on parts of this size: its own, and those of others that behave like it
 const numbersOf = ({ type, size }) => [size, ...(TYPES[type].alike?.[size]?.split(' ') ?? [])].filter((one) => /\d/.test(one));
+// Does a type stand for several chips? Then the size of a part says which one it is: a TL072 is of the type lm358
+export const isFamily = ({ chip, settings } = {}) => !!chip && !!settings?.size?.includes(chip);
+export const chipOf = (part) => (isFamily(TYPES[part.type]) ? sizeNamed(part) : TYPES[part.type].chip);
 // The size of a part as people should read it. Of a transistor or a diode that is what is printed on it: a 1N4003, or a 1N4003 flyback diode, is like a 1N4007, but it isn't one
 export function sizeNamed(part) {
   const { type, name, size } = part;
-  if (TYPES[type].kind !== 'small' || !/^\S*\d\S*$/.test(size ?? '')) return size; // NPN EBC is nothing that is printed on one
+  if ((TYPES[type].kind !== 'small' && !isFamily(TYPES[type])) || !/^\S*\d\S*$/.test(size ?? '')) return size; // NPN EBC is nothing that is printed on one
   return isPrint(name) ? name : (name?.match(new RegExp(`(?<![a-z0-9])(?:${numbersOf(part).join('|')})(?!\\d)\\w*`, 'i'))?.[0] ?? size);
 }
 // The number in it that we know, or undefined: BC547 for a BC547B
@@ -33,8 +36,8 @@ const modelOf = (part) => numbersOf(part).find((one) => new RegExp(`^${one}(?!\\
 export function printsOf(part) {
   const t = TYPES[part.type];
   const print = isPrint(part.name) ? part.name : sizeNamed(part);
-  if (t.kind !== 'small' || t.settings?.value || !print) return null;
-  if (!print.includes(' ')) return [...new Set([print, modelOf(part) ?? print, ...(t.loses ? numbersOf(part) : [])])]; // an LM7805 is an L7805 of another maker
+  if ((t.kind !== 'small' && !isFamily(t)) || t.settings?.value || !print) return null;
+  if (!print.includes(' ')) return [...new Set([print, modelOf(part) ?? print, ...(t.loses ? numbersOf(part) : []), ...(/^74/.test(print) ? ['SN', 'CD', 'MC', 'MM', 'TC', 'M'].map((maker) => maker + print) : [])])]; // an LM7805 is an L7805 of another maker, and an SN74HC08N a 74HC08
   const isSame = (size) => ['rows', 'higher'].every((what) => String(t[what]?.[size]) === String(t[what]?.[print]));
   return [...t.settings.size.filter((size) => size !== print && isSame(size)), `${print.split(' ')[0]} ${t.name.split(' ').at(-1)}`]; // NPN EBC without a name: a 2N3904, or any other NPN with these legs
 }

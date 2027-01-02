@@ -253,7 +253,8 @@ def nets(plan):
 def what_is(part):
     """A line about a part: its chip and its settings"""
     row, t = part.row, part.type
-    words = [t.get("chip") if t.get("chip") != t["name"] else None, row.get("value"), row.get("size"), row.get("color"), "%d pixels" % row["count"] if "count" in row else None, "I2C %s" % row["address"] if "address" in row else None]
+    chip = wiring.chip_of(row)
+    words = [chip if chip != t["name"] else None, row.get("value"), row.get("size") if row.get("size") != chip else None, row.get("color"), "%d pixels" % row["count"] if "count" in row else None, "I2C %s" % row["address"] if "address" in row else None]
     return ", ".join(str(w) for w in words if w and str(w) != row.get("name"))
 
 

@@ -6,7 +6,7 @@ import {
   Mesh, MeshBasicMaterial, MeshStandardMaterial, NearestFilter, Path, PlaneGeometry, RepeatWrapping, RoundedBoxGeometry, Shape, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector2,
   mergeGeometries,
 } from './vendor/three.js';
-import { base, bodyOf, glassOf, holesAlong, isHoled, nameOf, pixelsOf, places, printed, screwHoles, sizeOf, socketsOf, turned, typeOf } from './netlist.js';
+import { base, bodyOf, chipOf, glassOf, holesAlong, isHoled, isPrint, nameOf, pixelsOf, places, printed, screwHoles, sizeOf, socketsOf, turned, typeOf } from './netlist.js';
 
 const THICK = 1.6; // of a circuit board, if the catalogue says nothing else
 const CHAMFER = 0.14; // of its edges
@@ -4238,7 +4238,7 @@ function dip(m) {
   const upper = new Shape([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [1.3, d / 2]].map((p) => new Vector2(...p))).absarc(0, d / 2, 1.3, 0, -Math.PI, true).lineTo(-w / 2, d / 2);
   m.trim(soften(new ExtrudeGeometry(upper, { depth: 0.05, bevelThickness: 1.4, bevelSize: 0.22, bevelOffset: -0.22, bevelSegments: 1, curveSegments: 20 }).rotateX(-Math.PI / 2)), paint(EPOXY, 0.6, 0, { finish: GRAIN }), m.w / 2, m.d / 2, up + 1.75, 0, 0.35);
   m.trim(new CylinderGeometry(1.5, 1.5, 0.04, 32, 1, false, -Math.PI / 2, Math.PI), paint('#5d6168', 0.8), m.w / 2, (m.d - d) / 2 + 0.1, up + 1.81, 0, 0);
-  const name = m.part.name ?? m.part.size ?? m.type.chip ?? m.type.name;
+  const name = isPrint(m.part.name) ? m.part.name : (chipOf(m.part) ?? nameOf(m.part)); // a TLC555 says so. But on a preamplifier it says NE5532
   m.decal(m.w / 2, m.d / 2, w - 0.5, d - 0.5, up + 3.2, (ink) => {
     const [cx, cy] = [(w - 0.5) / 2, (d - 0.5) / 2];
     ink.disc(1.1, 1.3, 0.42, '#a5a8ad'); // at pin 1

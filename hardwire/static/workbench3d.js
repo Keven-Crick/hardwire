@@ -15,7 +15,7 @@ import { beside } from './js/paths.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { Case, PIECE } from './case3d.js';
 import { cellsIn, extrasOf, fit, given, isBattery, partsInside, partsOutside, wishes } from './enclosure.js';
-import { arrange, askToFix, base, Circuit, describe, ending, footprint, holeName, holesAlong, holesOf, isError, nameOf, numberOf, partOf, pinOf, placeOf, plugs, sizeNamed, turned, typeOf, WIRE_COLORS } from './netlist.js';
+import { arrange, askToFix, base, chipOf, Circuit, describe, ending, footprint, holeName, holesAlong, holesOf, isError, nameOf, numberOf, partOf, pinOf, placeOf, plugs, sizeNamed, turned, typeOf, WIRE_COLORS } from './netlist.js';
 import { bareWire, CLIP, crocodileClip, disposeShared, jumperPlug, Model, PLUG, Surface } from './parts3d.js';
 import { boxOf, surfaceIn } from './solid.js';
 
@@ -407,7 +407,7 @@ export class Desk {
     if (model !== kept) {
       model.at = new Map(model.pins.map((p) => [p.pin, p]));
       model.narrow = 0.44 * Math.min(...model.pins.slice(1).map((p, i) => Math.hypot(p.x - model.pins[i].x, p.y - model.pins[i].y, p.up - model.pins[i].up)), 2); // half as thick as a wire can be, so that those side by side don't touch
-      if (!state) model.group.add((model.name = nameOnDesk([nameOf(part), model.type.kind !== 'board' && model.type.chip], model.w)));
+      if (!state) model.group.add((model.name = nameOnDesk([nameOf(part), model.type.kind !== 'board' && chipOf(part)], model.w)));
       if (!state && model.type.numbers) model.card();
       if (part.model && (part.model_mm || state !== 'boxed')) model.ready = this.loadOwn(model);
     }
@@ -1744,7 +1744,7 @@ export class Desk {
 
   aboutPart(id) {
     const { part, type } = this.placed.get(id);
-    const facts = [type.chip, !nameOf(part).includes(sizeNamed(part)) && sizeNamed(part), part.count && count(part.count, 'pixel'), part.value, part.volts && part.size !== `${part.volts}V` && volts(part.volts), part.address && `I2C ${part.address}`].filter(Boolean);
+    const facts = [...new Set([chipOf(part), !nameOf(part).includes(sizeNamed(part)) && sizeNamed(part)]), part.count && count(part.count, 'pixel'), part.value, part.volts && part.size !== `${part.volts}V` && volts(part.volts), part.address && `I2C ${part.address}`].filter(Boolean);
     const mine = this.wires.filter((w) => [w.from, w.to].some((end) => partOf(end) === id));
     return [
       h('strong', nameOf(part)),
