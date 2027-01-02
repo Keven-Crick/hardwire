@@ -889,9 +889,11 @@ def shining(c):
         else:
             shared = next((i for i in (1, 2) if all((row.key[0], row.key[i]) == (first.key[0], first.key[i]) for row in some)), None)            # the LEDs are in one part and have this pin in common, as in a digit
             others = shared and len({key[shared] for key in c.leds if key[0] == first.key[0]}) > 1
+            size = 1e3 * sum({row.leds: row.left for row in some}.values()) / most
+            enough.update({row.behind: max(enough[row.behind], size) for row in some})               # so a message about these LEDs alone says the same
             fix = " of its LEDs, or a transistor between %s and %s%s" % (name((first.key[0], first.key[shared])), name(n), ", and so for each digit" * others) if shared else ", or give them pins of their own"
             say(found, first.key[0] if shared else n, pins[n], some, "%s get%s about %d mA%s, and %s" % (who, "s" * one, round(float("%.2g" % pins[n])), " together" * (not one), harm(n)),
-                "put %s in series with each%s" % (resistor(1e3 * sum({row.leds: row.left for row in some}.values()) / most), fix))
+                "put %s in series with each%s" % (resistor(size), fix))
     groups, many = collections.defaultdict(list), collections.Counter(id for id, *_ in c.leds)
     for (n, key), (much, rows, harm) in single.items():
         if not n or not all((None, row.key) in single for row in rows):             # else what is enough for each of these LEDs is enough for their pin, too
@@ -901,7 +903,7 @@ def shining(c):
         (_, _, harm, n, ohms), rows, much = some[0], [row for _, rows, *_ in some for row in rows], round(float("%.2g" % max(ma for ma, *_ in some)))
         (who, one), isPart = called(c, rows), len(some) > 1 and many[rows[0].key[0]] > 1 and all(len(rows) == 1 for _, rows, *_ in some)             # several LEDs of one part, and not several digits
         how = "" if one else " each" if isPart or not n else " together" * (len({row.leds for row in rows}) > 1)
-        say(found, (n, rows[0].key), much, rows, "%s%s get%s %sabout %d mA%s, and %s" % ("Each LED of " * (isPart and one), who, "s" * one, "up to " * isPart, much, how, harm(*(n for *_, n, _ in some if n))),
+        say(found, (n, rows[0].key), much, rows, "%s%s get%s %sabout %d mA%s, and %s" % ("Each LED of " * (isPart and one), who, "s" * one, "up to " * isPart, much, how, harm(*dict.fromkeys(n for *_, n, _ in some if n))),
             "put %s in series%s instead of %.3g ohms" % (ohms, " with each" * (len({row.behind for row in rows}) > 1), rows[0].ohms))
     for one in every:
         (who, isOne), (left, isCrowded), others = called(c, one.rows), room(one), one.others if one.total > 1.05 * one.lights else []
