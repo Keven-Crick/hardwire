@@ -340,7 +340,7 @@ def sizes_in(row):
         found[size] += [(a, b) for a, b in spans(turned) if not any(c <= a and b <= d for some in found.values() for c, d in some)] if turned != size else []
     begins = {size: [a for a, b in some if not any(c <= a and b <= d and d - c > b - a for more in found.values() for c, d in more)] for size, some in found.items()}
     said = sorted((size for size in sizes if begins[size]), key=lambda size: begins[size][0])
-    return [size for size in said if not ORDER.fullmatch(size)] or said             # what a BC547 (NPN EBC) says about its legs is for against()
+    return [size for size in said if not ORDER.fullmatch(size) or any(map(spans, others.get(size, "").split()))] or said             # what a BC547 (NPN EBC) says about its legs is for against(). But an IRF520 is a type of its own
 
 
 def alike(row):

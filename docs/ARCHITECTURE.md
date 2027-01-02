@@ -541,6 +541,7 @@ What hangs on the two sides of a changeover switch or a relay is never on togeth
 
 `carried()` asks the same of each transistor, and `opened()` whether enough gets to its base for that. Of one type some amplify two or three times as much as others.
 So there the highest number in the datasheets counts, `amplifies` in `parts.json`, and only what surely is too little gets a warning.
+`gated()` does the same for the gate of a MOSFET: many of them need 10 V there, `gate` in `parts.json`, and a board gives 3.3 or 5.
 If a resistor from the base to E takes so much that the pin has too little left for the base, that one has to be larger, too.
 
 `withstood()` compares what a capacitor gets with the volts in its name or its id. Only numbers for which capacitors are sold count (`RATED` in `names.py`): `c_12v` says to which supply it belongs, and not what it can take.

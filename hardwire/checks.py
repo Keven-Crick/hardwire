@@ -649,7 +649,7 @@ def one_way(c):
 
 def switches(c, part):
     """What this transistor switches: ({a module, a motor or a relay: how many mA it takes at most}, a Load of what goes through resistors, LEDs and diodes, its ends that no supply and no ground holds)"""
-    ends = [(part.id, pin) for pin in "CE" if (part.id, pin) in c.field and not c.fixed((part.id, pin))]
+    ends = [(part.id, pin) for pin in ("CE" if "C" in part.roles else "DS") if (part.id, pin) in c.field and not c.fixed((part.id, pin))]
     nets = [c.nets.root(end) for end in ends]
     behind = [c.parts[m[0]] for net in nets for m in c.net[net] if c.role(m) in ("power", "ground") or c.parts[m[0]].row["type"] == "dc-motor" or "coil" in c.parts[m[0]].type and m[1].startswith("COIL")]
     load = c.heaviest(nets, lambda ma: max((abs(c.into(net, ma, part.id)) for net in nets), default=0))
@@ -712,6 +712,19 @@ def opened(c):
         elif not steps or least > part.amplifies * (best.alone - usual):
             steps.append("%s instead of %s%s" % (size, resistors[0].row["value"], " for %s" % resistors[0].id * bool(more or away)) if len(resistors) == 1 else "less there, %s in all" % size)
         yield problem((resistors or [part])[0].field, "%s %s. Take %s" % (part.id, why, ", and ".join(steps)), "warning")
+
+
+def gated(c):
+    """A board opens each MOSFET that it has to. Many of them need 10 V at the gate: with 3.3 V some stay closed, and with 5 V some open only in part. That is enough for half an amp"""
+    for part in (p for p in c.parts.values() if p.row["type"] == "mosfet" and c.fixed((p.id, "S"))):
+        said = (part.row.get("name", ""), part.id, part.row.get("size", ""))             # what is printed on it. Its size can be only the order of its legs
+        needs = next((volts for text in map(plainly, said) for number, volts in part.type["gate"].items() if re.search(r"(?<![a-z0-9])%s(?!\d)" % number, text, re.I)), 0)
+        got = c.arrives((part.id, "G")) if (part.id, "G") in c.field else None
+        volts = round(got[0] - c.level((part.id, "S"))[0], 3) if got else 0
+        loads, load, _ = switches(c, part)
+        if 0 < volts < 0.7 * needs and needs > 5 and (volts < 4.5 or sum(loads.values()) + load.ma > 500):
+            yield problem(part.field, "%s needs %g V at its gate to open, and gets %.3g V (%s). %s. Take an IRLZ44N instead" % (
+                part.id, needs, volts, name(got[1]), "With that it can stay closed" if volts < 4.5 else "With that it may open only in part and get hot"), "warning")
 
 
 def withstood(c):
@@ -1193,7 +1206,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, unplugged, voltages, sharing, buses, choice, one_way, carried, opened, withstood, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, shining, loaded, starved, hot, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, unplugged, voltages, sharing, buses, choice, one_way, carried, opened, gated, withstood, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, shining, loaded, starved, hot, crowded) for p in rule(c)]
     return sorted(as_wired(c, settled(found)), key=lambda p: p["level"] == "warning")
 
 
