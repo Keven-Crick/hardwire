@@ -202,7 +202,7 @@ class Guide {
       h(
         'header.guide-head',
         h('div', h('h1', plan.title ?? 'Build guide', example && h('span.pill', 'Demo')), this.tally),
-        h('div.guide-tools', drawn && this.host.share && button('Share', () => this.host.share({ plan, problems, session: this.session }), { name: 'send', title: 'Save it as one file that opens in any browser, also without Hardwire' }), drawn && !problems.some(isError) && this.kicad(plan, problems), button('Print', () => this.settled().then(() => print()), { name: 'print' }), this.again),
+        h('div.guide-tools', drawn && this.host.ask && this.order.length > 0 && button('Check my build', () => this.checkBuild(), { name: 'scan', title: 'Compares a photo of it with the plan, up to the last step that you have ticked' }), drawn && this.host.share && button('Share', () => this.host.share({ plan, problems, session: this.session }), { name: 'send', title: 'Save it as one file that opens in any browser, also without Hardwire' }), drawn && !problems.some(isError) && this.kicad(plan, problems), button('Print', () => this.settled().then(() => print()), { name: 'print' }), this.again),
         h('div.meter', this.bar),
       ),
       ...[problems.length > 0 && this.problemCard(problems, drawn), this.needs(), this.solder(), this.placing(), this.wiring(), this.switchOn()].filter(Boolean),
@@ -315,6 +315,12 @@ class Guide {
     this.highlight(id);
     this.host.select(id);
     this.host.open('wiring', step && { step: id });
+  }
+
+  // As far as it is ticked, or all of it if nothing is
+  checkBuild() {
+    const { about } = this.order.findLast(({ id }) => this.done.has(id)) ?? this.order.at(-1);
+    this.host.open('wiring', { step: about, check: true });
   }
 
   cube = (id, what) => iconButton('cube', `Show ${what} in 3D`, (event) => (event.stopPropagation(), this.showIn3D(id, true)));

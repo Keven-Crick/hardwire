@@ -542,7 +542,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def reply(self, status, body, type="application/json", **more):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         head = {"Content-Type": type, "Content-Length": str(len(data)), "Content-Security-Policy": self.server.app.csp, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
-                "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin", "Permissions-Policy": "microphone=(self), camera=(), geolocation=()", "Cache-Control": "no-store",
+                "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin", "Permissions-Policy": "microphone=(self), camera=(self), geolocation=()", "Cache-Control": "no-store",
                 **{k.replace("_", "-"): v for k, v in more.items()}}
         if status >= 400:                           # the body of the request may not have been read
             head["Connection"], self.close_connection = "close", True

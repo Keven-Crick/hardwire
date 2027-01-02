@@ -109,15 +109,25 @@ Then `run("wiring", {"import_file": "circuit.cir"})`. Where each part sits is Ha
 
 A user shows a photo of what they have built so far and asks whether it looks right. Read the plan with run("wiring") and compare.
 
-**This is advice, never a proof.** A photo hides what is under a part, where a leg really sits, and a loose contact. So say "this looks off" or "I can't see that", never "this is correct" or "you can switch it on". Ask for a sharp photo from straight above, in daylight, with the numbers of the columns in view.
+**Check my build** in the 3D view sends two pictures and the step that the user is at. Its text also lists everything that has to be there by then, with the hole of each leg and each end of a wire. Go by that list: it is exact, and the plan doesn't say into which holes the wires go. user-build-step-N is the real photo. expected-step-N-reference shows how it should look: the plan at that step, drawn in 3D from straight above, with an outline around what this step is about. What later steps add is missing in it on purpose, but a part beside the breadboard can lie there before it has its wires. Compare only holes, directions and what is joined with what: real parts look different, and a wire can have any colour. Begin with this step, then go through everything before it. If you can't open one of the pictures, say so and don't guess.
+
+**Look, don't measure.** The user stands there with a wire in hand, so answer within a few minutes. Take in the whole photo, then enlarge at most eight pieces of it: this step, the power, and whatever looks different. Then answer. What these don't show is uncertain, and that is a good answer, too: say it, and ask for a nearer photo of just that place.
+
+**This is advice, never a proof.** A photo hides what is under a part, where a leg really sits, and a loose contact. So say "this looks off" or "I can't see that", never "this is correct", "this is safe" or "you can switch it on", also if you find nothing. Keep what you see apart from what you only assume:
+
+- **Hidden:** legs under a part, or a wire behind another one. Name them, and don't count them as right.
+- **The angle:** seen from the side, a leg seems to be in the hole next to its own, and a tall plug on a board seems to sit on the pin beside its own. You are certain only where you see the foot of it go in. Else name both.
+- **Colour bands:** in warm or weak light, brown, red and orange look the same. Don't read a value out of bands that aren't clear. Have the user measure it.
+
+If one of these matters for your answer, ask for another photo: sharp, from straight above, in daylight, with the numbers of the columns in view, or nearer to that place.
 
 Look for what people get wrong most often, in this order:
 
 1. **Power first.** Is + on the red rail and - on the blue one? Are both halves of the board supplied? On many long breadboards the rails are split in the middle: a gap in the printed line means that a bridge is missing.
 2. **Chips.** The notch or the dot has to be where the plan has it, and the chip has to stand across the gap.
 3. **Which way round.** The stripe of an electrolytic capacitor is its minus. The ring of a diode is K. The flat side and the short leg of an LED are C. The flat side of a transistor looks where the plan says.
-4. **Off by one.** Count the columns from the nearest printed number, for each leg and each end of a wire. This is the most common mistake, and the hardest to see.
+4. **Off by one.** Count the columns from the nearest printed number, for each leg and each end of a wire. This is the most common mistake, and the hardest to see. Another hole of the same strip is no mistake: a to e of one column are joined, and so are f to j, and each rail.
 5. **Missing or extra wires.** Go through the wires of the plan one after the other, and name those that you can't find.
 6. Two legs of one part in the same strip, or bare legs that touch each other.
 
-Answer with a short list: what looks off and where (hole and part), how certain you are, and what to measure: without power, with a multimeter on continuity, between two named holes. If something at the power looks off, say first: don't connect it yet.
+Answer so briefly that somebody can read it at the bench: what looks off and where (hole and part), how certain you are, what you can't see, and the most important things to measure, six at most: without power, with a multimeter on continuity, between two named holes. Leave out what looks right. You can be wrong, so before somebody moves a part or a wire, have them count its column from the nearest printed number, or read the name beside the pin. If something at the power looks off, say first: don't connect it yet.

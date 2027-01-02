@@ -25,12 +25,14 @@ async function launch(options) {
 const rail = new Rail({ launch: () => launch(), settings: () => openSettings(), update: () => (openSettings('about'), state.update.possible && leave('update')), close: () => showRail(false) });
 const chat = new Chat({ launch, settings: openSettings, openRail: () => showRail(narrow.matches || app.dataset.rail === 'closed'), toggleWork: () => setWork(app.dataset.work === 'closed' ? 'open' : 'closed') });
 const work = new Workbench({
-  // An agent in another program can't be written to from here, so the user takes the text there.
+  // An agent in another program can't be written to from here, so the user takes the text there. -> true if all of it is in the message box
   ask: async (text, attachments) => {
     if (app.dataset.mode !== 'workbench' && currentSession()?.can_prompt !== false) {
       showChat();
       chat.ask(text, attachments);
-    } else if (await copyText(text)) notify(`Copied. Paste it to your agent${attachments?.length ? ', with the files' : ''}.`);
+      return true;
+    }
+    if (await copyText(text)) notify(`Copied. Paste it to your agent${attachments?.length ? ', with the files' : ''}.`);
   },
   front: (tab) => setView(tab),
   widen: () => setWork(app.dataset.work === 'wide' ? 'open' : 'wide'),

@@ -9,7 +9,7 @@ import {
 } from './vendor/three.js';
 import { aboutAll, aboutOf, beforeWires, buildSteps, inWords, keepTicks, seatOf, ticksKey, ticksOf } from './build_guide.js';
 import { api, download, fileAt } from './js/api.js';
-import { attempt, button, fill, h, iconButton, notify, openMenu, segmented } from './js/dom.js';
+import { attempt, button, fill, h, iconButton, notify, openDialog, openMenu, segmented, takeDrops } from './js/dom.js';
 import { icon } from './js/icons.js';
 import { beside } from './js/paths.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
@@ -27,6 +27,7 @@ const LAMP = 0.2; // how large the soft box is for its distance
 const EXPOSURES = 16; // of a still view
 const SLOW = 150; // ms for a picture. After two in a row that took longer, a still view is exposed only once, and one that moves gets fewer pixels
 const ROUGH = 0.5; // of the pixels along each side
+const EXPECTED = [1600, 1000]; // pixels of the picture that a photo is compared with
 const LENS = 0.8; // mm: its radius close up, where it blurs the background. From afar it is nearly closed, so that everything can be read
 const VIEWS = {
   angle: new Vector3(-0.16, 1.12, 0.72).normalize(),
@@ -121,8 +122,11 @@ export class Desk {
     this.back = button('Prev', () => this.walk(-1), { title: 'The step before this one: left arrow key' });
     this.next = button('Next', () => this.walk(1), { title: 'The step after this one: right arrow key' });
     this.finish = button('', () => (this.tickOff(true), this.walk(1)), { kind: 'primary' });
-    const asker = host.ask && button('Ask about this step', () => this.askAboutStep(), { kind: 'ghost', name: 'message', title: 'Puts it into the message box. Add your question there, typed or spoken' });
-    this.guide = h('div.wiring3d-steps', { hidden: true, role: 'group', 'aria-label': 'Build steps' }, h('div', this.tally, h('label', this.tick, 'Done'), asker), this.say, h('div', this.back, this.next, this.finish));
+    const askers = host.ask && [
+      button('Check my build', () => this.checkBuild(), { kind: 'ghost', name: 'scan', title: 'Compares a photo of it with the plan' }),
+      button(h('span', 'Ask', ifWide(' about this step')), () => this.askAboutStep(), { kind: 'ghost', name: 'message', title: 'Puts it into the message box. Add your question there, typed or spoken' }),
+    ];
+    this.guide = h('div.wiring3d-steps', { hidden: true, role: 'group', 'aria-label': 'Build steps' }, h('div', this.tally, h('label', this.tick, 'Done'), askers), this.say, h('div', this.back, this.next, this.finish));
     this.empty = h(
       'div.empty',
       { hidden: true },
@@ -196,9 +200,10 @@ export class Desk {
     this.light();
   }
 
-  // step: the part or wire of the step that the guide wants to have on show
-  reveal({ step }) {
+  // step: the part or wire of the step that the guide wants to have on show. check: and then compared with a photo
+  reveal({ step, check }) {
     this.start(step);
+    if (check) this.checkBuild();
   }
 
   dispose() {
@@ -695,7 +700,7 @@ export class Desk {
 
   tellStep() {
     const [at, last] = [this.steps.indexOf(this.step), this.steps.length - 1];
-    this.tally.textContent = `Step ${at + 1} / ${last + 1}`;
+    fill(this.tally, ifWide('Step '), `${at + 1} / ${last + 1}`);
     const [sentence, ...more] = this.aboutStep(this.step);
     fill(this.say, sentence, (this.step.wires ?? [{ id: this.step.about }]).flatMap(({ id }) => this.wrongWith(id)), more); // if it is long it scrolls, and what is wrong has to be in sight
     this.back.disabled = !at;
@@ -968,9 +973,7 @@ export class Desk {
 
   export(which, format) {
     const { name, blob } = this.fileOf(which, format);
-    const href = URL.createObjectURL(blob);
-    h('a', { href, download: name }).click();
-    setTimeout(() => URL.revokeObjectURL(href), 60000);
+    save(name, blob);
   }
 
   // The whole case, or one half at a time if the bed of the user's printer has no room for both
@@ -1308,14 +1311,13 @@ export class Desk {
     if (this.tip.at && !this.tip.hidden) this.placeTip(...this.onScreen(this.tip.at));
   }
 
-  // One picture of everything, as soon as all of it is there, for somebody who doesn't look at the 3D view itself -> a canvas with it, as large as the element
-  async photo(exposures = EXPOSURES) {
+  // One picture of everything, as soon as all of it is there, for somebody who doesn't look at the 3D view itself -> a canvas with it. aim() says how large it gets and where the camera stands
+  async photo(exposures = EXPOSURES, aim = () => (this.resize(), this.fly(this.view, false))) {
     await Promise.all([...this.placed.values()].map(({ ready }) => ready));
-    this.resize();
-    this.fly(this.view, false);
+    while (!this.renderer.info.programs.every(isReady)) await new Promise((done) => setTimeout(done, 50));
+    aim(); // from here on nothing waits, so no frame of the page comes in between
     for (const { step } of this.motions.splice(0)) step(1); // nobody sees how the parts come down and the wires grow
     this.renderer.shadowMap.needsUpdate = true;
-    while (!this.renderer.info.programs.every(isReady)) await new Promise((done) => setTimeout(done, 50));
     this.controls.update();
     this.exposed = -1;
     for (let i = 0; i < exposures; i++) this.expose();
@@ -1329,6 +1331,39 @@ export class Desk {
     const paper = h('canvas', { width: wide, height: high });
     paper.getContext('2d').putImageData(picture, 0, 0);
     return paper;
+  }
+
+  // What it should look like after the current step, from straight above as a photo of it should be, with the names of the holes -> a canvas. The view on the screen stays as it is
+  async expected() {
+    const { share } = this;
+    const done = this.steps.slice(0, this.steps.indexOf(this.step) + 1);
+    const used = new Set(done.flatMap(({ part, wires }) => (part ? [part.id, partOf(part.on)] : wires.flatMap(({ from, to }) => [partOf(from), partOf(to)]))));
+    const room = [...used].reduce((box, id) => box.union(this.placed.get(id).body), new Box3()).expandByVector(new Vector3(8, 0, 8)); // as near as possible, so what isn't connected yet can be cut off
+    let before;
+    try {
+      const paper = await this.photo(1, () => { // a single exposure is sharp everywhere, and a slow computer has it soon
+        before = this.flight?.to ?? [this.camera.position.clone(), this.controls.target.clone()];
+        this.resize(...EXPECTED);
+        this.sharpen(1 / Math.min(2, devicePixelRatio)); // so many pixels on every screen
+        this.glideTo(this.fitting(this.side('top'), room, { left: -1, right: 1, bottom: -1, top: 1 }), false);
+      });
+      const ink = Object.assign(paper.getContext('2d'), { font: '700 22px monospace', textBaseline: 'middle' });
+      for (const tag of this.tags) {
+        if (tag.hidden) continue;
+        const [x, y] = this.onScreen(tag.at);
+        const wide = ink.measureText(tag.textContent).width + 16;
+        const left = x - (tag.dataset.side ? wide - 14 : 14);
+        ink.fillStyle = '#000';
+        ink.fillRect(left, y - 46, wide, 30);
+        ink.fillStyle = '#fff';
+        ink.fillText(tag.textContent, left + 8, y - 30);
+      }
+      return paper;
+    } finally {
+      this.resize();
+      this.sharpen(share);
+      if (before) this.glideTo({ position: before[0], target: before[1] }, false);
+    }
   }
 
   // Draws the picture. While nothing changes, it is exposed again and again, each time through another place of the lens and with other samples of the shadows, and all that is
@@ -1389,8 +1424,7 @@ export class Desk {
     }
   }
 
-  resize() {
-    const { clientWidth: w, clientHeight: height } = this.element;
+  resize(w = this.element.clientWidth, height = this.element.clientHeight) {
     if (!w || !height) return;
     const first = !this.wide;
     if (w !== this.wide || height !== this.high || devicePixelRatio !== this.ratio) {
@@ -1480,7 +1514,13 @@ export class Desk {
     return this.high > this.wide * 1.2 ? direction.setY(direction.y * 1.9).normalize() : direction; // a tall pane shows more from above
   }
 
-  fitting(direction, focus) {
+  // The part of the picture that nothing lies on, from -1 to 1
+  get free() {
+    const { offsetHeight: low } = this.step ? this.guide : this.bar;
+    return { left: -1 + 36 / this.wide, right: 1 - 36 / this.wide, bottom: -1 + (low ? 2 * low + 48 : 84) / this.high, top: 1 - 124 / this.high };
+  }
+
+  fitting(direction, focus, free = this.free) {
     const points = [];
     const boxes = focus ? [focus] : [...this.placed.values()].map((model) => model.space);
     if (!focus && this.case) boxes.push(new Box3().setFromObject(this.case.group));
@@ -1488,9 +1528,6 @@ export class Desk {
       for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) points.push(new Vector3(x, y, z));
     }
     if (!focus) for (const wire of this.wires) points.push(wire.points[7], wire.points[14], wire.points[21]);
-    // the part of the picture that nothing lies on, from -1 to 1
-    const { offsetHeight: low } = this.step ? this.guide : this.bar;
-    const free = { left: -1 + 36 / this.wide, right: 1 - 36 / this.wide, bottom: -1 + (low ? 2 * low + 48 : 84) / this.high, top: 1 - 124 / this.high };
     const camera = this.camera.clone();
     const target = new Box3().setFromPoints(points).getCenter(new Vector3());
     let far = 500;
@@ -1669,12 +1706,15 @@ export class Desk {
     return this.problems.filter((p) => placeOf(this.plan, p) === id).map((p) => h('p.wiring3d-wrong', { dataset: { level: isError(p) ? 'error' : 'warning' } }, icon('warn', 13), h('span', p.message)));
   }
 
+  // Which breadboard a hole is on, if there are several. Then its own name isn't enough
+  on(bread) {
+    return [...this.placed.values()].filter(({ type }) => type.columns).length > 1 ? ` of breadboard ${bread}` : '';
+  }
+
   // What to do in the current step: one plain sentence, in this.sentence, with every hole and pin by the name that is printed there, and below it what else one should know
   aboutStep({ part, wire, wires }) {
     const mark = (text) => h('b.mono', text);
     const named = (pin) => [/^\d+$/.test(pin) && 'pin ', mark(pin)];
-    const isOneOfMany = [...this.placed.values()].filter(({ type }) => type.columns).length > 1;
-    const on = (bread) => isOneOfMany && ` of breadboard ${bread}`;
     if (part) {
       const { way, legs } = seatOf(part);
       const { notes } = typeOf(part);
@@ -1683,13 +1723,13 @@ export class Desk {
       const some = legs.length > 4 ? [legs[0], legs.at(-1)] : legs; // the first and the last one say where it goes and which way round
       const isEven = legs.length === 2 && legs.every(({ pin }) => /^\d$/.test(pin)); // such as a resistor: its legs are the same
       const list = some.map(({ pin, hole }, i) => [i > 0 && (i < some.length - 1 ? ', ' : ' and '), named(pin), sign(pin) && ` (t${sign(pin).slice(1)})`, i ? ' in ' : ' in hole ', mark(hole)]);
-      this.sentence = h('span', 'Put the ', h('b', inWords(part)), isEven ? [' with one leg into hole ', mark(legs[0].hole), ' and the other into ', mark(legs[1].hole), on(bread)] : [' into ', isOneOfMany ? `breadboard ${bread}` : 'the breadboard', way && `, with its ${way[0].toLowerCase()}${way.slice(1)}`, ': ', list], '.');
+      this.sentence = h('span', 'Put the ', h('b', inWords(part)), isEven ? [' with one leg into hole ', mark(legs[0].hole), ' and the other into ', mark(legs[1].hole), this.on(bread)] : [' into ', this.on(bread) ? `breadboard ${bread}` : 'the breadboard', way && `, with its ${way[0].toLowerCase()}${way.slice(1)}`, ': ', list], '.');
       return [h('p', this.sentence), (typeOf(part).kind === 'board' ? [part.note] : aboutOf(part)).map((line) => line && h('p', line))]; // the notes about a board come with the first wire
     }
     const sides = [wire.from, wire.to].map((end, i) => ({ ...ending(this.partsById, end, wire.ends[i].spot), owner: inWords(this.partsById.get(partOf(end))), bread: wire.ends[i].spot.part, isPlug: wire.ends[i].spot.qwiic }));
     const [from, to] = wire.flip ? sides.toReversed() : sides;
     const say = ({ pin, print, number, hole, owner, bread, isPlug }, known) =>
-      isPlug ? `the Qwiic socket of the ${owner}` : hole ? [/^\w\d+$/.test(hole) ? 'hole ' : 'the ', mark(hole), bread !== known && on(bread), hole !== pin && [' (', /^\d+$/.test(pin) && 'pin ', `${pin} of the ${owner})`]] : [named(pin), print && ` (printed ${print})`, number && [' (', mark(`pin ${number}`), ')'], ` of the ${owner}`];
+      isPlug ? `the Qwiic socket of the ${owner}` : hole ? [/^\w\d+$/.test(hole) ? 'hole ' : 'the ', mark(hole), bread !== known && this.on(bread), hole !== pin && [' (', /^\d+$/.test(pin) && 'pin ', `${pin} of the ${owner})`]] : [named(pin), print && ` (printed ${print})`, number && [' (', mark(`pin ${number}`), ')'], ` of the ${owner}`];
     const isCable = !!cableOf(wire);
     this.sentence = isCable
       ? h('span', 'Plug a ', h('b', 'Qwiic cable'), ` into the socket of the ${from.owner} and into that of the ${to.owner}.`)
@@ -1710,18 +1750,82 @@ export class Desk {
     return capital(carries) + (v === undefined || carries === 'ground' ? '' : `, ${carries === 'analog voltage' ? '0 to ' : ''}${volts(v)}`);
   }
 
-  // Puts the current step into the message box, with what an agent has to know about it. Its sentence is written as a voice should say it. The user adds the question there, typed or spoken, and sends it.
+  // What an agent has to know about the current step: of which build it is, what to do in it, and what that is called in the plan
+  forAgent(sentence) {
+    const { part, wires } = this.step;
+    const title = this.plan.title ? ` \u201c${this.plan.title}\u201d` : '';
+    const named = part ? `${part.id} (${part.type})` : wires.map((one) => `the wire from ${one.from} to ${one.to} (${this.carriedBy(one)})`).join(', ');
+    return `I\u2019m building${title} and I\u2019m at step ${this.steps.indexOf(this.step) + 1} of ${this.steps.length}: ${sentence}\nIn the wiring plan it is ${named}.`;
+  }
+
+  // What has to be there after the current step, in a few words and with the hole of every leg and wire: 3. green LED: A in j4, C in j5; 4. black wire: top - rail to h5
+  soFar() {
+    const end = (wire, i) => {
+      const { spot } = wire.ends[i];
+      const { part, pin, print, number, hole } = ending(this.partsById, i ? wire.to : wire.from, spot);
+      const also = print ? ` (printed ${print})` : number ? ` (pin ${number})` : '';
+      return spot.qwiic ? part : hole ? `${hole}${this.on(spot.part)}` : `${pin}${also} of ${part}`;
+    };
+    return this.steps.slice(0, this.steps.indexOf(this.step) + 1).map(({ part, wire }, i) => {
+      const { way, legs } = part ? seatOf(part) : {};
+      const what = part
+        ? `${inWords(part)}${this.on(partOf(part.on))}: ${[way, ...legs.map(({ pin, hole }) => `${pin} in ${hole}`)].filter(Boolean).join(', ')}`
+        : `${cableOf(wire) ? 'Qwiic cable' : `${wire.color} wire`}: ${end(wire, 0)} to ${end(wire, 1)}`;
+      return `${i + 1}. ${what}`;
+    }).join('; ');
+  }
+
+  // Puts the current step into the message box. Its sentence is written as a voice should say it. The user adds the question there, typed or spoken, and sends it.
   askAboutStep() {
     const { part, wire, wires = [] } = this.step;
     const netOf = (end) => this.circuit.net(end).filter((n) => n !== end && this.circuit.kind(n) !== 'breadboard').join(', ');
     const pins = part ? [...new Set(seatOf(part).legs.map(({ pin }) => `${part.id}:${pin}`))] : [];
     const facts = [
-      `In the wiring plan it is ${wire ? wires.map((one) => `the wire from ${one.from} to ${one.to} (${this.carriedBy(one)})`).join(', ') : `${part.id} (${part.type})`}.`,
+      this.forAgent(spoken(this.sentence.textContent)),
       wires.length === 1 && netOf(wire.from) && `On its net: ${netOf(wire.from)}.`,
       ...pins.map((pin) => netOf(pin) && `${pin} is joined with ${netOf(pin)}.`),
     ];
-    const title = this.plan.title ? ` \u201c${this.plan.title}\u201d` : '';
-    this.host.ask(`I\u2019m building${title} and I\u2019m at step ${this.steps.indexOf(this.step) + 1} of ${this.steps.length}: ${spoken(this.sentence.textContent)}\n${facts.filter(Boolean).join(' ')}\n\nMy question: `);
+    this.host.ask(`${facts.filter(Boolean).join(' ')}\n\nMy question: `);
+  }
+
+  // Somebody has done the current step and wants to know whether it is right. An agent who can see gets their photo, and with it the same from the plan. They send both themselves
+  checkBuild() {
+    const n = this.steps.indexOf(this.step) + 1;
+    const [about, soFar] = [this.forAgent(this.sentence.textContent), this.soFar()];
+    const sentence = h('p', this.sentence.cloneNode(true));
+    const files = { photo: null, plan: null };
+    openDialog('build-check', 'Check my build', (dialog, close) => {
+      const send = async () => {
+        const both = [files.photo, files.plan];
+        close();
+        if (!(await this.host.ask(checkOf(about, soFar, files), both))) for (const file of both) save(file.name, file); // for an agent in another program, who gets the files from the user
+      };
+      const ask = button('Ask the agent', () => attempt(send), { kind: 'primary', disabled: true, title: 'Puts both pictures into the message box, with what to look for. You send it' });
+      const take = (what, file) => {
+        files[what] = file;
+        ask.disabled = !files.photo || !files.plan;
+        if (what === 'photo') ask.focus();
+      };
+      const drawn = h('div.photo-box', h('p', 'Drawing it'));
+      dialog.append(
+        h(
+          'div.sheet-body',
+          h('figure', h('figcaption', 'Your photo'), photoBox(dialog, `user-build-step-${n}`, (photo) => take('photo', photo))),
+          h('figure', h('figcaption', `The plan at step ${n} of ${this.steps.length}`), drawn),
+          sentence,
+          h('p.aside', 'This is advice, not a test. A photo can\u2019t show a loose contact or what is under a part, and nobody can tell from it that the build is safe to switch on.'),
+        ),
+        h('footer.sheet-foot', button('Cancel', close, { kind: 'ghost' }), ask),
+      );
+      const draw = async () => {
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done))); // the dialog is there first
+        const paper = await this.expected();
+        const plan = new File([await new Promise((done) => paper.toBlob(done))], `expected-step-${n}-reference.png`, { type: 'image/png' });
+        fill(drawn, paper);
+        take('plan', plan);
+      };
+      draw().catch(({ message }) => fill(drawn, h('p', `The 3D view can\u2019t draw it: ${message}`)));
+    });
   }
 
   aboutWire(wire) {
@@ -2727,6 +2831,104 @@ function rings(places, from, to) {
   }));
 }
 
+// ---- Check my build ------------------------------------------------------------------------
+
+// What the agent is asked. about: from forAgent(), soFar: from soFar(), because the plan that an agent reads doesn't say into which holes the wires go
+const checkOf = (about, soFar, { photo, plan }) => `Check my build against the wiring plan. ${about}
+
+- ${photo.name} is my photo.
+- ${plan.name} is the plan at this step in 3D, from straight above. The outline marks this step, and what comes later isn\u2019t in it.
+
+What has to be there by now: ${soFar}.
+
+Follow skill:schematic-to-breadboard/photo. I\u2019m waiting at the bench, so look at a few enlarged pieces at most, and then tell me what you have. Begin with this step, then go through everything before it. Say what looks off, in which hole it is and where it belongs, and how certain you are. Name what you can\u2019t see for certain, such as hidden legs and wires, colour bands, or a hole that the angle could shift, and ask me for another photo if it matters. This is only advice: a photo can\u2019t show that it is safe to switch on, so don\u2019t say that it is. If you can\u2019t open the pictures, tell me.`;
+
+const NO_CAMERA = { NotAllowedError: 'The browser has no permission to use the camera.', NotFoundError: 'This computer has no camera.', NotReadableError: 'Another program is using the camera.' };
+
+// A place for a photo: a file, or one from the camera. That of a phone has an app of its own. The one of a computer is on only until the photo is taken, or the user goes back or closes the dialog or the page.
+// name: of the file, without its ending. taken(photo): the File, or null as long as there is none
+function photoBox(dialog, name, taken) {
+  const box = h('div.photo-box');
+  let stream = null; // of the camera, while it is on
+  let turn = 0; // what was asked for before the last press comes too late
+  const off = (some) => some?.getTracks().forEach((track) => track.stop());
+  const clear = () => {
+    turn++;
+    off(stream);
+    stream = null;
+    for (const { src } of box.querySelectorAll('img')) URL.revokeObjectURL(src);
+  };
+  const show = (...what) => {
+    fill(box, ...what);
+    box.querySelector('button:enabled')?.focus(); // the one that was pressed is gone, and without the focus in here the arrow keys would go on to another step
+  };
+
+  const begin = () => {
+    clear();
+    taken(null);
+    const isTouch = matchMedia('(pointer: coarse)').matches;
+    show(
+      icon('image', 28),
+      h('p', 'Take it from straight above, so near that the numbers of the holes can be read.'),
+      h('div', button('Choose a photo', () => pick(), { autofocus: true }), isTouch ? button('Take a photo', () => pick('environment')) : navigator.mediaDevices?.getUserMedia && button('Use the camera', () => attempt(film))),
+      !isTouch && h('p', 'Or drop one here.'),
+    );
+  };
+
+  // capture: with the camera of a phone
+  const pick = (capture) => h('input', { type: 'file', accept: 'image/*', capture, onchange: ({ target }) => attempt(() => take(target.files[0])) }).click();
+
+  const take = async (file) => {
+    if (!file) return;
+    clear();
+    const now = turn;
+    const photo = new File([file], `${name}${file.name.match(/\.\w+$/)?.[0].toLowerCase() ?? '.jpg'}`, { type: file.type });
+    const picture = h('img', { src: URL.createObjectURL(photo), alt: 'Your photo' });
+    const isPicture = await picture.decode().then(() => true, () => false);
+    if (!isPicture || now !== turn) URL.revokeObjectURL(picture.src);
+    if (now !== turn) return;
+    if (!isPicture) {
+      begin();
+      throw new Error('This browser can\u2019t read that file. Save it as .jpg or .png first.');
+    }
+    show(picture, h('div', button('Another photo', begin)));
+    taken(photo);
+  };
+
+  const film = async () => {
+    clear();
+    const now = turn;
+    show(h('p', 'Waiting for the camera'), h('div', button('Cancel', begin)));
+    let asked;
+    try {
+      asked = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 3840 }, height: { ideal: 2160 } } });
+    } catch ({ name: kind, message }) {
+      if (now !== turn) return;
+      begin();
+      throw new Error(NO_CAMERA[kind] ?? message);
+    }
+    if (now !== turn) return off(asked); // nobody waits for it any more
+    stream = asked;
+    const shutter = button('Take the photo', () => attempt(shoot), { kind: 'primary', disabled: true });
+    const video = h('video', { srcObject: stream, autoplay: true, muted: true, playsInline: true, onloadeddata: () => ((shutter.disabled = false), shutter.focus()) });
+    const shoot = async () => {
+      const paper = h('canvas', { width: video.videoWidth, height: video.videoHeight });
+      paper.getContext('2d').drawImage(video, 0, 0);
+      clear();
+      await take(new File([await new Promise((done) => paper.toBlob(done, 'image/jpeg', 0.92))], 'photo.jpg', { type: 'image/jpeg' }));
+    };
+    show(video, h('div', shutter, button('Cancel', begin)));
+  };
+
+  const leave = () => (clear(), dialog.close());
+  addEventListener('pagehide', leave);
+  dialog.addEventListener('beforetoggle', clear); // at once. A busy page gets to the next one only later
+  dialog.addEventListener('close', () => (clear(), removeEventListener('pagehide', leave)));
+  takeDrops(dialog, h('div.drop', icon('upload', 20), 'Drop the photo'), ([file]) => attempt(() => take(file)));
+  begin();
+  return box;
+}
+
 // ---- Small things --------------------------------------------------------------------------
 
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -2736,6 +2938,12 @@ function inHand(wires) {
   const single = wires.filter((wire) => !cableOf(wire)).length;
   return [(single || !cables) && count(single, 'wire'), cables && count(cables, 'cable')].filter(Boolean).join(', ');
 }
+function save(name, blob) {
+  const href = URL.createObjectURL(blob);
+  h('a', { href, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 60000);
+}
+const ifWide = (words) => h('span.wiring3d-wide', words); // a narrow pane has no room for these
 const times = (mm) => mm.join(' \u00d7 ');
 const short = (mm) => String(+mm.toFixed(2));
 const isReady = (program) => program.isReady();

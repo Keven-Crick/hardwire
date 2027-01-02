@@ -21,7 +21,7 @@ This project has no coin or token. Any that uses its name or links here isn't ou
   [the line of your own code](#causal-logic-analyzer) that called it.
 - **Measure before you build.** While a virtual board runs, the 3D view shows the volts at a wire and the milliamps through an LED, and warns you if that is too much.
   [The traps of real electronics](#the-traps-of-real-electronics) are in there, too: a pin that keeps the chip from starting, a missing pull-up, a motor that pulls the supply down.
-- **All the way to the thing.** *Build steps* shows in 3D what goes where, one part or wire at a time. There is a build guide to print, a schematic for KiCad, a shopping list for what is missing, and a case that fits itself around the parts and opens in your
+- **All the way to the thing.** *Build steps* shows in 3D what goes where, one part or wire at a time, and *Check my build* has your agent compare a photo of your breadboard with that step. There is a build guide to print, a schematic for KiCad, a shopping list for what is missing, and a case that fits itself around the parts and opens in your
   slicer. Your agent can [check that case](#a-case-that-your-agent-checks) by itself.
 - **Hand it on as one file.** *Share* in the Build Guide saves the 3D view, every step and the parts list as [one .html file](#share-a-build). It opens in any browser, without Hardwire and without the Internet, and whoever has
   Hardwire drops it there and goes on with the build.
@@ -409,6 +409,7 @@ netlist first. If it can't make out something that changes the circuit, it asks 
 - **The microphone** of your computer is on only while you have switched it on, or during a call. Before you press the telephone, it names who will hear you: a provider, a server of your
   own, or your browser, and Chrome and Edge send speech to their maker. A live voice also gets the last part of the chat. If your agent is a model on your own computer, a provider gets
   that only if you have chosen its voice in Settings.
+- **The camera** of your computer is on only while you take a photo for *Check my build*, and that photo goes to your agent's provider only when you send the message.
 
 More about that: [Protections](docs/ARCHITECTURE.md#protections).
 
