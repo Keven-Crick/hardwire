@@ -24,8 +24,15 @@
       "id": "nano-33-iot", "name": "Arduino Nano 33 IoT", "aliases": ["abx00027", "abx00032"], "usb": [{"id": "2341:8057", "is": "app"}, {"id": "2341:0057", "is": "bootloader"}],
       "build": {"arduino": {"fqbn": "arduino:samd:nano_33_iot"}, "platformio": {"platform": "atmelsam", "board": "nano_33_iot"}},
       "pins": {"I2C SDA": "A4", "I2C SCL": "A5", "SPI MOSI": "11", "SPI MISO": "12", "SPI SCK": "13", "SPI CS": "10"},
-      "facts": ["Wi-Fi 2.4 GHz and Bluetooth LE through a NINA-W102 module, motion sensor."],
-      "sources": ["https://docs.arduino.cc/resources/schematics/ABX00027-schematics.pdf"]
+      "facts": [
+        "Wi-Fi 2.4 GHz and Bluetooth LE through a NINA-W102 module, motion sensor.",
+        "A4 and A5 also lead to its motion sensor (0x6A) and its crypto chip (0x60). Only I2C parts with other addresses can share them."
+      ],
+      "sources": [
+        "https://docs.arduino.cc/resources/schematics/ABX00027-schematics.pdf",
+        "https://github.com/arduino-libraries/Arduino_LSM6DS3",
+        "https://github.com/arduino-libraries/ArduinoECCX08"
+      ]
     },
     {
       "id": "mkr-wifi-1010", "name": "Arduino MKR WiFi 1010", "aliases": ["mkr1010", "mkrwifi1010", "abx00023"], "usb": [{"id": "2341:8054", "is": "app"}, {"id": "2341:0054", "is": "bootloader"}],
@@ -33,12 +40,15 @@
       "pins": {"LED": "6", "I2C SDA": "11", "I2C SCL": "12", "SPI MOSI": "8", "SPI MISO": "10", "SPI SCK": "9"},
       "facts": [
         "Wi-Fi 2.4 GHz and Bluetooth LE through a NINA-W102 module, charger for a LiPo battery.",
-        "Its battery socket takes one LiPo cell of 3.7 V, 1024 mAh or more, with a JST PH plug (2.0 mm), and charges it with at least 512 mA. Plus is the contact nearer to the USB socket. Cells are sold both ways round: compare before you plug one in."
+        "Its battery socket takes one LiPo cell of 3.7 V, 1024 mAh or more, with a JST PH plug (2.0 mm), and charges it with at least 512 mA. Plus is the contact nearer to the USB socket. Cells are sold both ways round: compare before you plug one in.",
+        "D11 and D12 also lead to its battery charger (0x6B) and its crypto chip (0x60). Only I2C parts with other addresses can share them."
       ],
       "sources": [
         "https://docs.arduino.cc/hardware/mkr-wifi-1010/",
         "https://docs.arduino.cc/resources/datasheets/ABX00023-datasheet.pdf",
-        "https://docs.arduino.cc/resources/schematics/ABX00023-schematics.pdf"
+        "https://docs.arduino.cc/resources/schematics/ABX00023-schematics.pdf",
+        "https://github.com/arduino-libraries/Arduino_BQ24195",
+        "https://github.com/arduino-libraries/ArduinoECCX08"
       ]
     },
     {

@@ -9,7 +9,7 @@
     "cable": "for pins that are not 2.54 mm apart, so that jumper wires don't fit: the cable that does, one for each row",
     "cable_colors": "the colours of its wires, counted from GND, if the maker of the board sells such a cable. One from somebody else can have them in another order",
     "plug": "the plug that a battery needs for the socket of this board, as the maker calls it. plus: which of the two contacts there is plus. Batteries are sold both ways round",
-    "by size": "mm, holes, rows, labels, glass, higher, usb, usb_at, takes, from_usb, ma and the default of a setting can be an object with one value for each size",
+    "by size": "mm, holes, rows, labels, glass, higher, usb, usb_at, takes, from_usb, ma, on_i2c and the default of a setting can be an object with one value for each size",
     "pins": "role of each pin; the roles are in contracts/wiring.schema.json. Boards don't list them: GND is ground, gives are supplies, takes are power, other are inputs of the board itself, NC is nothing, the rest is io",
     "prefix": "what stands before the number in a pin name, so 8 and IO8 are understood as GPIO8. short: the board prints the name without it, or with this instead, such as G8",
     "numbers": "a header of two rows whose pins are counted across, as on a Raspberry Pi: 1 is the first pin of the first row, 2 that of the second. Nothing is printed beside them, so the build guide says the number, and this is how to find pin 1",
@@ -23,6 +23,7 @@
     "charges": "pins of takes that only charge the battery of the board, such as in its socket for a solar panel. Without a battery it can't run from them",
     "ma": "most current it draws. ma_each: per pixel",
     "pullups": "pins that the part pulls up to its supply",
+    "on_i2c": "{its SDA pin: {address: what it is}}: chips of the board itself on I2C lines that others can use, too. Another part there needs another address, or neither can be reached. What is in brackets isn't true for each of these boards, so the check only warns",
     "needs": "pins that must be wired. Default: power, ground and I2C",
     "i2c, spi, uart, i2s": "pins of the chip's own controllers. Without the list, any io pin will do. Pins in one entry can be mixed. Pins that the chip can only move together need one entry for each set",
     "analog": "pins that can measure a voltage",
@@ -241,7 +242,7 @@
       "like": "nano-33-ble", "name": "Arduino Nano 33 IoT", "chip": "ATSAMD21G18",
       "gives": {"3V3": [3.3, 300]},
       "also": {"SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "D0": "RX", "D1": "TX", "5V": "VUSB", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
-      "i2c": [{"sda": ["A4"], "scl": ["A5"]}], "pullups": ["A4", "A5"], "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}],
+      "i2c": [{"sda": ["A4"], "scl": ["A5"]}], "pullups": ["A4", "A5"], "on_i2c": {"A4": {"0x6A": "motion sensor", "0x60": "crypto chip"}}, "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}],
       "analog": ["A0", "A1", "A2", "A3", "A6", "A7"],
       "notes": {"D13": "The board's own LED is on this pin", "A0": "Can also put out a voltage, as a DAC", "A4": "The board pulls it up, so it is for I2C and not for measuring", "A5": "The board pulls it up, so it is for I2C and not for measuring"},
       "about": ["VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply."]
@@ -255,7 +256,7 @@
         [3.5, 14.4, "down", "BAT+ BAT-", 2, "battery"]
       ],
       "labels": {"3V3": "VCC", "RST": "RESET", "A0": "DAC0/A0", "D2": "~2", "D3": "~3", "D4": "~4", "D5": "~5", "D14": "14←TX", "D13": "13→RX", "D12": "12 SCL", "D11": "11 SDA", "D10": "10 MISO", "D9": "9 SCK", "D8": "8 MOSI"},
-      "prefix": "D", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["D11", "D12"],
+      "prefix": "D", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["D11", "D12"], "on_i2c": {"D11": {"0x6B": "battery charger", "0x60": "crypto chip"}},
       "gives": {"5V": [5, 450], "3V3": [3.3, 500]}, "takes": {"VIN": [5, 5.5], "BAT+": [3, 4.2]}, "same": {"BAT-": "GND"},
       "plug": "JST PH 2.0 mm", "plus": "the contact nearer to the USB socket",
       "other": {"RST": "low restarts the board", "AREF": "reference for the analog pins"},
@@ -290,7 +291,7 @@
         [16.51, 3.81, "down", "D12 D11 D10 D9 D8 D7 D6 D5 D4 D3 D2 GND RST RX TX"]
       ],
       "labels": {"3V3": "3.3V", "AREF": "REF", "RX": "RX0", "TX": "TX1"},
-      "logic": 3.3, "max": 3.6, "pullups": ["A4", "A5"],
+      "logic": 3.3, "max": 3.6, "pullups": ["A4", "A5"], "on_i2c": {"A4": {"0x6A": "motion sensor", "0x60": "crypto chip"}},
       "gives": {"3V3": [3.3, 500]}, "takes": {"VIN": [5, 18]}, "from_usb": {"VIN": 4.7},
       "other": {"RST": "low restarts the board", "REC": "low while the board restarts opens its boot loader, like BOOTSEL on a Pico", "AREF": "leads nowhere on this board", "VUSB": "gives no voltage until you close the solder jumper VUSB on the back"},
       "also": {"GPIO6": "D13", "GPIO4": "D12", "GPIO7": "D11", "GPIO5": "D10", "GPIO21": "D9", "GPIO20": "D8", "GPIO19": "D7", "GPIO18": "D6", "GPIO17": "D5", "GPIO16": "D4", "GPIO15": "D3", "GPIO25": "D2", "GPIO1": "RX", "GPIO0": "TX", "GPIO26": "A0", "GPIO27": "A1", "GPIO28": "A2", "GPIO29": "A3", "GPIO12": "A4", "GPIO13": "A5", "GP6": "D13", "GP4": "D12", "GP7": "D11", "GP5": "D10", "GP21": "D9", "GP20": "D8", "GP19": "D7", "GP18": "D6", "GP17": "D5", "GP16": "D4", "GP15": "D3", "GP25": "D2", "GP1": "RX", "GP0": "TX", "GP26": "A0", "GP27": "A1", "GP28": "A2", "GP29": "A3", "GP12": "A4", "GP13": "A5", "SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "D0": "RX", "D1": "TX", "RX0": "RX", "TX1": "TX", "D14": "A0", "D15": "A1", "D16": "A2", "D17": "A3", "D18": "A4", "D19": "A5", "BOOTSEL": "REC", "REF": "AREF", "5V": "VUSB", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
@@ -299,7 +300,7 @@
       "uart": [{"tx": ["TX", "D4", "A2"], "rx": ["RX", "D5", "A3"]}],
       "analog": ["A0", "A1", "A2", "A3", "A6", "A7"], "input_only": ["A6", "A7"],
       "notes": {"D13": "GPIO6. The board's own LED is on this pin", "D12": "GPIO4", "D11": "GPIO7", "D10": "GPIO5", "D9": "GPIO21", "D8": "GPIO20", "D7": "GPIO19", "D6": "GPIO18", "D5": "GPIO17", "D4": "GPIO16", "D3": "GPIO15. With Arduino's own core its inner pull-up doesn't work, so a button here needs a resistor", "D2": "GPIO25", "RX": "GPIO1", "TX": "GPIO0", "A0": "GPIO26", "A1": "GPIO27", "A2": "GPIO28", "A3": "GPIO29", "A4": "GPIO12. The board pulls it up, so it is for I2C and not for measuring", "A5": "GPIO13. The board pulls it up, so it is for I2C and not for measuring", "A6": "Can only measure, and slowly, because it hangs on the radio module", "A7": "Can only measure, and slowly, because it hangs on the radio module", "VIN": "Arduino names 20 V as the highest voltage in its datasheet, but 18 V in its specs. USB feeds it, too, through a diode"},
-      "about": ["It has the shape of a 5 V Nano, but its pins take only 3.3 V.", "VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply.", "In code write D13 for the pin D13. With the core that Hardwire builds with, a plain 13 is GPIO13, and that is A5.", "A4 and A5 also lead to the motion sensor (0x6A) and the crypto chip (0x60) on the board. Only I2C parts with other addresses can share them."]
+      "about": ["It has the shape of a 5 V Nano, but its pins take only 3.3 V.", "VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply.", "In code write D13 for the pin D13. With the core that Hardwire builds with, a plain 13 is GPIO13, and that is A5."]
     },
     "feather-nrf52840": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 11.4, -1.4, "far"]], "name": "Adafruit Feather nRF52840", "chip": "nRF52840", "mm": [22.9, 50.8], "holes": [[2.6, 2.6, 2.5], [20.3, 2.6, 2.5]], "solder": "headers",
@@ -352,8 +353,9 @@
       "also": {"GPIO18": "A0", "GPIO17": "A1", "GPIO16": "A2", "GPIO15": "A3", "GPIO14": "A4", "GPIO8": "A5", "GPIO36": "SCK", "GPIO35": "MOSI", "GPIO37": "MISO", "GPIO38": "RX", "GPIO39": "TX", "GPIO43": "DB", "GPIO13": "D13", "GPIO12": "D12", "GPIO11": "D11", "GPIO10": "D10", "GPIO9": "D9", "GPIO6": "D6", "GPIO5": "D5", "GPIO4": "SCL", "GPIO3": "SDA", "5V": "USB", "VBUS": "USB", "VBAT": "BAT", "B+": "BAT+", "B-": "BAT-", "3V": "3V3", "3.3V": "3V3", "RESET": "RST", "LED_BUILTIN": "D13"},
       "uart": [{"tx": ["TX"], "rx": ["RX"]}],
       "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "SCL", "SDA", "D5", "D6", "D9", "D10", "D11", "D12", "D13"],
+      "on_i2c": {"SDA": {"0x36": "battery gauge", "0x0B": "battery gauge (on boards from before February 2023)"}},
       "notes": {"A0": "GPIO18", "A1": "GPIO17", "A2": "GPIO16", "A3": "GPIO15", "A4": "GPIO14", "A5": "GPIO8", "SCK": "GPIO36", "MOSI": "GPIO35", "MISO": "GPIO37", "RX": "GPIO38", "TX": "GPIO39", "D12": "GPIO12", "D11": "GPIO11", "D10": "GPIO10", "D9": "GPIO9", "D6": "GPIO6", "D5": "GPIO5", "D13": "GPIO13. The red light of the board is on this pin", "DB": "GPIO43. The chip prints here while it starts", "SCL": "GPIO4. Its pull-up works while GPIO7 is high. Arduino and CircuitPython see to that", "SDA": "GPIO3. Its pull-up works while GPIO7 is high. Arduino and CircuitPython see to that", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it with about 200 mA", "BAT-": "In the battery socket. It is the same as GND", "BAT": "The same line as BAT+ in the socket beside it", "USB": "Has 5 V only while USB is plugged in", "3V3": "500 mA for a moment, but not all the time: then its regulator gets too hot"},
-      "about": ["A chip on the board measures the battery. It is on the same I2C lines, at 0x36 or, on boards from before February 2023, at 0x0B."]
+      "about": ["A chip on the board measures the battery. It is on the same I2C lines."]
     },
     "pico": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 10.5, -1.3, "far"]], "name": "Raspberry Pi Pico", "chip": "RP2040", "mm": [21, 51], "thick": 1,
@@ -753,7 +755,7 @@
         [8.37, 4.77, "right", "3V3 GPIO7 GPIO8 GPIO23 GND GPIO21 GPIO20 GPIO6 3V3 GPIO3 GPIO2 GPIO0 GND NC GPIO33 GPIO26 GPIO48 GPIO53 GPIO47 GND"]
       ],
       "labels": {"GPIO0": "NC(0)", "GPIO1": "NC(1)", "GPIO45": "NC(45)"},
-      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["GPIO7", "GPIO8"],
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["GPIO7", "GPIO8"], "on_i2c": {"GPIO7": {"0x18": "sound chip"}},
       "gives": {"3V3": [3.3, 500], "5V": [5, 500]},
       "also": {"SDA": "GPIO7", "SCL": "GPIO8", "SCK": "GPIO36", "MOSI": "GPIO32", "MISO": "GPIO33", "SS": "GPIO26", "TX": "GPIO37", "RX": "GPIO38", "3.3V": "3V3"},
       "uart": [{"tx": ["GPIO37"], "rx": ["GPIO38"]}],
@@ -912,13 +914,13 @@
         [9, 24, "right", "GPIO1 GPIO2 5V GND", 2]
       ],
       "labels": {"GND": "G"},
-      "prefix": "GPIO", "short": "G", "logic": 3.3, "max": 3.6, "pullups": ["GPIO38", "GPIO39"],
+      "prefix": "GPIO", "short": "G", "logic": 3.3, "max": 3.6, "pullups": ["GPIO38", "GPIO39"], "on_i2c": {"GPIO38": {"0x68": "motion sensor"}},
       "gives": {"5V": [5, 500], "3V3": [3.3, 500]},
       "also": {"SDA": "GPIO38", "SCL": "GPIO39", "3.3V": "3V3"},
       "analog": ["GPIO1", "GPIO2", "GPIO5", "GPIO6", "GPIO7", "GPIO8"],
-      "notes": {"GPIO2": "In port A, yellow wire", "GPIO1": "In port A, white wire", "GPIO38": "SDA of the motion sensor, which has the address 0x68. Other I2C parts can share it", "GPIO39": "SCL of the motion sensor. Other I2C parts can share it", "5V": "Comes from USB. In port A and on the back it is the same line"},
+      "notes": {"GPIO2": "In port A, yellow wire", "GPIO1": "In port A, white wire", "GPIO38": "SDA of the motion sensor. Other I2C parts can share it", "GPIO39": "SCL of the motion sensor. Other I2C parts can share it", "5V": "Comes from USB. In port A and on the back it is the same line"},
       "cable": "Grove cable with loose ends", "cable_colors": "black red yellow white",
-      "about": ["Display, button, motion sensor and infrared are wired inside and need no wires here.", "The two rows of sockets on its back take jumper wires. The drawing shows those wires at its left and right edge.", "G38 and G39 are the I2C lines of its motion sensor (0x68). Other I2C parts can share them.", "Port A, below the USB socket, takes a Grove cable.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
+      "about": ["Display, button, motion sensor and infrared are wired inside and need no wires here.", "The two rows of sockets on its back take jumper wires. The drawing shows those wires at its left and right edge.", "Port A, below the USB socket, takes a Grove cable.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
     },
     "m5stack-cardputer": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack Cardputer", "chip": "ESP32-S3", "mm": [84, 54], "sideways": true,
@@ -939,16 +941,16 @@
         [34.38, 0, "right", "GPIO15 GPIO13 GPIO9 GPIO8 5V GND VIN"],
         [0, 5, "down", "GND 5V GPIO2 GPIO1", 2]
       ],
-      "labels": {"5V.1": "5VOUT", "VIN": "5VIN", "GND.2": "G"}, "pullups": ["GPIO1", "GPIO2", "GPIO8", "GPIO9"],
+      "labels": {"5V.1": "5VOUT", "VIN": "5VIN", "GND.2": "G"}, "pullups": ["GPIO1", "GPIO2", "GPIO8", "GPIO9"], "on_i2c": {"GPIO8": {"0x34": "chip for the keys", "0x18": "sound chip", "0x69": "motion sensor"}},
       "takes": {"VIN": [4.5, 5.5]}, "from_usb": {"VIN": 5},
       "also": {"SDA": "GPIO8", "SCL": "GPIO9", "TX": "GPIO13", "RX": "GPIO15", "SCK": "GPIO40", "MOSI": "GPIO14", "MISO": "GPIO39", "CS": "GPIO5", "5VOUT": "5V", "5VIN": "VIN"},
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO13", "GPIO14", "GPIO15"],
       "notes": {
         "GPIO2": "In port A, yellow wire", "GPIO1": "In port A, white wire", "5V": "In port A only while the switch beside it is at 5VOUT", "VIN": "One line with USB. 5 V here run the board and charge its battery",
-        "GPIO8": "SDA of the keys (0x34), the sound chip (0x18) and the motion sensor (0x69). Only I2C parts with other addresses can share it", "GPIO9": "SCL of the keys, the sound chip and the motion sensor. Only I2C parts can share it",
+        "GPIO8": "SDA of the keys, the sound chip and the motion sensor. Only I2C parts can share it", "GPIO9": "SCL of the keys, the sound chip and the motion sensor. Only I2C parts can share it",
         "GPIO14": "MOSI of the SD slot", "GPIO39": "MISO of the SD slot", "GPIO40": "SCK of the SD slot"
       },
-      "about": ["Display, keys, sound, motion sensor, SD slot and infrared are wired inside and need no wires here.", "The double row of sockets at its far side takes jumper wires. Seen from there with the keys up, the upper row is G3 G4 G6 G40 G14 G39 G5 from left to right, and the lower one 5VIN GND 5VOUT G8 G9 G13 G15.", "G8 and G9 are the I2C lines of its keys (0x34), sound chip (0x18) and motion sensor (0x69), so only I2C parts with other addresses fit there. G14, G39 and G40 also go to its SD slot.", "Port A, at its left side, takes a Grove cable. Slide the switch beside it to 5VOUT, or there is no 5 V in it.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
+      "about": ["Display, keys, sound, motion sensor, SD slot and infrared are wired inside and need no wires here.", "The double row of sockets at its far side takes jumper wires. Seen from there with the keys up, the upper row is G3 G4 G6 G40 G14 G39 G5 from left to right, and the lower one 5VIN GND 5VOUT G8 G9 G13 G15.", "G8 and G9 are the I2C lines of its keys, sound chip and motion sensor, so only I2C parts fit there. G14, G39 and G40 also go to its SD slot.", "Port A, at its left side, takes a Grove cable. Slide the switch beside it to 5VOUT, or there is no 5 V in it.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
     },
     "waveshare-rp2040-zero": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 9, -1.2, "far"]], "name": "Waveshare RP2040-Zero", "chip": "RP2040", "mm": [18, 23.5], "thick": 1.1, "solder": "headers",
@@ -989,7 +991,7 @@
         [31.48, 11, "right", "BAT- BAT+", 1.25, "battery"]
       ],
       "labels": {"5V": "VBUS", "VBAT": "BAT", "BAT+": "+", "BAT-": "−"},
-      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO47", "GPIO48"],
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO47", "GPIO48"], "on_i2c": {"GPIO47": {"0x38": "touch panel", "0x6B": "motion sensor", "0x51": "clock"}},
       "gives": {"3V3": 3.3}, "takes": {"BAT+": [3, 4.2], "VBAT": [3, 4.2], "5V": [4.5, 5.5]}, "from_usb": {"5V": 5}, "same": {"BAT-": "GND", "BAT+": "VBAT"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
       "also": {"BAT": "VBAT", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO47", "SCL": "GPIO48", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO5", "GPIO6", "GPIO7", "GPIO16", "GPIO17", "GPIO18"],
@@ -1020,7 +1022,7 @@
         [7.78, 25.9, "down", "BAT+ BAT-", 1.25, "battery"]
       ],
       "labels": {"5V": "VBUS", "GPIO43": "TXD", "GPIO44": "RXD", "GPIO14": "SCL", "GPIO15": "SDA", "BAT+": "+", "BAT-": "−"},
-      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["GPIO14", "GPIO15"],
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["GPIO14", "GPIO15"], "on_i2c": {"GPIO15": {"0x5A": "touch panel", "0x34": "battery charger", "0x6B": "motion sensor", "0x18": "sound chip", "0x40": "microphone chip"}},
       "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "takes": {"BAT+": [3, 4.2]}, "same": {"BAT-": "GND"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO15", "SCL": "GPIO14", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO17", "GPIO18"],
@@ -1036,7 +1038,7 @@
         [37.55, 17, "right", "BAT- BAT+", 1.25, "battery"]
       ],
       "labels": {"GPIO10": "I2C", "GPIO11": "I2C", "3V3.1": "I2C", "GND.1": "I2C", "GPIO44": "UART", "GPIO43": "UART", "3V3.2": "UART", "GND.2": "UART", "BAT+": "BAT +", "BAT-": "BAT −"},
-      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO10", "GPIO11"], "analog": [],
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO10", "GPIO11"], "on_i2c": {"GPIO11": {"0x20": "pin expander", "0x6B": "motion sensor", "0x51": "clock"}}, "analog": [],
       "gives": {"3V3": [3.3, 300]}, "takes": {"BAT+": [3, 4.2]}, "same": {"BAT-": "GND"},
       "cable": "SH 1.0 mm cable, 4 wires with loose ends", "plug": "MX1.25", "plus": "the contact at the + on the board",
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO11", "SCL": "GPIO10", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3"},
@@ -1054,7 +1056,7 @@
         [5.17, 60.1, "down", "BAT+ BAT-", 1.25, "battery"]
       ],
       "labels": {"GPIO45": "IO45", "GPIO46": "IO46", "GND.1": "IO GND", "3V3.1": "IO 3.3V", "GPIO38": "I2C SDA", "GPIO39": "I2C SCL", "GND.2": "I2C GND", "3V3.2": "I2C 3.3V", "GPIO44": "UART RXD", "GPIO43": "UART TXD", "GND.3": "UART GND", "5V": "UART 5V", "BAT+": "BAT +", "BAT-": "BAT −"},
-      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO38", "GPIO39"], "analog": [],
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO38", "GPIO39"], "on_i2c": {"GPIO38": {"0x55": "touch panel", "0x28": "touch panel", "0x18": "sound chip"}}, "analog": [],
       "gives": {"3V3": [3.3, 300], "5V": [5, 500]}, "takes": {"BAT+": [3, 4.2]}, "same": {"BAT-": "GND"},
       "cable": "JST 1.25 mm cable, 4 wires with loose ends", "plug": "JST 1.25 mm", "plus": "the contact at the + on the board",
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO38", "SCL": "GPIO39", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VCC": "3V3"},
@@ -1072,7 +1074,7 @@
         [36.9, 49.57, "down", "BAT- BAT+", 1.25, "battery"]
       ],
       "labels": {"VBAT": "BAT", "BAT+": "+", "BAT-": "−"},
-      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO47", "GPIO48"],
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO47", "GPIO48"], "on_i2c": {"GPIO47": {"0x38": "touch panel", "0x20": "pin expander", "0x6B": "motion sensor", "0x51": "clock"}},
       "gives": {"3V3": 3.3}, "takes": {"BAT+": [3, 4.2], "VBAT": [3, 4.2], "5V": [4.5, 5.5]}, "from_usb": {"5V": 5}, "same": {"BAT-": "GND", "BAT+": "VBAT"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
       "also": {"SDA": "GPIO47", "SCL": "GPIO48", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "BAT": "VBAT", "B+": "BAT+", "B-": "BAT-", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO1", "GPIO2", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO18"],
@@ -1086,7 +1088,7 @@
         [6.28, 25.3, "right", "BAT- BAT+", 1.25, "battery"]
       ],
       "labels": {"5V": "VBUS", "GPIO43": "TXD", "GPIO44": "RXD", "GPIO14": "SCL/IO14", "GPIO15": "SDA/IO15", "BAT+": "+", "BAT-": "−"},
-      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO14", "GPIO15"],
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO14", "GPIO15"], "on_i2c": {"GPIO15": {"0x38": "touch panel (on boards sold before May 2026)", "0x15": "touch panel (on boards sold since May 2026)", "0x20": "pin expander", "0x34": "battery charger", "0x6B": "motion sensor", "0x51": "clock", "0x18": "sound chip"}},
       "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "takes": {"BAT+": [3, 4.2]}, "same": {"BAT-": "GND"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO15", "SCL": "GPIO14", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
@@ -1122,7 +1124,7 @@
         [73.68, 55.9, "right", "BAT+ BAT-", 1.25, "battery"]
       ],
       "labels": {"GPIO7": "SDA", "GPIO8": "SCL", "USB_N": "DM", "USB_P": "DP", "BAT+": "+", "BAT-": "−"},
-      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["GPIO7", "GPIO8"],
+      "prefix": "GPIO", "short": true, "logic": 3.3, "max": 3.6, "pullups": ["GPIO7", "GPIO8"], "on_i2c": {"GPIO7": {"0x18": "sound chip", "0x40": "microphone chip", "0x5D": "touch panel (there or at 0x14)", "0x14": "touch panel (there or at 0x5D)"}},
       "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "takes": {"BAT+": [3, 4.2]}, "same": {"BAT-": "GND"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
       "other": {"USB_N": "a data line of the socket USB", "USB_P": "a data line of the socket USB"},
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO7", "SCL": "GPIO8", "TX": "GPIO37", "RX": "GPIO38", "MOSI": "GPIO49", "MISO": "GPIO50", "SCK": "GPIO51", "SS": "GPIO52", "3.3V": "3V3", "DM": "USB_N", "DP": "USB_P"},
@@ -1145,7 +1147,7 @@
         [55.78, 5.4, "right", "BAT- BAT+", 1.25, "battery"]
       ],
       "labels": {"GPIO8": "SCL", "GPIO7": "SDA", "GPIO37": "TXD", "GPIO38": "RXD", "CANL": "L", "CANH": "H", "3V3.1": "VCC", "3V3.2": "VCC", "BAT+": "+", "BAT-": "−"},
-      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO7", "GPIO8"],
+      "prefix": "GPIO", "short": "IO", "logic": 3.3, "max": 3.6, "pullups": ["GPIO7", "GPIO8"], "on_i2c": {"GPIO7": {"0x18": "sound chip", "0x40": "microphone chip", "0x5D": "touch panel (there or at 0x14)", "0x14": "touch panel (there or at 0x5D)"}},
       "gives": {"3V3": [3.3, 500], "5V": [5, 500], "VO4": [3.3, 100], "BAT": [3.7, 1000]}, "takes": {"BAT+": [3, 4.2]}, "same": {"BAT-": "GND"}, "plug": "MX1.25", "plus": "the contact at the + on the board",
       "other": {"CANL": "a line of the CAN bus, from a chip on the board", "CANH": "a line of the CAN bus, from a chip on the board", "A": "a line of the RS-485 bus, from a chip on the board", "B": "a line of the RS-485 bus, from a chip on the board"},
       "also": {"VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO7", "SCL": "GPIO8", "TX": "GPIO37", "RX": "GPIO38", "TXD": "GPIO37", "RXD": "GPIO38", "MOSI": "GPIO49", "MISO": "GPIO50", "SCK": "GPIO51", "SS": "GPIO52", "3.3V": "3V3", "VCC": "3V3"},
@@ -1190,7 +1192,7 @@
       "gives": {"3V3": [3.3, 500], "5V": [5, 500]}, "takes": {"BAT+": [3, 4.2]}, "same": {"BAT-": "GND"},
       "plug": "JST 1.25 mm", "plus": "the contact at the + on the board",
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO18", "SCL": "GPIO17", "SCK": "GPIO12", "MOSI": "GPIO11", "MISO": "GPIO13", "SS": "GPIO10", "TX": "GPIO43", "RX": "GPIO44", "3V": "3V3", "3.3V": "3V3", "VIN": "5V"},
-      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "pullups": ["GPIO17", "GPIO18"],
+      "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "pullups": ["GPIO17", "GPIO18"], "on_i2c": {"touch": {"GPIO18": {"0x15": "touch panel (if it is a CST816)", "0x1A": "touch panel (if it is a CST328)"}}},
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO16", "GPIO17", "GPIO18"],
       "careful": {"GPIO16": "belongs to the touch panel, if your board has one", "GPIO21": "belongs to the touch panel, if your board has one"},
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO17": "If your board has a touch panel, it is on the same I2C lines", "GPIO18": "If your board has a touch panel, it is on the same I2C lines"},
@@ -1242,6 +1244,7 @@
         "GPIO37": "switches the measuring of the battery on", "GPIO45": "sets the voltage of the memory at power-up. High there stops the board from starting",
         "GPIO46": "sets the mode of the LoRa amplifier on V4.2, and must be low or open at power-up while you upload", "Ve": "has no voltage until the program holds GPIO36 low"
       },
+      "on_i2c": {"GPIO17": {"0x3C": "display"}},
       "notes": {"GPIO35": "The white light of the board is on this pin", "GPIO43": "Sends to a serial port. The USB socket has its own", "GPIO44": "Receives from a serial port. The USB socket has its own", "5V": "Comes from USB, so on battery there is no voltage", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB or a solar panel charges it with up to 500 mA", "BAT-": "In the battery socket. On the board it goes to ground", "SOL+": "In the solar socket, for a panel of 5 V. It only charges the battery. It takes 6 V at most, and a panel sold as 6 V gives more than that in the sun", "SOL-": "In the solar socket. On the board it goes to ground"},
       "about": ["Connect the LoRa antenna before the radio sends. Without it the amplifier can break. In a printed case it needs an opening of its own.", "The display (I2C on GPIO17 and 18) and the radio (SPI on GPIO8 to 14, its amplifier on GPIO2, 5, 7 and 46) are wired on the board and need no wires here. A part of your own on SPI needs other pins, so name them in SPI.begin().", "The GNSS socket on the back uses GPIO34 and GPIO38 to 42. They are free as long as nothing is plugged in there.", "The pins are printed on the back, because the display covers the front."]
     },
@@ -1289,7 +1292,7 @@
         [57.13, 33.82, "down", "GND 5V 3V PH0 PC14 PE6 PE4 PE2 PE0 PB8 BOOT0 PB6 PB4 PD7 PD5 PD3 PD1 PC12 PC10 PA14 PA10 PA8 PC8 PC6 GND"],
         [59.67, 33.82, "down", "GND 5V 3V PH1 PC15 PC13 PE5 PE3 PE1 PB9 VDD PB7 PB5 PB3 PD6 PD4 PD2 PD0 PC11 PA15 PA13 PA9 PC9 PC7 GND"]
       ],
-      "prefix": "P", "logic": 3, "max": 3.6, "pullups": ["PB6", "PB9"],
+      "prefix": "P", "logic": 3, "max": 3.6, "pullups": ["PB6", "PB9"], "on_i2c": {"PB9": {"0x4A": "sound chip"}},
       "tolerant": ["PC1", "PC3", "PA1", "PA3", "PA7", "PC5", "PB1", "PE7", "PE9", "PE11", "PE13", "PE15", "PB11", "PB13", "PB15", "PD9", "PD11", "PD13", "PD15", "PC0", "PC2", "PA0", "PA2", "PA6", "PC4", "PB0", "PB2", "PE8", "PE10", "PE12", "PE14", "PB10", "PB12", "PB14", "PD8", "PD10", "PD12", "PD14", "PE6", "PE4", "PE2", "PE0", "PB8", "PB6", "PB4", "PD7", "PD5", "PD3", "PD1", "PC12", "PC10", "PA14", "PA10", "PA8", "PC8", "PC6", "PC13", "PE5", "PE3", "PE1", "PB9", "PB7", "PB5", "PB3", "PD6", "PD4", "PD2", "PD0", "PC11", "PA15", "PA13", "PA9", "PC9", "PC7"],
       "gives": {"3V": [3, 100], "5V": [5, 100], "VDD": [3, 100]},
       "other": {"NRST": "low restarts the board", "BOOT0": "high at power-up starts the loader in the chip instead of your program"},
@@ -1307,7 +1310,7 @@
         "PA13": "is needed to load programs", "PA14": "is needed to load programs",
         "PH0": "has no connection to the chip until you close the solder bridge SB13", "PH1": "has no connection to the chip until you close the solder bridge SB14"
       },
-      "notes": {"PD12": "The board's green LED is on this pin", "PD13": "The board's orange LED is on this pin", "PD14": "The board's red LED is on this pin", "PD15": "The board's blue LED is on this pin", "PA0": "The blue button connects it to 3 V", "PB6": "Also the I2C of the audio chip on the board, address 0x4A", "PB9": "Also the I2C of the audio chip on the board, address 0x4A"},
+      "notes": {"PD12": "The board's green LED is on this pin", "PD13": "The board's orange LED is on this pin", "PD14": "The board's red LED is on this pin", "PD15": "The board's blue LED is on this pin", "PA0": "The blue button connects it to 3 V", "PB6": "Also the I2C of the audio chip on the board", "PB9": "Also the I2C of the audio chip on the board"},
       "about": ["The chip runs at 3 V. PA4 and PA5 can't take 5 V, the other pins can."]
     },
     "nucleo-f411re": {

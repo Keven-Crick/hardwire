@@ -110,6 +110,9 @@ BEHIND = [{"id": "psu", "type": "supply", "volts": 9}, {"id": "reg", "type": "mo
 HOLDS = ["psu:- mcu:GND", "psu:+ r:1", "r:2 mcu:GP26", "z:K mcu:GP26", "z:A mcu:GND"]
 
 # what is wrong: (parts, wires, field, words of the message), and the same done right: (parts, wires)
+GYRO = {"id": "imu", "type": "module", "name": "Motion sensor", "ma": 1, "pins": ["VCC power", "GND ground", "SDA i2c-sda", "SCL i2c-scl"]}
+ON_SDA = ["mcu:3V3 imu:VCC", "mcu:GND imu:GND", "mcu:SDA imu:SDA", "mcu:SCL imu:SCL"]
+ON_A4 = [*ON_SDA[:2], "mcu:A4 imu:SDA", "mcu:A5 imu:SCL"]
 FAULTS = {
     "5 V on a 3.3 V pin": (([PICO], ["mcu:VBUS mcu:GP4"], "wires.0", "5 V reaches GP4"), ([UNO, BUTTON], ["mcu:D2 b:1", "mcu:5V b:2"])),
     "12 V through a fuse": ((FUSED, ["psu:+ f:1", "f:2 f2:1", "f2:2 mcu:D2", "psu:- mcu:GND"], "wires.2", "12 V reaches D2 of mcu"), (FUSED, ["psu:+ f:1", "f:2 f2:1", "f2:2 mcu:VIN", "psu:- mcu:GND"])),
@@ -188,6 +191,8 @@ FAULTS = {
     "SDA and SCL swapped": (([PICO, OLED], I2C[:2] + ["mcu:GP5 oled:SDA", "mcu:GP4 oled:SCL"], "wires.3", "are swapped"), ([PICO, OLED], I2C)),
     "two equal addresses": (([PICO, OLED, {**OLED, "id": "two"}], I2C + [w.replace("oled", "two") for w in I2C], "parts.2", "address 0x3C"),
                             ([PICO, OLED, {**OLED, "id": "two", "address": "0x3D"}], I2C + [w.replace("oled", "two") for w in I2C])),
+    "the address of a chip on the board": (([{"id": "mcu", "type": "nano-rp2040-connect"}, {**GYRO, "address": "0x6A"}], ON_A4, "parts.1", "mcu's motion sensor and imu both have the I2C address 0x6A, so neither can be reached. Give imu another one, or other pins"),
+                                           ([{"id": "mcu", "type": "nano-rp2040-connect"}, {**GYRO, "address": "0x6B"}], ON_A4)),
     "LED backwards": (([PICO, LED, R], ["mcu:GP6 led:C", "led:A r:1", "r:2 mcu:GND"], "wires.1", "wrong way round"), ([PICO, LED, R], ["mcu:GP6 led:A", "led:C r:1", "r:2 mcu:GND"])),
     "loudspeaker straight on a pin": (([PICO, SPEAKER], ["mcu:GP2 voice:+", "mcu:GND voice:-"], "wires.0", "Put a max98357a in between"), ([PICO, AMP, SPEAKER], SOUND)),
     "loudspeaker on ground": (([PICO, AMP, SPEAKER], SOUND + ["voice:- mcu:GND"], "wires.6", "- of amp is wired to GND of mcu"),
@@ -233,6 +238,7 @@ FAULTS = {
     "a 5 V part at the pin of a Nano that gives none": (([{"id": "mcu", "type": "nano-rp2040-connect"}, SENSOR], ["mcu:5V far:VCC", "mcu:GND far:GND"], "wires.0", "VCC of far isn't connected to a supply. VUSB of mcu gives no voltage until you close the solder jumper VUSB"), ([{"id": "mcu", "type": "nano-rp2040-connect"}, SENSOR, {"id": "psu", "type": "supply"}], ["psu:+ far:VCC", "psu:- far:GND", "mcu:GND far:GND"])),
 }
 WARNINGS = {
+    "the address of a chip that only some of these boards have": ([{"id": "mcu", "type": "lilygo-t-display-s3", "size": "touch"}, {**GYRO, "address": "0x15"}], ON_SDA, "parts.1", "mcu's touch panel (if it is a CST816) and imu both have"),
     "a battery at a pin for 5 V, beside a socket for it": ([{**MKR, "type": "waveshare-s3-amoled-1-43"}, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "needs at least 4.5 V. Wire + of cell to BAT+ of mcu instead"),
     "a battery where the board gives its voltage": ([{**MKR, "type": "waveshare-p4-touch-lcd-7b"}, CELL], ["cell:+ mcu:BAT", "cell:- mcu:GND"], "wires.0", "Wire + of cell to BAT+ of mcu instead"),
     "a battery that USB would charge": ([PICO, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:VSYS", "cell:- mcu:GND"], "wires.1", "has 4.7 V, and that flows back into + of cell. It charges a battery without any control"),
@@ -365,6 +371,8 @@ class Checks(unittest.TestCase):
                              *(([{"id": "mcu", "type": "d1-mini"}, {**R, "value": ohms}], ["mcu:%s r:1" % pin, "r:2 mcu:%s" % to]) for ohms, pin, to in (("47k", "D3", "GND"), ("1k", "D3", "3V3"), ("1k", "D8", "GND"), ("1k", "D5", "GND"))),      # too weak to keep the board from starting, the right way, and a pin that doesn't decide that
                              *(([{"id": "mcu", "type": "d1-mini"}, {**R, "value": "18k"}, {**R2, "value": "10k"}, DIODE, source], ["mcu:D3 r:1", "r:2 mcu:GND", "mcu:D3 r2:1", "r2:2 d:K", "d:A %s" % plus, "%s mcu:GND" % minus])
                                for source, plus, minus in (({"id": "psu", "type": "supply"}, "psu:+", "psu:-"), ({"id": "x", "type": "module", "name": "Terminal", "pins": ["1 contact", "2 ground"]}, "x:1", "x:2"))),      # two resistors that measure a supply hold the pin high, also if nobody knows its volts
+                             ([{"id": "mcu", "type": "lilygo-t-display-s3", "size": "basic"}, {**GYRO, "address": "0x15"}], ON_SDA),                 # without a touch panel nothing else is there
+                             ([{"id": "mcu", "type": "m5stack-cardputer-adv"}, {**GYRO, "address": "0x18"}], ["mcu:5V.1 imu:VCC", *ON_SDA[1:2], "mcu:GPIO2 imu:SDA", "mcu:GPIO1 imu:SCL"]),          # its sound chip is on other pins
                              ([PICO], ["mcu:VBUS mcu:VSYS"]),                                                                              # a board that gives itself power
                              ([UNO, STRIP, SWITCH], ["mcu:5V s:COM", "s:1 strip:VCC", "mcu:GND strip:GND", "mcu:D6 strip:DIN"]),            # a switch in the power line
                              ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line
@@ -635,6 +643,7 @@ class Checks(unittest.TestCase):
                     self.assertEqual({wiring.split(pin)[0] for pin in part.places}, set(part.roles))
                     labels = t.get("labels", {})
                     self.assertLessEqual(set(labels.get(size, labels)), {*part.places, *part.roles})
+                    self.assertLessEqual(set(part.type.get("on_i2c") or ()), set(part.roles))
                 named = [*t.get("also", {}).values(), *t.get("notes", ()), *t.get("careful", ()), *t.get("pullups", ()), *t.get("needs", ()), *t.get("analog", ()), *t.get("tolerant", ()), *t.get("gives", ())]
                 named += [pin for bus in ("i2c", "spi", "uart") for lines in t.get(bus, ()) for pins in lines.values() for pin in pins] + [*t.get("same", {}), *t.get("same", {}).values()]
                 self.assertTrue(all(0 < x < part.size[0] and 0 < y < part.size[1] for x, y in t.get("pads", {}).values()))

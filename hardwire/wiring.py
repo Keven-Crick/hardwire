@@ -415,7 +415,7 @@ class Part:
             t["takes"] = [round(self.gives["OUT"] + least, 2), most]
         if "coil" in t:
             t["ma"] = round(1000 * t["coil"] / row.get("volts", 5))
-        for what in ("takes", "from_usb", "ma"):     # for each size. Or for each pin, and then they stay like that
+        for what in ("takes", "from_usb", "ma", "on_i2c"):     # for each size. Or for each pin, and then they stay like that
             if isinstance(t.get(what), dict) and t[what].keys() <= {*t.get("settings", {}).get("size", ())}:
                 t[what] = sized(t, t[what], size)
         pins = [*self.places] if "numbers" in t else []
@@ -1638,13 +1638,13 @@ def buses(c):
             line, pulled = (sda or scl)[0], [n for n in nodes if n[1] in c.parts[n[0]].type.get("pullups", ())]
             if not pulled and not any((c.level(other) or [0])[0] for n in nodes for _, other, r, _ in c.ways.get(c.nets.root(n), ()) if r != CLOSED):
                 yield problem(c.field[line], "%s has no pull-up. Put a 4.7k resistor from %s to %g V" % (name(line), line[1], c.logic(line) or 3.3), "warning")
-        seen = {}
+        seen = {a.lower(): "%s's %s" % (id, what) for id, pin in nodes for a, what in (c.parts[id].type.get("on_i2c") or {}).get(pin, {}).items()}          # chips of the board itself
         for n in sda:
             address = c.parts[n[0]].row.get("address")
-            key = address.lower() if address else None
-            if key and seen.setdefault(key, n[0]) != n[0]:
-                yield problem(c.parts[n[0]].field, "%s and %s both have the I2C address %s, so neither can be reached. Change one of them" % (seen[key], n[0], address),
-                              accepted=[a for a in c.parts[n[0]].type.get("settings", {}).get("address", ()) if a.lower() not in seen] or None)
+            other = seen.setdefault(address.lower(), n[0]) if address else n[0]
+            if other != n[0]:
+                yield problem(c.parts[n[0]].field, "%s and %s both have the I2C address %s, so neither can be reached. %s" % (other, n[0], address, "Change one of them" if other in c.parts else "Give %s another one, or other pins" % n[0]),
+                              "warning" if other.endswith(")") else "error", accepted=[a for a in c.parts[n[0]].type.get("settings", {}).get("address", ()) if a.lower() not in seen] or None)
     told = set()
     for part in c.parts.values():
         for bus, keys in BUSES.items():
@@ -2132,7 +2132,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "sd", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "max", "needs", "i2c", "spi", "i2s", "analog", "input_only", "careful", "supply", "about") if t.get(k) not in (None, {})}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "sd", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "max", "needs", "i2c", "on_i2c", "spi", "i2s", "analog", "input_only", "careful", "supply", "about") if t.get(k) not in (None, {})}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}
