@@ -1,6 +1,7 @@
 """What the name of a part says about its settings: its volts, its value, its size, how many LEDs or cells it has. Often nobody
-gives more than a name. So this is the one place that reads them out of words, for the plan, for the parts that somebody owns,
-for schematics and for shops.
+gives more than a name. The plan, the parts that somebody owns, schematics and the look-up in shops all ask here. Two other
+kinds of text have rules of their own: what a net is called, see volts() in schematic.py, and what the description of a product
+says about its supply, see supply() in facts.py.
 
 All of it reads a name that plainly() has gone over. With re.A a word ends before other letters, too, so there is a 12V in
 12V电源.

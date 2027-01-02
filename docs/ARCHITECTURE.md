@@ -140,7 +140,9 @@ a plan can't have, such as 120 V, the plan gets what is usual and a line in `unr
 Most parts have no name, only an id. What that says counts as well, such as psu_12v or q1_bc547, and if both say different things, that is a line, too. A bare number as in PSU 12 or v12 can be volts or the twelfth one, so that only gets a line.
 12V to 5V is one thing: what goes in doesn't count. Nor do 110V/220V next to 12V, unless they are in one list with it, or come out, as from an inverter.
 The words in a name only decide that. They never decide whether anybody hears of it: AC and more than 60 V that the plan leaves out always get a line in `unresolved`, so no list of
-words has to be complete. A setting that is given always wins, and then there is no such line. The import of schematics reads numbers and batteries with the same functions.
+words has to be complete. A setting that is given always wins, and then there is no such line. The import of schematics reads numbers and batteries with the same functions,
+and so do the look-up in shops and the list of parts that somebody owns. So if a name is read wrongly, mend it in `names.py`, in the table for it: `VOLTS` for volts, `SIZED` and `MADE_OF` for the cells of a battery, `ZENER` for zener
+diodes. What a net is called and the description of a product are other kinds of text, with rules of their own in `schematic.py` and `facts.py`.
 
 `plainly()` goes over each name first, because agents like to write narrow spaces and other hyphens. In a Chinese name such as 12V电源 the numbers and a few words count, too. And quantities get a
 space between them if they have none, as in 12V7Ah.
@@ -519,7 +521,7 @@ With fewer volts it turns slower: behind an NPN transistor as a follower it gets
 
 A regulator loses as much as its datasheet says: from 6 V an L7805 gives 4.5 V, and an LD1117V33 still 3 V from 4 V. An LM317 gives what its two resistors say, also while somebody turns one of
 them. Nothing comes back through a regulator, and what it gives it takes from its supply. `checks.py` also works out how hot it gets, and so it does for each
-resistor, but the virtual board doesn't.
+resistor, but the virtual board doesn't. From how many mA on a pin gives too much, `strength()` in there says for an LED, a resistor and a buzzer alike.
 
 The check of a plan solves the same circuit in Python, in `currents()` of `circuit.py`, because it also has to work where there is no Node.js. There it is only about what goes through LEDs, resistors
 and pins once everything has settled. Both have the same numbers for an LED, a diode and a pin. If you change one, change the other: `test_currents_are_those_of_the_virtual_board` holds them together.
