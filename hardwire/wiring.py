@@ -768,7 +768,7 @@ class Circuit:
     def limit(self, n):
         """The most volts that this pin can take, or None"""
         part, role = self.parts[n[0]], self.role(n)
-        if role == "io":
+        if role == "io" or role == "contact" and "logic" in part.type and part.type.get("own") and SIGNAL.fullmatch(n[1]):
             return 5.5 if n[1] in part.type.get("tolerant", ()) else part.type.get("max")
         most = part.type.get("max") if role in HEARS else None
         return min(most, (self.logic(n) or most) + 0.5) if most and "high" in part.type else most                # above its own supply, a logic chip lets the current in
@@ -870,6 +870,8 @@ class Circuit:
 BUSES = {"i2c": {"i2c-sda": "sda", "i2c-scl": "scl"}, "spi": {"spi-sck": "sck", "spi-mosi": "mosi", "spi-miso": "miso"},
          "uart": {"uart-rx": "tx", "uart-tx": "rx"}, "i2s": {"i2s-sck": "sck", "i2s-ws": "ws"}}       # what a part receives, the board sends
 SHARED = ("i2c-sda", "i2c-scl", "spi-sck", "spi-mosi", "spi-miso", "i2s-sck", "i2s-ws")
+# What a signal is called at a module or a chip that only the plan knows. Its other pins can be contacts of a relay or the outputs of a motor driver, and these take what they switch
+SIGNAL = re.compile(r"(?:U?[RT]XD?|SDA|SCL|SDI|SDO|SCK|[BMS]?CLK|MOSI|MISO|N?CS|N?SS|CE|DC|DIN?|DOUT?|DQ|DATA|SIG(?:NAL)?|INT|IRQ|N?RST|N?RESET|PWM|TRIG|ECHO|EN|ENABLE|IN|LRC?K?|WS|D(?=\d)|GPIO|IO)[-_]?\d{0,2}", re.I)
 HEARS = ("in", "i2c-sda", "i2c-scl", "spi-sck", "spi-mosi", "spi-cs", "uart-rx", "i2s-sck", "i2s-ws")         # takes a signal
 
 
