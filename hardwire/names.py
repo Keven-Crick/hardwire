@@ -60,6 +60,9 @@ GIVEN = re.compile(r"(?<![a-z])(?:%s)" % COMES_OUT, ANY)
 LINK = re.compile(r" ?(?:AC|DC)? ?(?:(?P<into>->|=>|\u2192|转)|(?P<to>to|到|至)|(?P<up>-|~|\.\.+)|(?P<list>[/&]|or|and|或)) ?(?:AC|DC|USB(?:-C)?|V?OUT(?:PUTS?)?:?|输出)? ?", ANY)
 ADJUSTABLE = re.compile(r"(?<![a-z])(?:lab|bench|adjustable|variable)(?![a-z])|可调", ANY)
 CONVERTS = re.compile(r"(?<![a-z])(?:boost|buck|step|dc[ /-]?dc|convert\w*)(?![a-z])|[升降]压", ANY)            # is that what goes in, or what comes out?
+# MAX output 28V, up to 28V output, output 28V max and min output 5V: it can be set to others. But not output 12V max 2A
+LIMIT = re.compile(r"{0}(?: ?(?:{1}))?(?: (?:voltage|of))*[ :=()]*{2} ?V|{2} ?V(?:olts?)?(?: ?DC)?(?: ?(?:{1}))? ?\(?{0}(?!\.? ?\d)".format(r"(?:(?<![a-z])(?:m(?:ax|in)(?:imum|\.)?|up to)(?![a-z])|最大|[<\u2264])", COMES_OUT, N), ANY)
+ONLY_DOWN = re.compile(r"(?!.*(?:boost|step[ -]?up|升)).*(?:(?<![a-z])(?:buck|step[ -]?down)(?![a-z])|降压)", ANY)             # it never makes 35 V of 1.25
 AC_TO_AC = re.compile(r"(?<!\w)AC ?(?:[-/]|->|\u2192|to) ?AC(?!\w)", ANY)                # what is called so gives AC, wherever its volts stand in the name
 AC_OUT = re.compile(r"(?<!\w)(?<!V )AC OUT(?:PUTS?)?(?!\w)(?!\W*\d[\d.,/ -]*V)", ANY)                # so does a 12V supply with AC output. But in 230V AC output, 12V that is only said about the 230
 ADAPTS = re.compile(r"(?<= AC)[ -](?:(?:power|supply|wall|mains|plug|travel|switching|usb)[ -])*(?:adapt[eo]r|charger)", ANY)                # most of those that are called 12V AC adapter give DC, and AC is what they are plugged into
@@ -201,7 +204,7 @@ def read_volts(name, isSupply=False):
             way = None
         end, out = (way or kind).end(), bool(told["out"] or of or way and way["out"])
         into = told["into"] or way and way["into"] and (not re.match(r" ?\d", name[end:]) or GIVEN.search(name))             # 5V input 12V: nobody knows which one of them that is about
-        one = {"is": volts, "ac": bool(told["ac"] or kind["ac"] or (isAC or of == "AC") and not (told["dc"] or kind["dc"])), "dc": bool(told["dc"] or kind["dc"] or of == "DC"), "out": out, "into": bool(into or not isAC and ADAPTS.match(name, kind.end())), "most": volts, "end": kind.end(), "shares": bool(told["into"] or told["out"] or told["ac"])}
+        one = {"is": volts, "ac": bool(told["ac"] or kind["ac"] or (isAC or of == "AC") and not (told["dc"] or kind["dc"])), "dc": bool(told["dc"] or kind["dc"] or of == "DC"), "out": out, "into": bool(into or not isAC and ADAPTS.match(name, kind.end())), "most": volts, "end": kind.end(), "shares": bool(told["into"] or told["out"] or told["ac"]), "said": bool(told["out"] or of or told["into"] and told["into"].lower() != "from")}
         one["in"] = bool(into) or one["ac"] and not (out or inverts)
         one["withstands"] = volts >= 500 and (ISOLATION_OF.search(before) or ISOLATION.match(name, kind.end()))
         last = link = None
@@ -216,7 +219,9 @@ def read_volts(name, isSupply=False):
         elif some and before == " " and is_mains(one) and is_mains(some[-1]):             # 110V 220V are 110V/220V
             last, link = some[-1], "list"
         up = link and isinstance(last["is"], (int, float)) and 0 <= last["is"] < volts
-        if link == "into" or link == "to" and (not up or out or CONVERTS.search(name)) or link == "up" and not up and CONVERTS.search(name):
+        # input 4.5V to 40V, output 1.25V to 37V: each word is about both. But 5V to 12V output can be what goes in and what comes out
+        isRange = up and (last["said"] and not out or ONLY_DOWN.match(name) or any(one["into"] and one["is"] != last["is"] for one in some[:first]))
+        if link == "into" or link == "to" and (not up or told["out"] or CONVERTS.search(name) and not isRange) or link == "up" and not up and CONVERTS.search(name):
             for other in some[first:]:              # 12V to 5V: so that goes in
                 other["in"] = True
             one.update({"in": bool(into), "out": not into, "shares": True})
@@ -418,11 +423,12 @@ def heard(row):
                 some = distinct([number, *some])
             elif kind == "bare-relay":
                 some = [one for one in some if all(volts in COILS for volts in (one if isinstance(one, tuple) else (one,)))]
-            elif kind == "supply":                  # Buck from 12V only says what goes in
-                some, isSure = some or takes, bool(some) and not (CONVERTS.search(name) and not takes)
+            elif kind == "supply":                  # Buck from 12V only says what goes in, and Buck 12V nothing at all. But Buck with 12V output does
+                out = [one for one in read_volts(name, True) if one["out"]]
+                some, isSure = some or takes, bool(some) and bool(takes or not CONVERTS.search(name) or not LIMIT.search(name) and {one["is"] for one in out}.issuperset(some))
                 number = not some and number_in(name)
                 hints = (["that it is a %s" % number] if number else just) + ["that it is adjustable"] * bool(ADJUSTABLE.search(name))
-                if INVERTER.search(name) and not any(one["dc"] and one["out"] for one in read_volts(name, True)):
+                if INVERTER.search(name) and not any(one["dc"] for one in out):
                     some = [one for one in some if isinstance(one, str) or max(one if isinstance(one, tuple) else [one]) > MOST_VOLTS]            # the 12 V go in, so they can't be what the plan has
                     hints.append("that it is an inverter, and most of those give AC")
         elif isinstance(rule, list):
