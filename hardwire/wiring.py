@@ -877,8 +877,10 @@ def as_battery(row):
     if not (CALLED_BATTERY.match(said) or "volts" not in row and CELLS.search(said) if isSupply else row["type"] == "battery" and "name" in row and "size" not in row):
         return row
     row, name = {**row, "type": "battery"}, facts.head(row.get("name") or row.get("id", ""))
-    if "volts" in row:                              # an older file leaves the size LiPo out, so that is one unless its name says another kind
-        return {**row, "size": battery_size(said if isSupply else name.lower(), row["volts"])} if isSupply or CELLS.search(name) or cells_in(name) else row
+    if "volts" in row:                              # an older file leaves the size LiPo out, so that is one unless its name says another kind, or no LiPo has such volts: 6 are four AA, and 9 a block
+        known = TYPES["battery"]["settings"]["volts"]["default"]
+        size = battery_size(said if isSupply else name.lower(), row["volts"]) if isSupply or CELLS.search(name) or cells_in(name) else next((size for size, volts in known.items() if volts == row["volts"] and "18650" not in size), None)
+        return {**row, "size": size} if size else row
     some = battery_volts(name)
     if isSupply and (all(meets(one, 5) for one in some) if some else not CELLS.search(name) and not volts_in(row.get("name", ""))[0]):
         some = [5]                                  # as any other supply

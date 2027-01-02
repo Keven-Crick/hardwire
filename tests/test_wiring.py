@@ -839,7 +839,7 @@ class Checks(unittest.TestCase):
 
     def test_batteries(self):
         """Each kind has its own voltage. An older plan could only call a power supply a battery. That is read as one, and says only what its name and its voltage prove. The file keeps what isn't usual."""
-        for row, size, volts in (({"size": "3xAA"}, "3xAA", 4.5), ({"size": "9V", "volts": 8.4}, "9V", 8.4), ({"type": "supply", "volts": 3.7}, "LiPo", 3.7), ({"type": "supply", "name": "4xAA NiMH", "volts": 4.8}, "4xAA", 4.8),
+        for row, size, volts in (({"size": "3xAA"}, "3xAA", 4.5), ({"size": "9V", "volts": 8.4}, "9V", 8.4), ({"volts": 9}, "9V", 9), ({"volts": 6, "name": "Under the lid"}, "4xAA", 6), ({"volts": 7.4}, "LiPo", 7.4), ({"volts": 9, "size": "LiPo"}, "LiPo", 9), ({"type": "supply", "volts": 3.7}, "LiPo", 3.7), ({"type": "supply", "name": "4xAA NiMH", "volts": 4.8}, "4xAA", 4.8),
                                  ({"type": "supply", "name": "3 AAA cells", "volts": 4.5}, "pack", 4.5), ({"type": "supply", "name": "2S LiPo", "volts": 7.4}, "LiPo", 7.4), ({"type": "supply", "name": "18650 x 2", "volts": 7.4}, "2x18650", 7.4), ({"type": "supply"}, "pack", 5)):
             with self.subTest(row):
                 done, _ = wiring.complete(plan([{**CELL, **row}], []))
