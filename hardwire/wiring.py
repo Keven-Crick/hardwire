@@ -725,15 +725,32 @@ class Circuit:
         """Does a supply or the ground of a board or a supply decide what is on the net of this pin? The GND of a pump alone is no ground yet."""
         return bool(self.level(n)) and bool(self.level(n)[0] or any(self.role(m) == "ground" and self.parts[m[0]].kind in ("board", "power") for m in self.net.get(self.nets.root(n), ())))
 
-    def grounded(self, net, been=(), path=()):
-        """The ground that is on this net, or gets there when contacts close, or None"""
-        if net in self.levels:                                  # a supply or ground decides alone
-            volts, pin = self.levels[net]
-            return None if volts else pin
-        ways = [(id, other) for id, other, r, lost in self.ways.get(net, ()) if r == CLOSED and not lost]
-        ways += [(id, other) for id, low, tap, high, _ in self.knobs.get(net, ()) for other in ((low, high) if net == tap else (tap,))]
-        ways = [(id, other) for id, other in ways if id not in path and other not in been]
-        return next(filter(None, (self.grounded(other, (*been, net), (*path, id)) for id, other in ways)), None)
+    def rails(self, net, id=None):
+        """[(volts, the pin they come from, ((part, net), ...) on the way)] for each supply and ground that is on this net, or gets there when contacts close, the nearest first.
+        A potentiometer that is turned all the way is such a contact, too. id: the part that asks. Its own contacts don't count"""
+        found, ways, been = [], [((id, net),)], {net}
+        for way in ways:                                        # it grows on the way
+            at = way[-1][1]
+            if at in self.levels:                               # a supply or ground decides alone
+                found.append((*self.levels[at], way))
+                continue
+            near = [(part, other) for part, other, r, lost in self.ways.get(at, ()) if r == CLOSED and not lost]
+            near += [(part, other) for part, low, tap, high, _ in self.knobs.get(at, ()) for other in ((low, high) if at == tap else (tap,))]
+            for part, other in near:
+                if other not in been and all(part != passed for passed, _ in way):      # nobody gets from one side of a switch to the other
+                    ways.append((*way, (part, other)))
+                    been |= {other} - self.levels.keys()
+        return found
+
+    def shorted(self, id, a, b):
+        """Two different voltages that meet where this part joins its pins a and b, with nothing in between: (the pin that one comes from, that of the other one, the parts that let them through on the way), or None"""
+        for (volts, pin, way), (other, far, back) in itertools.product(*(self.rails(self.nets.root((id, end)), id) for end in (a, b))):
+            passed = [part for part, _ in (*way[1:], *back[1:])]
+            driven = [self.parts[part].row["type"] for part in (id, *passed) if self.parts[part].kind != "input" and self.parts[part].row["type"] != "fuse"]
+            # Two that the circuit itself opens and closes can take turns, and a phototransistor never closes all the way. Ways with a net in common are one way, such as both throws of a switch
+            if volts != other and not driven[1:] and driven != ["phototransistor"] and not {net for _, net in way} & {net for _, net in back}:
+                return pin, far, passed
+        return None
 
     def role(self, n):
         return self.parts[n[0]].roles[n[1]]
@@ -994,11 +1011,12 @@ def turnable(c, part):
     ends, out = [(part.id, pin) for pin in ("GND", "VCC")], (part.id, "OUT")
     others = [n for n in c.net[c.nets.root(out)] if n != out and c.parts[n[0]].kind != "breadboard"]
     reads = next(iter(c.with_role(others, "io")), None)
-    low, high, tap = (c.level(n) for n in (*ends, out))
-    for level in (low, high):
-        if tap and level and tap[0] != level[0]:
-            yield problem(c.field[out], "Turned all the way, %s joins %s and %s: a short circuit that burns it. Put 1k between %s and %s" % (part.id, name(level[1]), name(tap[1]), name(out), name(tap[1])))
-            return
+    short = c.shorted(part.id, "GND", "OUT") or c.shorted(part.id, "VCC", "OUT")
+    if short:
+        end, tap, through = short
+        yield problem(c.field[out], "Turned all the way, %s joins %s and %s%s: a short circuit that burns it. Put 1k between %s and %s" % (part.id, name(end), name(tap), " through %s" % listed(through) if through else "", name(out), name(tap)))
+        return
+    low, high = (c.level(n) for n in ends)
     loose = [n for n in ends if n not in c.field]
     if loose and others == [reads]:             # with a resistor or a capacitor there, one end is enough
         other = c.arrives(next(n for n in ends if n not in loose), path=(part.id,))
@@ -1135,11 +1153,14 @@ def voltages(c):
         gives, other = c.parts[pins[0][0]].gives.values(), ". %s gives no such voltage, so put a regulator in between" % pins[0][0]
         yield problem(c.field[feed], "%s runs on %g V and puts that on %s, which can take %g V. Power it from %g V instead%s"
                       % (feed[0], volts, name(*pins), min(limits), rail(min(limits)), other if gives and min(gives) > min(limits) else ""))
+    told = []
     for part in c.parts.values():
-        for a, b in part.type.get("closes", ()) if part.row["type"] != "phototransistor" else ():         # that one never closes all the way, see seeing()
-            la, lb = c.level((part.id, a)), c.level((part.id, b))
-            if la and lb and la[0] != lb[0] and part.row["type"] != "fuse":
-                yield problem(part.field, "%s joins %s and %s when it closes: a short circuit" % (part.id, name(la[1]), name(lb[1])))
+        for a, b in part.type.get("closes", ()) if part.row["type"] != "fuse" else ():
+            plus, minus, through = c.shorted(part.id, a, b) or (None, None, ())
+            if plus and {part.id, *through} not in told and not any("track" in c.parts[id].type for id in through):        # a potentiometer among them says it itself, see turnable()
+                told.append({part.id, *through})
+                others = [id for id in through if c.parts[id].row["type"] != "fuse"]
+                yield problem(part.field, "%s joins %s and %s when %s: a short circuit" % (part.id, name(plus), name(minus), "%s close" % listed(["it", *others]) if others else "it closes"))
 
 
 # What the lines of an SPI bus are called at a part that nobody here knows, and the one that selects it
@@ -1297,7 +1318,7 @@ def one_way(c):
             elif c.fixed(a) and least == 0 and not c.fixed(b):
                 yield problem(part.field, "%s is the wrong way round, unless its %s gets less than 0 V: its %s is on %s. %s" % (part.id, b[1], a[1], name(c.level(a)[1]), part.type["harm"]), "error" if "closes" in part.type else "warning")
         if part.drops and (part.id, "A") in c.field:
-            plus, ground = c.arrives((part.id, "A")), c.grounded(c.nets.root((part.id, "K")))
+            plus, ground = c.arrives((part.id, "A")), next((pin for volts, pin, _ in c.rails(c.nets.root((part.id, "K"))) if not volts), None)
             if plus and ground and plus[0] > part.drops and plus[3] < 1 and c.role(plus[1]) == "supply":
                 yield problem(part.field, "a short circuit: the current from %s goes through %s from A to K and on to %s, with nothing in between. This can destroy the board. If %s is there to protect something, turn it around: K, the end with the ring, belongs to plus"
                               % (name(plus[1]), part.id, name(ground), part.id))
@@ -1443,7 +1464,7 @@ def lamps(c):
             got, role = n in c.field and c.arrives(n), c.role(n)
             if got and got[3] < 1:                  # a closed contact is no resistor
                 bare.setdefault(role, n)
-            if got and c.rests(n) and (not got[0] if role == "anode" else got[0] and c.role(got[1]) == "supply" and not c.grounded(c.nets.root(n))):        # a pull-up at a pin that pulls low is fine, and so is a part that nobody knows at the other side
+            if got and c.rests(n) and (not got[0] if role == "anode" else got[0] and c.role(got[1]) == "supply" and all(volts for volts, *_ in c.rails(c.nets.root(n)))):        # a pull-up at a pin that pulls low is fine, and so is a part that nobody knows at the other side
                 wrong = wrong or n
         if len(bare) == 2:
             yield problem(part.field, "%s has no resistor from %s to %s, so it can draw excessive current. Put 220 to 470 ohms in series" % (part.id, bare["anode"][1], bare["cathode"][1]), "warning")
