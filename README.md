@@ -267,10 +267,10 @@ You also need a USB cable that carries data (not a charge-only cable). For a pla
 | | Real | Virtual |
 |---|---|---|
 | Arduino Uno, Nano, Mega | yes | in the page, with screens, buttons, LEDs and sensors |
-| Raspberry Pi Pico, Pico 2, Pico W, Pico 2 W; XIAO RP2040 and RP2350, Waveshare RP2040-Zero, Adafruit Feather RP2040 | yes | in the page, with screens, buttons, LEDs, sensors, loudspeaker and microphone; no Wi-Fi and no Bluetooth |
+| Raspberry Pi Pico, Pico 2, Pico W, Pico 2 W; XIAO RP2040 and RP2350, Waveshare RP2040-Zero, Adafruit Feather RP2040, Arduino Nano RP2040 Connect | yes | in the page, with screens, buttons, LEDs, sensors, loudspeaker and microphone; no Wi-Fi and no Bluetooth |
 | ESP32-S3, C3 (including ESP32-C3 SuperMini) | yes | in the page, with screens, buttons, LEDs, sensors, VL53L0X laser distance sensor, DRV8833 motor driver, N20 DC motors, loudspeaker, microphone and [Wi-Fi inside the page](#wi-fi-without-a-radio); no Bluetooth |
 | ESP32-C6 (DevKitC-1, XIAO ESP32-C6, Waveshare C6 LCD 1.47) | yes | in the page, with screens, buttons, LEDs, sensors, native USB serial, MNA analog circuits and logic analyzer; no Wi-Fi, Bluetooth, Thread, Zigbee, I2S or MCPWM |
-| ESP32 | yes | in the page, with screens, buttons, LEDs, sensors and Wi-Fi inside the page; no sound and no Bluetooth |
+| ESP32 (also the ESP32-CAM) | yes | in the page, with screens, buttons, LEDs, sensors and Wi-Fi inside the page; no sound, no Bluetooth and no camera |
 | XIAO CH32X035 | yes | in the page, with screens, buttons, LEDs and sensors; no USB, so its serial port is the one on D6 and D7 |
 | ESP32-C5, C61, H2, P4 | yes | processor and serial output, with [QEMU](https://github.com/espressif/qemu/releases) |
 | STM32F4 Discovery | yes | processor and serial output, with [Renode](https://renode.io) |
@@ -278,7 +278,7 @@ You also need a USB cable that carries data (not a charge-only cable). For a pla
 | ATtiny85 (Digispark) | to build for; it is flashed from a terminal | no |
 | Raspberry Pi 3, 4, 5 and Zero 2 W | to wire: plan, checks, 3D view, build guide and printed case. They are computers of their own, so Hardwire puts no programs on them | no |
 
-More than 80 boards have entries of their own, with their pins and their traps: the Nano, XIAO, Feather and Nucleo families, NodeMCU and D1 mini, and
+More than 80 boards have entries of their own, with their pins and their traps: the Nano, XIAO, Feather and Nucleo families, NodeMCU, D1 mini and ESP32-CAM, and
 boards with a built-in screen such as M5Stack CoreS3, StickS3, Cardputer and Cardputer-Adv, LilyGO T-Display-S3, Heltec LoRa 32, the Cheap Yellow Display and six from
 Waveshare.
 

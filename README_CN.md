@@ -222,10 +222,10 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 | 开发板 / 芯片家族 | 实体板支持 | 虚拟板支持 |
 |---|---|---|
 | Arduino Uno、Nano、Mega | 支持 | 浏览器页面内运行，支持屏幕、按键、LED 和传感器 |
-| Raspberry Pi Pico、Pico 2、Pico W、Pico 2 W；XIAO RP2040 与 RP2350、Waveshare RP2040-Zero、Adafruit Feather RP2040 | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器、扬声器和麦克风；无 Wi-Fi 与蓝牙 |
+| Raspberry Pi Pico、Pico 2、Pico W、Pico 2 W；XIAO RP2040 与 RP2350、Waveshare RP2040-Zero、Adafruit Feather RP2040、Arduino Nano RP2040 Connect | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器、扬声器和麦克风；无 Wi-Fi 与蓝牙 |
 | ESP32-S3、C3（含 ESP32-C3 SuperMini） | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器、VL53L0X 激光测距传感器、DRV8833 电机驱动、N20 直流电机、扬声器、麦克风和[页面内虚拟 Wi-Fi](#无需射频的虚拟-wi-fi)；无蓝牙 |
 | ESP32-C6（DevKitC-1、XIAO ESP32-C6、Waveshare C6 LCD 1.47） | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器、原生 USB 串口、MNA 模拟电路和逻辑分析仪；不支持 Wi-Fi、蓝牙、Thread、Zigbee、I2S 与 MCPWM |
-| ESP32 | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器和页面内虚拟 Wi-Fi；无音频与蓝牙 |
+| ESP32（含 ESP32-CAM） | 支持 | 浏览器页面内运行，支持屏幕、按键、LED、传感器和页面内虚拟 Wi-Fi；无音频、蓝牙与摄像头 |
 | XIAO CH32X035 | 支持 | 浏览器页面内运行，支持屏幕、按键、LED 和传感器；无 USB，因此串口位于 D6 和 D7 |
 | ESP32-C5、C61、H2、P4 | 支持 | 处理器与串口输出，通过 [QEMU](https://github.com/espressif/qemu/releases) 运行 |
 | STM32F4 Discovery | 支持 | 处理器与串口输出，通过 [Renode](https://renode.io) 运行 |
@@ -233,7 +233,7 @@ Hardwire 完全在本地运行，仅连接到你在自己电脑上配置的 CLI 
 | ATtiny85（Digispark） | 支持编译，需在终端手动烧录 | 暂不支持 |
 | Raspberry Pi 3、4、5 与 Zero 2 W | 支持接线：连线方案、接线检查、3D 视图、组装指南与可打印外壳。它们本身就是电脑，Hardwire 不会往里面写入程序 | 暂不支持 |
 
-目前已有超过 80 款开发板拥有独立的配置文件，详细记录了各自引脚定义与常见坑点：涵盖 Nano、XIAO、Feather 和 Nucleo 系列，NodeMCU 与 D1 mini，以及多款带板载屏幕的开发板，如 M5Stack CoreS3、StickS3、Cardputer 与 Cardputer-Adv、LilyGO T-Display-S3、Heltec LoRa 32、Cheap Yellow Display，以及六款 Waveshare 屏幕板。
+目前已有超过 80 款开发板拥有独立的配置文件，详细记录了各自引脚定义与常见坑点：涵盖 Nano、XIAO、Feather 和 Nucleo 系列，NodeMCU、D1 mini 与 ESP32-CAM，以及多款带板载屏幕的开发板，如 M5Stack CoreS3、StickS3、Cardputer 与 Cardputer-Adv、LilyGO T-Display-S3、Heltec LoRa 32、Cheap Yellow Display，以及六款 Waveshare 屏幕板。
 
 ### 带板载屏幕的虚拟开发板
 

@@ -63,6 +63,7 @@ export const OWN = {
     { id: 'lamp', type: 'led', name: 'LED', color: 'red', chip: 'LED', pins: { A: 'D13', C: 'GND' } },
     { id: 'light', type: 'neopixel-strip', name: 'NeoPixel', count: 1, chip: 'NeoPixel', pins: { DIN: 'NEOPIXEL' } },
   ],
+  'nano-rp2040-connect': [{ id: 'lamp', type: 'led', name: 'LED', color: 'orange', chip: 'LED', pins: { A: 'D13', C: 'GND' } }],
 
   'm5stack-atoms3': [
     { id: 'screen', type: 'gc9107', chip: 'GC9107', size: '128x128', pins: { SCK: 'GPIO17', MOSI: 'GPIO21', MISO: 'GPIO21', CS: 'GPIO15', DC: 'GPIO33', RST: 'GPIO34', BL: 'GPIO16' } },

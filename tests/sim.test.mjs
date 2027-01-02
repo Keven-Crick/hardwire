@@ -21,6 +21,7 @@ import { Logic, summary } from '../hardwire/static/js/sim/logic.js';
 import { OWN } from '../hardwire/static/js/sim/own-parts.js';
 import { connect } from '../hardwire/static/js/sim/parts.js';
 import { Pico } from '../hardwire/static/js/sim/pico.js';
+import { TYPES } from '../hardwire/static/netlist.js';
 
 const CHIPS = { avr: Avr, rp2040: Pico, rp2350: Pico, esp32: Esp32, ch32: Ch32 };
 const file = (url) => readFileSync(new URL(`../hardwire${url.replace(/^\/api\/registers\/(.+)/, '/registers/$1.json')}`, import.meta.url));
@@ -70,8 +71,10 @@ const near = (value, want, by, what) => assert.ok(Math.abs(value - want) <= by, 
 const lit = ({ image }) => image.filter((value, i) => i % 4 === 1 && value > 40).length;
 const bright = ({ colors }) => colors.filter((value) => value > 20).length;
 
-// Every board can be put together with each of its demos, as their files say it.
-for (const [id, { type = id, demos, name }] of Object.entries(BENCHES)) {
+// Every board can be put together with each of its demos, as their files say it. Its pins have the numbers that the catalogue gives them.
+for (const [id, { type = id, demos, name, pins, numbers = [] }] of Object.entries(BENCHES)) {
+  const called = (n) => [`GPIO${n}`, `GP${n}`].map((chip) => TYPES[type].also[chip]).find(Boolean);
+  assert.deepEqual(numbers.filter((n, i) => (called(n) ?? pins[i]) !== pins[i]), [], `${name}: GPIOs of other pins`);
   for (const demo of demos) {
     const plan = planOf(demo);
     plan.parts[0].type = type; // as in virtual.js

@@ -121,6 +121,19 @@
       "id": "nano-rp2040-connect", "name": "Arduino Nano RP2040 Connect", "aliases": ["nano rp2040", "abx00053", "abx00052"], "flash_kb": 16384,
       "usb": [{"id": "2341:005e", "is": "app"}, {"id": "2341:805e", "is": "app"}, {"id": "2341:015e", "is": "app"}, {"id": "2341:025e", "is": "app"}],
       "build": {"arduino": {"fqbn": "rp2040:rp2040:arduino_nano_connect", "index": "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"}, "platformio": {"platform": "raspberrypi", "board": "nanorp2040connect"}, "pico-sdk": {"board": "arduino_nano_rp2040_connect"}},
+      "sim": {
+        "runner": "browser",
+        "parts": {
+          "tft": "ST7789 240x240, SPI: SCK D13, MOSI D11, CS D10, DC D9, RST tied high",
+          "oled": "SSD1306 128x64, I2C 0x3C: SDA A4, SCL A5",
+          "lcd": "LCD 16x2 with an I2C backpack at 0x27: SDA A4, SCL A5",
+          "ring": "16 WS2812 LEDs: data D6",
+          "A": "button from D2 to ground, needs a pull-up",
+          "B": "button from D4 to ground, needs a pull-up",
+          "knob": "A0, 0 V to 3.3 V; set takes 0 to 100 percent",
+          "lamp": "the orange LED on the board at D13"
+        }
+      },
       "pins": {
         "LED": "D13", "RGB LED": "LEDR, LEDG, LEDB (on the radio module)", "I2C SDA": "D18 (printed A4)", "I2C SCL": "D19 (printed A5)", "SPI MOSI": "D11", "SPI MISO": "D12", "SPI SCK": "D13", "SPI CS": "D10", "serial TX": "D1", "serial RX": "D0", "ADC": "A0 to A3",
         "microphone": "D23 (clock), D22 (data)"
@@ -136,9 +149,11 @@
         "It has no BOOTSEL button. Connect REC to GND and press reset instead, and it shows up as a drive.",
         "A4 and A5 also lead to its motion sensor (0x6A) and its crypto chip (0x60). Only I2C parts with other addresses can share them.",
         "With Arduino's own core, D3 has no inner pull-up, so a button there needs a resistor.",
-        "VIN takes 5 to 18 V. REF leads nowhere."
+        "VIN takes 5 to 18 V. REF leads nowhere.",
+        "In MicroPython Pin('A4') and Pin('A5') are inputs of the Wi-Fi module, and I2C refuses them. Write Pin('SDA') and Pin('SCL').",
+        "The virtual one has the LED at D13, but no Wi-Fi, no motion sensor, no microphone, no RGB LED, no A6 and no A7."
       ],
-      "sources": ["https://docs.arduino.cc/hardware/nano-rp2040-connect/", "https://docs.arduino.cc/tutorials/nano-rp2040-connect/rp2040-01-technical-reference/", "https://docs.arduino.cc/resources/datasheets/ABX00053-datasheet.pdf", "https://docs.arduino.cc/resources/schematics/ABX00053-schematics.pdf"]
+      "sources": ["https://docs.arduino.cc/hardware/nano-rp2040-connect/", "https://docs.arduino.cc/tutorials/nano-rp2040-connect/rp2040-01-technical-reference/", "https://docs.arduino.cc/resources/datasheets/ABX00053-datasheet.pdf", "https://docs.arduino.cc/resources/schematics/ABX00053-schematics.pdf", "https://github.com/micropython/micropython/blob/master/ports/rp2/boards/ARDUINO_NANO_RP2040_CONNECT/pins.csv"]
     },
     {
       "id": "feather-rp2040", "name": "Adafruit Feather RP2040", "aliases": ["adafruit 4884"], "flash_kb": 8192, "usb": [{"id": "239a:80f1", "is": "app"}, {"id": "239a:80f2", "is": "app"}],

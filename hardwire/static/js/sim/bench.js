@@ -412,6 +412,19 @@ export const BENCHES = {
     numbers: [26, 27, 28, 29, 24, 25, 18, 19, 20, 1, 0, 6, 13, 12, 11, 10, 9, 8, 7, 3, 2, 16],
     ...feather,
   },
+  'nano-rp2040-connect': {
+    ...rp2040,
+    name: 'Arduino Nano RP2040 Connect',
+    flash: 16 * MB,
+    pins: ['RX', 'TX', ...range('D', 2, 13), ...range('A', 0, 5)], // A6 and A7 are pins of its radio module
+    numbers: [1, 0, 25, 15, 16, 17, 18, 19, 20, 21, 5, 7, 4, 6, 26, 27, 28, 29, 12, 13],
+    led: 'D13',
+    light: 'amber',
+    parts: small({ tft: { SCK: 'D13', MOSI: 'D11', CS: 'D10', DC: 'D9', RST: 'VCC' }, sda: 'A4', scl: 'A5', ring: 'D6', a: 'D2', b: 'D4', knob: 'A0' }),
+    demos: [],
+    print: 'NANO',
+    same: {},
+  },
   'esp32-c3': { ...c3Devkit, name: 'ESP32-C3' },
   'esp32-c3-devkitm-1': { ...c3Devkit, name: 'ESP32-C3-DevKitM-1', serial: ['UART0'] },
   'esp32-c3-supermini': {
@@ -500,6 +513,8 @@ export const BENCHES = {
     name: 'Arduino Nano ESP32',
     pins: ['RX', 'TX', ...range('D', 2, 13), ...range('A', 0, 7), 'B0', 'B1', 'BLUE'], // red and green of the RGB LED are on B0 and B1
     numbers: [44, 43, 5, 6, 7, 8, 9, 10, 17, 18, 21, 38, 47, 48, 1, 2, 3, 4, 11, 12, 13, 14, 46, 0, 45],
+    led: 'D13',
+    light: 'amber',
     serial: ['USB_DEVICE'],
     flash: 16 * MB,
     psram: { size: 8 * MB, lines: 8 },
