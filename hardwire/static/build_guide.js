@@ -483,9 +483,9 @@ class Guide {
     const { list } = await this.host.run('list_save', {
       name: this.plan.title ?? 'Build',
       kind: 'project_bom',
-      items: this.lines.filter((line) => !line.printed).map(({ name, detail, count, packs, item, mine }) => {
+      items: this.lines.filter((line) => !line.printed).map(({ name, detail, count, packs, watts, item, mine }) => {
         const notes = [packs && count > 1 && `${count} of them`, detail].filter(Boolean).join(': '); // one pack is enough
-        return { name, qty_needed: packs ? 1 : count, ...(notes && { notes }), ...((item ?? mine?.id) && { part: item ?? mine.id }) };
+        return { name, qty_needed: packs ? 1 : count, ...(notes && { notes }), ...((item ?? mine?.id) && !isTooWeak({ watts, mine }) && { part: item ?? mine.id }) }; // without it, the list says that one is missing
       }),
     });
     this.host.open('parts', list);
@@ -643,8 +643,11 @@ export function mineOf({ type, color, drawing, watts, item, count, packs }, foun
   return usable.find((p) => p.status === 'in_stock' && p.qty >= (packs || p.pack ? 1 : count)) ?? usable.find((p) => p.qty > 0) ?? null;
 }
 
+// Would this part of yours get too hot there? Of one that somebody has chosen, only if its name says how many watts it takes
+const isTooWeak = ({ watts, mine }) => watts && wattsIn(mine?.name) < watts;
+
 // How much of a line is there already -> [mood, in words]. mine: the part in the Hardware Explorer, or null
-const stockOf = ({ mine, count, packs }) => (!mine ? ['', 'To buy'] : mine.status === 'ordered' ? ['warn', 'Ordered'] : packs || mine.pack ? ['ok', 'You have some'] : mine.qty >= count ? ['ok', 'You have it'] : ['warn', `You have ${mine.qty}`]);
+const stockOf = ({ mine, count, packs, watts }) => (!mine ? ['', 'To buy'] : isTooWeak({ watts, mine }) ? ['warn', `Yours only takes ${wattsIn(mine.name)} W`] : mine.status === 'ordered' ? ['warn', 'Ordered'] : packs || mine.pack ? ['ok', 'You have some'] : mine.qty >= count ? ['ok', 'You have it'] : ['warn', `You have ${mine.qty}`]);
 
 // What you need as a text to paste, in both formats. Without the Explorer nobody knows what is there, so that column is left out.
 export function shoppingList(title, lines) {

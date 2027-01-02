@@ -1254,15 +1254,16 @@ class Checks(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_shopping_list(self):
-        """What you need, to paste into a chat or a spreadsheet. A name can't break the table, and none is run as a formula."""
+        """What you need, to paste into a chat or a spreadsheet. A name can't break the table, and none is run as a formula. A resistor of yours that would get too hot doesn't count, also if the plan names it"""
         lines = [{"name": "Raspberry Pi Pico", "detail": "", "count": 1, "mine": {"qty": 2, "status": "in_stock"}}, {"name": "Resistor", "detail": '10k, "5 %"', "count": 3, "mine": {"qty": 1, "status": "in_stock"}},
-                 {"name": "=HYPERLINK(1)", "detail": "a|b\n<i>", "count": 1, "mine": None}, {"name": "Stand", "count": 1, "printed": True}]
+                 {"name": "=HYPERLINK(1)", "detail": "a|b\n<i>", "count": 1, "mine": None}, {"name": "Stand", "count": 1, "printed": True},
+                 *({"name": "Resistor", "detail": "100, 2 W", "count": 1, "watts": 2, "item": 7, "mine": {"name": name, "qty": 1, "status": "in_stock"}} for name in ("Resistor 100 ohms 1/4 W", "Resistor 100 ohms 3 W", "Resistor 100 ohms"))]
         script = "const { shoppingList } = await import(process.argv[1]); console.log(JSON.stringify([shoppingList('Clock', JSON.parse(process.argv[2])), shoppingList(undefined, [{ name: 'Pico', count: 1 }])]))"
         ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(lines)], capture_output=True, text=True, check=True)
         full, bare = json.loads(ran.stdout)
         self.assertEqual(full["markdown"], "# Shopping list for Clock\n\n| Qty | Part | Details | Yours |\n|---:|---|---|---|\n| 1 | Raspberry Pi Pico |  | You have it |\n| 3 | Resistor | 10k, \"5 %\" | You have 1 |\n"
-                                           "| 1 | =HYPERLINK(1) | a\\|b &lt;i> | To buy |\n| 1 | Stand |  | To print |\n")
-        self.assertEqual(list(csv.reader(full["csv"].splitlines())), [["Qty", "Part", "Details", "Yours"], ["1", "Raspberry Pi Pico", "", "You have it"], ["3", "Resistor", '10k, "5 %"', "You have 1"],
+                                           "| 1 | =HYPERLINK(1) | a\\|b &lt;i> | To buy |\n| 1 | Stand |  | To print |\n" + "".join("| 1 | Resistor | 100, 2 W | %s |\n" % yours for yours in ("Yours only takes 0.25 W", "You have it", "You have it")))
+        self.assertEqual(list(csv.reader(full["csv"].splitlines()))[:5], [["Qty", "Part", "Details", "Yours"], ["1", "Raspberry Pi Pico", "", "You have it"], ["3", "Resistor", '10k, "5 %"', "You have 1"],
                                                                    ["1", "'=HYPERLINK(1)", "a|b <i>", "To buy"], ["1", "Stand", "", "To print"]])
         self.assertEqual(bare, {"markdown": "# Shopping list\n\n| Qty | Part | Details |\n|---:|---|---|\n| 1 | Pico |  |\n", "csv": "Qty,Part,Details\r\n1,Pico,\r\n"})        # nobody knows yet what is there
 
