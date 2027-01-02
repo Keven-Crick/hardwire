@@ -1033,13 +1033,23 @@ class Bill:
             self.tell(id, "Two parts are called %s, so the second one is %s here. Look at both of them" % (ref, id))
         said = {key: text for key in ("name", "note") if self.by == "SPICE" and (text := part.get("fields", {}).get(key))}
         self.rows.append({"id": id, **row, **said})
+        if plugged:
+            self.plugged.append(id)
+        return self.place(part, id, legs)
+
+    def place(self, part, id, legs):
+        """This part of the schematic is that one of the plan"""
         self.made[part["key"]] = id
         for own, pin in legs:
             self.at[id, own] = self.net(pin)
             self.legs[part["key"], pin["number"]] = id, own
-        if plugged:
-            self.plugged.append(id)
         return True
+
+    def other_half(self, part, there, legs):
+        """The board that is there already, if somebody has drawn it as two symbols, U1A and U1B, one for each of its rows of pins: its id, or None"""
+        ref, half = re.fullmatch(r"(.*\d)[A-D]", part["ref"]), len(part["pins"]) <= 0.6 * len(there.places)
+        ids = [row["id"] for row in self.rows if ref and half and there.kind == "board" and row["type"] == there.row["type"] and re.fullmatch(re.escape(ref[1]) + "[A-D]", row["id"])]
+        return next((id for id in ids if all(self.at.get((id, own), self.net(pin)) == self.net(pin) for own, pin in legs)), None)
 
     def sides(self, part, *names):
         """The pins with these names, each as what it may be called or its number: ("A", "+", "2"). None if they aren't all there, or there are more"""
@@ -1166,6 +1176,9 @@ class Bill:
                     self.tell(part["ref"], "Taken as the module %s. Check that yours has the same pins" % there.type["name"])
                 if there.numbers and not re.search(r"pi[ -]?(?:\d(?!\d)|zero)", said, re.I):
                     self.tell(part["ref"], "Taken as a %s. The header of all others is the same. Only the 3D view and a printed case need the right one" % there.type["name"])
+                if id := self.other_half(part, there, legs):
+                    self.tell(part["ref"], "It is the other half of %s in the schematic, so both are one %s here" % (id, there.type["name"]))
+                    return self.place(part, id, legs)
                 return self.add(part, row, legs, self.fits(row))
         if missing:
             self.tell(part["ref"], "%s is in Hardwire, but %s. So it is here as its symbol shows it" % missing[0])

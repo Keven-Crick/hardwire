@@ -975,7 +975,7 @@ def connected(c):
                     continue
                 told.add(c.nets.root(n))
                 yield problem(c.field.get(n, part.field), "%s has no common ground with %s. Wire %s to %s" % (part.id, board.id, name(n), name(beside(c, part) or home)))
-            elif pin not in wired and role == "power":
+            elif pin not in wired and role == "power" and not (part.type.get("own") and any(part.roles[other] == "power" for other in wired)):          # of a part that nobody here knows, one of several may be enough
                 yield problem(part.field, "%s has no power. Wire its %s to a supply" % (part.id, pin))
             elif pin not in wired and role != "ground":
                 yield problem(part.field, "%s isn't connected" % name(n), "warning")

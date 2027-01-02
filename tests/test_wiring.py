@@ -241,6 +241,7 @@ WARNINGS = {
     "a character display with too much at V0": ([UNO, {"id": "lcd", "type": "lcd1602"}, {**R, "value": "10k"}], ["mcu:5V lcd:VDD", "mcu:GND lcd:VSS", "lcd:V0 r:1", "r:2 mcu:GND"], "wires.2", "V0 of lcd gets 2.9 V, so nothing can be seen on lcd. It needs about 0.5 V. Put 1k between V0 of lcd and ground"),
     "a button at a gate without a resistor": ([UNO, ANDS, BUTTON, R, LED], [*GATED[:2], "mcu:D2 g:1A", "b:1 g:1B", "b:2 mcu:GND", *GATED[6:]], "wires.3", "While b is open, nothing decides what is at 1B of g, so nobody knows what 1Y of g gives. Put 10k between 1B of g and VCC of g"),
     "an op-amp that needs more volts": ([UNO, {**OPAMP, "size": "TL072"}, WARM, R, R2], TIMES, "wires.0", "VCC of amp gets 5 V and needs at least 8 V"),
+    "a second supply pin that is open": ([UNO, {**RADIO, "pins": [*RADIO["pins"], "VBAT power"]}], ["mcu:3V3 radio:VCC", "mcu:GND radio:GND"], "parts.1", "VBAT of radio isn't connected"),
     "an output that is switched off": ([PICO, SHIFT, RING], [*SHIFTED[:5], "mcu:VBUS ls:1OE", SHIFTED[6]], "wires.5", "1OE of ls is always high, and that switches 1Y of ls off. Join it with ground instead"),
     "an op-amp with only one input": ([UNO, OPAMP, WARM], TIMES[:7], "parts.1", "IN1- of amp isn't connected, so nobody knows what OUT1 of amp gives"),
     "a regulator that needs a capacitor": ([FROM(5), LOW, PUMP], FEEDS, "parts.1", "reg has no capacitor at OUT. It needs 10uF from there to ground"),

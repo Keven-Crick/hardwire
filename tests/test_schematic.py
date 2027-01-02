@@ -649,6 +649,16 @@ class Schematic(unittest.TestCase):
                 r = made(s.text())
                 self.assertEqual(next(p["type"] for p in r["wiring"]["parts"] if p["id"] == "A1"), type or "module")
                 self.assertEqual("12 V reaches %s of A1" % own in str(r["problems"]), bool(type))               # an Every is another board than a Nano
+        SYMBOLS["My:Left"], SYMBOLS["My:Right"] = [(1, "D0", "passive", 0, 0), (2, "D1", "passive", 5.08, 0)], [(1, "GND", "passive", 0, 0), (2, "3V3", "passive", 5.08, 0)]
+        s = Drawing()                               # a board as two symbols, one for each row of its pins, is one board all the same
+        s.part("My:Left", "U1A", "XIAO ESP32-C6 (left)", 101.6, 101.6)
+        s.part("My:Right", "U1B", "XIAO ESP32-C6 (right)", 127, 101.6)
+        s.part("Device:R", "R1", "10k", 114.3, 101.6)
+        s.wire((101.6, 101.6), (114.3, 97.79))
+        s.wire((114.3, 105.41), (127, 101.6))
+        r = made(s.text())
+        c = wiring.Circuit(wiring.complete(r["wiring"])[0])
+        self.assertEqual(([p["id"] for p in r["wiring"]["parts"] if p["type"] == "xiao-esp32-c6"], [c.nets.root(("R1", leg)) == c.nets.root(("U1A", pin)) for leg, pin in (("1", "D0"), ("2", "GND"))], r["equivalence"]["ok"]), (["U1A"], [True, True], True))
 
     def test_broken_circuits(self):
         """A mistake in the drawing is still there on the breadboard, and Hardwire says so"""
