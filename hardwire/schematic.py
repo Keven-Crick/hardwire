@@ -22,7 +22,7 @@ import re
 from . import enricher, wiring
 from .contract import Refused
 from .media import MAX_FILE
-from .wiring import AMPERES, AMPS, COLUMN, FARADS, MOST_VOLTS, OHMS, PITCH, TYPES, Groups, Part, amount, apart, battery_volts, clear, spell, split
+from .wiring import AMPERES, AMPS, COLUMN, FARADS, MOST_VOLTS, OHMS, PITCH, TYPES, Groups, Part, amount, apart, battery_volts, clear, spell, split, watts_in
 
 SHEETS = 200                                        # a file that wants more of them has a loop or is an attack
 LARGEST = 8 << 20                                   # bytes of one file
@@ -1228,8 +1228,9 @@ class Bill:
             self.tell(part["ref"], "%s is %g thousandths of an ohm in LTspice and SPICE, where a million is Meg. Taken as %s ohms. Check it" % (said, ohm / 1e6, spell(ohm, OHMS)))
         if ohm is None:
             self.ask(part, "Its value can't be read: %s. The plan says 220 ohms until somebody corrects it" % (said or "there is none"))
-        name = part["lib"].rpartition(":")[2]
-        return self.add(part, {"type": "resistor", "value": spell(ohm or 220, OHMS), **({"name": ("%s %s" % (name.replace("_", " "), said))[:120]} if re.match("therm|ntc|ptc", name, re.I) else {})}, zip("12", ends))
+        name, watts = part["lib"].rpartition(":")[2], watts_in(said)
+        called = ("%s %s" % (name.replace("_", " "), said))[:120] if re.match("therm|ntc|ptc", name, re.I) else watts and "%gW" % watts
+        return self.add(part, {"type": "resistor", "value": spell(ohm or 220, OHMS), **({"name": called} if called else {})}, zip("12", ends))
 
     def capacitor(self, part):
         ends = self.sides(part, ("+", "1"), ("-", "2"))
@@ -1398,7 +1399,8 @@ class Bill:
                 self.tell(part["ref"], words % (wave, "It stands on another source, so it reaches %g V. " % high if high > most(span) else ""))
             else:
                 self.ask(part, words % (wave, "Nothing says how many volts it reaches, and with more than %d V it can kill you. " % MOST_VOLTS))
-            return self.add(part, {"type": "module", "name": ("Signal %s" % wave)[:120], "pins": ["OUT out" if high >= 0.8 else "OUT contact", "GND ground" if grounded else "REF contact"], **({"logic": min(high, 24)} if high >= 0.8 else {})},
+            role = "contact" if high < 0.8 else "analog" if re.match(r"\s*(?:sine?|sffm|am)\b", wave, re.I) else "out"            # only a pulse switches something
+            return self.add(part, {"type": "module", "name": ("Signal %s" % wave)[:120], "pins": ["OUT " + role, "GND ground" if grounded else "REF contact"], **({"logic": min(high, 24)} if high >= 0.8 else {})},
                             zip(("OUT", "GND" if grounded else "REF"), ends), False)
         if begins := source(written(part), self.by)[1]:
             self.tell(part["ref"], "The simulation switches it on: %s. Here it is a supply of %g V" % (begins, level))

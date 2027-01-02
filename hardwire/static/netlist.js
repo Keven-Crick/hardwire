@@ -17,7 +17,8 @@ export function typeOf(part) {
   const pins = part.pins.map((pin) => pin.split(' ')).map(([name, role]) => [base(name), role]);
   return { ...t, ...part, order: pins.map(([name]) => name), pins: Object.fromEntries(pins) }; // an object alone would put 1 before VCC
 }
-export const nameOf = (part) => part.name ?? TYPES[part.type].name;
+export const isWatts = (name) => /^[\d.,/]+ ?m?W(atts?)?$/i.test(name ?? ''); // 3W says more about a resistor, and is no name for it
+export const nameOf = ({ type, name }) => (isWatts(name) ? `${TYPES[type].name} ${name}` : (name ?? TYPES[type].name));
 export const isPrint = (name) => /^(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+$/i.test(name ?? ''); // BC548, but not D12
 // The numbers on parts of this size: its own, and those of others that behave like it
 const numbersOf = ({ type, size }) => [size, ...(TYPES[type].alike?.[size]?.split(' ') ?? [])].filter((one) => /\d/.test(one));
@@ -45,6 +46,11 @@ export function printsOf(part) {
   if (!print.includes(' ')) return [...new Set([print, modelOf(part) ?? print, ...(t.loses ? numbersOf(part) : []), ...(/^74/.test(print) ? ['SN', 'CD', 'MC', 'MM', 'TC', 'M'].map((maker) => maker + print) : [])])]; // an LM7805 is an L7805 of another maker, and an SN74HC08N a 74HC08
   const isSame = (size) => ['rows', 'higher'].every((what) => String(t[what]?.[size]) === String(t[what]?.[print]));
   return [...t.settings.size.filter((size) => size !== print && isSame(size)), `${print.split(' ')[0]} ${t.name.split(' ').at(-1)}`]; // NPN EBC without a name: a 2N3904, or any other NPN with these legs
+}
+// How many watts a part of this name takes, such as 5W, 1/4 W or 250mW, or undefined. The same as watts_in() in wiring.py
+export function wattsIn(name = '') {
+  const [, whole, parts = 1, tenths = 0, milli] = name.match(/(?<![\w.,/])(\d+)(?:\/([1-9]\d*)|[.,](\d+))? ?(m?)W(?:atts?)?(?!\w)/i) ?? [];
+  return (whole && Number(`${whole}.${tenths}`) / parts / (milli ? 1000 : 1)) || undefined;
 }
 // What a setting of a part is if the plan doesn't say it, or undefined
 export function usual({ type, size }, setting) {

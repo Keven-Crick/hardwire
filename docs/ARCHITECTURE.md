@@ -502,7 +502,8 @@ takes a current there like a resistor of 60 or 167 ohms. For a motor that is a g
 With fewer volts it turns slower: behind an NPN transistor as a follower it gets 3.5 of 5 V, and runs at 70 %.
 
 A regulator loses as much as its datasheet says: from 6 V an L7805 gives 4.5 V, and an LD1117V33 still 3 V from 4 V. An LM317 gives what its two resistors say, also while somebody turns one of
-them. Nothing comes back through a regulator, and what it gives it takes from its supply. `wiring.py` also works out how hot it gets, but the virtual board doesn't.
+them. Nothing comes back through a regulator, and what it gives it takes from its supply. `wiring.py` also works out how hot it gets, and so it does for each
+resistor, but the virtual board doesn't.
 
 An op-amp amplifies what is between its inputs 20,000 times, and its output gets as far as in the datasheet: with 5 V an LM358 ends 1.1 to 1.5 V below its supply, and an MCP6002 reaches both
 ends. So amplifiers, comparators, triggers and oscillators work, also with a transistor in the loop. How fast a real one is and which voltages its inputs can take are not part of that. But

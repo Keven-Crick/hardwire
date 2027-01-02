@@ -253,6 +253,10 @@ WARNINGS = {
     "a board without a USB socket that nothing feeds": ([CAM, BUTTON], ["mcu:GPIO13 b:1", "b:2 mcu:GND"], "parts.0", "mcu has no USB socket, and nothing gives it power. Wire a supply to 5V of it"),
     "a battery that nobody knows at a pin that has to be low": ([CAM, {"id": "psu", "type": "supply"}, {**R, "value": "2M"}, {**R2, "value": "1M"}, {**PLUG, "pins": ["BAT+ contact", "BAT- contact"]}],
                                                                  ["psu:+ mcu:5V", "psu:- mcu:GND", "mcu:GPIO12 r:1", "r:2 j:BAT+", "mcu:GPIO12 r2:1", "r2:2 j:BAT-"], "wires.2", "GPIO12 of mcu must be low at power-up"),
+    "a base right at an analog signal, which can get as low as the base of a PNP must not": ([{"id": "psu", "type": "supply"}, {"id": "wave", "type": "module", "name": "Signal", "pins": ["OUT analog", "GND ground"], "logic": 5}, {**NPN, "size": "2N3906"}, R],
+                                                                                            ["psu:+ q:E", "wave:OUT q:B", "q:C r:1", "r:2 psu:-", "wave:GND psu:-"], "parts.2", "q has no resistor between its B and OUT of wave"),
+    "a resistor that gets too hot": ([{"id": "psu", "type": "supply", "volts": 24}, {**R, "name": "1/2W"}], ["psu:+ r:1", "r:2 psu:-"], "parts.1", "r turns about 0.58 W into heat, and its name says 0.5 W. Take one for 1 W, with 1W in its name"),
+    "a resistor that gets too hot while a pin has its transistor on": ([UNO, {"id": "psu", "type": "supply", "volts": 12}, NPN, R, {**R2, "value": "100"}], ["mcu:D3 r:1", "r:2 q:B", "q:E psu:-", "mcu:GND psu:-", "psu:+ r2:1", "r2:2 q:C"], "parts.4", "r2 turns about 1.4 W into heat while q is on"),
     "an LED that gets more than the pin may give": ([{"id": "mcu", "type": "nano-r4"}, LED, {**R, "value": "220"}], ["mcu:D3 r:1", "r:2 led:A", "led:C mcu:GND"], "parts.1", "led gets about 12 mA, and D3 of mcu may give 8 at most. Put 1k in series"),
     "a buzzer that takes more than the pin may give": ([{"id": "mcu", "type": "d1-mini"}, {"id": "b", "type": "buzzer"}], ["mcu:D5 b:+", "mcu:GND b:-"], "wires.0", "b takes up to 30 mA, and D5 of mcu may give 12 at most. Put a transistor in between"),
     "the wire that an upload needs": ([CAM, FTDI], [*UPLOAD, "mcu:IO0 mcu:GND"], "wires.4", "Lead it to ground only for an upload, and leave it open afterwards"),
@@ -409,6 +413,10 @@ class Checks(unittest.TestCase):
                     for value in values:
                         self.assertEqual(behind(value), [])
                         self.assertLessEqual(1000 * (volts - many * own) / wiring.ohms(value), most)
+        for value, parts, wires in (("1k", [LED], ["psu:+ r:1", "r:2 led:A", "led:C psu:-"]), ("100", [], ["psu:+ r:1", "r:2 psu:-"]), ("100", [SWITCH], ["psu:+ r:1", "r:2 s:COM", "s:1 psu:-"])):
+            hot = lambda **more: look([{"id": "psu", "type": "supply", "volts": 24}, {**R, "value": value, **more}, *parts], wires)
+            (watts, larger), = re.findall(r"Take one for [\d.]+ W, with ([\d.]+W) in its name, or one with ([\d.]+k?)(?: ohms)? or more", hot()[0]["message"])
+            self.assertEqual((hot(name=watts), hot(value=larger)), ([], []))
 
     def test_no_false_alarms(self):
         self.assertEqual(look([BREAD, PICO, {**OLED, "on": "bb:3b.a"}, {**AIR, "on": "bb:12t.j"}], BUS), [])     # two parts share a bus
@@ -424,6 +432,9 @@ class Checks(unittest.TestCase):
                              ([{"id": "mcu", "type": "lilygo-t-display-s3", "size": "basic"}, {**GYRO, "address": "0x15"}], ON_SDA),                 # without a touch panel nothing else is there
                              ([{"id": "mcu", "type": "m5stack-cardputer-adv"}, {**GYRO, "address": "0x18"}], ["mcu:5V.1 imu:VCC", *ON_SDA[1:2], "mcu:GPIO2 imu:SDA", "mcu:GPIO1 imu:SCL"]),          # its sound chip is on other pins
                              *(([{"id": "mcu", "type": "nano-r4"}, LED, {**R, "value": ohms}], ["mcu:5V led:A", "led:C r:1", "r:2 mcu:%s" % pin]) for ohms, pin in (("470", "D3"), ("150", "GND"))),            # less than the pin may take, and no pin at all
+                             *(([UNO, {"id": "psu", "type": "supply", "volts": 12}, NPN, {**R, "value": base}, {**R2, "value": load}], [by + " r:1", "r:2 q:B", "q:%s psu:%s" % rail, "mcu:GND psu:-", "psu:%s r2:1" % ("-" if rail[1] == "+" else "+"), "r2:2 q:%s" % ("E" if rail[0] == "C" else "C")])
+                               for base, load, by, rail in (("1k", "330", "mcu:D3", ("C", "+")), ("100k", "330", "psu:+", ("E", "-")))),                       # with the load at E it only follows the pin, and in an amplifier it never closes
+                             ([{"id": "psu", "type": "supply", "volts": 12}, {**R, "value": "100"}, BUTTON], ["psu:+ r:1", "r:2 b:1", "b:2 psu:-"]),      # it is only pressed for a moment
                              ([FROM(12), *({**one, "color": "white"} for one in ROW), {**R, "value": "150"}], ["psu:+ r:1", *in_row("r:2", ROW, "psu:-")]),                # white ones take 9 V of it, and red ones would take 5
                              *(([{"id": "mcu", "type": board}, AIR], QWIIC) for board in ("uno-r4-wifi", "nano-r4", "feather-rp2040", "feather-esp32-s3", "lilygo-t-display-s3")),
                              ([BREAD, {"id": "mcu", "type": "nano-r4", "on": "bb"}, {**AIR, "on": "bb"}], QWIIC),                                 # the socket stays out of the breadboard
@@ -823,7 +834,7 @@ class Checks(unittest.TestCase):
                  wiring.complete(plan([DOIT, NINES[0], SWITCH, DIODE], ["b1:+ s:COM", "s:1 d:A", "d:K mcu:VIN", "b1:- mcu:GND", "mcu:3V3 mcu:EN"]))[0],            # VIN takes that, and gives nothing any more
                  wiring.complete(plan([{"id": "mcu", "type": "uno-r4-wifi"}, AIR], QWIIC))[0],                                            # a socket with 3.3 V on a board with 5 V
                  wiring.complete(plan([PICO, CELL, SWITCH, DIODE], GUARDED))[0]]
-        script = """import { chipOf, Circuit, describe, numberOf, places, plugs, sizeNamed, sizeOf, TYPES } from %s; const { rows, named, whole, plans } = JSON.parse(process.argv[1]);
+        script = """import { chipOf, Circuit, describe, numberOf, places, plugs, sizeNamed, sizeOf, TYPES, wattsIn } from %s; const { rows, named, whole, plans, watts } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
             globalThis.document = { createElement: () => ({ getContext: () => ink }) };
             const { Model } = await import(%s), { BENCHES } = await import(%s);
@@ -838,12 +849,14 @@ class Checks(unittest.TestCase):
               const [{ pins }, there] = [new Model(r), new Map(places(r).filter((p) => p.x !== undefined).map((p) => [p.pin, p]))];
               return pins.flatMap((a, i) => pins.slice(i + 1).filter((b) => there.has(a.pin) && there.has(b.pin) && long(a, b) < Math.min(2.54, long(there.get(a.pin), there.get(b.pin))) - 0.05).map((b) => `${a.pin} and ${b.pin} of ${r.type}`));
             });
-            console.log(JSON.stringify({ close, bare, names: [...rows, ...named].map((r) => [chipOf(r) ?? null, sizeNamed(r) ?? null]), dead: Object.fromEntries(dead.filter(([, pins]) => pins)), colors: plans.map((plan) => describe(plan, plugs(plan)).map(({ color }) => color)),
+            console.log(JSON.stringify({ close, bare, watts: watts.map((name) => wattsIn(name) ?? null), names: [...rows, ...named].map((r) => [chipOf(r) ?? null, sizeNamed(r) ?? null]), dead: Object.fromEntries(dead.filter(([, pins]) => pins)), colors: plans.map((plan) => describe(plan, plugs(plan)).map(({ color }) => color)),
               cables: rows.flatMap((r) => places(r).filter((p) => p.color).map((p) => `${p.pin.split('.')[0]} ${p.color}`)), sizes: rows.map((r) => sizeOf(r)), numbers: rows.map((r) => places(r).map((p) => numberOf(r, p.pin) ?? 0)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(rolesOf(r))),
               nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % tuple(json.dumps((ROOT / "hardwire" / "static" / name).as_uri()) for name in ("netlist.js", "parts3d.js", "js/sim/bench.js"))
         named = [{"type": "lm358", "size": "TL072", **more} for more in ({}, {"name": "TL082CP"}, {"name": "Preamp"})] + [{"type": "transistor", "size": "BC547", "name": "BC547B"}, {"type": "diode", "size": "1N4007", "name": "1N4003 flyback diode"}]
-        page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "named": named, "whole": whole, "plans": plans})], capture_output=True, text=True, check=True).stdout)
+        watts = ["5W", "1/4 W", "250mW", "0,5 W", "10k 1.5W", "1/2 Watt", "2W\u7535\u963b", "10k", "5W2", "W", "1/0W", "0W"]
+        page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "named": named, "whole": whole, "plans": plans, "watts": watts})], capture_output=True, text=True, check=True).stdout)
         self.assertEqual(page["bare"], [])
+        self.assertEqual([page["watts"], list(map(wiring.watts_in, watts))], [[5, 0.25, 0.25, 0.5, 1.5, 0.5, 2, None, None, None, None, None]] * 2)
         self.assertEqual(page["names"], [[wiring.chip_of(row), wiring.size_named(row)] for row in [*rows, *named]])
         self.assertEqual([wiring.chip_of(row) or wiring.size_named(row) for row in named], ["TL072", "TL082CP", "TL072", "BC547B", "1N4003"])           # what is printed on it, and not the one that it is like
         self.assertEqual((page["close"], page["colors"][-1]), ([], ["red", "red", "red", "black"]))            # plus of a battery stays red behind a switch and a diode
@@ -1351,6 +1364,7 @@ class Checks(unittest.TestCase):
                  ({"type": "led", "color": "green"}, [multi], multi), ({"type": "led", "color": "blue"}, [multi], None), ({"type": "led", "color": "green", "item": 1}, [red], red),
                  ({"type": "led", "color": "green"}, ["LED 5mm ultraviolet"], None), ({"type": "led", "color": "green"}, ["LED_red"], None),
                  ({"type": "led", "color": "", "drawing": "/static/parts/led-green.webp"}, [red], None),
+                 ({"type": "resistor", "watts": 2}, ["Resistor kit 1/4W", "Resistor 10k", "Resistor 10k 3 W"], "Resistor 10k 3 W"), ({"type": "resistor", "watts": 2}, ["Resistor kit", "Resistor 10k 1W"], None),
                  ({"type": "led", "color": "red"}, ["LED red 0603", red], red), ({"type": "resistor"}, ["Resistor 10k, 0805"], None), ({"type": "ne555"}, ["NE555DR SOIC-8"], None), ({"type": "neopixel-strip"}, ["WS2812B strip, 5050 SMD"], "WS2812B strip, 5050 SMD")]
         flat, tube, strip = "1N4148W SOD-123 diode", "1N4148 diode", "1N4148W"              # below, what the search was for comes first. It finds all of them
         codes = [("LM7805", "regulator", ["LM7805 voltage regulator"], "LM7805 voltage regulator"), ("7805", "regulator", ["Buck converter 5V, like a 7805", "7805 voltage regulator"], "7805 voltage regulator"), ("1N4148", "diode", [flat], None), ("1N4148", "diode", [tube], tube), ("1N4148", "diode", [strip, tube], tube), ("1N4007", "diode", ["1N4007RLG"], "1N4007RLG"), ("BC547", "transistor", ["BC 547B"], "BC 547B"), ("2N3904", "transistor", ["2N3904BU TRANS NPN TO92-3"], "2N3904BU TRANS NPN TO92-3"),

@@ -220,6 +220,8 @@ class Schematic(unittest.TestCase):
                 self.assertIn("V1" if "V1" in parts else "PSU", plan["wires"][-1]["from"] + plan["wires"][-1]["to"])           # power comes last
                 self.assertEqual(made(text, name), r)                                # the same file, the same plan
         self.assertLess(len(r["wiring"]["wires"]), 13)
+        strong = made(blinker().text().replace('"47k"', '"47k 1W"'))["wiring"]["parts"]                 # its watts stay with it
+        self.assertEqual([(row["value"], row.get("name")) for row in strong if row["id"] in ("R1", "R2")], [("1k", None), ("47k", "1W")])
 
     def test_kicad_joins(self):
         """What touches what, as kicad-cli 10.0.9 answers for these sheets"""

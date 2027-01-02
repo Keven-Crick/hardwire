@@ -5,7 +5,7 @@ import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom }
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { isBattery, partsInside } from './enclosure.js';
-import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, isError, isFamily, isNamed, isPrint, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, starter, TYPES, typeOf, typeOn, usbOf, WIRE_COLORS } from './netlist.js';
+import { askToFix, base, chipOf, Circuit, describe, drawingOf, ending, extraOf, hasPins, hasRings, holeName, holesOf, isError, isFamily, isNamed, isPrint, isWatts, nameOf, partOf, pinOf, placeOf, plugs, printsOf, sizeNamed, starter, TYPES, typeOf, typeOn, usbOf, wattsIn, WIRE_COLORS } from './netlist.js';
 
 export const mountBuildGuide = (element, host) => new Guide(element, host);
 
@@ -322,13 +322,14 @@ class Guide {
       const t = typeOf(part); // its name is that of the type; a module, chip or board of the user's own has only its own
       const name = isBattery(part) ? nameOf(part) : t.name; // what a battery is called says how large it is
       const [size, chip] = [sizeNamed(part), chipOf(part)];
-      const detail = [...new Set([t.kind !== 'board' && !t.name.includes(chip) && chip, !name.includes(size) && size]), part.color, part.count && `${part.count} pixels`, part.value, part.volts && part.size !== `${part.volts}V` && `${part.volts} V`, isBattery(part) && this.boardFor(part) && `${typeOf(this.boardFor(part)).plug} plug`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
+      const watts = part.type === 'resistor' && wattsIn(part.name) > 0.25 && wattsIn(part.name); // more than those from a kit take
+      const detail = [...new Set([t.kind !== 'board' && !t.name.includes(chip) && chip, !name.includes(size) && size]), part.color, part.count && `${part.count} pixels`, part.value, watts && `${watts} W`, part.volts && part.size !== `${part.volts}V` && `${part.volts} V`, isBattery(part) && this.boardFor(part) && `${typeOf(this.boardFor(part)).plug} plug`, part.address && `I2C ${part.address}`].filter(Boolean).join(', ');
       const value = part.type === 'zener' ? `${part.volts}V` : ['resistor', 'capacitor', 'capacitor-ceramic', 'fuse'].includes(part.type) && part.value;
       const queries = isBattery(part) ? [part.name ?? `${part.size} battery`] : value ? [...(printsOf(part) ?? []), `${t.name} ${value}`] : t.own ? [t.name] : (printsOf(part) ?? (part.type === 'led' && part.color ? [`${t.name} ${part.color}`, t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')]));
       const kits = value && ['kit', 'assortment', 'assorted', 'set'].map((word) => `${t.name} ${word}`);
       const key = JSON.stringify([part.type, name, detail, part.item]);
-      add(key, { ...lookOf(part), color: part.color, name, detail, count: 1, queries, kits, item: part.item, called: [], printed: !!part.model && !hasPins(part) }); // such as a case that an agent drew
-      if (!t.own && part.name && ![size, name].includes(part.name) && !isBattery(part)) lines.get(key).called.push(part.name);
+      add(key, { ...lookOf(part), color: part.color, name, detail, count: 1, queries, kits, watts, item: part.item, called: [], printed: !!part.model && !hasPins(part) }); // such as a case that an agent drew
+      if (!t.own && part.name && ![size, name].includes(part.name) && !isBattery(part) && !(watts && isWatts(part.name))) lines.get(key).called.push(part.name);
     }
     for (const line of lines.values()) line.detail = [line.detail, line.called.join(', ')].filter(Boolean).join(': '); // 10k: Horizontal, Vertical
     for (const part of plan.parts) if (typeOf(part).supply) add(typeOf(part).supply, { glyph: 'usb', name: typeOf(part).supply, detail: `for ${nameOf(part)}`, count: 1, queries: [typeOf(part).supply.split(',')[0]] });
@@ -598,7 +599,7 @@ const SORTED = '(?:[a-d]|16|25|40)?(?:b[uk]|tap|t[afr]r?|[rz]l\\w*|f*g|gp|pb?f)?
 // The part of yours for a line, out of what a search has found, or null. Its picture says what a thing is: a ring of 16 LEDs is no LED, and a red LED is no green
 // one. But a kit can have other kinds of parts in it, too, and no picture says what a module of your own is. What somebody has chosen for the line stays.
 // query: what the search was for. It also finds what only begins with that.
-export function mineOf({ type, color, drawing, item, count, packs }, found, query) {
+export function mineOf({ type, color, drawing, watts, item, count, packs }, found, query) {
   const needed = TYPES[type]; // a cable has none
   const want = type === 'led' ? (color || drawing?.match(/^\/static\/parts\/led-([a-z]+)\.webp$/)?.[1] || '').toLowerCase() : '';
   const isOther = ({ drawing: pic, pack }) => {
@@ -619,8 +620,9 @@ export function mineOf({ type, color, drawing, item, count, packs }, found, quer
   const isNotIt = ({ drawing: pic }) => isBoard && typeOn(pic) !== type; // only the board itself has its picture. A shield, a case or a book for it has its name, too
   const hasVersions = isBoard && needed.looks && !Array.isArray(needed.rows); // with their pins in other places. If the name of yours doesn't say which one it is, nobody knows
   const isOtherVersion = ({ drawing: pic, name }) => hasVersions && pic !== drawing && needed.settings.size.some((size) => isNamed({ type, size }, name));
+  const isWeak = ({ name }) => watts && !(wattsIn(name) >= watts); // it would get too hot
   const fits = ({ drawing: pic, name }) => (typeOn(pic) === type ? 1 : 0) + (want && ledColors(name).includes(want) ? 2 : 0);
-  const usable = found.filter((p) => p.status !== 'broken' && (item || ![isOther, isOtherChip, isNotIt, isOtherVersion, wrongColor, isAnother].some((is) => is(p)))).sort((a, b) => fits(b) - fits(a));
+  const usable = found.filter((p) => p.status !== 'broken' && (item || ![isOther, isOtherChip, isNotIt, isOtherVersion, wrongColor, isAnother, isWeak].some((is) => is(p)))).sort((a, b) => fits(b) - fits(a));
   return usable.find((p) => p.status === 'in_stock' && p.qty >= (packs || p.pack ? 1 : count)) ?? usable.find((p) => p.qty > 0) ?? null;
 }
 

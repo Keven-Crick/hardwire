@@ -54,6 +54,7 @@ GLOWS = 1.8                                                                # vol
 CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch", "zener", "fuse"}        # they bring no voltage of their own
 HEAT = 1.5                                                                 # W that a TO-220 can take without a heat sink: 50 degrees hotter for each, as the datasheets have it, and 125 at most
 ADJUST = 1.25                                                              # V between OUT and ADJ of an LM317
+WATTS = (0.5, 1, 2, 3, 5, 10, 25, 50, 100)                                 # for which resistors are sold, above the usual quarter of one
 STARTS = 400                                                               # mA that a small motor takes at least, until it turns
 STEPS = 1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10       # the resistors that one can buy, and the same times 10, 100 and so on
 FINE = *STEPS, 1.1, 1.3, 1.6, 2, 2.4, 3, 3.6, 4.3, 5.1, 6.2, 7.5, 9.1       # twice as many of them, as in a large assortment
@@ -1477,13 +1478,14 @@ class Below(Circuit):
 
 
 class Flow(Circuit):
-    """What the supplies alone put on each net, also through LEDs, while all that can be closed is closed. down: the same upside down, so arrives() says how many volts below the highest supply a net can get"""
+    """What the supplies alone put on each net, also through LEDs, while all that can be closed is closed. down: the same upside down, so arrives() says how many volts below the highest supply a net can get.
+    long: only with what can stay closed for long, and not with a button, which is pressed for a moment"""
 
-    def __init__(self, c, down=False):
+    def __init__(self, c, down=False, long=False):
         self.__dict__.update(c.__dict__)
         self.top = max(volts for volts, _ in c.levels.values())
         steady = {c.nets.root((part.id, "ADJ")) for part in c.parts.values() if "ADJ" in part.roles}            # an LM317 keeps 1.25 V between there and OUT, and gives less if somebody turns that down
-        self.ways, self.zeners = ({net: [way for way in ways if self.closes(c, *way[:2])] for net, ways in some.items() if net not in steady} for some in (c.ways, c.zeners))
+        self.ways, self.zeners = ({net: [way for way in ways if self.closes(c, *way[:2], long)] for net, ways in some.items() if net not in steady} for some in (c.ways, c.zeners))
         self.knobs = {net: some for net, some in c.knobs.items() if net not in steady}
         for part in c.parts.values():
             for plus, minus in itertools.product(*([pin for pin, role in part.roles.items() if role == side] for side in ("anode", "cathode"))):
@@ -1493,11 +1495,11 @@ class Flow(Circuit):
             self.levels = {net: (self.top - volts, pin) for net, (volts, pin) in c.levels.items()}
             self.ways, self.zeners = map(self.turned_over, (self.ways, self.zeners))
 
-    def closes(self, c, id, other):
-        """Does this way to the other net ever close all the way? A transistor does if a pin switches it and its E or S is at a supply or ground. In an amplifier it never does, and with the load at E or S it only follows its base"""
+    def closes(self, c, id, other, long):
+        """Does this way to the other net ever close all the way, and can it stay like that for long? A transistor does if a pin switches it and its E or S is at a supply or ground. In an amplifier it never does, and with the load at E or S it only follows its base"""
         part = self.parts[id]
         if part.row["type"] not in ("transistor", "mosfet"):
-            return part.row["type"] != "phototransistor"
+            return part.row["type"] != "phototransistor" and not (long and part.row["type"] in ("button", "ne555"))
         base, foot = ((id, pin) for pin in ("BE" if "B" in part.roles else "GS"))
         by = c.arrives(base)
         return bool(by) and c.role(by[1]) in ("io", "out") and c.nets.root(foot) == other and other in c.levels
@@ -2117,7 +2119,7 @@ def lamps(c):
         wrong = None                                # the pin that is on the wrong side
         least = -max((got[0] for pin, role in part.roles.items() if role == "cathode" and (part.id, pin) in c.field and (got := c.below.arrives((part.id, pin)))), default=0) if c.below else 0         # how far down the other side can get
         base, emitter = ((n in c.field and c.arrives(n)) or None for n in ((part.id, "B"), (part.id, "E"))) if part.row["type"] == "transistor" else (None, None)
-        if base and emitter and max(base[3], emitter[3]) < 1 and (base[0] != emitter[0] or c.role(base[1]) in ("io", "out")):
+        if base and emitter and max(base[3], emitter[3]) < 1 and (base[0] != emitter[0] or c.role(base[1]) in ("io", "out", "analog")):
             yield problem(part.field, "%s has no resistor between its B and %s, so too much current goes through B and E. That can destroy %s and %s. Put 1k in between" % (part.id, name(base[1]), part.id, base[1][0]), "warning")
         for n in ((part.id, pin) for pin, role in part.roles.items() if role in ("anode", "cathode")):
             got, role = n in c.field and c.arrives(n), c.role(n)
@@ -2170,6 +2172,35 @@ def too_bright(c, part):
             return "%s get%s about %d mA, and %s. Put %s in series instead of %.3g ohms" % (
                 listed([part.id, *below[2]]), "" if below[2] else "s", round(float("%.2g" % (1e3 * amps))), "more than %d ruins a usual LED" % (TOO_MUCH * 1e3) if amps > TOO_MUCH else "%s may give %d at most" % (name(pin), 1e3 * most), resistor(least), there)
     return None
+
+
+def watts_in(name):
+    """How many watts a part of this name takes, such as 5W, 1/4 W or 250mW, or None"""
+    m = re.search(r"(?<![\w.,/])(\d+)(?:/([1-9]\d*)|[.,](\d+))? ?(m?)W(?:atts?)?(?!\w)", name, re.I | re.A)
+    return m and float("%s.%s" % (m[1], m[3] or 0)) / float(m[2] or 1) / (1000 if m[4] else 1) or None
+
+
+def hot(c):
+    """No resistor turns more into heat than it can take for long. That is a quarter of a watt, unless its name says more"""
+    levels = [volts for volts, _ in c.levels.values()]
+    some = [(part, ohms(part.row["value"]), watts_in(part.row.get("name", ""))) for part in c.parts.values() if part.row["type"] == "resistor"]
+    some = [one for one in some if one[1] and (max(levels) - min(levels)) ** 2 > 1.1 * (one[2] or 0.25) * one[1]] if levels else []
+    up, down = (Flow(c, long=True), Flow(c, down=True, long=True)) if some else (None, None)
+    for part, r, said in some:
+        most, found = said or 0.25, []
+        for a, b in ("12", "21"):
+            high, low = up.arrives((part.id, a), path=(part.id,)), down.arrives((part.id, b), path=(part.id,))
+            if high and low and high[0] + low[0] > up.top:
+                volts, more = high[0] + low[0] - up.top, high[3] + low[3]
+                found.append(((volts / (r + more)) ** 2 * r, volts, more, passed(high) + passed(low)))
+        watts, volts, more, others = max(found, default=(0, 0, 0, []))
+        if watts < 1.1 * most or any("anode" in c.parts[id].roles.values() and too_bright(c, c.parts[id]) for id in others):            # lamps() says that already, and what it suggests stays cool
+            continue
+        on = [id for id in others if "closes" in c.parts[id].type and c.parts[id].row["type"] != "fuse"]
+        larger = next(("%g" % size for size in WATTS if size > 1.6 * watts), None)
+        fixes = ["one for %s W, with %sW in its name" % (larger, larger)] * bool(larger) + ["one with %s or more" % resistor(volts ** 2 / (0.8 * most))] * (more < 1)
+        yield problem(part.field, "%s turns about %g W into heat%s, and %s. Take %s" % (
+            part.id, float("%.2g" % watts), " while %s %s on" % (listed(on), "are" if on[1:] else "is") if on else "", "its name says %g W" % said if said else "most resistors can take only a quarter of a watt", ", or ".join(fixes) or "several that share it"), "warning")
 
 
 def crowded(c):
@@ -2245,7 +2276,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, hot, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 
