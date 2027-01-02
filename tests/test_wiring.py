@@ -651,6 +651,7 @@ class Checks(unittest.TestCase):
                  wiring.complete(plan([BREAD, {**MKR, "type": "lilygo-t-display-s3", "on": "bb"}, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]))[0],         # and the socket for a battery
                  wiring.complete(plan(FUSED, ["psu:+ f:1", "f:2 f2:1", "f2:2 mcu:VIN", "psu:- mcu:GND"]))[0],
                  wiring.complete(plan([UNO, BREAD, *NINES, {**NINES[0], "id": "b3"}, {**OPAMP, "size": "TL072", "on": "bb"}, R, SWITCH, *FUSED[2:3], REG], [*SPLIT, "bb:tp s:COM", "s:1 f:1", "f:2 b3:-", "b3:+ r:2", "bb:bn reg:GND", "bb:tn reg:IN", "reg:OUT r:2"]))[0],          # 9 V more behind a switch and a fuse, and a regulator that stands below ground
+                 wiring.complete(plan([PICO, DIODE, R, BUTTON], ["mcu:GP2 d:A", "d:K r:1", "r:2 b:1", "b:2 mcu:GND"]))[0],          # one signal, also behind a diode
                  wiring.complete(plan([PICO, CELL, SWITCH, DIODE], GUARDED))[0]]
         script = """import { Circuit, describe, numberOf, places, plugs, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });

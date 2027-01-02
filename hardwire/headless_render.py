@@ -196,7 +196,15 @@ def colours(c):
     supplies = sorted({c.levels[net][0] for net, _ in wires if net in c.levels and c.levels[net][0] > 0})
     wired = {net for net, _ in wires}
     wires += [(net, None) for net in c.net if net not in wired]         # last, what only meets in a breadboard
-    users = {net: c.users(c.signal[c.signals.root(net)]) for net, _ in wires}
+    paths, along = wiring.Groups(), collections.defaultdict(list)        # a signal goes on through a diode, too
+    paths.up.update(c.signals.up)
+    for part in c.parts.values():
+        ends = [c.nets.root((part.id, pin)) for pin in "AK"] if part.drops else ()
+        if ends and not c.levels.keys() & {*ends}:
+            paths.join(*ends)
+    for net, nodes in c.net.items():
+        along[paths.root(net)] += nodes
+    users = {net: c.users(along[paths.root(net)]) for net, _ in wires}
 
     def normal(net):
         volts = c.levels[net][0] if net in c.levels else switched(c, net)
@@ -211,13 +219,13 @@ def colours(c):
         for id, _ in users[net]:
             taken[id].add(own or usual[net])
     for net, own in wires:
-        signal = c.signals.root(net)
+        signal = paths.root(net)
         if not (own or usual[net] or signal in turns):
             order = [OTHERS[(len(turns) + i) % len(OTHERS)] for i in range(len(OTHERS))]
             turns[signal] = next((colour for colour in order if not any(colour in taken[id] for id, _ in users[net])), order[0])
             for id, _ in users[net]:
                 taken[id].add(turns[signal])
-    return {net: said.get(net) or usual[net] or turns[c.signals.root(net)] for net in users}
+    return {net: said.get(net) or usual[net] or turns[paths.root(net)] for net in users}
 
 
 def nets(plan):
