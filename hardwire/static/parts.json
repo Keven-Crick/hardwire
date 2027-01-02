@@ -4,7 +4,7 @@
     "file": "Every kind of part a wiring plan can use. The 3D view, the build guide, the virtual boards and the checks in wiring.py all read this file, so they can't disagree. To add a part, add an entry; if it needs a look of its own, add that in parts3d.js.",
     "like": "starts from another entry and says only what differs",
     "about": "what somebody has to know who has this part in hand: what can break it, where its pins are and what fits them, and what comes first. The build guide shows it above the wires or beside them, and an agent hears it, too",
-    "planning": "what only matters for the plan, the program, the case or the virtual board, so the build guide leaves it out",
+    "planning": "what only matters for the plan, the program, the case or the virtual board, so the build guide leaves it out. What protects a part or a person never belongs here, also if the plan takes care of it: how much a part takes or gives, what has to stand beside it, and in what the versions of it differ",
     "mm": "width and depth of the part. x goes right and y towards you, from its far left corner, as seen from above",
     "holes": "[x, y, diameter] of each screw hole, in mm",
     "rows": "[x, y, right or down, pin names, pitch]: where the pins are, in mm. The pitch is 2.54 unless it says otherwise. A name that occurs more than once is numbered in this order: GND.1, GND.2. All pins that share the name before the dot are one pin inside the part. A sixth value says what else it is: pins a row of bare pins on a board that otherwise has sockets, screws one of terminals on top, rings one of large rings at the edge that take a crocodile clip, battery the two contacts of the socket for a battery, qwiic those of a socket for a Qwiic or STEMMA QT cable, which have the same order and colours everywhere, and short a row across the end of a board, whose pins would all be in one strip of a breadboard. The last four stay out of one",
@@ -1073,8 +1073,8 @@
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO16", "GPIO17", "GPIO18"],
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "5V": "Only while the USB cable is plugged in"},
-      "about": ["The row of sockets on its back takes jumper wires with pins. Seen from the back with USB on the right, VBUS is at its right end.", "There are two versions of it. From the back of the circuit board to the front of the glass, its maker's drawing of 2026 has 7.65 mm and that of 2025 has 6.9. Measure yours before you print a case that is level with it."],
-      "planning": ["Round display, touch, sound, motion sensor, clock and SD slot are wired on the board and need no wires here. For I2C take two of the free pins, such as Wire1.begin(17, 18). But not on the version with GPS: there GPIO17 and GPIO18 go to its receiver, so leave them free.", "Beside that row are round pads for wires to solder on: SDA and SCL, which are the board's own I2C lines GPIO15 and GPIO14, and EX0 to EX2 of its expander. A plan doesn't have them.", "By the data sheet of its charger it charges a battery with 0.3 A, until a program sets another current.", "GPIO16 to 18 can measure a voltage, but not well while Wi-Fi is on."]
+      "about": ["On the version with GPS, GPIO17 and GPIO18 go to its receiver, so leave them free.", "The row of sockets on its back takes jumper wires with pins. Seen from the back with USB on the right, VBUS is at its right end.", "By the data sheet of its charger it charges a battery with 0.3 A, until a program sets another current.", "There are two versions of it. From the back of the circuit board to the front of the glass, its maker's drawing of 2026 has 7.65 mm and that of 2025 has 6.9. Measure yours before you print a case that is level with it."],
+      "planning": ["Round display, touch, sound, motion sensor, clock and SD slot are wired on the board and need no wires here. For I2C take two of the free pins, such as Wire1.begin(17, 18). But not on the version with GPS: there GPIO17 and GPIO18 go to its receiver, so leave them free.", "Beside that row are round pads for wires to solder on: SDA and SCL, which are the board's own I2C lines GPIO15 and GPIO14, and EX0 to EX2 of its expander. A plan doesn't have them.", "GPIO16 to 18 can measure a voltage, but not well while Wi-Fi is on."]
     },
     "waveshare-s3-amoled-1-75c": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "Waveshare ESP32-S3-Touch-AMOLED-1.75C", "chip": "ESP32-S3", "mm": [55, 55], "solder": "wires", "sideways": true,
@@ -1090,8 +1090,8 @@
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO15", "SCL": "GPIO14", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO17", "GPIO18"],
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "5V": "Only while the USB cable is plugged in", "GPIO14": "The touch panel and other chips of the board are on the same I2C lines", "GPIO15": "The touch panel and other chips of the board are on the same I2C lines"},
-      "about": ["Its free pins are round pads for wires to solder on, 2 mm apart, on the back of the board. Open the back of its case to get to them."],
-      "planning": ["Sold in a metal case, with or without a battery in it. Display, touch, sound and motion sensor are wired inside and need no wires here.", "By the data sheet of its charger it charges a battery with 0.3 A, until a program sets another current.", "GPIO17 and GPIO18 can measure a voltage, but not well while Wi-Fi is on."]
+      "about": ["Some are sold with a battery in the metal case, so there can be power without USB, too.", "Its free pins are round pads for wires to solder on, 2 mm apart, on the back of the board. Open the back of its case to get to them.", "By the data sheet of its charger it charges a battery with 0.3 A, until a program sets another current."],
+      "planning": ["Sold in a metal case, with or without a battery in it. Display, touch, sound and motion sensor are wired inside and need no wires here.", "GPIO17 and GPIO18 can measure a voltage, but not well while Wi-Fi is on."]
     },
     "waveshare-s3-lcd-1-85": {
       "kind": "board", "name": "Waveshare ESP32-S3-LCD-1.85", "chip": "ESP32-S3", "mm": [48.1, 50.5], "sd": [2, 16.5, "left", -0.7], "usb": "USB-C", "usb_at": [["c", 24.2, 49.6, "near"]], "sideways": true,
@@ -1321,8 +1321,8 @@
       },
       "on_i2c": {"GPIO17": {"0x3C": "display"}},
       "notes": {"GPIO35": "The white light of the board is on this pin", "GPIO43": "Sends to a serial port. The USB socket has its own", "GPIO44": "Receives from a serial port. The USB socket has its own", "5V": "Comes from USB, so on battery there is no voltage", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB or a solar panel charges it with up to 500 mA", "BAT-": "In the battery socket. On the board it goes to ground", "SOL+": "In the solar socket, for a panel of 5 V. It only charges the battery. It takes 6 V at most, and a panel sold as 6 V gives more than that in the sun", "SOL-": "In the solar socket. On the board it goes to ground"},
-      "about": ["Connect the LoRa antenna before the radio sends. Without it the amplifier can break.", "The pins are printed on the back, because the display covers the front."],
-      "planning": ["In a printed case the LoRa antenna needs an opening of its own.", "The display (I2C on GPIO17 and 18) and the radio (SPI on GPIO8 to 14, its amplifier on GPIO2, 5, 7 and 46) are wired on the board and need no wires here. A part of your own on SPI needs other pins, so name them in SPI.begin().", "The GNSS socket on the back uses GPIO34 and GPIO38 to 42. They are free as long as nothing is plugged in there."]
+      "about": ["Connect the LoRa antenna before the radio sends. Without it the amplifier can break.", "The pins are printed on the back, because the display covers the front.", "The GNSS socket on the back uses GPIO34 and GPIO38 to 42. They are free as long as nothing is plugged in there."],
+      "planning": ["In a printed case the LoRa antenna needs an opening of its own.", "The display (I2C on GPIO17 and 18) and the radio (SPI on GPIO8 to 14, its amplifier on GPIO2, 5, 7 and 46) are wired on the board and need no wires here. A part of your own on SPI needs other pins, so name them in SPI.begin()."]
     },
     "bluepill": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 11.45, -1.2, "far"]], "name": "STM32 Blue Pill", "chip": "STM32F103C8", "mm": [22.9, 53.3], "solder": "headers",
@@ -1502,8 +1502,7 @@
       "analog": ["P0.02", "P0.03", "P0.04", "P0.05", "P0.28", "P0.29", "P0.30", "P0.31"],
       "careful": {"P0.00": "has no connection to the chip until you close the solder bridge SB4, because the clock crystal uses it", "P0.01": "has no connection to the chip until you close the solder bridge SB3, because the clock crystal uses it", "P0.09": "has no connection to the chip until you move a resistor on the board, because NFC uses it", "P0.10": "has no connection to the chip until you move a resistor on the board, because NFC uses it", "P0.17": "has no connection to the chip until you close the solder bridge SB23, because the memory uses it", "P0.19": "has no connection to the chip until you close the solder bridge SB21, because the memory uses it", "P0.20": "has no connection to the chip until you close the solder bridge SB22, because the memory uses it", "P0.21": "has no connection to the chip until you close the solder bridge SB24, because the memory uses it", "P0.22": "has no connection to the chip until you close the solder bridge SB25, because the memory uses it", "P0.23": "has no connection to the chip until you close the solder bridge SB20, because the memory uses it", "P0.18": "is the reset pin of the chip", "P0.06": "sends to the serial monitor", "P0.08": "receives from the serial monitor"},
       "notes": {"P0.13": "The board's LED1 is on this pin and lights when it is low", "P0.14": "The board's LED2 is on this pin and lights when it is low", "P0.15": "The board's LED3 is on this pin and lights when it is low", "P0.16": "The board's LED4 is on this pin and lights when it is low", "P0.11": "Button 1 on the board connects it to ground", "P0.12": "Button 2 on the board connects it to ground", "P0.24": "Button 3 on the board connects it to ground", "P0.25": "Button 4 on the board connects it to ground"},
-      "about": ["Load programs through the USB socket at the far edge, not through the one marked nRF USB."],
-      "planning": ["It runs at 3.0 V, and so do all its pins."]
+      "about": ["It runs at 3.0 V, and so do all its pins.", "Load programs through the USB socket at the far edge, not through the one marked nRF USB."]
     },
     "nrf5340-dk": {
       "like": "nrf52840-dk", "usb_at": [["micro", 32, -1.2, "far"], ["micro", 64.7, 109.2, "right"]], "name": "nRF5340 DK", "chip": "nRF5340",
@@ -1649,8 +1648,8 @@
       "takes": [3, 5.5], "ma": 60, "pullups": ["T_SDA", "T_SCL"], "needs": ["VCC", "GND", "MOSI", "SCK", "CS", "DC", "BL", "T_SDA", "T_SCL", "T_INT"],
       "settings": {"size": ["240x240"], "address": ["0x15"]},
       "notes": {"MISO": "Only to read back from the display. It can stay open", "DC": "Tells pictures from commands", "RST": "Low restarts the display. It can stay open, if the program restarts it with a command", "BL": "Backlight. Wire it to VCC to keep it on", "T_SDA": "Touch: I2C data", "T_SCL": "Touch: I2C clock", "T_INT": "Touch: low for a moment when a finger moves", "T_RST": "Touch: low restarts it, and wakes it up. It can stay open, then only a finger wakes it"},
-      "about": ["Its wires are one cable that plugs into the socket on its back. The drawing shows the free end of the cable."],
-      "planning": ["1.28 inch. Dots outside the circle are never seen.", "Power it with the voltage of the board's pins: 3.3 V for an ESP32 or a Pico."]
+      "about": ["Power it with the voltage of the board's pins: 3.3 V for an ESP32 or a Pico.", "Its wires are one cable that plugs into the socket on its back. The drawing shows the free end of the cable."],
+      "planning": ["1.28 inch. Dots outside the circle are never seen."]
     },
     "ssd1680": {
       "kind": "display", "name": "E-paper display", "chip": "SSD1680", "called": "ssd1680", "looks": ["size"], "sideways": true, "own_wires": true,
@@ -1666,15 +1665,15 @@
       "takes": [3, 5.5], "ma": 20, "needs": ["VCC", "GND", "MOSI", "SCK", "CS", "DC", "RST", "BUSY"],
       "settings": {"size": ["250x122", "122x250", "296x128", "128x296"], "color": ["black", "red", "yellow"]},
       "notes": {"DC": "Tells pictures from commands", "RST": "Low restarts the display", "BUSY": "High while it draws. Wait until it is low"},
-      "about": ["It keeps its picture without power. A new one takes about 2 s and flickers, one with red or yellow about 15 s.", "Its wires are one cable that plugs into the socket on its back. The drawing shows the free end of the cable."],
-      "planning": ["250x122 is 2.13 inch and 296x128 is 2.9 inch, lying on their side. 122x250 and 128x296 are the same standing up.", "Power it with the voltage of the board's pins: 3.3 V for an ESP32 or a Pico."]
+      "about": ["Power it with the voltage of the board's pins: 3.3 V for an ESP32 or a Pico.", "It keeps its picture without power. A new one takes about 2 s and flickers, one with red or yellow about 15 s.", "Its wires are one cable that plugs into the socket on its back. The drawing shows the free end of the cable."],
+      "planning": ["250x122 is 2.13 inch and 296x128 is 2.9 inch, lying on their side. 122x250 and 128x296 are the same standing up."]
     },
     "ssd1681": {
       "like": "ssd1680", "name": "E-paper display, 1.54 inch", "chip": "SSD1681", "called": "ssd1681", "mm": [48, 33], "holes": [[2.5, 2.5, 2], [45.5, 2.5, 2], [2.5, 30.5, 2], [45.5, 30.5, 2]],
       "rows": [[50.4, 7.61, "down", "BUSY RST DC CS SCK MOSI GND VCC"]],
       "settings": {"size": ["200x200"], "color": ["black", "red", "yellow"]},
-      "about": ["It keeps its picture without power. A new one takes about 2 s and flickers, one with red or yellow about 15 s.", "Its wires are one cable that plugs into the socket on its back. The drawing shows the free end of the cable."],
-      "planning": ["Power it with the voltage of the board's pins: 3.3 V for an ESP32 or a Pico."]
+      "about": ["Power it with the voltage of the board's pins: 3.3 V for an ESP32 or a Pico.", "It keeps its picture without power. A new one takes about 2 s and flickers, one with red or yellow about 15 s.", "Its wires are one cable that plugs into the socket on its back. The drawing shows the free end of the cable."],
+      "planning": null
     },
     "st7789": {
       "kind": "display", "name": "Colour TFT", "chip": "ST7789", "called": "^(?!.*(?:170|172|135|280|touch)).*(?:st7789)", "looks": ["size"],
@@ -1687,7 +1686,8 @@
       "takes": [3, 5.5], "ma": 60, "max": 3.6, "needs": ["GND", "VCC", "SCK", "MOSI", "DC"],
       "settings": {"size": ["240x240", "240x320"]},
       "notes": {"SCK": "Printed SCL on the module, but it is SPI, not I2C", "MOSI": "Printed SDA on the module, but it is SPI, not I2C", "DC": "Tells pictures from commands", "RST": "Low restarts the display", "BL": "Backlight. Open means on"},
-      "planning": ["The 1.3 inch module has no CS pin. Leave that wire out and use SPI mode 3."]
+      "about": ["The 1.3 inch module has no CS pin. Leave that wire out."],
+      "planning": ["The 1.3 inch module has no CS pin, so use SPI mode 3."]
     },
     "ili9341": {
       "kind": "display", "name": "Colour TFT with touch", "chip": "ILI9341", "called": "ili9341", "mm": [50, 86], "holes": [[3, 3, 3.2], [47, 3, 3.2], [3, 79.1, 3.2], [47, 79.1, 3.2]],
@@ -1874,8 +1874,8 @@
       "rows": [[31, 3.46, "down", "SIG VCC GND"]], "pins": {"SIG": "in", "VCC": "power", "GND": "ground"}, "also": {"PWM": "SIG", "5V": "VCC"},
       "takes": [4.8, 6], "ma": 800, "needs": ["SIG", "VCC", "GND"],
       "notes": {"SIG": "Orange, a 1 to 2 ms pulse every 20 ms", "VCC": "Red, separate 5 V supply", "GND": "Brown, shared with the board"},
-      "about": ["Start at 1.5 ms and check the travel before fitting the horn."],
-      "planning": ["9 g positional servo. Budget about 800 mA at stall; check your servo before choosing the supply."]
+      "about": ["Budget about 800 mA at stall; check your servo before choosing the supply.", "Start at 1.5 ms and check the travel before fitting the horn."],
+      "planning": ["9 g positional servo."]
     },
     "dc-motor": {
       "kind": "actuator", "name": "DC motor (N20)", "called": "^(?!.*(?:servo|stepper|driver|controller|shield|board|module|bracket|mount|wheel|hub|coupler|encoder|brushless|bldc)).*(?:\\bn20\\b|\\bdc[ -]?motors?\\b|\\bgear[ -]?motors?\\b|\\btt[ -]?motors?\\b)", "mm": [26, 12], "own_wires": true, "outside": true,
@@ -1883,7 +1883,8 @@
       "also": {"M+": "+", "M-": "-", "A": "+", "B": "-", "1": "+", "2": "-", "PLUS": "+", "MINUS": "-", "RED": "+", "BLACK": "-"},
       "needs": ["+", "-"], "driver": "DRV8833 or a transistor with a diode",
       "notes": {"+": "Positive motor lead (to AOUT1 or BOUT1 of a motor driver)", "-": "Negative motor lead (to AOUT2 or BOUT2 of a motor driver)"},
-      "planning": ["Compact N20 brushed DC gearmotor. Drive through an H-bridge such as a DRV8833 rather than straight from an MCU pin, which cannot supply motor current or survive inductive kickback.", "The virtual motor tracks direction, PWM duty speed, brake and coast from its terminals; it does not simulate back-EMF, stall current, mechanical inertia or gear friction."]
+      "about": ["Drive it through an H-bridge such as a DRV8833, or a transistor with a diode beside the motor, rather than straight from an MCU pin, which cannot supply motor current or survive inductive kickback."],
+      "planning": ["Compact N20 brushed DC gearmotor.", "The virtual motor tracks direction, PWM duty speed, brake and coast from its terminals; it does not simulate back-EMF, stall current, mechanical inertia or gear friction."]
     },
     "drv8833": {
       "kind": "output", "name": "DRV8833 motor driver", "chip": "DRV8833", "called": "\\bdrv-?8833\\b", "mm": [18, 21], "solder": "headers",
@@ -1895,7 +1896,8 @@
       "also": {"VCC": "VM", "VIN": "VM", "VMM": "VM", "5V": "VM", "IN1": "AIN1", "IN2": "AIN2", "IN3": "BIN1", "IN4": "BIN2", "OUT1": "AOUT1", "OUT2": "AOUT2", "OUT3": "BOUT1", "OUT4": "BOUT2", "SLP": "nSLEEP", "SLEEP": "nSLEEP", "EEP": "nSLEEP", "NSLEEP": "nSLEEP", "STBY": "nSLEEP", "FLT": "nFAULT", "FAULT": "nFAULT", "ULT": "nFAULT", "NFAULT": "nFAULT"},
       "takes": [2.7, 10.8], "ma": 1500, "logic": 3.3, "max": 5.75, "needs": ["VM", "GND"],
       "notes": {"VM": "Motor power supply, 2.7 to 10.8 V (use a battery or separate supply, not an MCU 3V3 pin)", "nSLEEP": "Active-low sleep (low puts both bridges in coast; unwired defaults awake like pull-up breakouts)", "AIN1": "Channel A input 1 (PWM or direction)", "AIN2": "Channel A input 2 (PWM or direction)", "BIN1": "Channel B input 1 (PWM or direction)", "BIN2": "Channel B input 2 (PWM or direction)", "nFAULT": "Active-low open-drain fault output (idle high)", "AOUT1": "Channel A output 1 to motor +", "AOUT2": "Channel A output 2 to motor -", "BOUT1": "Channel B output 1 to motor +", "BOUT2": "Channel B output 2 to motor -"},
-      "planning": ["Dual H-bridge brushed DC motor driver (2.7 to 10.8 V, up to 1.5 A RMS per channel). Accepts 3.3 V or 5 V logic directly.", "Truth table per channel (IN1, IN2): 0,0 coast (Hi-Z); 1,0 forward; 0,1 reverse; 1,1 brake (both outputs low). Works with both fast-decay (PWM + LOW) and slow-decay (PWM + HIGH) speed control.", "The virtual model implements the TI DRV8833 logic truth table and nSLEEP; it does not simulate current chopping, back-EMF, stall current or thermal shutdown."]
+      "about": ["It takes 2.7 to 10.8 V and gives up to 1.5 A RMS per channel."],
+      "planning": ["Dual H-bridge brushed DC motor driver. Accepts 3.3 V or 5 V logic directly.", "Truth table per channel (IN1, IN2): 0,0 coast (Hi-Z); 1,0 forward; 0,1 reverse; 1,1 brake (both outputs low). Works with both fast-decay (PWM + LOW) and slow-decay (PWM + HIGH) speed control.", "The virtual model implements the TI DRV8833 logic truth table and nSLEEP; it does not simulate current chopping, back-EMF, stall current or thermal shutdown."]
     },
     "potentiometer": {
       "kind": "input", "name": "Knob", "called": "^(?!.*(?:trim|slid|fader|digital|multi|encoder|motor)).*(?:\\b(?:potentiometers?|pots?|knobs?)\\b)", "mm": [16, 20],
@@ -1999,8 +2001,8 @@
       "needs": ["COIL1", "COIL2"], "closes": [["COM", "NO"], ["COM", "NC"]], "isolates": true, "driver": "transistor with a diode beside the coil", "coil": 0.36, "lead": 6.2,
       "settings": {"volts": {"default": 5}},
       "notes": {"COIL1": "One end of the coil, mostly to plus", "COIL2": "The other end, to the transistor. Both ends are alike", "COM": "The contact that moves", "NO": "Joined to COM while the relay is on", "NC": "Joined to COM while the relay is off"},
-      "about": ["A diode such as a 1N4007 goes beside the coil, K at plus. Without it the coil destroys the transistor when it is switched off.", "Its legs don't fit into a breadboard: the two of the coil are 12 mm apart. Solder wires to them.", "Mains voltage on its contacts can kill, and a breadboard isn't made for it. Practise with a 5 V or 12 V load."],
-      "planning": ["The blue cube alone, such as an SRD-05VDC-SL-C. volts is what its coil is made for, the number in its name. The coil takes 0.36 W, so 72 mA at 5 V and 30 mA at 12 V. That is far too much for a pin of a board.", "Switch it with an NPN transistor: COIL1 to plus, COIL2 to C, E to GND, and the pin of the board through 1k to B.", "Instead of it one can take the type relay, a module with the transistor and the diode on it."]
+      "about": ["Its coil is made for the volts in its name, such as 5 V for an SRD-05VDC-SL-C. It takes 0.36 W, so 72 mA at 5 V and 30 mA at 12 V. That is far too much for a pin of a board.", "A diode such as a 1N4007 goes beside the coil, K at plus. Without it the coil destroys the transistor when it is switched off.", "Its legs don't fit into a breadboard: the two of the coil are 12 mm apart. Solder wires to them.", "Mains voltage on its contacts can kill, and a breadboard isn't made for it. Practise with a 5 V or 12 V load."],
+      "planning": ["The blue cube alone, such as an SRD-05VDC-SL-C. volts is what its coil is made for, the number in its name.", "Switch it with an NPN transistor: COIL1 to plus, COIL2 to C, E to GND, and the pin of the board through 1k to B.", "Instead of it one can take the type relay, a module with the transistor and the diode on it."]
     },
 
     "resistor": {
@@ -2031,7 +2033,7 @@
       "carries": {"1N5817": 1000, "1N4148": 300, "1N4007": 1000, "1N5820": 3000, "1N5821": 3000, "1N5822": 3000, "BAT85": 200, "BAT43": 200, "1N5399": 1500, "1N5408": 3000},
       "also": {"C": "K", "ANODE": "A", "CATHODE": "K"},
       "notes": {"A": "Here the current goes in", "K": "Here it comes out. The ring is at this end"},
-      "about": ["A current goes through it from A to K only."],
+      "about": ["A current goes through it from A to K only. A 1N4007 and a 1N5817 take 1 A, a 1N4148 only 0.3 A.", "Beside a relay, a motor or a pump it takes the spike when that is switched off, with K at plus. Between a battery and a board it keeps the 5 V of USB out of the battery."],
       "planning": [
         "1N5817: a Schottky diode. It takes 1 A, and only 0.3 to 0.45 V are lost in it. So it is the one between a battery and a board, where it keeps the 5 V of USB out of the battery.",
         "1N4007: a silicon diode for 1 A. It loses 0.7 to 0.9 V. Beside a relay, a motor or a pump, K at plus, it takes the spike when that is switched off.",
@@ -2046,7 +2048,7 @@
       "higher": ["K", "A"], "harm": "That way it conducts from 0.7 V on, like any other diode. K is the end with the ring",
       "notes": {"A": "Mostly to GND", "K": "To what it protects. The ring is at this end"},
       "about": [
-        "Without the resistor in front of it, it burns.",
+        "Without the resistor in front of it, it burns: many take 0.5 W at most.",
         "It looks like a 1N4148. Only what is printed on it tells them apart."
       ],
       "planning": [
@@ -2063,9 +2065,10 @@
       "pins": {"1": "contact", "2": "contact"}, "needs": ["1", "2"], "closes": [["1", "2"]],
       "about": [
         "It opens when more than its value flows for a while, before the wires or the battery get hot. So it belongs into the plus line, right behind the battery or the power supply. It works either way round.",
-        "A wire in its place protects nothing. And it is too slow to save a chip or a pin."
+        "A wire in its place protects nothing. And it is too slow to save a chip or a pin.",
+        "One of glass blows once, and then a new one goes in. A polyfuse gets hot, lets next to nothing through, and works again when it has cooled down."
       ],
-      "planning": ["size glass: it blows once, and then a new one goes in. size polyfuse: it gets hot, lets next to nothing through, and works again when it has cooled down. One of 500mA carries 500 mA for good, and opens at about twice as much."]
+      "planning": ["size is glass or polyfuse. A polyfuse of 500mA carries 500 mA for good, and opens at about twice as much."]
     },
     "phototransistor": {
       "kind": "small", "name": "Phototransistor", "called": "^(?!.*(?:module|board|coupler|opto|infrared|\\bir\\b|black|sm[dt]|slot|interrupter)).*(?:\\bphoto[- ]?transistors?\\b|\\btept ?5[67]00\\b)", "mm": [5.8, 5.8],
@@ -2084,8 +2087,8 @@
       "harm": "In an NPN transistor the current goes from C to E, in a PNP one from E to C",
       "carries": {"2N3904": 200, "2N2222": 600, "BC547": 100, "BC337": 800, "S8050": 500, "2N3906": 200, "BC557": 100, "BC327": 800, "S8550": 500},
       "notes": {"E": "Of an NPN transistor to GND, of a PNP one to plus", "B": "Switches it. Through a resistor, mostly 1k, to a pin of the board", "C": "To what it switches"},
-      "about": ["Others look the same, but have their legs in another order. So go by what is printed on it.", "A motor or the coil of a relay needs a diode beside it, with K at plus. Without one it can destroy the transistor each time it is switched off."],
-      "planning": ["size is what is printed on it. From that follow NPN or PNP and the order of its legs, as you see them from the flat side: E B C for 2N3904, 2N2222, S8050, 2N3906 and S8550, C B E for BC547, BC337, BC557 and BC327. Any other one has a size such as NPN ECB, and what is printed on it is its name. A P2N2222A is NPN CBE.", "The most current is 100 mA for BC547 and BC557, 200 mA for 2N3904 and 2N3906, 500 mA for S8050 and S8550, 600 mA for 2N2222 and 800 mA for BC337 and BC327. A small motor takes 400 mA or more when it starts."]
+      "about": ["Others look the same, but have their legs in another order. So go by what is printed on it.", "The most current is 100 mA for BC547 and BC557, 200 mA for 2N3904 and 2N3906, 500 mA for S8050 and S8550, 600 mA for 2N2222 and 800 mA for BC337 and BC327. A small motor takes 400 mA or more when it starts.", "A motor or the coil of a relay needs a diode beside it, with K at plus. Without one it can destroy the transistor each time it is switched off."],
+      "planning": ["size is what is printed on it. From that follow NPN or PNP and the order of its legs, as you see them from the flat side: E B C for 2N3904, 2N2222, S8050, 2N3906 and S8550, C B E for BC547, BC337, BC557 and BC327. Any other one has a size such as NPN ECB, and what is printed on it is its name. A P2N2222A is NPN CBE."]
     },
     "mosfet": {
       "kind": "small", "name": "N-channel MOSFET", "called": "^(?!.*(?:module|driver|board|sm[dt]|\\bsot|\\bto-?92|\\bp[- ]?ch|\\bbs1\\d0|\\bbss|2n700\\d|\\bao\\d|\\bsi\\d|irf9|tester)).*(?:\\bmosfets?\\b|\\bir[fl][a-z]?\\d+n?\\b)", "mm": [10.4, 4.6],
@@ -2094,7 +2097,7 @@
       "settings": {"size": ["IRLZ44N", "IRLB8721", "IRL540N", "N GDS"]},
       "higher": ["D", "S"], "harm": "That way the current goes through it all the time, switched on or not",
       "notes": {"G": "Switches it. To a pin of the board, and through 10k to GND, so that it stays off until the program starts", "D": "To the minus of what it switches. The metal tab is joined with it", "S": "To GND"},
-      "about": ["An IRF520 or IRFZ44N looks the same but needs 10 V.", "A motor or the coil of a relay needs a diode beside it, with K at plus. Without one it can destroy the MOSFET each time it is switched off."],
+      "about": ["An IRF520 or IRFZ44N looks the same but needs 10 V. With 3.3 V at G, an IRLZ44N opens far enough for an amp or two.", "A motor or the coil of a relay needs a diode beside it, with K at plus. Without one it can destroy the MOSFET each time it is switched off."],
       "planning": ["It switches what takes more current than a pin gives, such as a motor or a strip of LEDs. If that has a supply of its own, join the minus of it with GND of the board.", "size is what is printed on it. These three open at the voltage of a board: an IRLZ44N has 0.035 ohms or less from 4 V at G on, and with 3.3 V it still opens far enough for an amp or two. For any other N-channel one with the legs G D S take N GDS, and what is printed on it is its name."]
     },
     "level-shifter": {
@@ -2134,7 +2137,7 @@
       "gives": {"OUT": [5, 1500]}, "carries": {"L7805": 1500, "L7809": 1500, "L7812": 1500, "LD1117V33": 800, "IN GND OUT": 1000, "GND OUT IN": 800}, "ma": 8,
       "loses": {"L7805": [2, 35], "L7809": [2, 35], "L7812": [2, 35], "LD1117V33": [1.2, 15], "IN GND OUT": [2, 35], "GND OUT IN": [1.2, 15]}, "steady": {"LD1117V33": "10uF", "GND OUT IN": "10uF"},
       "notes": {"IN": "What it makes its voltage from, such as a battery. A 78xx needs 2 V more than it gives, an LD1117V33 1.2 V", "GND": "Of a 78xx the metal tab is joined with it", "OUT": "Of an LD1117V33 the metal tab is joined with it, so that must not touch ground"},
-      "about": ["All that it loses becomes heat: the volts between IN and OUT, times the current. Without a heat sink it takes about 1.5 W. From 9 to 5 V that are 375 mA. For more take a heat sink, or a step-down converter as a module.", "Put 330 nF from IN to GND and 100 nF from OUT to GND, close to the legs. An LD1117V33 needs 10 uF from OUT to GND, or its voltage can swing."],
+      "about": ["Others look the same, but give other volts or have their legs in another order. So go by what is printed on it.", "All that it loses becomes heat: the volts between IN and OUT, times the current. Without a heat sink it takes about 1.5 W. From 9 to 5 V that are 375 mA. For more take a heat sink, or a step-down converter as a module.", "Put 330 nF from IN to GND and 100 nF from OUT to GND, close to the legs. An LD1117V33 needs 10 uF from OUT to GND, or its voltage can swing."],
       "planning": ["size is what is printed on it. From that follow its volts and the order of its legs, as you see them from the printed side: IN GND OUT for L7805, L7809 and L7812, GND OUT IN for LD1117V33. For any other one in this case the order of its legs is its size. Then the plan also needs its volts, and what is printed on it is its name."]
     },
     "lm317": {
@@ -2158,8 +2161,8 @@
       "takes": {"IN+": [4.5, 5.5]}, "gives": {"OUT+": [3.7, 2500]}, "needs": ["OUT+", "OUT-"], "closes": [["BAT-", "OUT-"]],
       "settings": {"volts": {"default": 3.7}},
       "notes": {"IN+": "Optional 5 V input pad (same as USB-C)", "IN-": "Input ground", "BAT+": "Single-cell 3.7 V LiPo positive", "BAT-": "Single-cell 3.7 V LiPo negative (keep separate from OUT-)", "OUT+": "Protected battery output positive (3.0 to 4.2 V, up to 2.5 A discharge)", "OUT-": "Protected battery output ground"},
-      "about": ["Keep BAT- separate from OUT- so the protection MOSFETs stay in circuit. Do not draw heavy motor current while charging without a load-sharing path."],
-      "planning": ["1S LiPo charger breakout with DW01A + FS8205A protection (1 A default charge current, up to about 2.5 A protected discharge, red CHRG LED while charging, blue STDBY LED when full).", "In a printed case it lies at the wall across from the USB socket of the board, with an opening for its own. Its battery needs a place too: keep one free with bays."]
+      "about": ["It charges a battery with 1 A by default, so that needs a cell of 1000 mAh or more. The red LED CHRG is on while it charges, and the blue one STDBY when the battery is full.", "Keep BAT- separate from OUT- so the protection MOSFETs stay in circuit. Do not draw heavy motor current while charging without a load-sharing path."],
+      "planning": ["1S LiPo charger breakout with DW01A + FS8205A protection (up to about 2.5 A protected discharge).", "In a printed case it lies at the wall across from the USB socket of the board, with an opening for its own. Its battery needs a place too: keep one free with bays."]
     },
     "ne555": {
       "kind": "module", "name": "NE555 timer", "chip": "NE555", "called": "^(?!.*(?:module|board|generator|sm[dt]|\\bso[pi]|kit)).*(?:\\b(?:ne|lm|na|sa|tlc) ?555|\\b555[ -]timer|\\btimer.*\\b555\\b)", "mm": [10.16, 10.16], "dip": true,
@@ -2180,7 +2183,8 @@
       "takes": {"LM358": [3, 30], "MCP6002": [1.8, 6], "TL072": [8, 30], "NE5532": [10, 30]}, "ma": {"LM358": 2, "MCP6002": 1, "TL072": 5, "NE5532": 16}, "carries": {"LM358": 40, "MCP6002": 23, "TL072": 26, "NE5532": 38},
       "needs": ["GND", "VCC"], "listens": ["IN1-", "IN1+", "IN2-", "IN2+"], "hears_from": {"TL072": 4, "NE5532": 3},
       "notes": {"OUT1": "Of the first op-amp", "IN1-": "The input that turns the signal around", "IN1+": "The other input of the first op-amp", "OUT2": "Of the second op-amp", "IN2-": "The input that turns the signal around", "IN2+": "The other input of the second op-amp", "GND": "To ground, or to a supply below ground if the output has to get there, too", "VCC": "MCP6002: 6 V at most"},
-      "planning": ["Two op-amps in one chip. size is what is printed on it: LM358 for 3 to 30 V, MCP6002 for 1.8 to 6 V, TL072 from 8 V on and NE5532 from 10 V on. All have the same legs.", "With 5 V or 3.3 V take an MCP6002 or an LM358. The output of an MCP6002 reaches both ends of its supply. That of an LM358 gets down to 0 V, but stays 1.5 V below its supply, so with 5 V it ends at 3.5 V. A TL072 and an NE5532 stay 1.5 to 2 V away from both ends, and their inputs don't work near GND: those of a TL072 have to be 4 V above it, those of an NE5532 3 V.", "As an amplifier it needs a resistor from OUT to IN-. With 10k there, 1k from IN- to GND and the signal at IN+, it gives 11 times the signal. Without one it compares: OUT is high while IN+ is higher than IN-.", "Of one that isn't needed, join OUT with IN- and IN+ with GND, or it can swing by itself.", "It gives about 20 mA. That is enough for an LED with its resistor, but not for a motor or a relay."]
+      "about": ["Others have the same legs, but take other volts: an MCP6002 only up to 6 V. So go by what is printed on it.", "It gives about 20 mA. That is enough for an LED with its resistor, but not for a motor or a relay."],
+      "planning": ["Two op-amps in one chip. size is what is printed on it: LM358 for 3 to 30 V, MCP6002 for 1.8 to 6 V, TL072 from 8 V on and NE5532 from 10 V on. All have the same legs.", "With 5 V or 3.3 V take an MCP6002 or an LM358. The output of an MCP6002 reaches both ends of its supply. That of an LM358 gets down to 0 V, but stays 1.5 V below its supply, so with 5 V it ends at 3.5 V. A TL072 and an NE5532 stay 1.5 to 2 V away from both ends, and their inputs don't work near GND: those of a TL072 have to be 4 V above it, those of an NE5532 3 V.", "As an amplifier it needs a resistor from OUT to IN-. With 10k there, 1k from IN- to GND and the signal at IN+, it gives 11 times the signal. Without one it compares: OUT is high while IN+ is higher than IN-.", "Of one that isn't needed, join OUT with IN- and IN+ with GND, or it can swing by itself."]
     },
     "74hc00": {
       "kind": "module", "name": "Chip with four logic gates", "chip": "74HC00", "called": "^(?!.*(?:module|board|breakout|kit|assort|sm[dt]|\\bso[pi]|\\bt?ssop)).*\\b(?:[a-z]{1,2})?74hc ?(?:00|08|32|86)(?:a?[nep](?:e4)?|b1r?)?\\b", "mm": [10.16, 17.78], "dip": true, "looks": ["size"],
@@ -2190,15 +2194,16 @@
       "settings": {"size": ["74HC00", "74HC08", "74HC32", "74HC86"]}, "alike": {"74HC00": "74HCT00 74LS00", "74HC08": "74HCT08 74LS08", "74HC32": "74HCT32 74LS32", "74HC86": "74HCT86 74LS86"},
       "takes": [2, 6], "ma": 1, "max": 6, "high": 0.7, "carries": {"74HC00": 25, "74HC08": 25, "74HC32": 25, "74HC86": 25}, "needs": ["GND", "VCC"], "listens": ["1A", "1B", "2A", "2B", "3A", "3B", "4A", "4B"],
       "notes": {"1A": "1A and 1B go in, and 1Y comes out. It is the same with 2, 3 and 4", "GND": "Leg 7", "VCC": "Leg 14, 2 to 6 V"},
-      "planning": ["Four gates with two inputs each. size is what is printed on it, and it says what they do. 74HC08 is AND: 1Y is high while 1A and 1B both are. 74HC32 is OR, 74HC86 is XOR, which is high while only one of the two is, and 74HC00 is NAND, the opposite of AND. NOR is the type 74hc02, because its legs are in another order, and an inverter is 74hc04.", "No input may hang in the air, or nobody knows what comes out. A button needs a 10k resistor beside it: from the input to GND if the button leads to plus, and to VCC if it leads to GND. Join the inputs of gates that you don't use with GND, and leave their outputs open.", "At 5 V an input wants 3.5 V for high. So with a board of 3.3 V, power the chip from 3.3 V, too.", "An output gives a few mA, and 25 at most. That is enough for an LED with its resistor, but a motor or a relay needs a transistor."]
+      "about": ["An output gives a few mA, and 25 at most. That is enough for an LED with its resistor, but a motor or a relay needs a transistor."],
+      "planning": ["Four gates with two inputs each. size is what is printed on it, and it says what they do. 74HC08 is AND: 1Y is high while 1A and 1B both are. 74HC32 is OR, 74HC86 is XOR, which is high while only one of the two is, and 74HC00 is NAND, the opposite of AND. NOR is the type 74hc02, because its legs are in another order, and an inverter is 74hc04.", "No input may hang in the air, or nobody knows what comes out. A button needs a 10k resistor beside it: from the input to GND if the button leads to plus, and to VCC if it leads to GND. Join the inputs of gates that you don't use with GND, and leave their outputs open.", "At 5 V an input wants 3.5 V for high. So with a board of 3.3 V, power the chip from 3.3 V, too."]
     },
     "74hc02": {
       "like": "74hc00", "name": "Chip with four NOR gates", "chip": "74HC02", "called": "^(?!.*(?:module|board|breakout|kit|assort|sm[dt]|\\bso[pi]|\\bt?ssop)).*\\b(?:[a-z]{1,2})?74hc ?(?:02)(?:a?[nep](?:e4)?|b1r?)?\\b",
       "rows": [[1.27, 1.27, "down", "1Y 1A 1B 2Y 2A 2B GND"], [8.89, 1.27, "down", "VCC 4Y 4B 4A 3Y 3B 3A"]],
       "also": {"1": "1Y", "2": "1A", "3": "1B", "4": "2Y", "5": "2A", "6": "2B", "7": "GND", "8": "3A", "9": "3B", "10": "3Y", "11": "4A", "12": "4B", "13": "4Y", "14": "VCC"},
       "settings": {"size": ["74HC02"]}, "alike": {"74HC02": "74HCT02 74LS02"}, "carries": {"74HC02": 25},
-      "about": ["Its outputs are at other legs than those of a 74HC00."],
-      "planning": ["Four gates with two inputs each: 1Y is high while 1A and 1B both are low.", "Two of them remember: join 1Y with 2A and 2Y with 1B. High at 1A then makes 1Y low and 2Y high, and high at 2B turns that around.", "No input may hang in the air, or nobody knows what comes out. A button needs a 10k resistor beside it: from the input to GND if the button leads to plus, and to VCC if it leads to GND. Join the inputs of gates that you don't use with GND, and leave their outputs open.", "An output gives a few mA, and 25 at most. That is enough for an LED with its resistor, but a motor or a relay needs a transistor."]
+      "about": ["Its outputs are at other legs than those of a 74HC00.", "An output gives a few mA, and 25 at most. That is enough for an LED with its resistor, but a motor or a relay needs a transistor."],
+      "planning": ["Four gates with two inputs each: 1Y is high while 1A and 1B both are low.", "Two of them remember: join 1Y with 2A and 2Y with 1B. High at 1A then makes 1Y low and 2Y high, and high at 2B turns that around.", "No input may hang in the air, or nobody knows what comes out. A button needs a 10k resistor beside it: from the input to GND if the button leads to plus, and to VCC if it leads to GND. Join the inputs of gates that you don't use with GND, and leave their outputs open."]
     },
     "74hc04": {
       "like": "74hc00", "name": "Chip with six inverters", "chip": "74HC04", "called": "^(?!.*(?:module|board|breakout|kit|assort|sm[dt]|\\bso[pi]|\\bt?ssop)).*\\b(?:[a-z]{1,2})?74hc ?(?:04|14)(?:a?[nep](?:e4)?|b1r?)?\\b",
@@ -2207,7 +2212,8 @@
       "also": {"1": "1A", "2": "1Y", "3": "2A", "4": "2Y", "5": "3A", "6": "3Y", "7": "GND", "8": "4Y", "9": "4A", "10": "5Y", "11": "5A", "12": "6Y", "13": "6A", "14": "VCC"},
       "settings": {"size": ["74HC04", "74HC14"]}, "alike": {"74HC04": "74HCT04 74LS04 74HCU04", "74HC14": "74HCT14 74LS14"}, "carries": {"74HC04": 25, "74HC14": 25}, "listens": ["1A", "2A", "3A", "4A", "5A", "6A"],
       "notes": {"1A": "1A goes in, and 1Y is the opposite of it. It is the same with 2 to 6", "GND": "Leg 7", "VCC": "Leg 14, 2 to 6 V"},
-      "planning": ["Six inverters: 1Y is high while 1A is low. size is what is printed on it. Take a 74HC14 for anything that changes slowly, such as a button with a capacitor or a light sensor. Its output only turns when the input gets above 55 % of its supply, and back when it gets below 35 %.", "One inverter of a 74HC14 blinks without a program: a resistor from 1Y to 1A, and a capacitor from 1A to GND. It takes about 0.8 x R x C for each round, so 100k and 10uF give 0.8 s.", "No input may hang in the air, or nobody knows what comes out. A button needs a 10k resistor beside it: from the input to GND if the button leads to plus, and to VCC if it leads to GND. Join the inputs that you don't use with GND, and leave their outputs open.", "An output gives a few mA, and 25 at most. That is enough for an LED with its resistor, but a motor or a relay needs a transistor."]
+      "about": ["An output gives a few mA, and 25 at most. That is enough for an LED with its resistor, but a motor or a relay needs a transistor."],
+      "planning": ["Six inverters: 1Y is high while 1A is low. size is what is printed on it. Take a 74HC14 for anything that changes slowly, such as a button with a capacitor or a light sensor. Its output only turns when the input gets above 55 % of its supply, and back when it gets below 35 %.", "One inverter of a 74HC14 blinks without a program: a resistor from 1Y to 1A, and a capacitor from 1A to GND. It takes about 0.8 x R x C for each round, so 100k and 10uF give 0.8 s.", "No input may hang in the air, or nobody knows what comes out. A button needs a 10k resistor beside it: from the input to GND if the button leads to plus, and to VCC if it leads to GND. Join the inputs that you don't use with GND, and leave their outputs open."]
     },
     "74ahct125": {
       "like": "74hc00", "name": "Chip with four level shifters", "chip": "74AHCT125", "called": "^(?!.*(?:module|board|breakout|kit|assort|sm[dt]|\\bso[pi]|\\bt?ssop)).*\\b(?:[a-z]{1,2})?74a?hct ?125(?:a?[nep](?:e4)?)?\\b",
