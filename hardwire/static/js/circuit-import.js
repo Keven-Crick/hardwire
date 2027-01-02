@@ -39,18 +39,19 @@ async function importSchematic(files, actions, replace = false) {
 
 // What was made, and what somebody has to look at before they build it
 function report({ wiring, summary, review_items: items, problems }, name, actions) {
-  const isBroken = problems.some(({ level }) => level !== 'warning'); // then there is something to mend before anybody builds it
-  const points = [...problems, ...items].map(({ part, message }) => (part ? `${part}: ${message}` : message));
+  const open = items.filter(({ unresolved }) => unresolved);
+  const isReady = !wiring.unresolved && problems.every(({ level }) => level === 'warning'); // else there is something to mend or to settle before anybody builds it
+  const points = [...problems, ...items.toSorted((a, b) => open.includes(b) - open.includes(a))].map(({ part, message }) => (part ? `${part}: ${message}` : message));
   const list = (title, rows) => rows.length > 0 && [h('h3', title), h('ul', rows.map(({ part, message }) => h('li', part && h('b', `${part} `), message)))];
   const ask = () => actions.ask([`I imported ${name} as the wiring plan. Help me with these points, one after the other:`, ...points].join('\n- '));
   actions.open('wiring');
   openDialog('small', wiring.title, (sheet, close) =>
     sheet.append(
-      h('div.sheet-body.import-report', h('p', summary), list('Wrong in the circuit', problems), list('Look at these before you build it', items)),
+      h('div.sheet-body.import-report', h('p', summary), list('Wrong in the circuit', problems), list('Settle these before you build it', open), list(open.length ? 'And look at these' : 'Look at these before you build it', items.filter((item) => !open.includes(item)))),
       h(
         'footer.sheet-foot',
-        points.length > 0 && button('Ask the agent', () => (close(), ask()), { kind: isBroken ? 'primary' : 'ghost' }),
-        button('Build it step by step', () => (close(), actions.open('wiring', {})), { kind: isBroken ? 'ghost' : 'primary', autofocus: !isBroken }),
+        points.length > 0 && button('Ask the agent', () => (close(), ask()), { kind: isReady ? 'ghost' : 'primary', autofocus: !isReady }),
+        button('Build it step by step', () => (close(), actions.open('wiring', {})), { kind: isReady ? 'primary' : 'ghost', autofocus: isReady }),
       ),
     ),
   );

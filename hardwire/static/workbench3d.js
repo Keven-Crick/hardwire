@@ -1795,7 +1795,7 @@ export class Desk {
       h('summary', icon('warn', 14), !drawn ? 'wiring.json has a mistake' : [errors && `${count(errors, 'mistake')} to fix`, problems.length > errors && `${count(problems.length - errors, 'thing')} to know`].filter(Boolean).join(', '), icon('chevron', 14)),
       h('ul', problems.map((p) => {
         const id = drawn && placeOf(this.plan, p);
-        return h('li', { dataset: { level: isError(p) ? 'error' : 'warning' } }, id ? h('button', { type: 'button', onclick: () => (this.step ? this.highlight(id) : this.choose(id)) }, p.message) : h('p', h('code', p.field), ` ${p.message}`));
+        return h('li', { dataset: { level: isError(p) ? 'error' : 'warning' } }, id ? h('button', { type: 'button', onclick: () => (this.step ? this.highlight(id) : this.choose(id)) }, p.message) : h('p', !drawn && h('code', p.field), !drawn && ' ', p.message));
       })),
       button('Ask the agent to fix it', () => this.host.ask(askToFix(problems)), { name: 'message' }),
     );

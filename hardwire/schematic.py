@@ -562,28 +562,46 @@ def written(part):
 
 
 def source(text, by):
-    """What a source gives: 5, DC 12 AC 1, SINE(0 325 50), PWL(0 0 1m 170) -> (its steady volts or None, its signal or None, the most volts that it reaches, or None if nobody can read that)"""
-    of = lambda word: amount(word.lstrip("+-"), by)
+    """What a source gives: 5, DC 12 AC 1, SINE(0 325 50), PWL(0 0 1m 170) -> (its steady volts or None, its signal or None, (the least, the most volts that it reaches) or None if nobody can read that)"""
+    def of(word):
+        size = amount(word.lstrip("+-"), by)
+        return -size if size and word.startswith("-") else size
     steady, small = (re.search(r"(?:%s)[\s(=]*([-+]?\.?\d\S*)" % begins, text, re.I) for begins in (r"^|\b(?:dc|volts)\b", r"\bac\b"))
     level, wave = steady and of(steady[1]), re.search(r"\b(pulse|sine?|exp|pwl|sffm|am|trrandom|trnoise)\b(.*)", text, re.I)
-    tops = [level, small and of(small[1])]
+    swing, isOpen = small and of(small[1]) or 0, False
+    reached = [v for v in (level, *((-swing, swing) if swing else ())) if v is not None]
     if wave:
         kind, rest = wave[1].lower(), wave[2]
         words = [of(word) for word in re.split(r"[\s,]+", " ".join(re.findall(r"\(([^()]*)\)", rest)).strip())]
         if kind == "pwl":                           # a time, its volts, the next time, and so on
             points, scale = words[1::2], re.search(r"value_scale_factor\s*=\s*(\S+)", rest, re.I)
             times = of(scale[1]) if scale else 1
-            top = max(points) * times if len(words) % 2 == 0 and None not in (*points, times) else None
-        elif kind[:2] == "tr" or len(words) < 2 or None in words[:2]:
-            top = None
+            ends = [v * times for v in points] if len(words) % 2 == 0 and None not in (*points, times) else []
+        elif kind[:2] == "tr" or len(words) < 2 or None in words[:2] or kind[:3] == "sin" and any(v and v < 0 for v in words[4:5]):           # noise, or a sine that grows
+            ends = []
         else:
             one, two = words[:2]
-            top = max(one, two) if kind in ("pulse", "exp") else one * (two + 1) if kind == "am" else one + two
-        tops.append(top)
-    most = max((v for v in tops if v is not None), default=None)
-    isOpen = wave and tops[-1] is None and (most or 0) <= MOST_VOLTS
+            middle, far = (0, one * (abs(two) + 1)) if kind == "am" else (one, two)
+            ends = [one, two] if kind in ("pulse", "exp") else [middle - far, middle + far]
+        reached, isOpen = reached + ends, not ends and max(map(abs, reached), default=0) <= MOST_VOLTS
     signal = wave[0].strip() if wave else small[0].strip() if small and level is None else None                # only AC 1 is what somebody sends into an amplifier
-    return -level if level and steady[1].startswith("-") else level, signal, None if isOpen else most
+    return level, signal, (min(reached), max(reached)) if reached and not isOpen else None
+
+
+def climb(steps, net):
+    """From this net on along the batteries and sources -> {each net that they join with it: (the least, the most volts that it is above it)}. steps: as rises() makes them"""
+    found, way = {net: (0, 0)}, [net]
+    for one in way:                                 # it grows on the way
+        for other, low, high in steps[one]:
+            if other not in found:
+                found[other] = round(found[one][0] + low, 2), round(found[one][1] + high, 2)
+                way.append(other)
+    return found
+
+
+def most(span):
+    """How far from 0 V it gets"""
+    return max(map(abs, span or (0,)))
 
 
 def battery_volts(text):
@@ -654,20 +672,20 @@ DIFFERS = {"wire": ("%s is only a wire", "%s are only wires"), "diode": ("%s is 
 
 class Bill:
     """The parts of a netlist as parts of a wiring plan. rows: as in the plan. at: {(id, pin): net}. made: {key of the part in the schematic: id}. legs: {(that key, number of its pin): (id, pin)}. review: what somebody has to look at. plugged: ids of the parts that go into the
-    breadboard. strange: those of parts that Hardwire only knows from the schematic. out: {key: name} of what a breadboard doesn't need, such as a logo or a closed jumper. differs: {key: (a word of DIFFERS, name)} of what isn't as in the schematic. across: {net: [it, and those that only a fuse
+    breadboard. strange: those of parts that Hardwire only knows from the schematic. out: {key: name} of what a breadboard doesn't need, such as a logo or a closed jumper. differs: {key: (a word of DIFFERS, name)} of what isn't as in the schematic. open: [(key or None, name or None, message)] of what stays in the plan as unresolved. across: {net: [it, and those that only a fuse
     keeps apart from it]}"""
 
     def __init__(self, drawn, folder=None):
         self.by, self.names, self.folder, self.same = drawn["by"], {net: [*some] for net, some in drawn["names"].items()}, folder, Groups()
-        self.rows, self.at, self.legs, self.made, self.review, self.out, self.differs, self.plugged, self.strange, self.ids = [], {}, {}, {}, [], {}, {}, [], [], {"bb", "bb2", "bb3", "bb4"}
+        self.rows, self.at, self.legs, self.made, self.review, self.open, self.out, self.differs, self.plugged, self.strange, self.ids = [], {}, {}, {}, [], [], {}, {}, [], [], {"bb", "bb2", "bb3", "bb4"}
         for file in drawn["missing"]:
-            self.tell(None, "The sheet %s isn't here, so its parts are missing. Import the schematic together with all its sheets" % file)
+            self.ask(None, "The sheet %s isn't here, so its parts are missing. Import the schematic together with all its sheets" % file)
             self.differs["sheet", file] = "sheet", file
         if drawn["buses"]:
             self.differs.update({("bus", name): ("bus", name) for name in drawn["buses"]})
-            self.tell(None, "Hardwire doesn't follow a bus from sheet to sheet or from pin to pin, so what these join is missing: %s. Join those lines yourself" % listed(drawn["buses"]))
+            self.ask(None, "Hardwire doesn't follow a bus from sheet to sheet or from pin to pin, so what these join is missing: %s. Join those lines yourself" % listed(drawn["buses"]))
         for ref, number in drawn["double"]:
-            self.tell(ref, "Its symbol has pin %s twice, on two nets. Only the first is here. Correct the symbol" % number)
+            self.ask({"ref": ref, "key": None}, "Its symbol has pin %s twice, on two nets. Only the first is here. Correct the symbol" % number)
         for ref, number in drawn["loose"]:
             self.tell(ref, "Its pin %s lies on a wire without a dot. %s doesn't join them, so here they aren't joined either" % (number, self.by))
         if drawn["dangling"]:
@@ -710,10 +728,17 @@ class Bill:
         if FORMULA.fullmatch(part["value"]) and len(part["pins"]) == 2:
             kind = "voltage"                        # any other formula exists only in a simulation
         size = amount(part["value"], self.by)        # less than a milliohm is a wire, and with a source of 0 V LTspice measures a current
-        return "wire" if kind == "resistor" and size is not None and size < 1e-3 or kind == "voltage" and self.by != "KiCad" and source(written(part), self.by) == (0, None, 0) else kind
+        return "wire" if kind == "resistor" and size is not None and size < 1e-3 or kind == "voltage" and self.by != "KiCad" and source(written(part), self.by) == (0, None, (0, 0)) else kind
 
     def tell(self, ref, message):
         self.review.append({**({"part": ref} if ref else {}), "message": message})
+
+    def ask(self, part, message):
+        """Like tell(), for what the plan assumes although nobody has said it, and for what it lacks. That stays in the plan as unresolved until somebody has settled it"""
+        part = part or {"ref": None, "key": None}
+        self.tell(part["ref"], message)
+        self.review[-1]["unresolved"] = True
+        self.open.append((part["key"], part["ref"], message))
 
     def net(self, pin):
         return self.same.root(pin["net"])
@@ -726,15 +751,17 @@ class Bill:
             return False
         says = {("ground" if GROUND.fullmatch(name) else volts(name) or "power") for pin in ends for name in self.names.get(self.net(pin), ()) if GROUND.fullmatch(name) or is_rail(name)}
         if len(says) > 1:                           # two such bridges are a choice, and only one of them gets soldered
-            self.tell(part["ref"], "%s would join %s. It stays open here. Look up whether it belongs there" % (self.title(part), listed([self.names[self.net(pin)][0] for pin in ends])))
+            self.ask(part, "%s would join %s. It stays open here. Look up whether it belongs there" % (self.title(part), listed([self.names[self.net(pin)][0] for pin in ends])))
             self.differs[part["key"]] = "open", part["ref"]
             return True
         for pin in ends[1:]:
             self.join(self.net(pin), self.net(ends[0]))
-        self.tell(part["ref"], "%s is a plain wire on the breadboard" % self.title(part))
+        message = "%s is a plain wire on the breadboard" % self.title(part)
         if part["kind"] == "bead":
+            self.ask(part, message)
             self.differs[part["key"]] = "wire", part["ref"]
         else:
+            self.tell(part["ref"], message)
             self.out[part["key"]] = part["ref"]
         return True
 
@@ -794,10 +821,11 @@ class Bill:
     def safe(self, parts, strong):
         """The parts that may go onto a breadboard, so none with a pin at mains or at more than 60 V. Of a relay module only the contacts stay open, because its other side has no connection to them"""
         live, rest, out, relay = self.live(parts, strong), [], [], Part({"id": "x", "type": "relay"}, 0)
-        called, self.danger = {}, ""
+        called, self.danger, self.hot = {}, "", set()
         for part in parts:
             hot = [live[self.net(pin)] for pin in part["pins"] if self.net(pin) in live]
             called.update(dict.fromkeys(hot))
+            self.hot.update([part["key"]] * bool(hot))
             if hot and (part["fields"].get("Type") == "relay" or re.search(relay.type["called"], "%s %s" % (part["value"], part["lib"].replace("_", " ")), re.I)):
                 part["pins"] = [pin for pin in part["pins"] if self.net(pin) not in live and relay.roles.get(relay.pin(pin["name"])) != "contact"]
                 out.append("the contacts of %s" % part["ref"])
@@ -808,7 +836,7 @@ class Bill:
             rest.append(part)
         if out:
             self.danger = "%s can kill you: that is mains, or more than %d V. No breadboard is made for it, so what is connected there isn't in the plan: %s" % (listed(called), MOST_VOLTS, listed(out, 12))
-            self.tell(None, self.danger)
+            self.ask(None, self.danger)
         return rest
 
     def find_sources(self, parts):
@@ -826,23 +854,29 @@ class Bill:
                     for pin, m in zip(part["pins"], found):
                         pin["type"] = "power_out" if m[1] else pin["type"]
 
-    def rises(self, parts):
-        """The volts of the nets that batteries and steady sources join, added up along them -> [{net: volts}, ...]. In the first one ground has 0 V, and in each other one the lowest net"""
-        steps = [(*map(self.net, ends), level) for part in parts if part["kind"] in ("battery", "voltage") for ends in [self.sides(part, ("+", "1"), ("-", "2"))] for level, wave, _ in [self.says(part)] if ends and level and not wave]
-        steps += [(*map(self.net, part["pins"]), 0) for part in parts if part["kind"] == "fuse" and len(part["pins"]) == 2]
-        islands, island = [], {net: 0 for net, some in self.names.items() if any(map(GROUND.fullmatch, some))}
-        while True:
-            while near := [step for step in steps if step[0] in island or step[1] in island]:
-                for plus, minus, level in near:
-                    if minus in island:
-                        island.setdefault(plus, round(island[minus] + level, 2))
-                    else:
-                        island[minus] = round(island[plus] - level, 2)
-                steps = [step for step in steps if step not in near]
-            islands.append({net: level - min(island.values()) * bool(islands) for net, level in island.items()})
-            if not steps:
-                return islands
-            island = {steps[0][1]: 0}
+    def ends(self, part):
+        """Plus and minus of a battery or a source, or the two ends of a fuse. None for any other part"""
+        return self.sides(part, ("+", "1"), ("-", "2")) if part["kind"] in ("battery", "voltage") else part["pins"] if part["kind"] == "fuse" and len(part["pins"]) == 2 else None
+
+    def rises(self, parts, signals=True):
+        """How many volts the nets have that batteries, sources and fuses join, added up along them -> ({net: [(another net, the least, the most volts that it is above this one)]}, [{net: (the least, the most)}, ...]). A signal reaches everything between
+        two values, and a steady source has the same one twice. In the first of these groups ground has 0 V, and in each other one the lowest net. signals: also those that change, and sources that nobody can read, which give at least nothing"""
+        ground, steps = [net for net, some in self.names.items() if any(map(GROUND.fullmatch, some))], collections.defaultdict(list)
+        joins = [(net, ground[0], 0, 0) for net in ground]
+        for part in parts:
+            ends = self.ends(part)
+            level, wave, span = self.says(part) if ends and part["kind"] != "fuse" else (None, None, None)
+            if ends and (signals or part["kind"] == "fuse" or level and not wave):
+                joins.append((*map(self.net, ends), *((span or (0, 0)) if signals else (level or 0, level or 0))))
+        for plus, minus, low, high in joins:
+            steps[minus].append((plus, low, high))
+            steps[plus].append((minus, -high, -low))
+        groups = []
+        for net in [*steps]:
+            if not any(net in group for group in groups):
+                group = climb(steps, net)
+                groups.append(group if net in ground else climb(steps, min(group, key=group.get)))
+        return steps, groups
 
     def live(self, parts, strong):
         """The nets with mains or more than 60 V -> {net: what it is called}. Their own names say it, or a source, a plug or the pins of a part on them"""
@@ -859,33 +893,52 @@ class Bill:
             for name, net in look(pins) + [(name, net) for name, net in pins if name.upper() == "AC" and not isBridge]:
                 found.setdefault(net, "%s of %s" % (name, part["ref"]))
             level, hot = 0, dict.fromkeys(net for _, net in pins if not any(map(GROUND.fullmatch, self.names.get(net, ()))))              # not the earth of a plug
-            if part["kind"] == "voltage":            # also a signal. What steady ones give together comes below
-                level = self.says(part)[2] or 0
+            if part["kind"] == "voltage":            # also a signal. What several give together comes below
+                level = most(self.says(part)[2])
             elif part["kind"] == "connector" and (says := OUTLET.fullmatch(value.strip())) and (len(hot) > 1 or value.strip().upper() != "AC"):              # 300V 16A is only what it could take. And AC with one side on ground is a sound without its DC
                 level = float(says[1] or 230)
             for net in hot if level > MOST_VOLTS else ():
                 found.setdefault(net, self.names.get(net, [part["ref"]])[0])
-        for island in self.rises(parts):
-            low, high = min([0, *island.values()]), max([0, *island.values()])
-            for net, level in island.items():
-                if max(level - low if level > 0 else 0, high - level if level < 0 else 0) > MOST_VOLTS:            # from ground, or from a supply on the other side of it
-                    found.setdefault(net, self.names.get(net, ["The plus of several batteries in a row"])[0])
+        title = {self.net(pin): "%s of %s" % (sign, part["ref"]) for part in parts for sign, pin in zip("12" if part["kind"] == "fuse" else "+-", self.ends(part) or ())}
+        title.update({net: some[0] for net, some in self.names.items()})
+        said = {net: -level if NEGATIVE.fullmatch(name) else level for net, some in self.names.items() for name in some if (is_rail(name) or NEGATIVE.fullmatch(name)) and (level := volts(name))}
+        (steps, groups), far, self.reach = self.rises(parts), {net: abs(level) for net, level in said.items()}, {}            # far: how far from ground each net gets. reach: from where to where
+        isGrounded = lambda group: any(GROUND.fullmatch(name) for net in group for name in self.names.get(net, ()))
+        for group in sorted(groups, key=lambda group: 0 if isGrounded(group) else 1 if said.keys() & group.keys() else 2):           # first those whose volts are known
+            under = 0
+            if not isGrounded(group) and said.keys() & group.keys():             # a +48V that something else feeds
+                named = next(net for net in group if net in said)
+                group = {net: (low + said[named], high + said[named]) for net, (low, high) in climb(steps, named).items()}
+            elif not isGrounded(group):             # it can stand on any of the others, also over a resistor
+                under = max((level for net, level in far.items() if net not in found), default=0)
+            hot = {net: "%s with up to %g V" % (title[net], most(span) + under) for net, span in group.items() if most(span) + under > MOST_VOLTS}
+            calm = {net: span for net, span in group.items() if net not in hot and net not in found}
+            if not under:
+                self.reach.update(calm)
+                far.update({net: most(span) for net, span in calm.items()})
+            above, below = [net for net, (_, high) in calm.items() if high > 0], [net for net, (low, _) in calm.items() if low < 0]
+            for net in above if below else ():      # and from one above ground to one below it
+                for other, (low, _) in climb(steps, net).items():
+                    if other in below and -low > MOST_VOLTS:
+                        hot[net] = hot[other] = "%s and %s with up to %g V between them" % (title[net], title[other], -low)
+            for net, name in hot.items():
+                found.setdefault(net, name)
         return {**{other: name for net, name in found.items() for other in self.across.get(net, ())}, **found}          # a fuse doesn't make it less dangerous
 
     def says(self, part):
         """What a battery or a source says about its volts, as source() gives it. If VCC begins with PWL(0 0 10m 12), somebody switches a supply on, and it gives what it reaches"""
-        own = part["fields"].get("Type")
+        own, steady = part["fields"].get("Type"), lambda level: (level, None, level and (level, level))
         if own in ("battery", "supply"):
             with contextlib.suppress(ValueError):
-                return float(part["fields"].get("volts") or usual({"type": own, "name": "", **{key: part["fields"][key] for key in ("size", "name") if part["fields"].get(key)}}).get("volts") or 0) or None, None, None
+                return steady(float(part["fields"].get("volts") or usual({"type": own, "name": "", **{key: part["fields"][key] for key in ("size", "name") if part["fields"].get(key)}}).get("volts") or 0) or None)
         if part["kind"] == "battery":
-            return battery_volts(part["value"]), None, None
-        level, wave, most = source(written(part), self.by)
+            return steady(battery_volts(part["value"]))
+        level, wave, span = source(written(part), self.by)
         if not wave and self.by == "KiCad" and part["lib"].rpartition(":")[2].upper() not in ("VDC", "V"):
             wave = part["value"] or part["lib"]
-        if wave and (most or 0) >= 1 and re.match("pwl|pulse|exp", wave, re.I) and any(is_rail(name) and not re.match("V(?:IN|S(?!YS)|M)", name, re.I) for name in self.names.get(self.net(part["pins"][0]), ())):
-            return most, None, most                 # but Vin is also what people call a signal
-        return level, wave, most
+        if wave and most(span) >= 1 and re.match("pwl|pulse|exp", wave, re.I) and any(is_rail(name) and not re.match("V(?:IN|S(?!YS)|M)", name, re.I) for name in self.names.get(self.net(part["pins"][0]), ())):
+            return steady(max(span, key=lambda level: (abs(level), level)))              # but Vin is also what people call a signal
+        return level, wave, span
 
     def levels(self, parts, strong):
         """Which nets are ground, and which of them carry power with how many volts, as far as their names say it"""
@@ -894,7 +947,7 @@ class Bill:
         feeds = [(part, *map(self.net, ends)) for part in parts if part["kind"] in ("battery", "voltage") for ends in [self.sides(part, ("+", "1"), ("-", "2"))] if ends]
         if not self.ground:                         # then it is the lower end of what feeds the circuit
             self.ground = {minus: True for _, _, minus in feeds[:1]}
-        self.above = {net: level for island in self.rises(parts) if any(net in self.ground for net in island) for net, level in island.items()}
+        self.above = {net: level for group in self.rises(parts, False)[1] if any(net in self.ground for net in group) for net, (level, _) in group.items()}
         weak = {minus if plus in self.ground else plus for part, plus, minus in feeds if self.says(part)[1]} | {net for net, level in self.above.items() if level < 1}              # a signal, or a few mV: no supply, also if the net is called Vin
         self.power = {net: next((v for name in some if (v := volts(name))), None) for net, some in names.items()
                       if net not in self.ground and net not in weak and not any(map(NEGATIVE.fullmatch, some)) and (net in strong or any(map(is_rail, some)))}
@@ -959,7 +1012,7 @@ class Bill:
         if fields.get("Name"):
             row["name"] = fields["Name"]
         if kind == "fuse" and "value" not in row:
-            self.tell(part["ref"], BLOWS % "")
+            self.ask(part, BLOWS % "")
         if t.get("own"):
             return self.generic(part, row)
         ends = self.sides(part, ("+",), ("-",)) if kind in ("battery", "supply") else None
@@ -977,7 +1030,7 @@ class Bill:
                 if nets.setdefault(own, self.net(pin)) == self.net(pin):
                     legs.append((own, pin))
                 elif not self.is_spare(self.net(pin), nets[own]):
-                    self.tell(part["ref"], "Its pins called %s are on two nets, but inside the part they are one. Only the first is here" % own)
+                    self.ask(part, "Its pins called %s are on two nets, but inside the part they are one. Only the first is here" % own)
         ends = [nets.get(end) for end in ("GND", "VCC")]
         if kind == "potentiometer" and self.by == "SPICE" and (nets.get("OUT") in ends or nets.get("OUT") not in self.boards and (min(self.users[end] for end in ends) < 2 or nets["VCC"] not in self.power.keys() | self.fed)):
             for own, pin in legs:                   # not a knob between supply and ground, but a variable resistor or the volume of a sound, so it is a trimmer with the legs 1, 2 and 3
@@ -988,7 +1041,7 @@ class Bill:
     def fits(self, row):
         """Is it a part that people put into a breadboard, and not one that lies beside it?"""
         there = Part(usual({"id": "x", **row}), 0)
-        return "dip" in there.type or there.kind in ("small", "light", "input", "output", "sensor") and not there.type.get("outside") and bool(there.size) and max(there.size) <= 13 and all(there.places.values())
+        return "dip" in there.type or there.kind == "small" and len(there.places) == 2 or there.kind in ("small", "light", "input", "output", "sensor") and not there.type.get("outside") and bool(there.size) and max(there.size) <= 13 and all(there.places.values())
 
     def is_header(self, part):
         """Has a connector its grounds and supplies just where a Raspberry Pi has them? Then it is that one, also if the schematic only calls it GPIO or J1."""
@@ -1058,7 +1111,7 @@ class Bill:
             ohm *= 1e9
             self.tell(part["ref"], "%s is %g thousandths of an ohm in LTspice and SPICE, where a million is Meg. Taken as %s ohms. Check it" % (said, ohm / 1e6, spell(ohm, OHMS)))
         if ohm is None:
-            self.tell(part["ref"], "Its value can't be read: %s. The plan says 220 ohms until somebody corrects it" % (said or "there is none"))
+            self.ask(part, "Its value can't be read: %s. The plan says 220 ohms until somebody corrects it" % (said or "there is none"))
         name = part["lib"].rpartition(":")[2]
         return self.add(part, {"type": "resistor", "value": spell(ohm or 220, OHMS), **({"name": ("%s %s" % (name.replace("_", " "), said))[:120]} if re.match("therm|ntc|ptc", name, re.I) else {})}, zip("12", ends))
 
@@ -1076,14 +1129,18 @@ class Bill:
             self.tell(part["ref"], "%s has no unit. Taken as %s" % (said, spell(farad, FARADS)))
         elif not farad or not 1e-12 <= farad <= 1:
             farad = None
-            self.tell(part["ref"], "Its value can't be read: %s. Look it up before you put one in" % (said or "there is none"))
+            self.ask(part, "Its value can't be read: %s. Look it up before you put one in" % (said or "there is none"))
         marked = re.search(r"polar|^cp", part["lib"].rpartition(":")[2], re.I) or any(pin["name"] == "+" for pin in part["pins"])
         value = {"value": spell(farad, FARADS)} if farad else {}
         if marked:
             return self.add(part, {"type": "capacitor", **value}, zip("+-", ends))
         if (farad or 0) >= 9.9e-6:
-            self.tell(part["ref"], "Its symbol has no plus, so it is here as a ceramic one, which works either way round. With %s yours may be an electrolytic one. Then the side with the stripe goes to %s"
-                      % (value["value"], "ground" if {*map(self.net, ends)} & self.ground.keys() else "the lower voltage"))
+            message = "Its symbol has no plus, so it is here as a ceramic one, which works either way round. With %s yours may be an electrolytic one. Then the side with the stripe goes to %s" % (
+                value["value"], "ground" if {*map(self.net, ends)} & self.ground.keys() else "the lower voltage")
+            if self.by == "KiCad":                  # which has another symbol for those with a plus, so nothing is assumed here
+                self.tell(part["ref"], message)
+            else:
+                self.ask(part, message)
         return self.add(part, {"type": "capacitor-ceramic", **value}, zip("12", ends))
 
     def led(self, part):
@@ -1107,7 +1164,7 @@ class Bill:
         if holds := zener(said):
             return self.add(part, {"type": "zener", "volts": holds, **({"name": name} if re.match(r"BZ|1N|MM|Z[A-DF-Z]", name, re.I) else {})}, zip("AK", ends))
         if re.search("zener", said, re.I):
-            self.tell(part["ref"], "%s is drawn as a zener diode, but nothing says for how many volts. So it is a plain diode here, which holds none. Look it up, and make it the type zener with its volts" % name)
+            self.ask(part, "%s is drawn as a zener diode, but nothing says for how many volts. So it is a plain diode here, which holds none. Look it up, and make it the type zener with its volts" % name)
             self.differs[part["key"]] = "diode", part["ref"]
         row = {"type": "diode", "name": name}
         if "size" not in wiring.alike(row) and not re.search(r"scho|diodesch|\b(?:MBR|BAT\d|B58\d|S[BKS]\d|PMEG|PDS\d)", said, re.I):         # a plain symbol mostly means a silicon diode
@@ -1119,7 +1176,7 @@ class Bill:
         said, m = part["value"].strip(), AMPS.search(part["value"])
         amps = m and float(m[1].replace(",", ".")) * (1e-3 if m[2] else 1)
         if not amps:
-            self.tell(part["ref"], BLOWS % (": " + said if re.search(r"\d", said) else ""))
+            self.ask(part, BLOWS % (": " + said if re.search(r"\d", said) else ""))
         size = "polyfuse" if re.search(r"poly|ptc|resett|hold|trip|rxef|mf-\w", "%s %s" % (said, part["lib"]), re.I) else "glass"
         return self.add(part, {"type": "fuse", "size": size, "value": spell(amps or 0.5, ((1, "A"), (1e-3, "mA"))), **({"name": said[:120]} if re.search(r"\d", said) and not AMPS.fullmatch(said) else {})}, zip("12", part["pins"]))
 
@@ -1132,7 +1189,7 @@ class Bill:
                 pins[letter]["number"] = str(i + 1)
         if set(pins) == set("GDSB"):
             if self.net(pins["B"]) != self.net(pins["S"]):
-                self.tell(part["ref"], "Its body B is on %s, not at its source S. In one with three legs the two are joined inside, so here it has a fourth leg. Correct the schematic if that is a mistake. Else take one whose body has a leg of its own, such as in a CD4007"
+                self.ask(part, "Its body B is on %s, not at its source S. In one with three legs the two are joined inside, so here it has a fourth leg. Correct the schematic if that is a mistake. Else take one whose body has a leg of its own, such as in a CD4007"
                           % self.called.get(self.net(pins["B"]), "a net of its own"))
                 return self.generic(part, {"type": "module", "name": self.title(part)}, isTold=True)
             part["pins"].remove(pins["B"])
@@ -1152,15 +1209,15 @@ class Bill:
                     return False
             order, is_ = "".join(Part({"id": "x", "type": "transistor", "size": size}, 0).places), "NPN" if TYPES["transistor"]["higher"][size][0] == "C" else "PNP"
             if way not in (None, is_):
-                self.tell(part["ref"], "%s is %s, but the schematic shows %s. Here it is %s. Check which one belongs there" % (name, is_, way, is_))
+                self.ask(part, "%s is %s, but the schematic shows %s. Here it is %s. Check which one belongs there" % (name, is_, way, is_))
             if legs not in (None, order) or not known:
-                self.tell(part["ref"], "%s: check its legs in the datasheet. Here they are %s from left to right, seen from its flat side%s%s" % (
+                self.ask(part, "%s: check its legs in the datasheet. Here they are %s from left to right, seen from its flat side%s%s" % (
                     name, " ".join(order), ", and in the schematic %s" % " ".join(legs) if legs not in (None, order) else "", "" if way or known else ". Nothing says that it is NPN, so check that, too"))
             return self.add(part, {"type": "transistor", "size": size, **({"name": name} if " " in size else {})}, pins.items())
         if set(pins) == set("GDS") and way in ("N", None) and legs in (None, "GDS") and not re.search(r"2n7000|bs170|bss|TO-92|SOT", said + part["fields"].get("Footprint", ""), re.I):
             size = next((size for size in TYPES["mosfet"]["settings"]["size"] if size.lower() in said.lower()), "N GDS")
             if " " in size:
-                self.tell(part["ref"], "%s: check its legs in the datasheet. Here they are G D S from left to right, as with nearly all N-channel ones in a TO-220 case" % name)
+                self.ask(part, "%s: check its legs in the datasheet. Here they are G D S from left to right, as with nearly all N-channel ones in a TO-220 case" % name)
             return self.add(part, {"type": "mosfet", "size": size, **({"name": name} if " " in size else {})}, pins.items())
         return False
 
@@ -1213,7 +1270,7 @@ class Bill:
         level = battery_volts(part["value"]) or volts(said)
         if not level or not 1 <= level <= MOST_VOLTS:
             level = 3.7
-            self.tell(part["ref"], "It doesn't say how many volts it has. Taken as 3.7 V. Correct it before you build this")
+            self.ask(part, "It doesn't say how many volts it has. Taken as 3.7 V. Correct it before you build this")
         size = "9V" if level == 9 else "18650" if "18650" in said else "LiPo" if re.search(r"li-?po|li-?ion", said, re.I) else "pack"
         return self.source(part, "battery", level, {"size": size})
 
@@ -1222,16 +1279,20 @@ class Bill:
         said, ends = part["value"], self.sides(part, ("+", "1"), ("-", "2"))
         if not ends:
             return False
-        level, wave, most = self.says(part)
+        level, wave, span = self.says(part)
         if wave:
-            self.tell(part["ref"], "It is a signal: %s. %sHere it is two contacts, for a pin of your board or a signal generator" % (wave, "" if most is not None else "Nothing says how many volts it reaches, and with more than %d V it can kill you. " % MOST_VOLTS))
-            grounded, high = self.net(ends[1]) in self.ground, most or 0
+            grounded, high = self.net(ends[1]) in self.ground, most(self.reach.get(self.net(ends[0]), span) if span else None)
+            words = "It is a signal: %s. %sHere it is two contacts, for a pin of your board or a signal generator"
+            if span:
+                self.tell(part["ref"], words % (wave, "It stands on another source, so it reaches %g V. " % high if high > most(span) else ""))
+            else:
+                self.ask(part, words % (wave, "Nothing says how many volts it reaches, and with more than %d V it can kill you. " % MOST_VOLTS))
             return self.add(part, {"type": "module", "name": ("Signal %s" % wave)[:120], "pins": ["OUT out" if high >= 0.8 else "OUT contact", "GND ground" if grounded else "REF contact"], **({"logic": min(high, 24)} if high >= 0.8 else {})},
                             zip(("OUT", "GND" if grounded else "REF"), ends), False)
         if begins := source(written(part), self.by)[1]:
             self.tell(part["ref"], "The simulation switches it on: %s. Here it is a supply of %g V" % (begins, level))
         if level is None:
-            self.tell(part["ref"], "It doesn't say how many volts it gives%s. Taken as 5 V. Correct it before you build this" % (": " + said if said else ""))
+            self.ask(part, "It doesn't say how many volts it gives%s. Taken as 5 V. Correct it before you build this" % (": " + said if said else ""))
             level = 5
         if level < 0:
             ends.reverse()
@@ -1259,22 +1320,22 @@ class Bill:
             return False
         self.fed |= self.beyond(plus)
         if not PLUG.fullmatch(part["lib"].rpartition(":")[2].rpartition("\\")[2]):
-            self.tell(part["ref"], "Nothing but power and ground goes to it, so it is here as the power supply of the circuit. Correct that if it is something that needs power")
+            self.ask(part, "Nothing but power and ground goes to it, so it is here as the power supply of the circuit. Correct that if it is something that needs power")
         level = self.power[min(plus)] if len(plus) == 1 and len(minus) == 1 else None
         if level is None or not 1 <= level <= MOST_VOLTS:
             level = self.usual(plus)
-            self.tell(part["ref"], "Power comes in here, but the schematic doesn't say how many volts. Taken as %g V. Correct it before you build this" % level)
+            self.ask(part, "Power comes in here, but the schematic doesn't say how many volts. Taken as %g V. Correct it before you build this" % level)
         return self.add(part, {"type": "supply", "name": self.title(part), "volts": level}, [("+" if self.net(pin) in plus else "-", pin) for pin in part["pins"] if self.net(pin) in nets], False)
 
     def generic(self, part, row=None, isTold=False):
         """Any other part, with the legs that its symbol has. isTold: there is a note already that says why"""
         pins = sorted(part["pins"], key=lambda pin: [(0, int(w), "") if w.isdigit() else (1, 0, w) for w in re.findall(r"\d+|\D+", pin["number"])])
         if not pins:
-            self.tell(part["ref"], "%s has no pins that Hardwire can find, so it is left out%s" % (self.title(part), ". Put its symbol, %s.asy, beside the schematic and import it again" % part["symbol"] if self.by == "LTspice" else ". The file doesn't have its symbol in itself, %s" % part["lib"] if not part["pins"] else ""))
+            self.ask(part, "%s has no pins that Hardwire can find, so it is left out%s" % (self.title(part), ". Put its symbol, %s.asy, beside the schematic and import it again" % part["symbol"] if self.by == "LTspice" else ". The file doesn't have its symbol in itself, %s" % part["lib"] if not part["pins"] else ""))
             return True
         most = wiring.SCHEMA["$defs"]["part"]["properties"]["pins"]["maxItems"]
         if len(pins) > most:
-            self.tell(part["ref"], "%s has %d pins, and Hardwire shows %d at most, so it is left out. Use a development board with this chip" % (self.title(part), len(pins), most))
+            self.ask(part, "%s has %d pins, and Hardwire shows %d at most, so it is left out. Use a development board with this chip" % (self.title(part), len(pins), most))
             return True
         numbers, several = [int(pin["number"]) for pin in pins if pin["number"].isdigit()], len(part["units"]) > 1
         spare, first = set(), {}
@@ -1352,19 +1413,19 @@ class Bill:
         """What the symbol alone doesn't tell about a part that Hardwire doesn't know"""
         title, kind = self.title(part), part["lib"].rpartition(":")[2].rpartition("\\")[2]
         if self.by == "LTspice" and part["symbol"].lower() in IDEAL:
-            self.tell(part["ref"], "%s exists only in a simulation. Say what it stands for, such as a transistor, a button or a pin of your board" % kind)
+            self.ask(part, "%s exists only in a simulation. Say what it stands for, such as a transistor, a button or a pin of your board" % kind)
         elif guessed:
-            self.tell(part["ref"], "Unknown symbol %s. Its pins are where wires end, so they are called P1, P2 and so on. Look them up in the schematic and name them" % kind)
+            self.ask(part, "Unknown symbol %s. Its pins are where wires end, so they are called P1, P2 and so on. Look them up in the schematic and name them" % kind)
         elif self.by == "SPICE":
             self.tell(part["ref"], "%s isn't a part that Hardwire knows. Its pins are here in this order: %s. Compare that with yours" % (title, listed([line.split()[0] for line in row["pins"]], 12)))
         elif self.by == "LTspice" and part["symbol"].lower() in DRAWN:
             return                                  # its legs are known
         elif re.search(r"amplifier_operational", part["lib"], re.I) and self.by == "LTspice":
-            self.tell(part["ref"], "%s has the legs that most single op-amps have in DIP-8. LTspice doesn't know them, so check the datasheet" % title)
+            self.ask(part, "%s has the legs that most single op-amps have in DIP-8. LTspice doesn't know them, so check the datasheet" % title)
         elif SMD.search(print_):
-            self.tell(part["ref"], "%s is drawn as %s, which doesn't go into a breadboard. Use its DIP version or an adapter, and check the order of its legs" % (title, print_.rpartition(":")[2]))
+            self.ask(part, "%s is drawn as %s, which doesn't go into a breadboard. Use its DIP version or an adapter, and check the order of its legs" % (title, print_.rpartition(":")[2]))
         elif not plugged:
-            self.tell(part["ref"], "%s has too many legs for a breadboard, so it lies beside it. Use a development board or an adapter" % title)
+            self.ask(part, "%s has too many legs for a breadboard, so it lies beside it. Use a development board or an adapter" % title)
         elif not re.search(r"DIP|TO-?\d+|PinHeader|PinSocket|THT", print_, re.I) and part["kind"] != "connector":
             self.tell(part["ref"], "%s isn't a part that Hardwire knows. It has the legs of its symbol, %s. Check them in the datasheet" % (title, kind))
 
@@ -1376,7 +1437,7 @@ class Bill:
         level = self.power.get(self.net(pin)) or known or POWER.fullmatch(pin["name"]) and volts(pin["name"])
         if not level and part["key"] in self.makers and self.net(pin) in self.power:
             level = self.power[self.net(pin)] = self.usual([self.net(pin)])
-            self.tell(part["ref"], "It gives %s its power, but nothing says how many volts. Taken as %g V. Correct it before you build this" % (self.called[self.net(pin)], level))
+            self.ask(part, "It gives %s its power, but nothing says how many volts. Taken as %g V. Correct it before you build this" % (self.called[self.net(pin)], level))
         return level if level and 0.5 <= level <= MOST_VOLTS else None
 
     def role(self, part, pin, name):
@@ -1429,10 +1490,10 @@ class Bill:
             level, name = self.power[net], self.called[net]
             if level is None or not 1 <= level <= MOST_VOLTS:
                 level = self.usual([net])
-                self.tell(None, "%s has no source in the schematic, and its name doesn't say how many volts it is. Taken as %g V. Correct it before you build this" % (name, level))
+                self.ask({"ref": None, "key": name}, "%s has no source in the schematic, and its name doesn't say how many volts it is. Taken as %g V. Correct it before you build this" % (name, level))
             self.add({"ref": "PSU", "key": name}, {"type": "supply", "name": ("Power supply for %s" % name)[:120], "volts": level}, [("+", {"net": net, "number": "+"}), ("-", {"net": grounds[0], "number": "-"})], False)
         for name in dict.fromkeys(name for net, name in self.minus.items() if total[net]):
-            self.tell(None, "%s is below ground. Hardwire can't check a negative supply, so wire yours to it with care" % name)
+            self.ask(None, "%s is below ground. Hardwire can't check a negative supply, so wire yours to it with care" % name)
         grounds = [net for i, net in enumerate(grounds) if not self.beyond(grounds[:i]) & {net}]
         if grounds[1:]:
             self.tell(None, "%s aren't joined in the schematic, so they aren't joined here. Most circuits need them joined at one place" % listed([self.called.get(net, "two grounds") for net in grounds]))
@@ -1837,14 +1898,24 @@ def equivalence(plan, drawn, bill):
                 groups[group].setdefault(net, []).append(said)
             elif pin["type"] != "no_connect" and (users[net] > 1 or (net in bill.power or net in bill.ground) and not any(names & {*called(pin["name"])} and bill.is_spare(net, other) for names, other in placed)):
                 lost.append(said)                   # also what is alone at +5V, because that leads to a power supply
+    bill.differs.update({part["key"]: ("gone", part["ref"]) for part in drawn["parts"] if bill.made.get(part["key"]) not in parts and part["key"] not in bill.out.keys() | bill.differs.keys()})
     differs = collections.defaultdict(list)
-    for what, ref in [*bill.differs.values(), *(("gone", part["ref"]) for part in drawn["parts"] if bill.made.get(part["key"]) not in parts and part["key"] not in bill.out.keys() | bill.differs.keys())]:
+    for what, ref in bill.differs.values():
         differs[what].append(ref)
     report = {"missing_connections": [{"net": bill.called.get(net), "apart": [*some.values()]} for net, some in nets.items() if len(some) > 1],
               "unintended_joins": [{"nets": [bill.called.get(net) for net in some], "pins": [*some.values()]} for some in groups.values() if len(some) > 1],
               "shorts": bill.shorts + [p["message"] for p in wiring.Circuit(plan).shorts if p["level"] != "warning"], "pin_mismatches": lost,
               "differences": [DIFFERS[what][-1 if {*refs[1:]} - {refs[0]} else 0] % listed(refs, 12) for what, refs in differs.items()]}
     return {"ok": not any(report.values()), **report}
+
+
+def unresolved(bill):
+    """What the plan assumes although nobody has said it, and what it lacks -> [{part?, message}] for the plan itself, so that whoever opens it later hears of it, too. Each difference is among them"""
+    found, told = [], {key for key, _, _ in bill.open} | bill.hot | {key for key in bill.differs if isinstance(key, tuple)}                # a sheet or a bus
+    for key, ref, message in [*bill.open, *((key, None, DIFFERS[what][0] % ref) for key, (what, ref) in bill.differs.items() if key not in told)]:
+        id = bill.made.get(key)
+        found.append({"part": id, "message": message[:1000]} if id else {"message": ("%s: %s" % (ref, message) if ref else message)[:1000]})
+    return found
 
 
 def unchecked(plan, bill):
@@ -1892,6 +1963,8 @@ def plan(name, read, folder=None):
     problems = [wiring.problem("(schematic)", message) for message in bill.shorts] + wiring.check(whole)
     if some := unchecked(whole, bill):
         bill.tell(None, "Hardwire doesn't know %s. Look it up before you connect the power" % wiring.listed(["whether %s can take %g V" % (listed(ids, 12), volts) for volts, ids in sorted(some.items(), reverse=True)]))
+    if left := unresolved(bill):                    # only now, because the problems are about the circuit itself
+        made["unresolved"] = left
     kinds = collections.Counter(ONES.get(row["type"], "board" if bill.parts[row["id"]].kind == "board" else "module") for row in bill.rows)
     there = [bread for bread in bench.breads if bread.id in used]
     source, other = "netlist" if drawn["by"] == "SPICE" else "schematic", [*same["differences"], *(["%s %s no leg there" % (listed(same["pin_mismatches"]), "have" if same["pin_mismatches"][1:] else "has")] if same["pin_mismatches"] else [])]
@@ -1903,7 +1976,9 @@ def plan(name, read, folder=None):
     errors = sum(p["level"] != "warning" for p in problems)
     found = [count(n, one) for n, one in ((errors, "mistake"), (len(problems) - errors, "warning")) if n]
     summary.append("The wiring check finds %s." % (" and ".join(found) or "no mistake"))
-    summary += ["Look at %s before you build it." % ("one thing" if len(bill.review) == 1 else "%d things" % len(bill.review))] * bool(bill.review)
+    first = sum("unresolved" in item for item in bill.review)
+    words = ["%s %s%s" % (verb, "one" if n == 1 else n, noun) for verb, n, noun in (("settle", first, " thing" + "s" * (first > 1)), ("look at", len(bill.review) - first, " more" if first else " thing" + "s" * (len(bill.review) > 1))) if n]
+    summary += ["%s before you build it." % " and ".join(words).capitalize()] * bool(words)
     return {"wiring": made, "summary": " ".join(summary), "equivalence": same, "review_items": bill.review, "problems": problems}
 
 

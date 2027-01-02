@@ -367,15 +367,15 @@ class Schematic(unittest.TestCase):
             r = made("* t\nV1 X 0 %s\nR1 X A 47k\nV2 VCC 0 5\nR2 VCC A 1k\nD1 A 0 LED red\n%s" % (source, extra), "x.cir")
             return {p["id"] for p in r["wiring"]["parts"]} - {"bb"}, str(r["review_items"])
         for source in ("170", "DC -170", "DC=170", "AC 230", ".17k", "SINE(0 325 50)", "DC 0 AC 1 SIN(0,325,50)", "SINE(100 -80 1k)", "PULSE(-170 0)", "EXP(0 170 1u)", "SFFM(40 40 1k)", "PWL(0 0 +1m -170)", "PWL REPEAT FOREVER (0 0 1m 170) ENDREPEAT", "PWL VALUE_SCALE_FACTOR=170 (0 0 1 1)"):
-            self.assertGreater(schematic.source(source, "SPICE")[2], 60, source)
-        for value, says in (("V=5", (5, None, 5)), ("V=325*sin(2*pi*50*time)", (None, "sine(0 325)", 325)), ("V=100*V(in)", None)):          # the last one is an amplifier
+            self.assertGreater(schematic.most(schematic.source(source, "SPICE")[2]), 60, source)
+        for value, says in (("V=5", (5, None, (5, 5))), ("V=325*sin(2*pi*50*time)", (None, "sine(0 325)", (-325, 325))), ("V=100*V(in)", None)):          # the last one is an amplifier
             part = {"value": value, "fields": {}}
             self.assertEqual(schematic.source(schematic.written(part), "LTspice") if schematic.FORMULA.fullmatch(value) else None, says, value)
         for net, source, given in (("Vin", "5 SINE(0 1 1k)", {}), ("Vin", "12m", {}), ("Vin", "AC 1", {}), ("Vin", "PULSE(0 5 0 1n 1n 1m 2m)", {}), ("VCC", "PWL(0 0 10m 12)", {"V1": 12})):             # a signal, and so little, get no power supply beside them
             r = made("* t\nV1 %s 0 %s\nR1 %s A 1k\nV2 5V 0 5\nR2 5V A 1k\nD1 A 0 LED red\n" % (net, source, net), "x.cir")              # but a VCC that begins at 0 is one that somebody switches on
             self.assertEqual({p["id"]: p["volts"] for p in r["wiring"]["parts"] if p["type"] == "supply"}, {**given, "V2": 5}, source)
-        for source, most in (("5", 5), ("PWL(0 0 200 5)", 5), ("SINE(0 5 1k)", 5), ("PULSE(0 5 0 1n 1n 1m 2m)", 5), ("SINE(0 {Vp} 50)", None)):            # 200 is a time, and what nobody can read isn't safe
-            self.assertEqual(schematic.source(source, "SPICE")[2], most, source)
+        for source, span in (("5", (5, 5)), ("-5", (-5, -5)), ("PWL(0 0 200 5)", (0, 5)), ("SINE(2 5 1k)", (-3, 7)), ("PULSE(-1 5 0 1n 1n 1m 2m)", (-1, 5)), ("AM(2 3 1k 1)", (-8, 8)), ("DC 9 SINE(0 5 1k)", (-5, 9)), ("SINE(0 {Vp} 50)", None), ("SINE(0 5 50 0 -9)", None)):
+            self.assertEqual(schematic.source(source, "SPICE")[2], span, source)            # 200 is a time. What nobody can read isn't safe, and neither is a sine that grows
         for source, extra, live, words in (("170", "", True, "'X can kill you: that is mains"), ("PWL(0 0 1m 170)", "", True, "'X can kill you: that is mains"), ("SINE(0 {Vp} 50)", ".param Vp=325\n", True, "'X can kill you: that is mains"),
                                            ("PWL file=mains.txt", "", False, "with more than 60 V it can kill you"), ("PWL(0 0 1m 5)", "", False, "two contacts")):
             there, said = fed(source, extra)
@@ -416,6 +416,68 @@ class Schematic(unittest.TestCase):
             self.assertIn(said, str(r["problems"] + r["review_items"]))
         r = made("* by their type\nXB1 +:A -:M battery size=9V\nXB2 -:0 +:M battery volts=6\nR1 A L 1k\nD1 L 0 LED red\n", "x.cir")
         self.assertEqual(({p["id"]: p.get("volts") or p.get("gives") for p in r["wiring"]["parts"] if p["id"][0] == "B"}, r["problems"]), ({"B1": {"+": 15}, "B2": 6}, []))
+
+    def test_sources_add_up(self):
+        """A signal is anywhere between its lowest and its highest volts, and what it stands on comes on top. What gets more than 60 V away from ground, or from something on the other side of it, stays off the breadboard. The rest hears of all its volts"""
+        for what, text, out, said in (
+            ("a pulse on 30 V", "V1 A 0 30\nV2 B A PULSE(0 40)\n", "RB V2", "B with up to 70 V can kill you"),
+            ("a sine on 30 V", "V1 A 0 30\nV2 B A SINE(0 40 50)\n", "RB V2", "B with up to 70 V can kill you"),
+            ("30 V on a sine", "V1 A 0 SINE(0 40 50)\nV2 B A 30\n", "RB V2", "B with up to 70 V can kill you"),
+            ("below ground", "V1 A 0 -30\nV2 A B PULSE(0 40)\n", "RB V2", "B with up to 70 V can kill you"),
+            ("with a resistor in between", "V1 A 0 30\nR4 A M 1k\nV2 B M PULSE(0 40)\n", "RB V2", "B with up to 70 V can kill you"),
+            ("with a fuse in between", "V1 A 0 30\nF1 A M 500mA\nV2 B M PULSE(0 40)\n", "RB V2", "B with up to 70 V can kill you"),
+            ("on a rail that only has a name", "R4 +48V A 1k\nV2 B +48V PULSE(0 20)\n", "RB V2", "B with up to 68 V can kill you"),
+            ("two signals, each on its own side", "V1 A 0 SINE(0 40 50)\nV2 B 0 SINE(0 40 60)\n", "RA RB V1 V2", "with up to 80 V between them can kill you"),
+            ("one that nobody can read gives at least nothing", "V1 A 0 40\nV2 M A SINE(0 {Vp} 50)\nV3 B M 30\n", "RB V3", "B with up to 70 V can kill you"),
+            ("a sine alone is never more than 40 V from ground", "V1 A 0 SINE(0 40 50)\nV2 B A 5\n", "", ""),
+            ("20 V on 30 V", "V1 A 0 30\nV2 B A PULSE(0 20)\n", "", "It stands on another source, so it reaches 50 V"),
+            ("what has 12 V stays beside mains", "V1 A 0 -170\nV2 B 0 12\n", "RA V1", "'A can kill you"),
+        ):
+            r = made("* t\n%sRA A 0 10k\nRB B 0 10k\nV9 VCC 0 5\nR9 VCC L 1k\nD9 L 0 LED red\n" % text, "x.cir")
+            self.assertEqual(" ".join(sorted({line.split()[0] for line in (text + "RA\nRB").splitlines()} - {p["id"] for p in r["wiring"]["parts"]})), out, what)
+            self.assertIn(said, str(r["review_items"]).replace('"', "'"), what)
+            self.assertEqual(("can kill you" in str(r["review_items"]), r["equivalence"]["ok"]), (bool(out), not out), what)
+        r = made("* 3 V on 10 V\nV1 A 0 10\nV2 B A PULSE(0 3)\nXU1 GND:0 D2:B uno\n", "x.cir")
+        self.assertIn("13 V reaches D2 of U1", str(r["problems"]))
+        r = made("* the 1 V is only for an analysis\nV1 A 0 12 AC 1\nV2 B A 6\nR1 B L 1k\nD1 L 0 LED red\n", "x.cir")
+        self.assertEqual(({p["id"]: p.get("volts") or p.get("gives") for p in r["wiring"]["parts"] if p["id"][0] in "VP"}, r["problems"]), ({"V1": 12, "V2": {"+": 18}}, []))
+        SYMBOLS["Simulation_SPICE:VSIN"] = [(1, "+", "passive", 0, 5.08), (2, "-", "passive", 0, -5.08)]
+        s = blinker()                               # here no wire between mains and the resistor has a name
+        s.part("Simulation_SPICE:VSIN", "V1", "VSIN", 200, 100, more='(property "Spice_Model" "sin(0 325 50)" (at 0 0 0))')
+        s.part("Device:Fuse", "F9", "2A", 200, 91.11)
+        s.part("Device:R", "R9", "10k", 200, 83.49)
+        s.power("GND", (200, 105.08), (200, 79.68))
+        self.assertFalse({"V1", "F9", "R9"} & {p["id"] for p in made(s.text())["wiring"]["parts"]})
+
+    def test_what_nobody_said_stays_in_the_plan(self):
+        """Saved and opened again, a fuse that nobody has rated still isn't one for 500 mA. Somebody settles that with a value, by taking it out or by saying so, and not by moving it"""
+        rated, mark = "* t\nV1 VCC 0 5\nF1 VCC B 500mA\nR1 B A 330\nD1 A 0 LED red\n", "F1: Nothing says at how many amps it blows"
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder, wiring.FILE)
+            for text, left in ((rated, False), (rated.replace("500mA", "FUSE"), True)):
+                self.assertEqual(schematic.keep(folder, "x.cir", lambda _: text)["problems"], [])            # what is open isn't wrong
+                row = next(p for p in json.loads(path.read_bytes())["parts"] if p["id"] == "F1")
+                self.assertEqual(("on" in row, [(p["level"], p["message"][:len(mark)]) for p in wiring.look(path)[2]]), (True, [("warning", mark)] * left))
+            saved = path.read_bytes()
+            for change, left in (({"title": "Lamp"}, True), ({"add": {"parts": [{**row, "note": "at the edge"}]}}, True), ({"add": {"parts": [{**row, "value": "2A"}]}}, False),
+                                 ({"add": {"parts": [{**row, "value": "500mA"}]}}, False), ({"remove": ["F1"]}, False), ({"unresolved": None}, False)):
+                path.write_bytes(saved)
+                wiring.save(path, change)
+                self.assertEqual((mark in str(wiring.look(path)[2]), "unresolved" in json.loads(path.read_bytes())), (left, left), change)
+        bead = blinker()
+        bead.part("Device:FerriteBead", "FB1", "600R", 200, 100)
+        bead.power("+5V", (200, 96.19), (200, 103.81))
+        for text, name, part, words in (("* t\nV1 VCC 0 5\nR1 VCC D 1k\nR2 G 0 10k\nM1 D G 0 VCC IRLZ44N\n", "x.cir", "M1", "Its body B is on VCC"), ("* t\nR1 VBAT A 1k\nD1 A 0 LED red\n", "x.cir", "PSU", "Taken as 3.7 V"),
+                                        (rated + "V2 L1 0 SINE(0 325 50)\nR2 L1 0 10k\n", "x.cir", None, "L1 can kill you"), (rated + "C1 B 0 100uF\n", "x.cir", "C1", "Its symbol has no plus"), (bead.text(), "x.kicad_sch", None, "600R is a plain wire")):
+            r = made(text, name)
+            self.assertEqual([(row.get("part"), words in row["message"]) for row in r["wiring"]["unresolved"]], [(part, True)], words)
+            self.assertEqual([words in item["message"] for item in r["review_items"] if item.get("unresolved")], [True], words)
+        plain = blinker()                           # in KiCad the symbol itself says that it has no plus
+        plain.part("Device:C", "C9", "100uF", 200, 100)
+        plain.power("+5V", (200, 96.19))
+        plain.power("GND", (200, 103.81))
+        r = made(plain.text())
+        self.assertEqual(("Its symbol has no plus" in str(r["review_items"]), "unresolved" in r["wiring"]), (True, False))
 
     def test_a_signal_is_no_power_supply(self):
         """A name with a voltage in it can also be a signal. That gets no power supply, and no false mistake because of one"""
@@ -710,6 +772,10 @@ class Live(unittest.TestCase):
         (self.project / "drawings" / "blinker.cir").write_text(CIR)
         r = run("drawings/blinker.cir")
         self.assertEqual((r["problems"], r["equivalence"]["ok"], r["path"]), ([], True, str(self.project / "wiring.json")))
+        (self.project / "fuse.cir").write_text("* t\nV1 VCC 0 5\nF1 VCC B FUSE\nR1 B A 330\nD1 A 0 LED red\n")
+        self.assertEqual([row["part"] for row in run("fuse.cir")["wiring"]["unresolved"]], ["F1"])
+        self.assertEqual(len(self.page.run("wiring", {}, self.session)["problems"]), 1)
+        self.assertEqual(self.page.run("wiring", {"unresolved": None}, self.session)["problems"], [])
         before = (self.project / "wiring.json").read_bytes()
         outside = self.tmp / "secret.kicad_sch"
         outside.write_text(blinker().text())

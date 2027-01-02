@@ -504,7 +504,8 @@ def complete(data, folder=None):
                 found.append(problem("wires.%d" % i, "this wire is there twice"))
             seen.add(frozenset(ends.values()))
             wires.append({**wire, **ends})
-    return (None if found else {**data, "parts": rows, "wires": wires}), found
+    left = [row for row in data.get("unresolved", ()) if row.get("part") in (None, *parts)]             # of a part that is gone, nothing is left to settle
+    return (None if found else {**{k: v for k, v in data.items() if k != "unresolved"}, **({"unresolved": left} if left else {}), "parts": rows, "wires": wires}), found
 
 
 # ---- The circuit ---------------------------------------------------------------------------
@@ -829,6 +830,13 @@ BUSES = {"i2c": {"i2c-sda": "sda", "i2c-scl": "scl"}, "spi": {"spi-sck": "sck", 
          "uart": {"uart-rx": "tx", "uart-tx": "rx"}, "i2s": {"i2s-sck": "sck", "i2s-ws": "ws"}}       # what a part receives, the board sends
 SHARED = ("i2c-sda", "i2c-scl", "spi-sck", "spi-mosi", "spi-miso", "i2s-sck", "i2s-ws")
 HEARS = ("in", "i2c-sda", "i2c-scl", "spi-sck", "spi-mosi", "spi-cs", "uart-rx", "i2s-sck", "i2s-ws")         # takes a signal
+
+
+def unsettled(c):
+    """What an import had to assume, or couldn't take over. It stays in the plan until somebody has settled it"""
+    for i, row in enumerate(c.plan.get("unresolved", ())):
+        part = c.parts.get(row.get("part"))
+        yield problem(part.field if part else "unresolved.%d" % i, "%s: %s" % (part.id, row["message"]) if part else row["message"], "warning")
 
 
 def plugged(c):
@@ -1287,7 +1295,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, lamps, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, lamps, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 
@@ -1475,8 +1483,8 @@ def text(plan):
         t = TYPES[row["type"]]
         said = "alike" in t and "name" in row                   # its name could be read as another size
         rows.append({k: v for k, v in row.items() if k != "model_mm" and (said or k not in t.get("settings", ()) or v != usual(t, k, row.get("size")))})
-    head = ["  %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False)) for k, v in plan.items() if k not in ("parts", "wires")]
-    lists = ["  %s: [%s]" % (json.dumps(k), ",".join("\n    " + json.dumps(x, ensure_ascii=False) for x in v) + "\n  " * bool(v)) for k, v in (("parts", rows), ("wires", plan["wires"]))]
+    head = ["  %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False)) for k, v in plan.items() if k not in ("parts", "wires", "unresolved")]
+    lists = ["  %s: [%s]" % (json.dumps(k), ",".join("\n    " + json.dumps(x, ensure_ascii=False) for x in v) + "\n  " * bool(v)) for k, v in (("unresolved", plan.get("unresolved")), ("parts", rows), ("wires", plan["wires"])) if v is not None]
     return "{\n%s\n}\n" % ",\n".join(head + lists)
 
 
@@ -1521,10 +1529,15 @@ def save(path, args):
         raise Refused("invalid_arguments", "%s can't be read. Fix it, or send a whole plan." % path, problems=found)
     data, sent = data or {"schema": SCHEMA["$id"], "parts": [], "wires": []}, {}
     if args.get("remove") or args.get("add"):
-        data, found = complete(data)
+        raw, (data, found) = data, complete(data)
         if data is None:
             raise Refused("invalid_arguments", "The plan has mistakes. Fix them first, or send a whole plan.", problems=found)
         data, sent = change(data, args.get("remove", []), args.get("add", {}))
+        was, new = ({row.get("id"): row for row in rows} for rows in (raw["parts"], args.get("add", {}).get("parts", [])))
+        moved = lambda id: all(was.get(id, {}).get(k) == v for k, v in new[id].items() if k not in ("on", "turn", "note"))
+        data = {**data, "unresolved": [row for row in data.get("unresolved", ()) if row.get("part") not in new or moved(row["part"])]}            # whoever gives a part other settings has settled what was assumed about it
+    if "unresolved" in args:
+        data = {**data, "unresolved": args["unresolved"] or []}
     if "title" in args:
         data = {**data, "title": args["title"]}
     if "enclosure" in args:
@@ -1697,7 +1710,7 @@ def wiring(call):
         make = case_maker(call)
         if "enclosure_export" in call.args:
             case_file(call.folder, call.args["enclosure_export"])
-    if not call.args.keys() & {"plan", "add", "remove", "title", "enclosure", "battery"}:
+    if not call.args.keys() & {"plan", "add", "remove", "title", "enclosure", "battery", "unresolved"}:
         data, plan, found = look(path)
         if make and not plan:
             raise Refused("not_possible", "There is no plan yet to make a case for." if data is None and not found else "The plan has mistakes. Fix them first.", 409, problems=found or None)

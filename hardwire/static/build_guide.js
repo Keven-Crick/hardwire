@@ -254,16 +254,17 @@ class Guide {
 
   problemCard(problems, drawn) {
     const errors = problems.some(isError);
+    const isOpen = drawn && !!this.plan.unresolved; // an import had to assume something
     return h(
       'section.guide-trouble',
       { dataset: { level: errors ? 'error' : 'warning' } },
-      h('h2', icon('warn', 15), !drawn ? 'wiring.json has a mistake' : errors ? 'Fix this before you build' : 'Good to know before you build'),
+      h('h2', icon('warn', 15), !drawn ? 'wiring.json has a mistake' : errors ? 'Fix this before you build' : isOpen ? 'Settle this before you build' : 'Good to know before you build'),
       this.problemList(problems, drawn),
-      errors && this.fixer(problems),
+      (errors || isOpen) && this.fixer(problems),
     );
   }
 
-  fixer = (problems) => button('Ask the agent to fix it', () => this.host.ask(askToFix(problems)), { name: 'message' });
+  fixer = (problems) => button(problems.some(isError) ? 'Ask the agent to fix it' : 'Ask the agent', () => this.host.ask(askToFix(problems)), { name: 'message' });
 
   problemList(problems, drawn) {
     return h('ul', problems.map((p) => {

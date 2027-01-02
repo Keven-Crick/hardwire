@@ -409,7 +409,7 @@ export function placeOf(plan, { field }) {
 }
 
 export const isError = (problem) => problem.level !== 'warning';
-export const askToFix = (problems) => `Fix the wiring plan:\n${problems.map((p) => `- ${p.field}: ${p.message}`).join('\n')}`;
+export const askToFix = (problems) => `${problems.some(isError) ? 'Fix the wiring plan' : 'Help me with these points of the wiring plan, one after the other'}:\n${problems.map((p) => `- ${p.field}: ${p.message}`).join('\n')}`;
 
 // What is printed next to a pin on the real part
 export function printed(part, pin) {

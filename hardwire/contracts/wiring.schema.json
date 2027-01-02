@@ -9,6 +9,11 @@
   "properties": {
     "schema": {"const": "hardwire-wiring/1"},
     "title": {"$ref": "#/$defs/line", "description": "what is being built, such as Desk weather station"},
+    "unresolved": {
+      "type": "array", "maxItems": 400,
+      "items": {"type": "object", "additionalProperties": false, "required": ["message"], "properties": {"part": {"$ref": "#/$defs/id"}, "message": {"type": "string", "minLength": 1, "maxLength": 1000}}},
+      "description": "What an import had to assume because the schematic doesn't say it, and what the plan lacks: at how many amps a fuse blows, the volts of a supply, a chip without legs for a breadboard, a part at mains that was left out. part is the id of the part that it is about, if there is one. Each line is a warning in the build guide, in the 3D view and for the agent until somebody has settled it"
+    },
     "parts": {"type": "array", "maxItems": 80, "items": {"$ref": "#/$defs/part"}, "description": "in the order in which they are put in"},
     "wires": {"type": "array", "maxItems": 500, "items": {"$ref": "#/$defs/wire"}, "description": "in the order in which they are plugged in"},
     "enclosure": {
