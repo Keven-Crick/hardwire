@@ -45,8 +45,8 @@ export function printsOf(part) {
   const print = isPrint(part.name) ? part.name : sizeNamed(part);
   if ((t.kind !== 'small' && !isFamily(t)) || t.settings?.value || !print) return null;
   if (!print.includes(' ')) return [...new Set([print, modelOf(part) ?? print, ...(t.loses ? numbersOf(part) : []), ...(/^74/.test(print) ? ['SN', 'CD', 'MC', 'MM', 'TC', 'M'].map((maker) => maker + print) : [])])]; // an LM7805 is an L7805 of another maker, and an SN74HC08N a 74HC08
-  const isSame = (size) => ['rows', 'higher'].every((what) => String(t[what]?.[size]) === String(t[what]?.[print]));
-  return [...t.settings.size.filter((size) => size !== print && isSame(size)), `${print.split(' ')[0]} ${t.name.split(' ').at(-1)}`]; // NPN EBC without a name: a 2N3904, or any other NPN with these legs
+  const isSame = (size) => ['rows', 'higher'].every((what) => String(t[what]?.[size]) === String(t[what]?.[print])) && (!t.loses || usual({ type: part.type, size }, 'volts') === part.volts);
+  return [...t.settings.size.filter((size) => size !== print && isSame(size)), ...(t.loses ? [] : [`${print.split(' ')[0]} ${t.name.split(' ').at(-1)}`])]; // NPN EBC without a name: a 2N3904, or any other NPN with these legs. There is no such word for a regulator
 }
 // How many watts a part of this name takes, such as 5W, 1/4 W or 250mW, or undefined. The same as watts_in() in wiring.py
 export function wattsIn(name = '') {

@@ -18,7 +18,7 @@ import threading
 import traceback
 import unicodedata
 
-from . import documents, drawings, enricher, facts, inventory_export, programs
+from . import documents, drawings, enricher, facts, inventory_export, programs, wiring
 from .contract import File, Refused
 from .db import Database
 from .media import MAX_FILE, PICTURES
@@ -105,7 +105,8 @@ def part(row):
     """A row as the contract describes a part"""
     p = {k: row[k] for k in row.keys() if k not in ("key", "spelled", "found_json")}
     p["image"], p["drawing"] = p.pop("image_sha256"), drawings.drawing(p["name"])
-    return p | {k: json.loads(p.pop(k + "_json")) for k in ("interfaces", "pinout", "specs")} | ({"pack": True} if facts.is_pack(p["name"]) else {})
+    volts = p["category"] == "power" and wiring.gives(p["name"])
+    return p | {k: json.loads(p.pop(k + "_json")) for k in ("interfaces", "pinout", "specs")} | ({"pack": True} if facts.is_pack(p["name"]) else {}) | ({"gives": volts} if volts else {})
 
 
 def columns(change):

@@ -388,6 +388,8 @@ class InventoryTest(unittest.TestCase):
             with self.subTest(query):
                 self.assertEqual(names(query=query), [want])
         self.assertEqual((names(voltage=3.3), names(interface="SPI"), names(category="actuator")), (["Adafruit", "DHT22"], ["Adafruit"], ["SG90"]))
+        run("inventory_upsert", parts=[{"name": "Bench power supply 0-30V"}, {"name": "3S LiPo battery"}, {"name": "Spare battery"}])
+        self.assertEqual([p.get("gives") for p in run("inventory_search", category="power", full=True)["parts"]], [[11.1], [[0, 30]], None])            # the build guide compares that with the volts of a plan
         found = run("inventory_search", query="waterproof humidity sensor")
         self.assertEqual((found["total"], found["parts"], found["similar"][0]["name"][:15]), (0, [], "Adafruit BME280"))
         self.assertEqual(run("inventory_search", query='"unclosed (AND* NEAR')["total"], 0)        # not a query language

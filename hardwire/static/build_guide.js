@@ -347,7 +347,7 @@ class Guide {
       const queries = isBattery(part) ? [part.name ?? `${part.size} battery`] : value ? [...(printsOf(part) ?? []), `${t.name} ${value}`] : t.own ? [t.name] : (printsOf(part) ?? (part.type === 'led' && part.color ? [`${t.name} ${part.color}`, t.name] : [t.kind === 'board' || !t.chip ? t.name : t.chip.match(/[A-Z]\S+/)[0], part.type.replaceAll('-', ' ')]));
       const kits = value && ['kit', 'assortment', 'assorted', 'set'].map((word) => `${t.name} ${word}`);
       const key = JSON.stringify([part.type, name, detail, part.item]);
-      add(key, { ...lookOf(part), color: part.color, name, detail, count: 1, queries, kits, watts, item: part.item, called: [], printed: !!part.model && !hasPins(part) }); // such as a case that an agent drew
+      add(key, { ...lookOf(part), color: part.color, name, detail, count: 1, queries, kits, watts, volts: (part.type === 'supply' || isBattery(part)) && part.volts, item: part.item, called: [], printed: !!part.model && !hasPins(part) }); // such as a case that an agent drew
       if (!t.own && part.name && ![size, name].includes(part.name) && !isBattery(part) && !(watts && isWatts(part.name))) lines.get(key).called.push(part.name);
     }
     for (const line of lines.values()) line.detail = [line.detail, line.called.join(', ')].filter(Boolean).join(': '); // 10k: Horizontal, Vertical
@@ -614,7 +614,7 @@ const SORTED = '(?:[a-d]|16|25|40)?(?:b[uk]|tap|t[afr]r?|[rz]l\\w*|f*g|gp|pb?f)?
 // The part of yours for a line, out of what a search has found, or null. Its picture says what a thing is: a ring of 16 LEDs is no LED, and a red LED is no green
 // one. But a kit can have other kinds of parts in it, too, and no picture says what a module of your own is. What somebody has chosen for the line stays, also if there is none of it left.
 // query: what the search was for. It also finds what only begins with that.
-export function mineOf({ type, color, drawing, watts, item, count, packs }, found, query) {
+export function mineOf({ type, color, drawing, watts, volts, item, count, packs }, found, query) {
   if (item) return found[0] ?? null;
   const needed = TYPES[type]; // a cable has none
   const want = type === 'led' ? (color || drawing?.match(/^\/static\/parts\/led-([a-z]+)\.webp$/)?.[1] || '').toLowerCase() : '';
@@ -637,28 +637,37 @@ export function mineOf({ type, color, drawing, watts, item, count, packs }, foun
   const hasVersions = isBoard && needed.looks && !Array.isArray(needed.rows); // with their pins in other places. If the name of yours doesn't say which one it is, nobody knows
   const isOtherVersion = ({ drawing: pic, name }) => hasVersions && pic !== drawing && needed.settings.size.some((size) => isNamed({ type, size }, name));
   const isWeak = ({ name }) => watts && !(wattsIn(name) >= watts); // it would get too hot
+  const hasOtherVolts = (mine) => whyNot({ volts, mine });
   const fits = ({ drawing: pic, name }) => (typeOn(pic) === type ? 1 : 0) + (want && ledColors(name).includes(want) ? 2 : 0);
-  const usable = found.filter((p) => p.status !== 'broken' && ![isOther, isOtherChip, isNotIt, isOtherVersion, wrongColor, isAnother, isWeak].some((is) => is(p))).sort((a, b) => fits(b) - fits(a));
+  const usable = found.filter((p) => p.status !== 'broken' && ![isOther, isOtherChip, isNotIt, isOtherVersion, wrongColor, isAnother, isWeak, hasOtherVolts].some((is) => is(p))).sort((a, b) => fits(b) - fits(a));
   return usable.find((p) => p.status === 'in_stock' && p.qty >= (packs || p.pack ? 1 : count)) ?? usable.find((p) => p.qty > 0) ?? null;
 }
 
-// Would this part of yours get too hot there? Of one that somebody has chosen, only if its name says how many watts it takes
-const isTooWeak = ({ watts, mine }) => watts && wattsIn(mine?.name) < watts;
+// Why this part of yours can't be the one for a line, in words that go on after Yours: it would get too hot, or it has other volts. '' if it can, and also if its name doesn't say so, because somebody has chosen it.
+// Volts are the same if they are about the same, as with meets() in wiring.py
+function whyNot({ watts, volts, mine }) {
+  if (watts && wattsIn(mine?.name) < watts) return `only takes ${wattsIn(mine.name)} W`;
+  const some = (volts && mine?.gives?.map((one) => [one].flat())) || [];
+  return some.length && !some.some(([low, high = low]) => low - 0.15 * volts <= volts && volts <= high + 0.15 * volts) ? `has ${some.map((one) => one.join(' to ')).join(', ')} V` : '';
+}
 
 // How much of a line is there already -> [mood, in words]. mine: the part in the Hardware Explorer, or null
-function stockOf({ mine, count, packs, watts }) {
-  if (isTooWeak({ watts, mine })) return ['warn', `Yours only takes ${wattsIn(mine.name)} W`];
+function stockOf(line) {
+  const { mine, count, packs } = line;
+  const why = whyNot(line);
+  if (why) return ['warn', `Yours ${why}`];
   if (!mine?.qty || mine.status === 'broken') return ['', 'To buy'];
   if (mine.status === 'ordered') return ['warn', 'Ordered'];
   if (packs || mine.pack) return ['ok', 'You have some'];
   return mine.qty >= count ? ['ok', 'You have it'] : ['warn', `You have ${mine.qty}`];
 }
 
-// The same as the lines of a parts list in the Hardware Explorer. One of yours that is too weak isn't in it, so that the list says that one is missing
+// The same as the lines of a parts list in the Hardware Explorer. One of yours that is too weak or has other volts isn't in it, so that the list says that one is missing
 export const partsList = (lines) =>
-  lines.filter((line) => !line.printed).map(({ name, detail, count, packs, watts, mine }) => {
+  lines.filter((line) => !line.printed).map((line) => {
+    const { name, detail, count, packs, mine } = line;
     const notes = [packs && count > 1 && `${count} of them`, detail].filter(Boolean).join(': '); // one pack is enough
-    return { name, qty_needed: packs ? 1 : count, ...(notes && { notes }), ...(mine && !isTooWeak({ watts, mine }) && { part: mine.id }) };
+    return { name, qty_needed: packs ? 1 : count, ...(notes && { notes }), ...(mine && !whyNot(line) && { part: mine.id }) };
   });
 
 // What you need as a text to paste, in both formats. Without the Explorer nobody knows what is there, so that column is left out.

@@ -535,6 +535,17 @@ def filled(row):
     return {**{key: value for key, value in row.items() if key != "name"}, **({"name": given["name"]} if "name" in given else {})}, doubts
 
 
+@functools.cache
+def gives(name):
+    """The volts of a supply or a battery that is called so: [12], [5, 9, 12] for one with a switch, and [(0, 30)] for an adjustable one. [] if its name doesn't say them. Cells made of NiMH have 1.2 V and go where others of 1.5 V go, so that is (1.2, 1.5)"""
+    name = plainly(name)
+    if CALLED_BATTERY.match(name) or CELLS.search(name):
+        isMixed = any(volts == 1.2 for volts, _ in cells_in(name))
+        return [(one, plain(round(one * 1.25, 2))) if isMixed and not isinstance(one, tuple) else one for one in battery_volts(facts.head(name)) if not isinstance(one, str)]
+    some, _, isSure = heard({"type": "supply", "name": name}).get("volts", ([], [], False))
+    return [(0, one) if ADJUSTABLE.search(name) and not isinstance(one, tuple) else one for one in some if isSure and not isinstance(one, str)]
+
+
 def size_of(t, size):
     """[width, depth] in mm, or None if that depends on the number of pixels"""
     mm = t.get("mm")

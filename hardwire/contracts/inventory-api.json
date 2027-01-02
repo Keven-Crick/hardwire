@@ -126,6 +126,7 @@
         "id": {"type": "integer", "description": "never used again for another part"},
         "image_url": {"type": ["string", "null"], "description": "the page or address where the picture came from"},
         "drawing": {"type": ["string", "null"], "description": "address of Hardwire's own picture of such a part, for the page to show if there is no photo"},
+        "gives": {"type": "array", "description": "only if the name of a supply or a battery says its volts: [12], or [[0, 30]] for an adjustable one"},
         "found_as": {"type": ["string", "null"], "description": "the product that the look-up took a picture and links from, so that a mix-up shows"},
         "enrichment_status": {"enum": ["wanted", "found", "not_found", "failed", "off"], "description": "the look-up on the web. wanted: waiting for it. failed: no connection; tried again at the next start. off: not looked up."},
         "created_at": {"type": "integer"}, "updated_at": {"type": "integer"}
