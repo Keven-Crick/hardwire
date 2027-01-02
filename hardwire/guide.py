@@ -13,6 +13,7 @@ import os
 import pathlib
 import re
 import shutil
+import threading
 import unicodedata
 
 from . import __version__, schematic, wiring
@@ -205,6 +206,17 @@ def sharable(request):
     return {"program": gathered(folder, "firmware"), "schematic": gathered(folder, "schematic")}
 
 
+def drawn(request):
+    """The wiring as a picture, for a page in a browser that has no WebGL. An agent gets the same one"""
+    from . import headless_render                   # only few need it
+    folder = request.app.chat(request.query.get("session", "")).row["cwd"]
+    plan, found = wiring.complete(request.body["plan"], pathlib.Path(folder))
+    if found:
+        raise Refused("invalid_arguments", "The wiring plan has mistakes, so it can't be drawn.", problems=found)
+    image, _ = headless_render.in_3d(folder, plan, threading.Event())
+    return {**headless_render.shown(image or headless_render.diagram(plan, wiring.check(plan))[0]), "view": "3d" if image else "diagram"}
+
+
 def imported(request):
     folder = request.app.chat(request.query.get("session", "")).row["cwd"]
     if not request.query.get("replace") and (pathlib.Path(folder) / wiring.FILE).exists():
@@ -212,4 +224,4 @@ def imported(request):
     return take(folder, (request.query.get("name") or "This file")[-120:], request.data)
 
 
-ROUTES = {"GET /api/wiring/guide": sharable, "POST /api/wiring/guide": imported}
+ROUTES = {"GET /api/wiring/guide": sharable, "POST /api/wiring/guide": imported, "POST /api/wiring/guide/picture": drawn}

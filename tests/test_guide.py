@@ -11,11 +11,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import test_core  # noqa: E402
-from hardwire import guide, schematic, wiring  # noqa: E402
+from hardwire import guide, headless_render, schematic, wiring  # noqa: E402
 from hardwire.contract import Refused  # noqa: E402
 from hardwire.server import App  # noqa: E402
 
@@ -183,6 +184,11 @@ class Guide(unittest.TestCase):
         session = page.do("POST", "/api/sessions", {"cwd": str(project), "agent": "local"})["id"]
         page.send("open", session=session, after_seq=0)
         self.assertEqual(page.do("GET", "/api/wiring/guide?session=" + session), {"program": [{"name": "src/main.cpp", "text": 'char* password = "***";\n// ~/x\n', "hidden": [1]}, {"name": "src/secrets.h", "text": '#define PLACE "***"\n', "hidden": [1]}], "schematic": [{"name": "lamp.cir", "text": LAMP, "hidden": []}]})
+
+        plan = schematic.plan("lamp.cir", lambda _: LAMP)["wiring"]                  # the page sends the one that goes into the file
+        with mock.patch.object(headless_render, "browser", lambda: None):
+            r = page.do("POST", "/api/wiring/guide/picture?session=" + session, {"plan": plan})
+        self.assertEqual((r["view"], base64.b64decode(r["png"])[:8]), ("diagram", b"\x89PNG\r\n\x1a\n"))
 
         def send(data, more=""):
             status, _, answer = page.ask("POST", "/api/wiring/guide?session=%s&name=x.hardwire.html%s" % (session, more), data)

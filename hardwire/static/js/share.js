@@ -63,20 +63,28 @@ function catalogueOf(plan) {
   return { types };
 }
 
-// The wiring in 3D as a picture, for whoever can't see it in 3D, or null if this browser can't draw it either
+// The wiring as a picture, for whoever can't see it in 3D: { src, alt }. If this browser can't draw it either, the server does, in 3D or as a diagram. null if that can't, too
 async function pictureOf(plan, session) {
   const box = h('div', { style: { position: 'fixed', top: '0', left: '-4000px', width: '1200px', height: '760px' } });
   document.body.append(box);
   const desk = mountWiring3D(box, QUIET);
   try {
-    if (!desk.photo) return null;
-    desk.set({ session: { id: session }, wiring: plan, path: 'shared' });
-    const whole = await desk.photo();
+    let whole;
+    if (desk.photo) {
+      desk.set({ session: { id: session }, wiring: plan, path: 'shared' });
+      whole = await desk.photo();
+    } else {
+      const parts = plan.parts.map(({ model_mm, ...part }) => part); // the server measures them itself
+      const drawn = await api.drawn(session, { ...plan, parts }).catch(() => null);
+      whole = drawn && h('img', { src: `data:image/png;base64,${drawn.png}` });
+      if (drawn?.view !== '3d') return whole && { src: whole.src, alt: 'A diagram of the wiring' }; // as it is, so that its letters stay sharp
+      await whole.decode();
+    }
     const small = h('canvas', { width: 1200, height: Math.round((1200 * whole.height) / whole.width) });
     const ink = small.getContext('2d');
     ink.imageSmoothingQuality = 'high';
     ink.drawImage(whole, 0, 0, small.width, small.height);
-    return small.toDataURL('image/jpeg', 0.86);
+    return { src: small.toDataURL('image/jpeg', 0.86), alt: 'The wiring in 3D' };
   } finally {
     desk.dispose();
     box.remove();
@@ -129,7 +137,7 @@ export async function makeGuide(build, { program = [], schematic = [] } = {}) {
   const body = box.firstChild;
   for (const it of body.querySelectorAll('.guide-trouble li > button')) it.replaceWith(h('p', ...it.childNodes)); // what is wrong there leads to its place in 3D
   for (const it of body.querySelectorAll('button, .meter, .guide-tools, .guide-have, .thumb, .guide-head span:not(.pill)')) it.remove();
-  const still = h('main.guide.paper', picture && h('figure', h('img', { src: picture, alt: 'The wiring in 3D' })), body);
+  const still = h('main.guide.paper', picture && h('figure', h('img', picture)), body);
   return pack(guide, still.outerHTML, files);
 }
 

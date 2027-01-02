@@ -403,7 +403,7 @@ def of_wiring(call):
     image, note = None, None
     if call.args.get("mode") != "diagram":
         call.say("Drawing the wiring in 3D")
-        image, note = in_3d(call, plan)
+        image, note = in_3d(call.folder, plan, call.stopped)
         if call.stopped.is_set():
             return None
     flat, joined = diagram(plan, problems)
@@ -529,13 +529,13 @@ class Scene(http.server.BaseHTTPRequestHandler):
         stage.done.set()
 
 
-def in_3d(call, plan):
-    """-> (PNG, None), or (None, why there is none)"""
+def in_3d(folder, plan, stopped):
+    """folder: where the 3D models are that the plan names. stopped: an Event that ends it -> (PNG, None), or (None, why there is none)"""
     found = browser()
     if found is None:
         return None, "This is the diagram, because the 3D view needs Chrome, Chromium or Edge on this computer."
     program, name = found
-    with tempfile.TemporaryDirectory(prefix="hardwire-", ignore_cleanup_errors=True) as profile, Stage(call.folder, plan) as stage:
+    with tempfile.TemporaryDirectory(prefix="hardwire-", ignore_cleanup_errors=True) as profile, Stage(folder, plan) as stage:
         threading.Thread(target=stage.serve_forever, daemon=True).start()
         try:
             # Without a screen, Linux finds the graphics card through EGL. As root its sandbox can't start, and it only sees our own page
@@ -547,7 +547,7 @@ def in_3d(call, plan):
             return None, "This is the diagram, because %s" % e
         try:
             end = time.monotonic() + IN_TIME
-            while not stage.done.wait(0.1) and time.monotonic() < end and not call.stopped.is_set() and p.poll() is None:
+            while not stage.done.wait(0.1) and time.monotonic() < end and not stopped.is_set() and p.poll() is None:
                 pass
             time_is_up = time.monotonic() >= end
         finally:

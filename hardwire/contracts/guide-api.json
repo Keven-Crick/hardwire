@@ -11,6 +11,11 @@
         }
       }
     },
+    "POST /api/wiring/guide/picture": {
+      "does": "The wiring as a picture for such a file, if the browser of the user has no WebGL and so can't draw it. plan is the one that goes into the file, and its 3D models are in the folder of chat ?session=. It is what an agent gets from the verb render: in 3D if this computer has Chrome, Chromium or Edge, which takes some seconds, or else a diagram.",
+      "body": {"type": "object", "required": ["plan"], "additionalProperties": false, "properties": {"plan": {"type": "object", "description": "see wiring.schema.json"}}},
+      "returns": {"type": "object", "required": ["png", "view"], "properties": {"png": {"type": "string", "description": "base64"}, "view": {"enum": ["3d", "diagram"]}}}
+    },
     "POST /api/wiring/guide": {
       "does": "Such a file becomes the wiring plan of chat ?session=: its raw bytes as the body, up to 64 MiB, its name in ?name=. Only its one block of JSON is read, and nothing of it ever runs. Hardwire checks the plan itself. Programs and 3D models that come along go into a new folder of the project. If there is a plan already, the answer is the error exists, until ?replace=1 is there.",
       "raw_body": true,

@@ -78,6 +78,7 @@ export const api = {
   },
   // What of the folder of a chat can go into a build guide that somebody saves as one file, and the way back: such a file becomes the plan
   sharable: (session) => request('GET', `/api/wiring/guide?session=${q(session)}`),
+  drawn: (session, plan) => request('POST', `/api/wiring/guide/picture?session=${q(session)}`, { plan }), // { png, view }, for a browser that can't draw the wiring itself
   importGuide: (session, file, replace) => request('POST', `/api/wiring/guide?session=${q(session)}&name=${q(file.name)}${replace ? '&replace=1' : ''}`, file.slice()), // without its type
   findFiles: async (session, text) => (await request('GET', `/api/files?session=${q(session)}&q=${q(text)}`)).files,
   folder: (path) => request('GET', path ? `/api/fs?path=${q(path)}` : '/api/fs'),
