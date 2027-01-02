@@ -116,10 +116,16 @@ def sized(t, value, size):
     return value.get(size or t["settings"]["size"][0]) if isinstance(value, dict) else value
 
 
+PRINT = re.compile(r"(?![a-z]\d\d?$)(?=.*\d\d)[\w-]+", re.I)          # BC548, but not D12, as isPrint() in static/netlist.js
+NUMBER = re.compile(r"(?<![\w.-])(?![QTUM]\d+\b|\d+(?:m?[AVW]|k?hz|mm|rpm|[kr])\b)(?=[\d-]*[a-z])(?=(?:[\w-]*?\d){3})[\w.-]*\w", re.I)          # the same in the middle of a name: a 2SC1815 or an AMS1117-3.3, but not 500mA or Q101
+UNKNOWN = "Hardwire doesn't know the %s. Until somebody corrects it, the plan has the legs and limits of the %s. The size of any other one is the order of its legs, such as %s"
+
+
 def alike(row):
-    """The same row, with its size if only its name says that: a diode called 1N4003 is like a 1N4007"""
+    """The same row, with its size if only its name says that: a BC547B is a BC547, and a diode called 1N4003 is like a 1N4007"""
     fits = lambda size, others: any(re.search(r"(?<![A-Z0-9])(?:[A-Z]{1,2}(?=74))?%s(?!\d)" % one, row.get("name", ""), re.I) for one in (size, *others.split()))
-    size = next((size for size, others in TYPES[row["type"]].get("alike", {}).items() if "size" not in row and fits(size, others)), None)
+    others, sizes = TYPES[row["type"]].get("alike", {}), TYPES[row["type"]].get("settings", {}).get("size", ())
+    size = next((size for size in sizes if "size" not in row and (size in others or re.search(r"\d\d|-", size)) and fits(size, others.get(size, ""))), None)
     return {**row, "size": size} if size else row
 
 
@@ -367,10 +373,24 @@ def usual(t, setting, size):
     return sized(t, value, size)
 
 
+def is_family(t):
+    """Does this type stand for several chips? Then the size of a part says which one it is: a TL072 is of the type lm358"""
+    return t.get("chip") in t.get("settings", {}).get("size", ())
+
+
+def size_named(row):
+    """The size of a part as people should read it, as sizeNamed() in static/netlist.js. Of a chip, a transistor or a diode that is what is printed on it: a 1N4003 is like a 1N4007, but it isn't one"""
+    t, name, size = TYPES[row["type"]], row.get("name", ""), row.get("size")
+    if t["kind"] != "small" and not is_family(t) or not re.fullmatch(r"\S*\d\S*", size or ""):
+        return size
+    numbers = "|".join(one for one in (size, *t.get("alike", {}).get(size, "").split()) if re.search(r"\d", one))
+    found = PRINT.fullmatch(name) or re.search(r"(?<![a-z0-9])(?:%s)(?!\d)\w*" % numbers, name, re.I)
+    return found[0] if found else size
+
+
 def chip_of(row):
-    """The chip of a part, or None. A type can stand for several of them, and then the size says which one it is: a TL072 is of the type lm358"""
-    t = TYPES[row["type"]]
-    return row.get("size", t.get("chip")) if t.get("chip") in t.get("settings", {}).get("size", ()) else t.get("chip")
+    """The chip of a part, or None"""
+    return size_named(row) if is_family(TYPES[row["type"]]) else TYPES[row["type"]].get("chip")
 
 
 CALLED_BATTERY = re.compile(r"^(?!.*solar).*(batt?er|akku|18650|21700|(^|[^a-z])(li-?(po|ion|fepo)|(batt?|cells?|aaa?)(?![a-z])))", re.I)
@@ -398,7 +418,7 @@ def complete(data, folder=None):
     found = misfits(data, SCHEMA)
     if found:
         return None, [{**p, "level": "error"} for p in found]
-    parts, rows, wires, broken, seen = {}, [], [], set(), set()
+    parts, rows, wires, broken, seen, assumed = {}, [], [], set(), set(), []
     measured = {}
 
     for i, row in enumerate(map(as_battery, data["parts"])):
@@ -411,6 +431,9 @@ def complete(data, folder=None):
             found.append(problem(field + "type", "is not a known part. For anything else use module, chip or board, with name and pins", accepted=list(TYPES)))
         else:
             row, settings = alike(row), t.get("settings", {})
+            order = next((size for size in settings.get("size", ()) if re.fullmatch(r"[A-Z]+(?: [A-Z]+)+", size)), None)               # NPN EBC: any other one has such a size
+            if order and "size" not in row and (number := NUMBER.search(row.get("name", ""))):
+                assumed.append({"part": row["id"], "message": UNKNOWN % (number[0], usual(t, "size", None), order)})
             for key in row:
                 if key not in EVERY and key not in settings and not (t.get("own") and key in OWN) and not (key == "mm" and "columns" in t):
                     found.append(problem(field + key, "%s has no such setting" % row["type"], accepted=list(settings) or None))
@@ -550,6 +573,7 @@ def complete(data, folder=None):
             seen.add(frozenset(ends.values()))
             wires.append({**wire, **ends})
     left = [row for row in data.get("unresolved", ()) if row.get("part") in (None, *parts)]             # of a part that is gone, nothing is left to settle
+    left += [row for row in assumed if row not in left]
     return (None if found else {**{k: v for k, v in data.items() if k != "unresolved"}, **({"unresolved": left} if left else {}), "parts": rows, "wires": wires}), found
 
 
@@ -1797,7 +1821,7 @@ def parts(plan):
             n = c.board_pin((part.id, pin))
             if n and role not in ("power", "ground"):
                 where.append("%s %s" % (pin, n[1]))
-        what = [" ".join(str(x) for x in dict.fromkeys((chip_of(row) or row.get("name") or part.type["name"], row.get("size"), row.get("color"))) if x)]
+        what = [" ".join(str(x) for x in dict.fromkeys((chip_of(row) or row.get("name") or part.type["name"], size_named(row), row.get("color"))) if x)]
         what += ["%d pixels" % row["count"]] if "count" in row else []
         what += ["I2C %s" % row["address"]] if "address" in row else []
         out[part.id] = ", ".join(what) + (": " + ", ".join(where) if where else "")
@@ -1887,8 +1911,8 @@ def text(plan):
     rows = []
     for row in plan["parts"]:
         t = TYPES[row["type"]]
-        said = "alike" in t and "name" in row                   # its name could be read as another size
-        rows.append({k: v for k, v in row.items() if k != "model_mm" and (said or k not in t.get("settings", ()) or v != usual(t, k, row.get("size")))})
+        said = {"size"} if "name" in row else set()              # its name could be read as another one
+        rows.append({k: v for k, v in row.items() if k != "model_mm" and (k in said or k not in t.get("settings", ()) or v != usual(t, k, row.get("size")))})
     head = ["  %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False)) for k, v in plan.items() if k not in ("parts", "wires", "unresolved")]
     lists = ["  %s: [%s]" % (json.dumps(k), ",".join("\n    " + json.dumps(x, ensure_ascii=False) for x in v) + "\n  " * bool(v)) for k, v in (("unresolved", plan.get("unresolved")), ("parts", rows), ("wires", plan["wires"])) if v is not None]
     return "{\n%s\n}\n" % ",\n".join(head + lists)

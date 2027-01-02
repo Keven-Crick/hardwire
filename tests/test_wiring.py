@@ -647,6 +647,17 @@ class Checks(unittest.TestCase):
             bread, diode = wiring.complete(plan([{"id": "bb", "type": "breadboard"}, {**DIODE, "on": "bb:3t.j", **more}], []))[0]["parts"]
             self.assertEqual(wiring.Part(diode, 1).holes(wiring.Part(bread, 0)), {"A": "3t.j", "K": "7t.j"}, more)
 
+    def test_the_name_says_which_one(self):
+        """An agent often writes no more than a name. A BC547B isn't the 2N3904 that stands first among the sizes: its legs are the other way round, and an LD1117V33 gives 3.3 V, not 5. If nobody knows the name, the plan says what it assumes"""
+        for kind, more, size, is_open in (
+                ("transistor", {"name": "BC547B"}, "BC547", False), ("transistor", {"name": "Pump, 2N3906"}, "2N3906", False), ("transistor", {"name": "Pump 500mA"}, "2N3904", False), ("transistor", {"name": "BC547", "size": "2N3904"}, "2N3904", False),
+                ("transistor", {"name": "2SC1815"}, "2N3904", True), ("transistor", {"name": "2SC1815", "size": "NPN ECB"}, "NPN ECB", False), ("mosfet", {"name": "IRF540N"}, "IRLZ44N", True), ("regulator", {"name": "LD1117V33"}, "LD1117V33", False),
+                ("regulator", {"name": "AMS1117-3.3"}, "L7805", True), ("button", {"name": "Start, 12mm"}, "12mm", False), ("d1-mini", {"name": "D1 mini USB-C"}, "USB-C", False), ("ssd1306", {"name": "OLED 128x32"}, "128x32", False), ("ssd1306", {"name": "OLED 128x32", "size": "128x64"}, "128x64", False)):
+            with self.subTest(more):
+                done, found = wiring.complete(plan([{"id": "x", "type": kind, **more}], []))
+                self.assertEqual((found, done["parts"][0]["size"], [row["part"] for row in done.get("unresolved", ())]), ([], size, ["x"] * is_open))
+                self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
+
     def test_plans_of_the_demos(self):
         """The page reads them by itself, so they leave no setting to the server."""
         for path in sorted((ROOT / "hardwire" / "static" / "benches").glob("*.json")):
@@ -677,7 +688,7 @@ class Checks(unittest.TestCase):
                  wiring.complete(plan([PICO, DIODE, R, BUTTON], ["mcu:GP2 d:A", "d:K r:1", "r:2 b:1", "b:2 mcu:GND"]))[0],          # one signal, also behind a diode
                  wiring.complete(plan([DOIT, NINES[0], SWITCH, DIODE], ["b1:+ s:COM", "s:1 d:A", "d:K mcu:VIN", "b1:- mcu:GND", "mcu:3V3 mcu:EN"]))[0],            # VIN takes that, and gives nothing any more
                  wiring.complete(plan([PICO, CELL, SWITCH, DIODE], GUARDED))[0]]
-        script = """import { chipOf, Circuit, describe, numberOf, places, plugs, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
+        script = """import { chipOf, Circuit, describe, numberOf, places, plugs, sizeNamed, sizeOf } from %s; const { rows, named, whole, plans } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
             globalThis.document = { createElement: () => ({ getContext: () => ink }) };
             const { Model } = await import(%s), { BENCHES } = await import(%s);
@@ -692,13 +703,14 @@ class Checks(unittest.TestCase):
               const [{ pins }, there] = [new Model(r), new Map(places(r).filter((p) => p.x !== undefined).map((p) => [p.pin, p]))];
               return pins.flatMap((a, i) => pins.slice(i + 1).filter((b) => there.has(a.pin) && there.has(b.pin) && long(a, b) < Math.min(2.54, long(there.get(a.pin), there.get(b.pin))) - 0.05).map((b) => `${a.pin} and ${b.pin} of ${r.type}`));
             });
-            console.log(JSON.stringify({ close, bare, chips: rows.map((r) => chipOf(r) ?? null), dead: Object.fromEntries(dead.filter(([, pins]) => pins)), colors: plans.map((plan) => describe(plan, plugs(plan)).map(({ color }) => color)),
+            console.log(JSON.stringify({ close, bare, names: [...rows, ...named].map((r) => [chipOf(r) ?? null, sizeNamed(r) ?? null]), dead: Object.fromEntries(dead.filter(([, pins]) => pins)), colors: plans.map((plan) => describe(plan, plugs(plan)).map(({ color }) => color)),
               cables: rows.flatMap((r) => places(r).filter((p) => p.color).map((p) => `${p.pin.split('.')[0]} ${p.color}`)), sizes: rows.map((r) => sizeOf(r)), numbers: rows.map((r) => places(r).map((p) => numberOf(r, p.pin) ?? 0)), places: rows.map((r) => places(r).map((p) => [p.pin, p.x ?? null, p.y ?? null])), roles: rows.map((r) => Object.fromEntries(rolesOf(r))),
               nets: plans.map((plan) => { const c = new Circuit(plan); return plan.wires.map((w) => [c.net(w.from).toSorted(), c.level(w.from)?.volts ?? null]) }) }))""" % tuple(json.dumps((ROOT / "hardwire" / "static" / name).as_uri()) for name in ("netlist.js", "parts3d.js", "js/sim/bench.js"))
-        page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "whole": whole, "plans": plans})], capture_output=True, text=True, check=True).stdout)
+        named = [{"type": "lm358", "size": "TL072", **more} for more in ({}, {"name": "TL082CP"}, {"name": "Preamp"})] + [{"type": "transistor", "size": "BC547", "name": "BC547B"}, {"type": "diode", "size": "1N4007", "name": "1N4003 flyback diode"}]
+        page = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, json.dumps({"rows": rows, "named": named, "whole": whole, "plans": plans})], capture_output=True, text=True, check=True).stdout)
         self.assertEqual(page["bare"], [])
-        self.assertEqual(page["chips"], [wiring.chip_of(row) for row in rows])
-        self.assertEqual(wiring.chip_of({"type": "lm358", "size": "TL072"}), "TL072")                 # the type is called like one of the four chips that it stands for
+        self.assertEqual(page["names"], [[wiring.chip_of(row), wiring.size_named(row)] for row in [*rows, *named]])
+        self.assertEqual([wiring.chip_of(row) or wiring.size_named(row) for row in named], ["TL072", "TL082CP", "TL072", "BC547B", "1N4003"])           # what is printed on it, and not the one that it is like
         self.assertEqual((page["close"], page["colors"][-1]), ([], ["red", "red", "red", "black"]))            # plus of a battery stays red behind a switch and a diode
         self.assertEqual(page["colors"][0], ["brown", "black", "yellow", "white", "orange", "black", "blue", "yellow"])   # in the cable SDA is yellow and SCL white. Elsewhere SDA is blue and SCL yellow
         self.assertEqual(page["colors"][1], ["red", "black", "yellow", "green", "white", "blue", "gray", "brown", "purple"])   # no two wires to the same part look the same

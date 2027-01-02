@@ -1,5 +1,5 @@
 // What a wiring plan means for a virtual board: which of its parts can be emulated, and where each of their pins ends up.
-import { chipOf, Circuit, nameOf, partOf, pinOf, pixelsOf, typeOf, TYPES, wiredTo } from '../netlist.js';
+import { chipOf, Circuit, nameOf, partOf, pinOf, pixelsOf, sizeNamed, typeOf, TYPES, wiredTo } from '../netlist.js';
 import { netlistOf } from './sim/analog-mna.js';
 import { BENCHES, PART_TYPES } from './sim/bench.js';
 import { OWN } from './sim/own-parts.js';
@@ -130,8 +130,8 @@ export const circuitOf = (plan, id) => netlistOf(new Circuit(bridged(plan)), { b
 
 // One line about a part, for people and for agents. One that is soldered to its board isn't in parts.json, so it brings its chip along.
 export function describe(spec) {
-  const { type, chip, size, count, address, common, active, feed, behind, dead, i2c } = spec;
+  const { type, chip, count, address, common, active, feed, behind, dead, i2c } = spec;
   const bare = i2c?.unpulled?.length && `no pull-up on ${i2c.unpulled.join(' and ')}: add 4.7k resistors to Vcc, because those in the chip are weak`;
-  const what = chip ?? chipOf(spec) ?? (TYPES[type].own ? spec.name : TYPES[type].name);
+  const [what, size] = [chip ?? chipOf(spec) ?? (TYPES[type].own ? spec.name : TYPES[type].name), chip ? spec.size : sizeNamed(spec)];
   return [what, !what.includes(size) && size, count && `${count} pixels`, address && `I2C ${address}`, common && `common ${common}`, active && `on when ${active}`, takesTouch(spec) && 'touch', dead ? 'has no power' : feed ? `on while ${feed} is high` : behind && `on while it gets ${+behind.least.toFixed(1)} V or more`, bare].filter(Boolean).join(', ');
 }
