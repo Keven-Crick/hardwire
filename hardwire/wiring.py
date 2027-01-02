@@ -957,6 +957,15 @@ class Circuit:
                 nets += [other for other in (*(way[1] for way in (*self.ways.get(net, ()), *self.zeners.get(net, ()))), *(end for _, *track, _ in self.knobs.get(net, ()) for end in track)) if other not in nets]
         return True
 
+    def leads_below(self, n):
+        """Does anything lead from pin n to a supply below ground, also through a transistor, a motor or a part that nobody knows? Then it can get below 0 V. Its own part doesn't count, and no board is below ground"""
+        nets = [self.nets.root(n)]
+        for net in nets if self.below else ():                  # it grows on the way
+            if net not in self.levels:
+                near = {id for id, _ in self.net.get(net, ()) if id != n[0] and self.parts[id].kind not in ("board", "breadboard")}
+                nets += {self.nets.root((id, pin)) for id in near for pin in self.parts[id].roles} - {*nets}
+        return any(self.levels[net][0] < 0 for net in nets if net in self.levels)
+
     def base(self, n, type):
         """The transistor of this type whose B is on the net of pin n, and the volts at its E, if that is on a supply or ground: (its id, volts), or None"""
         bases = [id for id, pin in self.net.get(self.nets.root(n), ()) if pin == "B" and self.parts[id].row["type"] == "transistor" and self.parts[id].higher[0] == ("C" if type == "NPN" else "E")]
@@ -1406,7 +1415,7 @@ def one_way(c):
                 far = c.arrives(b if top else a, path=(part.id,), idle=True) or (0, None)
                 if top and far[0] > volts + 1.5 or not top and far[0] < volts - 1.5:
                     yield problem(part.field, "%s is the wrong way round: its %s is at B of %s and stays near %.3g V, and its %s gets %.3g V at times. %s" % (part.id, a[1] if top else b[1], id, volts, b[1] if top else a[1], far[0], part.type["harm"]))
-            elif c.fixed(a) and least == 0 and not c.fixed(b) and not (low and low[0] < 0):
+            elif c.fixed(a) and least == 0 and not c.fixed(b) and not (low and low[0] < 0) and not ("closes" in part.type and c.leads_below(b)):
                 yield problem(part.field, "%s is the wrong way round, unless its %s gets less than 0 V: its %s is on %s. %s" % (part.id, b[1], a[1], name(c.level(a)[1]), part.type["harm"]), "error" if "closes" in part.type else "warning")
         if part.drops and (part.id, "A") in c.field:
             plus, ground = c.arrives((part.id, "A")), next((pin for volts, pin, _ in c.rails(c.nets.root((part.id, "K"))) if not volts), None)
