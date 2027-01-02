@@ -6,7 +6,7 @@ import {
   Mesh, MeshBasicMaterial, MeshStandardMaterial, NearestFilter, Path, PlaneGeometry, RepeatWrapping, RoundedBoxGeometry, Shape, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector2,
   mergeGeometries,
 } from './vendor/three.js';
-import { base, bodyOf, chipOf, glassOf, holesAlong, isHoled, isPrint, nameOf, pixelsOf, places, printed, screwHoles, sizeOf, socketsOf, turned, typeOf } from './netlist.js';
+import { base, bodyOf, glassOf, holesAlong, isHoled, nameOf, pixelsOf, places, printed, printOn, screwHoles, sizeOf, socketsOf, turned, typeOf } from './netlist.js';
 
 const THICK = 1.6; // of a circuit board, if the catalogue says nothing else
 const CHAMFER = 0.14; // of its edges
@@ -3453,11 +3453,13 @@ function tmp36(m) {
   m.window({ kind: 'air', x: m.w / 2, y: m.d / 2, w: 9, d: 7, up: m.top + 4.8 });
 }
 
+// What tells a part from others that look the same, such as 2N3904 or 104. One picture from scripts/pictures.mjs stands for all of them, so there it is left out
+const mark = (m, text) => (m.part.unmarked ? '' : text);
 // What is printed on one of these: its size, or of a size that only says NPN or PNP and the order of its legs, the name
-const markOf = ({ size, name }) => (size.includes(' ') ? (name ?? size.split(' ')[0]) : size);
+const markOf = (m) => mark(m, m.part.size.includes(' ') ? (m.part.name ?? m.part.size.split(' ')[0]) : m.part.size);
 
 function transistor(m) {
-  to92(m, [[markOf(m.part), 1.1, 0.95], ['K51', 2.3, 0.72]]);
+  to92(m, [[markOf(m), 1.1, 0.95], ['K51', 2.3, 0.72]]);
 }
 
 // A TO-220, upright on its legs. The metal tab with its hole stands behind the plastic
@@ -3725,8 +3727,8 @@ function trimmer(m) {
   m.legs().claim(new BoxGeometry(m.w, high, m.d), m.w / 2, m.d / 2, up + high / 2);
   m.trim(new RoundedBoxGeometry(m.w, high - 0.3, m.d, 2, 0.22), blue, m.w / 2, m.d / 2, up + (high + 0.3) / 2);
   for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) m.trim(new BoxGeometry(1.1, 0.6, 1.1), blue, 0.6 + a * (m.w - 1.2), 0.6 + b * (m.d - 1.2), up + 0.3); // it stands on four feet
-  if (isTall) front(m, 9, 9, [m.w / 2, m.d + 0.02, up + high / 2], (ink) => [['W', 2.2, 1.9], [codeOf(m.part.value), 4.6, 2.2], ['3296', 6.9, 1.5]].forEach(([line, at, size]) => ink.text(line, 4.5, at, size, { color: '#e9edf2', font: SANS })));
-  else front(m, 6.4, 4, [m.w / 2, m.d + 0.02, up + high / 2], (ink) => ink.text(`P${codeOf(m.part.value)}`, 3.2, 2.1, 1.7, { color: '#e9edf2', font: SANS }));
+  if (isTall) front(m, 9, 9, [m.w / 2, m.d + 0.02, up + high / 2], (ink) => [['W', 2.2, 1.9], [mark(m, codeOf(m.part.value)), 4.6, 2.2], ['3296', 6.9, 1.5]].forEach(([line, at, size]) => ink.text(line, 4.5, at, size, { color: '#e9edf2', font: SANS })));
+  else front(m, 6.4, 4, [m.w / 2, m.d + 0.02, up + high / 2], (ink) => ink.text(mark(m, `P${codeOf(m.part.value)}`), 3.2, 2.1, 1.7, { color: '#e9edf2', font: SANS }));
   const turn = new Group();
   turn.position.set(x, up + high, y);
   m.group.add(turn);
@@ -3988,7 +3990,7 @@ function bareRelay(m) {
   }
   m.decal(m.w / 2, m.d / 2, m.w - 1, m.d - 1, up + 15.3, (ink) => {
     const [cx, color] = [(m.w - 1) / 2, '#dfe8f7'];
-    [[`SRD-${String(m.part.volts ?? 5).padStart(2, '0')}VDC-SL-C`, 4, 1.7], ['10A 250VAC   10A 125VAC', 7.4, 1.05], ['10A 30VDC   10A 28VDC', 9.2, 1.05]].forEach(([line, y, size]) => ink.text(line, cx, y, size, { color, font: SANS }));
+    [[mark(m, `SRD-${String(m.part.volts ?? 5).padStart(2, '0')}VDC-SL-C`), 4, 1.7], ['10A 250VAC   10A 125VAC', 7.4, 1.05], ['10A 30VDC   10A 28VDC', 9.2, 1.05]].forEach(([line, y, size]) => ink.text(line, cx, y, size, { color, font: SANS }));
     ink.disc(1.5, 1.5, 0.5, '#123f8c');
   });
 }
@@ -4002,7 +4004,7 @@ function relay(m) {
   m.claim(new BoxGeometry(15.6, 15.4, 19), 13, 22, m.top + 7.7).trim(slab(15.4, 18.8, 0.9, 0.7), blue, 13, 22, m.top, 0, 0.3).trim(slab(15.6, 19, 14.5, 0.9, 0.35, 3), blue, 13, 22, m.top + 0.9, 0, 0.2);
   m.decal(13, 22, 15, 18.4, m.top + 15.4, (ink) => {
     ink.disc(1.7, 1.7, 0.62, '#123f8c');
-    [['SRD-05VDC-SL-C', 6, 1.35], ['10A 250VAC   10A 125VAC', 8.4, 0.95], ['10A 30VDC   10A 28VDC', 10, 0.95]].forEach(([line, y, size]) => ink.text(line, 7.5, y, size, { color: '#dfe8f7', font: SANS }));
+    [[mark(m, 'SRD-05VDC-SL-C'), 6, 1.35], ['10A 250VAC   10A 125VAC', 8.4, 0.95], ['10A 30VDC   10A 28VDC', 10, 0.95]].forEach(([line, y, size]) => ink.text(line, 7.5, y, size, { color: '#dfe8f7', font: SANS }));
     ink.frame(4.6, 12, 5.8, 3, '#dfe8f7', 0.16);
     ink.line([[4.6, 13.5], [2.6, 13.5]], '#dfe8f7', 0.16);
     ink.line([[10.4, 13.5], [12.4, 13.5]], '#dfe8f7', 0.16);
@@ -4081,8 +4083,8 @@ function capacitor(m) {
     const pale = '#c9d0de';
     ink.box(0.75 * around - 1.6, 0, 3.2, high, pale);
     for (const y of [1.6, 4.3, 7]) ink.box(0.75 * around - 0.75, y - 0.22, 1.5, 0.44, '#14224c');
-    ink.text(m.part.value.replace(/u/i, '\u00b5'), 0.5 * around, 3.4, 1.9, { color: pale, font: SANS });
-    ink.text('16V  105\u00b0C', 0.5 * around, 5.7, 1.2, { color: pale, font: SANS });
+    ink.text(mark(m, m.part.value.replace(/u/i, '\u00b5')), 0.5 * around, 3.4, 1.9, { color: pale, font: SANS });
+    ink.text(mark(m, '16V  105\u00b0C'), 0.5 * around, 5.7, 1.2, { color: pale, font: SANS });
   });
   const label = m.own(new Surface({ map: m.own(print), transparent: true, roughness: 0.3, depthWrite: false }));
   m.mesh(new CylinderGeometry(4.015, 4.015, high, 64, 1, true, -Math.PI, 2 * Math.PI).translate(4, m.top + 6.5, 4), label, false).receiveShadow = true;
@@ -4105,7 +4107,7 @@ function disc(m, print, color, r = 3.2) {
   for (const s of m.spots) m.trim(new CylinderGeometry(0.28, 0.28, up + 1.4, 10), tin(), s.x, s.y, 0.2 + (up + 1.4) / 2).trim(soften(spun([[0.3, 0], [0.5, 0.7], [0.75, 1.5], [0, 1.7]], 20)), resin, s.x, s.y, up, 0, 0);
   m.claim(new BoxGeometry(2 * r, 2 * r, 2.6), x, y, up + r);
   m.trim(soften(spun([[0, -1.3], [1.9 + more, -1.25], [2.6 + more, -1], [3.05 + more, -0.55], [r, 0], [3.05 + more, 0.55], [2.6 + more, 1], [1.9 + more, 1.25], [0, 1.3]], 48)).rotateX(Math.PI / 2), resin, x, y, up + r, 0, 0.3);
-  front(m, 4, 2, [x, y + 1.32, up + r], (ink) => ink.text(print, 2, 1, Math.min(1.7, 6.2 / print.length), { color: '#2a180b', font: SANS, weight: 600 }));
+  front(m, 4, 2, [x, y + 1.32, up + r], (ink) => ink.text(mark(m, print), 2, 1, Math.min(1.7, 6.2 / print.length), { color: '#2a180b', font: SANS, weight: 600 }));
 }
 
 function shifter(m) {
@@ -4238,7 +4240,7 @@ function dip(m) {
   const upper = new Shape([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [1.3, d / 2]].map((p) => new Vector2(...p))).absarc(0, d / 2, 1.3, 0, -Math.PI, true).lineTo(-w / 2, d / 2);
   m.trim(soften(new ExtrudeGeometry(upper, { depth: 0.05, bevelThickness: 1.4, bevelSize: 0.22, bevelOffset: -0.22, bevelSegments: 1, curveSegments: 20 }).rotateX(-Math.PI / 2)), paint(EPOXY, 0.6, 0, { finish: GRAIN }), m.w / 2, m.d / 2, up + 1.75, 0, 0.35);
   m.trim(new CylinderGeometry(1.5, 1.5, 0.04, 32, 1, false, -Math.PI / 2, Math.PI), paint('#5d6168', 0.8), m.w / 2, (m.d - d) / 2 + 0.1, up + 1.81, 0, 0);
-  const name = isPrint(m.part.name) ? m.part.name : (chipOf(m.part) ?? nameOf(m.part)); // a TLC555 says so. But on a preamplifier it says NE5532
+  const name = printOn(m.part);
   m.decal(m.w / 2, m.d / 2, w - 0.5, d - 0.5, up + 3.2, (ink) => {
     const [cx, cy] = [(w - 0.5) / 2, (d - 0.5) / 2];
     ink.disc(1.1, 1.3, 0.42, '#a5a8ad'); // at pin 1
@@ -4441,6 +4443,6 @@ const ART = {
   hcsr04: hcsr04,
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, trimmer, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb, phototransistor: bulb,
   'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, 'bare-relay': bareRelay, resistor, fuse, capacitor, 'capacitor-ceramic': (m) => disc(m, picofarads(m.part.value), '#b9783a'), diode: (m) => (m.part.size === '1N4148' ? inGlass(m) : ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5))), zener: inGlass,
-  transistor, mosfet: (m) => to220(m, markOf(m.part), 'N  526K'), regulator: (m) => to220(m, markOf(m.part), 'CHN 526'), lm317: (m) => to220(m, 'LM317T', 'CHN 526'), 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
+  transistor, mosfet: (m) => to220(m, markOf(m), 'N  526K'), regulator: (m) => to220(m, markOf(m), 'CHN 526'), lm317: (m) => to220(m, 'LM317T', 'CHN 526'), 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
   module: plain, chip: dip, ne555: dip, lm358: dip, '74hc00': dip, '74hc02': dip, '74hc04': dip, '74ahct125': dip, '74hc595': dip, board: plain,
 };

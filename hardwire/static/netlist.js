@@ -23,6 +23,8 @@ const numbersOf = ({ type, size }) => [size, ...(TYPES[type].alike?.[size]?.spli
 // Does a type stand for several chips? Then the size of a part says which one it is: a TL072 is of the type lm358
 export const isFamily = ({ chip, settings } = {}) => !!chip && !!settings?.size?.includes(chip);
 export const chipOf = (part) => (isFamily(TYPES[part.type]) ? sizeNamed(part) : TYPES[part.type].chip);
+// What is printed on a chip: a TLC555 says so, but on a preamplifier it says NE5532
+export const printOn = (part) => (isPrint(part.name) ? part.name : (chipOf(part) ?? nameOf(part)));
 // The size of a part as people should read it. Of a transistor or a diode that is what is printed on it: a 1N4003, or a 1N4003 flyback diode, is like a 1N4007, but it isn't one
 export function sizeNamed(part) {
   const { type, name, size } = part;
@@ -48,9 +50,11 @@ export function usual({ type, size }, setting) {
   return typeof value === 'object' ? value[size ?? settings.size[0]] : value;
 }
 // The address of our own picture of a part, or null for a module, chip or board of the user's own. drawings.py finds it for a part that somebody owns.
+// On that of a chip stands its number. So it isn't one of a TL082, although that is of the same type and size as a TL072
 export function drawingOf(part) {
-  const { own, looks = [] } = TYPES[part.type];
-  return own ? null : `/static/parts/${[part.type, ...looks.map((name) => part[name])].join('-')}.webp`;
+  const { own, dip, chip, looks = [] } = TYPES[part.type];
+  const look = looks.map((name) => part[name]);
+  return own || (dip && !printOn(part).toUpperCase().includes(look[0] ?? chip)) ? null : `/static/parts/${[part.type, ...look].join('-')}.webp`;
 }
 // What a board needs to run from the battery that is wired to it: [the name of the button, x, y, side, height, width], as in the catalogue, or null
 export function starter(circuit, { id, type }) {

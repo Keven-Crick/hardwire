@@ -1183,19 +1183,21 @@ class Checks(unittest.TestCase):
                  ("S8050", "transistor", ["S8050 J3Y SOT-23"], None), ("IRLZ44N", "mosfet", ["IRLZ44NS", "IRLZ44NPBF"], "IRLZ44NPBF"), ("1N5819", "diode", [("1N5819 Schottky diode", {"Package": "SMA"})], None), ("1N5819", "diode", [("1N5819 Schottky diode", {"Package": "DO-41", "Manufacturer": "SMC"})], "1N5819 Schottky diode")]
         cases += [({"type": kind, "query": query}, names, right) for query, kind, names, right in codes] + [({"type": "diode", "query": "1N4148", "item": 1}, [flat], flat)]
         cases += [({"type": kind, "drawing": "/static/parts/%s-%s.webp" % (kind, chip)}, [name], right) for kind, chip, name, right in (
-            ("lm358", "TL072", "LM358N dual op-amp", None), ("lm358", "TL072", "TL072CP", "TL072CP"), ("lm358", "TL072", "TL072CDR SOIC-8", None), ("lm358", "LM358", "LM358 amplifier module", None),
+            ("lm358", "TL072", "TL082CP", None), ("lm358", "TL072", "LM358N dual op-amp", None), ("lm358", "TL072", "TL072CP", "TL072CP"), ("lm358", "TL072", "TL072CDR SOIC-8", None), ("lm358", "LM358", "LM358 amplifier module", None),
             ("lm358", "TL072", "Op-amp kit: LM358, TL072, NE5532", "Op-amp kit: LM358, TL072, NE5532"), ("74hc00", "74HC08", "SN74HC00N", None), ("74hc00", "74HC08", "SN74HC08N", "SN74HC08N"))]
+        cases += [({"type": "lm358", "drawing": None}, ["TL082CP"], "TL082CP")]               # the plan wants a TL082. Of that there is no picture, because the one of a TL072 has its number on it
         named = [(line, [n if isinstance(n, tuple) else (n, {}) for n in names]) for line, names, _ in cases]
         found = [(line, [{"name": n, "qty": 1, "status": "in_stock", "specs": specs, "drawing": drawings.drawing(n), "pack": facts.is_pack(n)} for n, specs in names]) for line, names in named]
         prints = [({"type": "diode", "size": "1N4007"}, ["1N4007"]), ({"type": "diode", "size": "1N4007", "name": "1N4001"}, ["1N4001"]), ({"type": "diode", "size": "1N4007", "name": "1N4001 flyback diode"}, ["1N4001"]),
                   ({"type": "transistor", "size": "BC547", "name": "BC547B"}, ["BC547B", "BC547"]), ({"type": "transistor", "size": "NPN CBE", "name": "BC548"}, ["BC548"]), ({"type": "transistor", "size": "NPN CBE", "name": "Pump"}, ["BC547", "BC337", "NPN Transistor"]),
                   ({"type": "zener", "volts": 3.3, "name": "BZX55C3V3"}, ["BZX55C3V3"]), ({"type": "resistor", "value": "10k", "name": "10k"}, None), ({"type": "lm358", "size": "TL072", "name": "TL072CP"}, ["TL072CP", "TL072"]),
                   ({"type": "74hc00", "size": "74HC08"}, ["74HC08", "SN74HC08", "CD74HC08", "MC74HC08", "MM74HC08", "TC74HC08", "M74HC08"]), ({"type": "regulator", "size": "L7805"}, ["L7805", "LM7805", "MC7805", "KA7805", "UA7805", "7805"])]
-        script = "const [{ mineOf }, { printsOf }] = await Promise.all(process.argv.slice(1, 3).map((file) => import(file))); const [found, parts] = JSON.parse(process.argv[3]); " \
-                 "console.log(JSON.stringify([found.map(([line, some]) => mineOf({ count: 1, ...line }, some, line.query)?.name ?? null), parts.map(printsOf)]))"
+        drawn = [({"type": "lm358", "size": "TL072", "name": "TL072CP"}, "lm358-TL072"), ({"type": "lm358", "size": "TL072", "name": "TL082CP"}, None), ({"type": "ne555", "name": "TLC555"}, None), ({"type": "ne555", "name": "Tone"}, "ne555")]            # the same rule as in drawings.py
+        script = "const [{ mineOf }, { drawingOf, printsOf }] = await Promise.all(process.argv.slice(1, 3).map((file) => import(file))); const [found, parts, drawn] = JSON.parse(process.argv[3]); " \
+                 "console.log(JSON.stringify([found.map(([line, some]) => mineOf({ count: 1, ...line }, some, line.query)?.name ?? null), parts.map(printsOf), drawn.map(drawingOf)]))"
         files = [(ROOT / "hardwire" / "static" / name).as_uri() for name in ("build_guide.js", "netlist.js")]
-        ran = subprocess.run(["node", "--input-type=module", "-e", script, *files, json.dumps([found, [part for part, _ in prints]])], capture_output=True, text=True, check=True)
-        self.assertEqual(json.loads(ran.stdout), [[right for _, _, right in cases], [right for _, right in prints]])
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, *files, json.dumps([found, [part for part, _ in prints], [part for part, _ in drawn]])], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(ran.stdout), [[right for _, _, right in cases], [right for _, right in prints], [right and "/static/parts/%s.webp" % right for _, right in drawn]])
 
 
 class OwnShape(unittest.TestCase):
