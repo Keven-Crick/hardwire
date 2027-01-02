@@ -329,6 +329,11 @@ const PARTS = {
     };
     turn();
   },
+  // Those of a relay module. parts.js moves them
+  contacts: (part, join) => {
+    const [yes, no] = [join('COM', 'NO'), join('COM', 'NC')];
+    return (isOn = false) => ([yes.ohms, no.ohms] = isOn ? [0, Infinity] : [Infinity, 0]);
+  },
   switch: (part, join) => {
     const [one, two] = [join('COM', '1'), join('COM', '2')];
     return (isOn = false) => ([one.ohms, two.ohms] = isOn ? [Infinity, 0] : [0, Infinity]);
@@ -375,11 +380,12 @@ const isLamp = ({ type }) => type === 'led' || type === 'rgb-led';
 const isDriven = ({ type }) => type === 'dc-motor' || type === 'buzzer';
 const isLoad = (part) => isDriven(part) || part.type === 'load';
 const isRelay = ({ type }) => type === 'bare-relay';
-const isContact = (part) => part.type === 'button' || part.type === 'switch' || isRelay(part);
+const isContact = (part) => ['button', 'switch', 'contacts'].includes(part.type) || isRelay(part);
 const isValve = ({ type }) => type === 'transistor' || type === 'mosfet';
 const isRegulator = ({ type }) => type === 'regulator' || type === 'lm317';
 const isActive = (part) => isValve(part) || isRegulator(part) || ['ne555', 'lm358', '74hc00', '74hc02', '74hc04'].includes(part.type); // it decides what the parts behind it get
-const isLogic = ({ type }) => type === '74hc595'; // parts.js says what its outputs do. In the circuit they are like pins of the board
+const isLogic = ({ type }) => type === '74hc595';
+const isSender = (part) => isLogic(part) || ['hcsr04', 'module', 'chip'].includes(part.type); // parts.js says what its outputs do. In the circuit they are like pins of the board
 
 // ---- The netlist -----------------------------------------------------------------------------
 
@@ -401,10 +407,11 @@ const LISTENS = new Set(['in', 'none', 'spi-sck', 'spi-mosi', 'spi-cs', 'uart-rx
 // know what a driver does.
 export function netlistOf(circuit, { board, pins, volts }) {
   const partOf = (end) => circuit.parts.get(end.slice(0, end.indexOf(':')));
-  const isOut = (end) => isLogic(partOf(end).part) && circuit.role(end) === 'out';
+  const isOut = (end) => isSender(partOf(end).part) && circuit.role(end) === 'out';
+  const isModule = (end) => partOf(end).part.type === 'relay' && circuit.role(end) === 'contact'; // a contact of a relay module
   const isOther = (end) => {
     const { part, type, roles } = partOf(end);
-    if (part.type in PARTS || part.type === 'fuse' || part.id === board || type.kind === 'breadboard' || isOut(end)) return false; // a fuse is a wire here, see plan.js
+    if (part.type in PARTS || part.type === 'fuse' || part.id === board || type.kind === 'breadboard' || isOut(end) || isModule(end)) return false; // a fuse is a wire here, see plan.js
     if (isFed(part) && ['power', 'ground'].includes(circuit.role(end))) return false;
     const hasPower = [...roles.values()].includes('power'); // without that it lives from its signal, like a buzzer
     return !hasPower || !LISTENS.has(circuit.role(end)) || !!type.pullups?.includes(end.slice(end.indexOf(':') + 1));
@@ -430,7 +437,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
     const behind = mine.flatMap((end) => circuit.net(end)).flatMap((end) => {
       const { part: { id, type: kind }, type } = partOf(end);
       if (kind === 'drv8833' && circuit.role(end) === 'contact') return [`${id}:VM`];
-      return kind in PARTS ? (type.closes ?? []).map((pair) => pair.map((pin) => `${id}:${pin}`)).filter((pair) => pair.includes(end)).flat() : [];
+      return kind in PARTS || isModule(end) ? (type.closes ?? []).map((pair) => pair.map((pin) => `${id}:${pin}`)).filter((pair) => pair.includes(end)).flat() : [];
     });
     return [...mine, ...behind].map(netOf).find((net) => rails[net] > 0);
   };
@@ -447,7 +454,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
     const [plus, minus] = ['power', 'ground'].map((role) => [...roles].filter(([, is]) => is === role).map(([pin]) => `${part.id}:${pin}`));
     const hasLight = type.kind === 'display' && plus[1] && minus[1];
     const isRegulated = (end) => circuit.net(end).some((other) => isRegulator(partOf(other).part) && circuit.role(other) === 'supply') && !isRail(end);
-    const isSwitched = (end) => isRegulated(end) || (!circuit.reach(end).some(isRail) && circuit.net(end).some((other) => partOf(other).part.type in PARTS && partOf(other).type.closes?.flat().includes(other.slice(other.indexOf(':') + 1))));
+    const isSwitched = (end) => isRegulated(end) || (!circuit.reach(end).some(isRail) && circuit.net(end).some((other) => (partOf(other).part.type in PARTS || isModule(other)) && partOf(other).type.closes?.flat().includes(other.slice(other.indexOf(':') + 1))));
     const pixels = part.count ?? part.size?.split('x').reduce((w, h) => w * h);
     const most = type.ma_each ? pixels : (part.ma ?? type.ma ?? 20);
     for (const [id, ma, ...ends] of [[part.id, hasLight ? 2 : most, plus[0], minus[0]], ...(hasLight ? [[lightOf(part), most, plus[1], minus[1]]] : [])]) {
@@ -476,7 +483,9 @@ export function netlistOf(circuit, { board, pins, volts }) {
   const isContrast = (end) => end.endsWith(':V0') && partOf(end).type.chip === 'HD44780';
   const ladders = [...circuit.parts.values()].filter(({ part }) => isContrast(`${part.id}:V0`) && circuit.net(`${part.id}:V0`).length > 1)
     .map(({ part: { id } }) => ({ id: `${id}:contrast`, type: 'resistor', value: '7.5k', pins: { 1: netOf(`${id}:VDD`), 2: netOf(`${id}:V0`) } }));
-  const islands = islandsOf({ parts: [...known, ...ladders, ...fed.values()], rails, pins: {} })
+  const contacts = [...circuit.parts.values()].filter(({ part }) => part.type === 'relay' && ['NO', 'NC'].some((pin) => circuit.net(`${part.id}:${pin}`).length > 1))
+    .map(({ part: { id } }) => ({ id: `${id}:contacts`, type: 'contacts', pins: Object.fromEntries(['COM', 'NO', 'NC'].map((pin) => [pin, netOf(`${id}:${pin}`)])) }));
+  const islands = islandsOf({ parts: [...known, ...ladders, ...contacts, ...fed.values()], rails, pins: {} })
     .filter((island) => netsOf(island).every((net) => net in rails || !nets[net].some(isOther)))
     .filter((island) => !island.parts.some(isDriven) || island.parts.some((part) => isActive(part) || isContact(part)))
     .filter((island) => island.parts.map(isReadable).every(Boolean));

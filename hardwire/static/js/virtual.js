@@ -66,6 +66,7 @@ class Part {
     if (this.type.kind === 'keyboard') return this.value.length ? this.value.join('+') : 'none';
     if (this.type.kind === 'screen') return look ? inWords(look) : 'unused';
     if (this.spec.type === 'sg90') return look ? `${look.angle}\u00b0` : 'idle';
+    if (this.spec.type.endsWith('relay')) return look?.level ? 'closed' : 'open';
     if (this.spec.type === 'dc-motor') {
       if (!look) return 'COAST 0%';
       return look.mode === 'fwd' || look.mode === 'rev' ? `${look.mode.toUpperCase()} ${Math.round(look.duty * 100)}%` : `${look.mode.toUpperCase()} 0%`;

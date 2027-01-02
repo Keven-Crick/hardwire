@@ -419,16 +419,26 @@ class Servo {
   }
 }
 
+const MOVES = 5e6; // ns until the contact of a relay is on its other side. The datasheet of the SRD has 10 ms at most, and 5 on the way back
+
 class Relay {
   isOn = true;
 
-  constructor({ active }) {
+  constructor({ id, active }) {
+    this.id = id;
     this.active = active === 'high';
   }
 
   attach(board, { IN }) {
+    // What hangs on its contacts is calculated, and here they move.
+    const contacts = `${this.id}:contacts`;
+    const turn = board.circuit?.has(contacts) ? board.circuit.controls(contacts).set : () => {};
     // Without power a spring opens it.
-    const tell = () => Object.assign(this, { closed: this.isOn && board.strong(IN) === this.active, dirty: true });
+    const tell = () => {
+      const closed = this.isOn && board.strong(IN) === this.active;
+      if (closed !== (this.closed ?? false)) board.later(MOVES, () => this.closed === closed && turn(closed));
+      Object.assign(this, { closed, dirty: true });
+    };
     this.power = (isOn) => ((this.isOn = isOn), tell());
     board.watchDrive(IN, tell);
     tell();
@@ -644,9 +654,8 @@ class ShiftRegister {
   shown = 0; // what the outputs have
 
   attach(board, pins) {
-    const give = (end, level) => (board.feed(end, level), board.drive(end, level)); // to another part, or to a pin of the chip
-    const show = () => [...'ABCDEFGH'].forEach((letter, i) => give(pins[`Q${letter}`], board.level(pins.OE) === false ? !!((this.shown >> i) & 1) : null));
-    const pass = () => give(pins.QHS, this.bits > 127);
+    const show = () => [...'ABCDEFGH'].forEach((letter, i) => board.give(pins[`Q${letter}`], board.level(pins.OE) === false ? !!((this.shown >> i) & 1) : null));
+    const pass = () => board.give(pins.QHS, this.bits > 127);
     const shift = (bit) => {
       const last = this.bits >> 7;
       this.bits = board.level(pins.SRCLR) === false ? 0 : ((this.bits << 1) | bit) & 255;
@@ -746,7 +755,7 @@ class ByHand {
     const tell = () => {
       for (const [pin, most] of this.values ? this.gives : []) {
         if (Array.isArray(most)) board.setVolts(pins[pin], this.isOn ? this.values[pin] : 0);
-        else board.drive(pins[pin], this.isOn ? !!this.values[pin] : null);
+        else board.give(pins[pin], this.isOn ? !!this.values[pin] : null);
       }
     };
     this.set = (values) => ((this.values = values), tell());

@@ -472,8 +472,10 @@ adders, latches, flip-flops and oscillators work. How long a signal needs throug
 A character display without a backpack is as readable as its `V0` makes it: clear at 0.3 to 0.6 V, with empty boxes at 0 V, and with nothing on it from about 1.3 V on. That follows from the 4.5 V
 that most datasheets have between its supply and `V0`, and how fast it fades is an estimate. If nobody can read it, the text for agents says so, and also what the program has written.
 
-A bare relay switches on at 75 % of its volts and off at a quarter, and its contacts are part of the circuit: what hangs on them runs or stands still. Those of a relay module only show whether they
-are open or closed.
+The contacts of a relay are part of the circuit: what hangs on them runs or stands still. A bare relay switches on at 75 % of its volts and off at a quarter. The contact of a relay module needs 5 ms to
+get to its other side.
+
+What a sensor or a module gives goes into the circuit behind it, too: a motion sensor can switch a transistor or a gate. What the outputs of a module give is set by hand.
 
 A sensor, a display, a strip of NeoPixels, a servo, a relay, a driver or a `module` can get its power through a transistor, a switch, a button or a regulator. There it takes its `ma`, and it works while at
 least the volts are left for it that it `takes`. Without power a strip and a display are dark, a sensor doesn't answer, and all of them forget what the program has told them. So a display that

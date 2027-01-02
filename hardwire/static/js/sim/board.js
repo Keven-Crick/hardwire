@@ -128,6 +128,12 @@ export class Board extends Buses {
     if (!isSame) for (const fn of wire.edges) fn(level, at);
   }
 
+  // What an output of a part gives: to a pin of the chip, or to another part
+  give(end, level) {
+    this.feed(end, level);
+    this.drive(end, level);
+  }
+
   setVolts(end, volts) {
     if (end?.startsWith('@')) this.feed(end, volts > this.bench.volts / 2, { volts });
     if (!this.pin[end]?.meter) return;

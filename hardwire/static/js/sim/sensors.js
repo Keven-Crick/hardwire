@@ -751,7 +751,7 @@ export class Hcsr04 {
   attach(board, { TRIG, ECHO }) {
     this.board = board;
     this.echo = ECHO;
-    board.drive(ECHO, false);
+    board.give(ECHO, false);
     board.watch(TRIG, (level, at) => {
       if (level === true) {
         this.rose = this.off ? null : at;
@@ -770,7 +770,7 @@ export class Hcsr04 {
     this.beat++;
     this.busy = false;
     this.rose = null;
-    this.board.drive(this.echo, false);
+    this.board.give(this.echo, false);
   }
 
   set(values) {
@@ -801,10 +801,10 @@ export class Hcsr04 {
     const high = mm === null ? HCSR04_TIMEOUT_NS : Math.round((2 * mm * 1e6) / this.speed());
     board.later(HCSR04_DELAY_NS, () => {
       if (beat !== this.beat) return;
-      board.drive(this.echo, true);
+      board.give(this.echo, true);
       board.later(high, () => {
         if (beat !== this.beat) return;
-        board.drive(this.echo, false);
+        board.give(this.echo, false);
         this.busy = false;
       });
     });

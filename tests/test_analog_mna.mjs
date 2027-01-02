@@ -683,6 +683,28 @@ const registers = file(BENCHES.uno.engine.registers);
   console.log(`ok   Arduino Uno: two transistors beside it blink every ${periods.at(-1).toFixed(3)} s`);
 }
 
+// What a sensor gives goes into the circuit behind it: a module that only the user knows at a transistor, and the echo of a distance sensor, as long as its way takes, at an inverter.
+{
+  const parts = [{ id: 'mcu', type: 'uno' }, { id: 'pir', type: 'module', name: 'Motion sensor', pins: ['VCC power', 'OUT out', 'GND ground'] }, { id: 'q', type: 'transistor' }, { id: 'rb', type: 'resistor', value: '1k' }, { id: 'r', type: 'resistor', value: '330' }, { id: 'lamp', type: 'led', color: 'red' },
+    { id: 'eye', type: 'hcsr04' }, { id: 'g', type: '74hc04', size: '74HC04' }];
+  const plan = { schema, parts, wires: wires('mcu:5V pir:VCC', 'mcu:GND pir:GND', 'pir:OUT rb:1', 'rb:2 q:B', 'q:E mcu:GND', 'mcu:5V r:1', 'r:2 lamp:A', 'lamp:C q:C', 'mcu:5V eye:VCC', 'mcu:GND eye:GND', 'mcu:D13 eye:TRIG', 'eye:ECHO g:1A', 'mcu:5V g:VCC', 'mcu:GND g:GND', 'g:1Y mcu:D7') };
+  const toggles = [0x9a25, 0x9a1d, 0xe080, 0xe090, 0x9701, 0xf7f1, 0xcffa]; // D13 changes over each time that a loop has gone round 65,536 times
+  const board = new Avr(BENCHES.uno, Uint8Array.from(toggles.flatMap((word) => [word & 255, word >> 8])), { registers: JSON.parse(registers) });
+  board.circuit = new LiveCircuit(circuitOf(plan, 'uno'), board);
+  const { parts: specs, missing } = partsOf(plan, 'uno');
+  assert.deepEqual(missing, []);
+  const { pir, eye, lamp } = Object.fromEntries(specs.map((spec) => [spec.id, connect(board, spec)]));
+  eye.set({ distance: 500, noise: 0, temperature: 20 });
+  const shines = [0, 1, 0].map((OUT, i) => (pir.set({ OUT }), board.run(0.01 * (i + 1), Infinity), board.circuit.look(board.nanos), lamp.look(board.nanos).ma > 5));
+  assert.deepEqual(shines, [false, true, false], 'a motion sensor');
+  const edges = [];
+  board.watch('D7', (level, at) => edges.push([level, at]));
+  board.run(0.1, Infinity);
+  const [[, falls], [, rises]] = edges.slice(edges.findIndex(([level]) => !level));
+  near((rises - falls) / 1e6, (2 * 0.5e3) / 343, 0.01, 'an echo from 0.5 m, in ms');
+  console.log(`ok   Arduino Uno: a motion sensor switches a transistor beside it, and behind an inverter an echo from 0.5 m is low for ${((rises - falls) / 1e6).toFixed(3)} ms`);
+}
+
 // Eight NANDs are a flip-flop that changes over each time its clock rises. It has to count right also where the same cases come again 39,000 times a second and aren't calculated any more.
 {
   const parts = [{ id: 'mcu', type: 'uno' }, { id: 'g', type: '74hc00' }, { id: 'h', type: '74hc00' }];
@@ -823,10 +845,10 @@ const registers = file(BENCHES.uno.engine.registers);
       return { ...looks };
     });
   };
-  const moving = [{ id: 'arm', type: 'sg90' }, { id: 'k', type: 'relay', active: 'high' }, { id: 'h', type: 'drv8833' }, { id: 'fan', type: 'dc-motor' }];
-  const first = seen([demo, ['oled:GND', 'arm:GND', 'k:GND', 'h:GND'], ['arm:VCC mcu:5V', 'arm:SIG mcu:D9', 'k:VCC mcu:5V', 'k:IN mcu:5V', 'h:VM mcu:5V', 'h:AIN1 mcu:D9', 'h:AIN2 mcu:GND', 'fan:+ h:AOUT1', 'fan:- h:AOUT2'], moving]);
+  const moving = [{ id: 'arm', type: 'sg90' }, { id: 'k', type: 'relay', active: 'high' }, { id: 'h', type: 'drv8833' }, { id: 'fan', type: 'dc-motor' }, { id: 'rl', type: 'resistor', value: '1k' }, { id: 'lamp', type: 'led', color: 'red' }];
+  const first = seen([demo, ['oled:GND', 'arm:GND', 'k:GND', 'h:GND'], ['arm:VCC mcu:5V', 'arm:SIG mcu:D9', 'k:VCC mcu:5V', 'k:IN mcu:5V', 'h:VM mcu:5V', 'h:AIN1 mcu:D9', 'h:AIN2 mcu:GND', 'fan:+ h:AOUT1', 'fan:- h:AOUT2', 'k:COM mcu:5V', 'k:NO rl:1', 'rl:2 lamp:A', 'lamp:C mcu:GND'], moving]);
   assert.deepEqual(first.map(({ oled }) => oled.image.some((v, i) => i % 4 < 3 && v > 0)), [true, false, false], 'an OLED');
-  assert.deepEqual(first.map(({ k }) => k.level), [1, 0, 1], 'a relay');
+  assert.deepEqual(first.map(({ k, lamp }) => [k.level, lamp.ma > 2]), [[1, true], [0, false], [1, true]], 'a relay, and what hangs on its contact');
   assert.ok(first[0].arm.angle > 60 && first.every(({ arm }) => arm.angle === first[0].arm.angle), 'a servo stays where it is');
   const [turns, stands, again] = first.map(({ fan }) => fan.speed);
   assert.ok(turns > 0.4 && stands === 0 && again > 0.4, 'a motor behind its driver');

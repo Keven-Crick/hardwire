@@ -2477,7 +2477,7 @@ console.log('ok   an image for the wrong chip is refused, and a damaged one');
   const fake = () => {
     const b = { nanos: 0, alarms: [], echo: [], trig: null };
     b.watch = (end, fn) => (b.trig = fn);
-    b.drive = (end, level) => b.echo.push([b.nanos, level]);
+    b.give = (end, level) => b.echo.push([b.nanos, level]);
     b.later = (ns, fn) => b.alarms.push({ at: b.nanos + ns, fn });
     b.to = (ns) => {
       for (;;) {
