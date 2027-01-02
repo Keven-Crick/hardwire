@@ -138,6 +138,7 @@ OTHERWISE = re.compile(r" ?(?:[/|]|(?<!\w)or(?!\w)|或) ?", ANY)
 FAMILY = re.compile(r"(?<!\w)(?:(?:2N|2S[A-K]|TIP|KSP|MJE?|MPF|MPS[A-Z]?|ZTX|MM[BD]T[A-Z]?|PZT[A-Z]?|B(?!US)[CDFSU][A-Z]?|IR[FL][A-Z]{0,3}|LM|CD)[ -]?|V[NP]|L[DEF]|KF|BA[STVW]|BY[VW]|S[SKB])\d\d\w*(?:[.-]\w+)*", ANY)
 NO_NUMBER = re.compile(r"""(?:%s[VAW]?-)?(?:\d{1,3}A|\d+m?Ah|%s(?:[mun\u03bcpk]A|[mun\u03bcpk]?(?:[VWFH]|Hz|Ohms?|\u03a9|m|s)|rpm|baud|bps)(?:AC|DC)?)|\d{1,3}(?:[.,]\d+)?[munpkRx]|\d+V\d+(?:[.,]\d+)?m?A|\d+[VRKA]\d+|[A-Z]+\d\d?(?:\.\d+)?(?:m?[AVW]|[cm]m)
                        |\d+x\d+(?:x\d+)?(?:mm)?|(?:Q|TR?|VT|U|IC|REG|VR|M)\d{1,3}[A-D]?|Q\d+|P\d\.\d+|(?:TO|DO|SOT|SOD|SOIC|SOP|SO|DIP|SIP)-?\d+[A-Z]{0,3}|RS-?(?:232|422|485)""" % (N, N), ANY | re.X)           # 500mA, 3V3, FAN12V, Q101, TO-220
+COUNTS = re.compile(r"(?!(?:RES|CAP|[RC])[_-]?\d\d0$)[A-Z]+[_-]?[1-9]\d\d", ANY)          # an id such as q101 or pot_123. But r330 and cap_470 say how much
 ORDER = re.compile(r"[A-Z]+(?: [A-Z]+)+")           # NPN EBC: the size of any other one is the order of its legs
 CHANNEL = {"P": re.compile(r"%s(?<!\w)(?:PNP|P[ -]?(?:ch(?:annel)?|MOS(?:FET)?))(?!\w)" % NOT, ANY), "N": re.compile(r"%s(?<!\w)(?:NPN|N[ -]?(?:ch(?:annel)?|MOS(?:FET)?))(?!\w)" % NOT, ANY)}
 
@@ -152,11 +153,12 @@ VOLTS = re.compile(r"(?<!\w)(?<!\d[.,])(?:%s)" % "|".join((
     r"(?=\dV|\d+V\d(?!\d))(\d{1,3})V(\d\d?)(?=(?:AC|DC)?(?!\w| m?A(?!\w)))",            # 3V3, 1V25
     r"(%s)[ -]%s(?=(?:AC|DC|rms|eff|pp|max|min|in|out)?(?!\w)|x ?\d|%s ?m?A(?!\w))" % (N, SIGN, N),            # 3.3 V, 12-volt
     r"(%s)%s(?!A[rh]?(?![a-z]))(?=\D|$|(?<!\d{4}V)\d)" % (N, SIGN))), ANY)            # 12V, 12VDC, 230Vrms, 12VAdapter
+JUST = re.compile(r"(?<![\w.,-])V? ?(\d\d[05]?|9|3[.,]3)(?![\w.,-]| ?(?:%|x|[mk]?[AW]|m?Ah|k?Wh|k?Hz|[cm]?m|Watts?|LEDs?)(?!\w))", ANY)          # PSU 12 and V12: can be volts, or the twelfth one
 WALL = re.compile(r"(?<!\w)(AC[ :]*(?:\d{2,3} ?[-/~] ?)?(?:1[0-3]\d|2[0-6]\d))(?!\w|[.,]\d| ?[-/~] ?\d| ?(?:%s|m?A|k?W|VA|Hz)(?!\w))" % SIGN, ANY)          # AC110-240, without any V
 # What stands around such volts: input 12V and AC 230V, 230V~ and 12VDC, 12V in and 5V output. And between two of them: 12V -> 5V, 12V to 5V, 0V-30V, 5V or 12V
 GOES_IN, COMES_OUT = r"(?:INPUTS?|PRIMARY)(?!\w)|输入|\(IN(?:PUTS?)?\)", r"(?:V?OUT(?:PUTS?)?|SECONDARY|(?:GIV|PROVID|DELIVER|PRODUC|GENERAT)(?:E?S|ING))(?!\w)|输出|\(V?OUT(?:PUTS?)?\)"
 BEFORE = re.compile(r"(?:(?:(?P<into>(?<![\w-])(?:V ?IN|IN|FROM)(?!\w)|(?<![\w-])(?:%s))|(?P<out>(?<![\w-])(?:%s)))(?: (?:voltage|range|of))*[ :=(]*)?(?:(?P<ac>(?<!\w)AC)|(?P<dc>(?<!\w)(?<!AC[-/ ])DC))?[ :]*$" % (GOES_IN, COMES_OUT), ANY)
-KIND = re.compile(r"(?: ?(?:(?P<ac>AC(?!\w)(?! ?(?:[-/]|to) ?DC)|~(?! ?-?%s[ -]?V))|(?P<dc>DC(?!\w))))?" % N, ANY)
+KIND = re.compile(r"(?: ?(?:(?P<ac>AC(?!\w)(?! ?(?:[-/]|to) ?DC(?!\w))|~(?! ?-?%s[ -]?V))|(?P<dc>DC(?!\w))))?" % N, ANY)
 WAY = re.compile(r"(?: ?(?:(?P<into>%s|IN(?!\w)(?= ?(?:$|[^\w\s-]|- |\d|V?OUT|AND|OR)))|(?P<out>%s)))?" % (GOES_IN, COMES_OUT), ANY)
 # In 220V output 12V, the output are the 12V. But not in 5V output 12V input, where the 12V have a word of their own
 NEXT = re.compile(r"(?: (?:voltage|range|of))*[ :=(+\u00b1-]*(?:[AD]C ?)?{0}[ -]?k?V(?:olts?)?+(?!(?: ?(?:[-/~&]|or|and|to) ?{0} ?k?V(?:olts?)?)*(?: ?[AD]C|~)? ?(?:IN(?!\w)|{1}|{2}))".format(N, GOES_IN, COMES_OUT), ANY)
@@ -207,6 +209,14 @@ def plainly(name):
     """The same name with plain spaces and hyphens and an x, because people and agents also write 0\u201130\u202fV, 4\u00d7AA or 12V_5V. With a V for the volts of 12В and 12伏, with a space in 12V7Ah, and without a 1x in front, which only counts the part"""
     name = re.sub(r"(?<=\d)( ?)(?:В|(?<! )в|[Вв]ольт[а-я]*|伏特?)(?![а-яА-Я])", r"\1V", " ".join(unicodedata.normalize("NFKC", name).translate(PLAIN).split()))
     return re.sub(r"(?<![\w.,])1 ?x ?(?=\w)", "", ROW.sub(lambda m: re.sub(r"(?<=\D)(?<![.,/])(?=\d)", " ", m[0]), name), flags=ANY)
+
+
+def words_of(row):
+    """The id of a part as people would write that: psu 12v for psu12v, r 330 for r330, and red Led 1 for redLed1. But what is printed on a part stays together, such as CR2032. And q101, pot_123 or a supply called p12 only count, which says nothing"""
+    id = row.get("id", "")
+    if re.fullmatch(r"[A-UW-Z][_-]?\d{1,3}", id, ANY) if {"volts", "count"} & TYPES[row["type"]].get("settings", {}).keys() else COUNTS.fullmatch(id) and not FAMILY.fullmatch(id):
+        return ""
+    return re.sub(r"(?<![A-Za-z\d])([A-Za-z]+(?=\d{1,2}(?!\d)|\d+(?:[A-Za-z]|_[Vv]))|[RrCc](?=\d+0(?!\d)))(?=\d)", r"\1 ", re.sub(r"(?<=[a-z])(?<!Li)(?=[A-Z][a-z])", " ", id))
 
 
 def plain(x):
@@ -348,6 +358,8 @@ def battery_volts(text):
     said, cells = volts_in(text)[0], cells_in(text)
     said = [one for one in said if not any(count and meets(one, volts) for volts, count in cells)]              # 3S 18650 3.7V: that is what each of them has
     wholes, single = [plain(round(volts * count, 2)) for volts, count in cells if count], [volts for volts, count in cells if not count]
+    if not OTHERWISE.search(text):                  # an AA holder, 4xAA: these are the same ones
+        single = [volts for volts in single if volts not in [each for each, count in cells if count]]
     if wholes:                                      # 4xAA with 4.8 V are NiMH
         closest = lambda whole: next((one for one in said if not isinstance(one, (str, tuple)) and meets(one, whole, 0.25)), whole)
         return distinct([*map(closest, wholes), *(one for one in said if not any(meets(one, whole, 0.25) for whole in wholes)), *single])
@@ -463,14 +475,16 @@ def heard(row):
             some = [] if hints else list(dict.fromkeys(map(int, [*PIXELS.findall(spread(name, PIXEL)), *(one for some in RINGS.findall(name) for one in re.findall(r"\d+", some))])))
         elif key == "volts" and kind in GIVES:
             some, takes, _ = volts_in(name)
+            just = [] if some or takes else JUST.findall(name)
             if kind == "battery":
                 some = battery_volts(name) or ["that it is a %s" % found[0] for found in CELLS.finditer(name) if key in row][:1]
+                some, hints, isSure = some or takes, [] if some else just, bool(some)
             elif kind == "bare-relay":
                 some = [one for one in some if all(volts in COILS for volts in (one if isinstance(one, tuple) else (one,)))]
             elif kind == "supply":                  # Buck from 12V only says what goes in
                 some, isSure = some or takes, bool(some) and not (CONVERTS.search(name) and not takes)
                 number = not some and number_in(name)
-                hints = ["that it is adjustable"] * bool(ADJUSTABLE.search(name)) + ["that it is a %s" % number] * bool(number)
+                hints = [*["that it is a %s" % number] * bool(number), *just] + ["that it is adjustable"] * bool(ADJUSTABLE.search(name))
         elif isinstance(rule, list):
             some = [one for one in rule if re.search(r"%s(?:(?<!\w)(?:%s)(?!\w)%s)" % (NOT, WORDS.get(one, one), CHINESE.get(one, "")), name, ANY)]
         if not some and not hints and name != whole and (key == "volts" and kind in ("battery", "supply", "regulator") or kind == "fuse"):           # what it is for tells something, too
@@ -481,8 +495,12 @@ def heard(row):
 
 
 def filled(row):
-    """-> (the same row with each setting that it leaves out, what somebody has to look at because of it). What the name says counts, if that is one thing and a plan can have it. Else it is what is usual, and somebody has to look at it unless that fits to all that the name says"""
-    given, row = row, {**row, "name": plainly(row["name"])} if "name" in row else row
+    """-> (the same row with each setting that it leaves out, what somebody has to look at because of it). What the name says counts, if that is one thing and a plan can have it. Else it is what is usual, and somebody has to look at it unless that fits to all that the name says.
+    Most parts have no name, only an id. If that says something, it counts as well, so lipo_3s called LiPo battery has 11.1 V, and psu_12v called 5V supply is a question"""
+    given, texts = row, [plainly(words_of(row)), plainly(row.get("name", ""))]
+    row = {**row, "name": texts[0]}
+    if texts[1]:
+        row["name"] = " ".join(texts) if sizes_in(row) or heard(row) or guessed(row)[1] else texts[1]
     sizes = sizes_in(row) if "size" not in row and row["type"] != "battery" else []
     row, doubts = guessed(alike(as_battery(row)))
     t, says, had = TYPES[row["type"]], heard(row), row
@@ -510,11 +528,11 @@ def filled(row):
         said, has = listed([show(key, one) for one in [*some, *hints]]), show(key, row[key])
         most = max((float(number) for number in re.findall(r"([\d.]+(?:e\+\d+)?)(?= V)", said)), default=0)
         doubts.append(KILLS % (said, MOST_VOLTS, has) if most > MOST_VOLTS else (WHICH if any(fit) else SAYS) % (said, has))
-    if row["type"] in ("battery", "supply", "regulator") and "name" in row and "volts" in row and "volts" not in given:
+    if row["type"] in ("battery", "supply", "regulator") and "volts" in row and "volts" not in given:
         # Whatever the words around them are: AC and more than 60 V are never left out without a word
-        also = [one for one in volts_in(row["name"])[2] if not re.search(r"(?<![\d.])" + re.escape(one.removesuffix(" AC").strip("-")), " ".join(doubts))]
+        also = [one for one in distinct([one for text in texts for one in volts_in(text)[2]]) if not re.search(r"(?<![\d.])" + re.escape(one.removesuffix(" AC").strip("-")), " ".join(doubts))]
         doubts += [ALSO % (listed(also), volts_said(row["volts"]))] if also else []
-    return {**row, "name": given["name"]} if "name" in given else row, doubts
+    return {**{key: value for key, value in row.items() if key != "name"}, **({"name": given["name"]} if "name" in given else {})}, doubts
 
 
 def size_of(t, size):
@@ -2563,7 +2581,7 @@ def text(plan):
     for row in plan["parts"]:
         t, whole = TYPES[row["type"]], {k: v for k, v in row.items() if k != "model_mm"}
         short = {k: v for k, v in whole.items() if k not in t.get("settings", ()) or v != usual(t, k, row.get("size"))}
-        rows.append(short if "name" not in row or filled(short) == (whole, []) else whole)
+        rows.append(short if filled(short) == (whole, []) else whole)
     head = ["  %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False)) for k, v in plan.items() if k not in ("parts", "wires", "unresolved")]
     lists = ["  %s: [%s]" % (json.dumps(k), ",".join("\n    " + json.dumps(x, ensure_ascii=False) for x in v) + "\n  " * bool(v)) for k, v in (("unresolved", plan.get("unresolved")), ("parts", rows), ("wires", plan["wires"])) if v is not None]
     return "{\n%s\n}\n" % ",\n".join(head + lists)

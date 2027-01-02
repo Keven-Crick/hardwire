@@ -131,6 +131,7 @@ for KiCad: see [KICAD.md](KICAD.md), or [as one file](#a-build-guide-as-one-file
 What a plan leaves out about a part is filled in by `filled()` in `wiring.py`, and nowhere else. People and agents often give no more than a name, so what the name
 says counts: a BC547B, a 10k, a 3S LiPo, a common anode, 60 LEDs. Only if it says nothing, the part gets what is usual. If it says two things, or something that
 a plan can't have, such as 120 V, the plan gets what is usual and a line in `unresolved`, which stays until somebody settles it, also if what is usual is one of the two.
+Most parts have no name, only an id. What that says counts as well, such as psu_12v or q1_bc547, and if both say different things, that is a line, too. A bare number as in PSU 12 or v12 can be volts or the twelfth one, so that only gets a line.
 12V to 5V is one thing: what goes in doesn't count. Nor do 110V/220V next to 12V, unless they are in one list with it, or come out, as from an inverter.
 The words in a name only decide that. They never decide whether anybody hears of it: AC and more than 60 V that the plan leaves out always get a line in `unresolved`, so no list of
 words has to be complete. A setting that is given always wins, and then there is no such line. The import of schematics reads numbers and batteries with the same functions.

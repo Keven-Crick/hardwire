@@ -785,8 +785,8 @@ class Checks(unittest.TestCase):
                         "LiPo 12.8": "4S LiFePO4", "LiPo 3.7?": "2S or 3S LiPo; 2-3S LiPo; LiPo or 4xAA; LiPo 3.7V or 7.4V; LiPo 7.4V or 11.1V; 2x 3.7V LiPo; Battery 12V or 72V; NiMH; car battery; coin cell; 12V/24V battery; Battery 72V; Battery for the 12V pump"},
             "supply": {"12": "12V adapter; 12V2A; PSU12V; 5V to 12V boost converter; 12V 5A (60W) supply; 12V/13.8V; S-120-12V; 12\u202fV adapter; 12\u2011V adapter; 12V电源; 12伏电源; Блок питания 12В; 1x 12V adapter; 12V60W adapter; 5A12V PSU; 24VDCto12VDC; 24Vin 12Vout; 12V transformer 100VA; 12V supply V2; -12V",
                        "12?": "Adapter 100-240V 12V 2A; AC 230V to DC 12V adapter; 12V DC adapter, 100-240V AC input; 110V/220V AC adapter 12V; Input: 100-240V~50/60Hz, output: 12V 1A; 12V 30A power supply 110V 220V input; 12V adapter (110V or 220V); 12V supply, 110V, 220V; AC-DC 110V 220V 12V 5A; 110V/220V output 12V; 12V output 230V AC input; 230V AC primary, 12V secondary; 12V adapter for 220V outlets; 12V supply with 220V AC outlet; 12V 5A PSU 230V AC; mains adapter 230V 12V; AC220V50Hz12V5A; 12V PSU AC110-240", "24?": "24V power supply 115/230V", "54": "54V DC adapter",
-                       "5": "USB charger; 5V 2A; 5V 3A USB-C supply; 12V to 5V; 12 to 5V; 5V supply, input 7-12V; 5V supply, input 7V to 35V; 5V (input 12V); 12V in, 5V out; in 12V out 5V; 5V output 12V input; 12V->5V; 12V转5V; DC 12V/24V to 5V converter; 8V-36V to 5V converter; 5V bench supply; 4.5-5.5V; Supply 2; Power bank 10000mAh; CH32V203 board supply; Supply for the ATtiny85V",
-                       "5?": "110V/220V AC to 5V DC 2A; 5V/12V DC adapter; 12V/5V DC adapter; 5/12V; 3.3V/5V breadboard supply; 9V or 12V adapter; 24V/48V PSU; 0-30V bench supply; adapter 3-12V adjustable; 2 x 12V; 12V x 2; 5V to 12V supply; 12 to 24-volt; 230V to 12V/24V AC; 3V-12V; 3~12V; 12~24-volt; 5 或 12V; 0\u201130\u202fV; 3, 5 or 12V; \u00b112V; 5V and \u00b112V; +12V/-12V; 5V input 12V; 12V AC adapter; 可调电源; 60V bench supply; 120V DC; 230VAC; Lab supply; 0-30V; Buck from 12V; LRS-350-24; Power for the 12V pump",
+                       "5": "USB charger; PSU 2; 5V 2A; 5V 3A USB-C supply; 12V to 5V; 12 to 5V; 5V supply, input 7-12V; 5V supply, input 7V to 35V; 5V (input 12V); 12V in, 5V out; in 12V out 5V; 5V output 12V input; 12V->5V; 12V转5V; DC 12V/24V to 5V converter; 8V-36V to 5V converter; 5V bench supply; 4.5-5.5V; Supply 2; Power bank 10000mAh; CH32V203 board supply; Supply for the ATtiny85V",
+                       "5?": "110V/220V AC to 5V DC 2A; 5V/12V DC adapter; 12V/5V DC adapter; 5/12V; 3.3V/5V breadboard supply; 9V or 12V adapter; 24V/48V PSU; 0-30V bench supply; adapter 3-12V adjustable; 2 x 12V; 12V x 2; 5V to 12V supply; 12 to 24-volt; 230V to 12V/24V AC; 3V-12V; 3~12V; 12~24-volt; 5 或 12V; 0\u201130\u202fV; 3, 5 or 12V; \u00b112V; 5V and \u00b112V; +12V/-12V; 5V input 12V; 12V AC adapter; 可调电源; 60V bench supply; 120V DC; 230VAC; Lab supply; 0-30V; Buck from 12V; LRS-350-24; PSU 12; V12; 3.3; Power for the 12V pump",
                        "4xAA 6": "4xAA battery", "9V 9": "9V battery", "LiPo 3.7": "LiPo battery", "pack 12": "12V lead acid battery", "pack 12?": "12V battery with 220V AC outlets", "pack 5": "Battery; Battery bank 5V", "LiPo 3.7?": "NiMH pack; car battery; Battery for the 12V pump"},
             "bare-relay": {"12": "SRD-12VDC-SL-C; HK4100F-DC12V-SHG; G5V-1 12VDC", "5": "SRD-05VDC-SL-C; 10A 250VAC 30VDC; Relay for the 12V pump", "5?": "5V/12V relay; 5-12V relay"}, "lm317": {"5": "LM317 12V to 5V"}, "zener": {"5.1": "5V1"}, "tp4056": {"3.7": "5V charger"},
             "resistor": {"10k": "10k; Pull-up 10k, 1%; R_10k; Resistor 1 - 10k; 10\u202fk\u03a9; 10k电阻; 1x 10k", "1k": "1,000 ohm", "4.7k": "4k7; 4.7 kOhm", "330": "330 ohm; Resistor 330; 330r", "47": "47; 47 1%", "220": "Pull-up for the 10k pot; NTC 3950; Row 12; LED 1 R", "220?": "10k/20k divider; 10-20k; 220 or 330 ohm; 0R"}, "trimmer": {"3296W 100k": "3296W-1-104", "3362P 10k": "Contrast", "3362P 10k?": "3386P"},
@@ -828,6 +828,23 @@ class Checks(unittest.TestCase):
                 self.assertEqual((done["parts"][0][key], len(done["unresolved"])), (value, 1))
                 self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
 
+    def test_what_an_id_says(self):
+        """Most parts of a plan have no name, so what their id says counts: a psu_12v gives 12 V, and a q1_bc547 has the legs of a BC547. An id can't begin with a digit, so v12 can be 12 V or the twelfth one, and the plan asks. It also asks if name and id say different things"""
+        for kind, cases in {"supply": {"12": "psu_12v psu12v mainSupply12V", "5": "psu psu2 p12 usb", "5?": "psu12 v12 psu_5v_12v mains_230v mains_220"}, "resistor": {"10k": "r_10k r10k r1_10k", "4.7k": "r4k7", "330": "r330", "220": "r1 r22 r_led"},
+                            "battery": {"LiPo 11.1": "lipo_3s lipo3s LiPo3S", "pack 12": "bat_12v", "pack 3": "cr2032", "LiPo 3.7": "bat bat1", "LiPo 3.7?": "bat_12 bat_72v"}, "capacitor": {"470uF": "c_470uf c470uf c470", "1000uF": "c1"}, "potentiometer": {"10k": "p123 pot_104 pot1", "100k": "pot_100k"}, "diode": {"1N5817": "d1 d101", "1N4148": "d1_1n4148"}, "fuse": {"glass 10A": "fuse_10a"},
+                            "led": {"green": "led_green green", "red": "led1"}, "transistor": {"BC547": "q1_bc547 bc547", "2N3904": "q1 q101", "2N3904?": "q1_tip120"}}.items():
+            for has, id in ((has, id) for has, ids in cases.items() for id in ids.split()):
+                with self.subTest(id, type=kind):
+                    done, found = wiring.complete(plan([{"id": id, "type": kind}], []))
+                    part = done["parts"][0]
+                    self.assertEqual((found, "name" in part, " ".join(str(part[key]) for key in wiring.TYPES[kind]["settings"] if key in part) + "?" * bool(done.get("unresolved"))), ([], False, has))
+                    self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
+        for more, volts, asks in (({"name": "Main supply"}, 12, False), ({"name": "12V adapter"}, 12, False), ({"name": "9V adapter"}, 5, True), ({"volts": 5}, 5, False), ({"id": "lipo_3s", "type": "battery", "name": "LiPo battery"}, 11.1, False),
+                                  ({"id": "lipo", "type": "battery", "name": "3S LiPo"}, 11.1, False), ({"id": "bat_aa", "type": "battery", "name": "4xAA holder"}, 6, False)):              # 5 V are what is usual, but one of them has been chosen
+            done, _ = wiring.complete(plan([{"id": "psu_12v", "type": "supply", **more}], []))
+            with self.subTest(more):
+                self.assertEqual((done["parts"][0]["volts"], "unresolved" in done, wiring.complete(json.loads(wiring.text(done)))[0]), (volts, asks, done))
+
     def test_high_volts_are_never_left_out(self):
         """Whatever the words around them are, and also if nobody knows them: what the name of a supply says above 60 V, or in AC, is in a note, unless the plan has the volts of that part"""
         high = {"220V AC": 220, "AC220V50Hz": 220, "110V/220V": 220, "100-240V": 240, "230Vrms": 230, "220Vout": 220, "72V20Ah": 72, "0.4kV": 400, "220В": 220, "24V AC": 24}
@@ -839,7 +856,7 @@ class Checks(unittest.TestCase):
                             done, _ = wiring.complete(plan([{"id": "x", "type": kind, "name": name}], []))
                             self.assertRegex(" ".join(r["message"] for r in done.get("unresolved", ())), r"\b%d V" % volts)
                             self.assertIn(done["parts"][0]["volts"], (12, usual))
-        for more, notes in ({"name": "12V supply featuring 110V/220V"}, ["Its name also says 110 V AC and 220 V AC. The plan has 12 V and takes that for what goes in or for another part, until somebody corrects it"]), ({"name": "12V supply 220V AC", "volts": 12}, []):
+        for more, notes in ({"id": "mains_220v", "name": "12V adapter"}, ["Its name also says 220 V. The plan has 12 V and takes that for what goes in or for another part, until somebody corrects it"]), ({"name": "12V supply featuring 110V/220V"}, ["Its name also says 110 V AC and 220 V AC. The plan has 12 V and takes that for what goes in or for another part, until somebody corrects it"]), ({"name": "12V supply 220V AC", "volts": 12}, []):
             done, _ = wiring.complete(plan([{"id": "x", "type": "supply", **more}], []))
             self.assertEqual([r["message"] for r in done.get("unresolved", ())], notes)
 
