@@ -34,7 +34,7 @@ export function printsOf(part) {
   const t = TYPES[part.type];
   const print = isPrint(part.name) ? part.name : sizeNamed(part);
   if (t.kind !== 'small' || t.settings?.value || !print) return null;
-  if (!print.includes(' ')) return [...new Set([print, modelOf(part) ?? print])];
+  if (!print.includes(' ')) return [...new Set([print, modelOf(part) ?? print, ...(t.loses ? numbersOf(part) : [])])]; // an LM7805 is an L7805 of another maker
   const isSame = (size) => ['rows', 'higher'].every((what) => String(t[what]?.[size]) === String(t[what]?.[print]));
   return [...t.settings.size.filter((size) => size !== print && isSame(size)), `${print.split(' ')[0]} ${t.name.split(' ').at(-1)}`]; // NPN EBC without a name: a 2N3904, or any other NPN with these legs
 }

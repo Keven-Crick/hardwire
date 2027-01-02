@@ -39,7 +39,7 @@ export const beforeWires = ({ parts }) => [
   ...parts.filter(({ type, note }) => note && TYPES[type].kind === 'board').map((part) => `${nameOf(part)}: ${part.note}`),
 ];
 
-const FRONTS = { transistor: 'Flat side', tmp36: 'Flat side', mosfet: 'Printed side' }; // what looks towards you, if the part isn't turned
+const FRONTS = { transistor: 'Flat side', tmp36: 'Flat side', mosfet: 'Printed side', regulator: 'Printed side', lm317: 'Printed side' }; // what looks towards you, if the part isn't turned
 
 // How a part sits in the breadboard: which pin goes into which hole, and which way it looks, if nothing but a notch or what is printed on it tells its legs apart
 export function seatOf(part) {
@@ -54,7 +54,7 @@ export function seatOf(part) {
 export function inWords(part) {
   const { kind, name } = TYPES[part.type];
   const isLoose = ['light', 'small', 'input'].includes(kind);
-  const value = ['resistor', 'potentiometer'].includes(part.type) && part.value ? `${part.value.replace(/r$/i, '')} ohm` : (part.value ?? (part.volts && `${part.volts} V`));
+  const value = ['resistor', 'potentiometer'].includes(part.type) && part.value ? `${part.value.replace(/r$/i, '')} ohm` : (part.value ?? (part.volts && !TYPES[part.type].loses && `${part.volts} V`));
   const size = sizeNamed(part);
   const look = isLoose && (value ?? part.color ?? (size?.includes(' ') ? null : size)); // NPN ECB is no name that is printed on it
   const usual = name.replace(/^(?!Schottky|Zener)[A-Z](?=[a-z]+( [a-z]|$))/, (letter) => letter.toLowerCase());
@@ -557,6 +557,7 @@ class Guide {
         return [`check ${p.id}`, isBattery(p) ? `Find plus and minus of ${source} before you connect it` : `Set ${nameOf(p).toLowerCase()} ${p.id} to ${p.volts} V before you connect it`, 'Measure it if you can. Plus and minus must not be swapped.'];
       }),
       ...plan.parts.filter((p) => TYPES[p.type].drops || p.type === 'zener').map((p) => [`check ${p.id}`, `Look at the ring on the diode ${p.id}`, `It is at the end called K. ${p.type === 'zener' ? 'The other way round it holds only 0.7 V' : 'The other way round no current comes through'}.`]),
+      ...plan.parts.filter((p) => TYPES[p.type].loses).map((p) => [`check ${p.id}`, `Read what is printed on the regulator ${p.id}`, `It has to be ${p.type === 'lm317' ? 'LM317' : /\d/.test(p.size) ? sizeNamed(p) : (p.name ?? `one for ${p.volts} V`)}. Others look the same, but have their legs in another order.`]),
       ...plan.parts.filter((p) => p.type === 'relay' && c.net(`${p.id}:COM`).length > 1).map((p) => [`check ${p.id}`, `Keep mains voltage away from ${p.id}`, 'This guide is for low voltage only.']),
       ['check on', boards.length ? `Plug in the ${typeOf(boards[0]).supply ? 'power supply' : 'USB cable'} of ${nameOf(boards[0])}` : 'Switch it on', 'If anything gets hot or smells, pull the plug at once and look for a mistake.'],
       ...boards.filter((p) => starter(c, p)).map((p) => [`start ${p.id}`, `To run it from the battery, switch ${nameOf(p)} on with ${starter(c, p)[0]}`, 'It doesn’t start by itself then. A printed case has an opening there, for the tip of a pencil.']),
@@ -592,7 +593,7 @@ export function mineOf({ type, color, drawing, item, count, packs }, found, quer
   const needsLegs = needed && !needed.solder && (needed.dip || ['small', 'light', 'input'].includes(needed.kind)); // else it comes on a board of its own, and that can say SMD
   const caseOf = ({ name, specs }) => [name, ...Object.entries(specs ?? {}).filter(([what]) => /package|case|footprint|mounting|geh\u00e4use/i.test(what)).map(([, words]) => words)].join(' '); // an order has a column for it
   const number = needed?.kind === 'small' && isPrint(query) && new RegExp(`(?<![a-z0-9])${query.match(/\d+|[a-z]+/gi).join('[ _-]?')}${SORTED}(?![a-z0-9])`, 'i');
-  const isAnother = (p) => (needsLegs && NO_LEGS.test(caseOf(p))) || (number && !number.test(p.name));
+  const isAnother = (p) => (needsLegs && NO_LEGS.test(caseOf(p))) || (number && !number.test(p.name)) || (/^\d+$/.test(query) && typeOn(p.drawing) !== type); // 7805 alone could be anything
   const fits = ({ drawing: pic, name }) => (typeOn(pic) === type ? 1 : 0) + (want && ledColors(name).includes(want) ? 2 : 0);
   const usable = found.filter((p) => p.status !== 'broken' && (item || (!isOther(p) && !wrongColor(p) && !isAnother(p)))).sort((a, b) => fits(b) - fits(a));
   return usable.find((p) => p.status === 'in_stock' && p.qty >= (packs || p.pack ? 1 : count)) ?? usable.find((p) => p.qty > 0) ?? null;

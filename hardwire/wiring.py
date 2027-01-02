@@ -47,8 +47,11 @@ CLOSED = 0.01                                                              # ohm
 DROP = TYPES["diode"]["drops"]["1N5817"]                                    # of a Schottky diode
 GLOWS = 1.8                                                                # volts that a red LED takes, and any other more
 CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch", "zener", "fuse"}        # they bring no voltage of their own
+HEAT = 1.5                                                                 # W that a TO-220 can take without a heat sink: 50 degrees hotter for each, as the datasheets have it, and 125 at most
+ADJUST = 1.25                                                              # V between OUT and ADJ of an LM317
 STARTS = 400                                                               # mA that a small motor takes at least, until it turns
 STEPS = 1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10       # the resistors that one can buy, and the same times 10, 100 and so on
+FINE = *STEPS, 1.1, 1.3, 1.6, 2, 2.4, 3, 3.6, 4.3, 5.1, 6.2, 7.5, 9.1       # twice as many of them, as in a large assortment
 # What follows is as in static/js/sim/analog-mna.js, so that the virtual board says the same about an LED
 GLOW = {"orange": 2, "yellow": 2, "green": 2.2, "blue": 3.1, "white": 3.1}  # volts at 10 mA
 INSIDE, PIN, TOO_MUCH = 15, 35, 0.025                                      # ohms in an LED, and of a pin that is high or low; amperes that ruin an LED
@@ -196,6 +199,9 @@ class Part:
         self.gives = {pin: row.get("volts", v[0] if isinstance(v, list) else v) for pin, v in t.get("gives", {}).items()}
         size = row.get("size")
         self.size, self.places, self.clash, self.screws = size_of(t, size), places(t, size), [], screws(t, size)
+        if t.get("loses"):                          # a regulator needs that much more than it gives
+            least, most = sized(t, t["loses"], size)
+            t["takes"] = [round(self.gives["OUT"] + least, 2), most]
         pins = [*self.places] if "numbers" in t else []
         self.numbers = {str(i): pin for i, pin in enumerate(itertools.chain(*zip(pins[:len(pins) // 2], pins[len(pins) // 2:])), 1)}              # of a header whose pins are counted across: {"11": "GPIO17"}
         self.higher, self.sockets = (sized(t, t.get(what), size) or () for what in ("higher", "usb_at"))
@@ -413,8 +419,12 @@ def complete(data, folder=None):
                 found.append(problem(field + "value", "must be a current, such as 500mA or 2A"))
             if "columns" in t and "mm" in row and (len(row["mm"]) < 3 or min(row["mm"]) < 0.5):
                 found.append(problem(field + "mm", "needs all three: width, depth and thickness of the board with holes that it becomes, such as [13, 29, 1.6]"))
-            if row["type"] in ("battery", "zener") and "volts" not in row and len(found) == before:
-                found.append(problem(field + "volts", "is missing. A %s has no usual voltage" % row.get("size", "zener diode")))
+            if "volts" in settings and "volts" not in row and len(found) == before:
+                what = {"zener": "A zener diode", "lm317": "An LM317", "regulator": "Any other regulator"}.get(row["type"]) or "A " + row["size"]
+                found.append(problem(field + "volts", "is missing. %s has no usual voltage" % what))
+            elif t.get("loses") and len(found) == before and "size" in row and row["volts"] != (always := usual(t, "volts", row["size"]) or row["volts"]):
+                fits = next((size for size, volts in settings["volts"]["default"].items() if volts == row["volts"]), "IN GND OUT or GND OUT IN")
+                found.append(problem(field + "size", "An %s always gives %g V. For %g V its size is %s" % (row["size"], always, row["volts"], fits), accepted=settings["size"]))
             if row["type"] == "battery" and "mm" in row:
                 *flat, high = row["mm"]
                 row = {**row, "mm": [*sorted(flat), high]}              # its wires come out at a short side
@@ -540,6 +550,16 @@ def resistor(least):
     ten = 10 ** math.floor(math.log10(least))
     fits = next(step * ten for step in STEPS if step * ten > 0.999 * least)
     return "%gk" % (fits / 1000) if fits >= 1000 else "%g ohms" % fits
+
+
+def said(ohms):
+    """1500 -> 1.5k"""
+    return "%.3gk" % (ohms / 1000) if ohms >= 1000 else "%.3g ohms" % ohms
+
+
+def nearest(ohms):
+    """The resistor that comes closest, of those with 5 %: 1488 -> 1.5k"""
+    return said(min((step * 10 ** n for step in FINE for n in range(7)), key=lambda one: abs(math.log(one / max(ohms, 1)))))
 
 
 def zener(volts, amps):
@@ -792,6 +812,20 @@ class Circuit:
             low, high = (amps, high) if self.held(net, path, amps)[0] + amps * got[3] < got[0] else (low, amps)
         return (round(self.held(net, path, low)[0], 2), *got[1:])
 
+    def between(self, net, ends, been=()):
+        """[least, most] ohms from this net to those where ends(net) is true, through resistors and potentiometers, side by side and one behind the other. None if there is no way"""
+        ways = [(other, r, r) for id, other, r, _ in self.ways.get(net, ()) if self.parts[id].row["type"] == "resistor"]
+        for id, pin in self.net.get(net, ()):
+            if self.parts[id].row["type"] == "potentiometer":
+                size, far = ohms(self.parts[id].row["value"]), {self.nets.root((id, end)) for end in ("GND", "VCC", "OUT") if (id, end) in self.field} - {net}
+                ways += [(other, 0, size) for other in far]
+        found = []
+        for other, least, most in ways:
+            rest = (0, 0) if ends(other) else self.between(other, ends, (*been, net)) if other not in self.levels and other not in been else None
+            if rest:
+                found.append((least + rest[0], most + rest[1]))
+        return [1 / sum(1 / max(way[i], CLOSED) for way in found) for i in (0, 1)] if found else None
+
     def held(self, net, but=(), amps=0.005):
         """How high this net can get until zener diodes lead the rest to ground: (volts, their ids), or None. In a row they add up. but: these don't count. amps: what goes through them"""
         ways, been = sorted((0, at, ()) for at, (volts, _) in self.levels.items() if not volts) if net in self.zeners else [], set()
@@ -876,6 +910,8 @@ def connected(c):
             continue
         if part.kind == "board":
             needs = ["GND"] if "GND" in part.roles else []
+        if part.row["type"] == "potentiometer" and "OUT" in wired and len(wired) == 2 and not c.with_role(c.net[c.nets.root((part.id, "OUT"))], "io"):
+            continue                                            # a resistor that one can turn, such as at an LM317
         ends = {c.nets.root((part.id, pin)) for pin in needs}
         if len(ends) < len(needs) and all(part.roles[pin] in ("contact", "anode", "cathode") for pin in needs):
             yield problem(part.field, "%s are joined, so %s does nothing" % (name(*((part.id, pin) for pin in needs)), part.id))
@@ -942,9 +978,25 @@ def supplied(c):
                 yield problem(field, "While USB is plugged in, %s has %g V, and that flows back into %s.%s %s plug in USB while %s is connected" % (name(n), usb, name(level[1]), harm, diode, source.id), "warning")
         if "links" in part.type and (c.level((part.id, "LV")) or [0])[0] > (c.level((part.id, "HV")) or [99])[0]:
             yield problem(part.field, "LV of %s must get the lower voltage and HV the higher one" % part.id)
+
+    def behind(source, been=()):
+        """All that hangs on this supply, as (mA, part), and the parts of which nobody knows it. What a regulator gives it also takes"""
+        known, un = [], [*unknown[source]]
+        for ma, part in draw[source]:
+            more, others = behind((part.id, "OUT"), (*been, source)) if part.type.get("loses") and source not in been else ((), ())
+            known.append((ma + sum(each for each, _ in more), part))
+            un += others
+        return known, un
+
     for source in dict.fromkeys((*draw, *unknown)):
-        giver, known, un = c.parts[source[0]], draw[source], unknown[source]
+        giver, (known, un) = c.parts[source[0]], behind(source)
         gives = giver.type["gives"][source[1]]
+        if giver.type.get("loses"):
+            gives, comes, total = [gives[0], giver.carries or gives[1]], c.powered((giver.id, "IN")), sum(ma for ma, _ in known)
+            lost = comes[0] - giver.gives["OUT"] if comes else 0
+            if lost * total / 1000 > HEAT + 0.05:
+                yield problem(giver.field, "%s has to turn up to %.2g W into heat, because %.2g V are lost in it with up to %d mA. Without a heat sink it can take about %g W, and then it switches itself off. Feed it with fewer volts, or take a step-down converter"
+                              % (giver.id, lost * total / 1000, lost, total, HEAT), "warning")
         if isinstance(gives, list) and giver.kind == "board" and un:                # a supply of its own is the way out of this
             yield problem(un[0].field, "Hardwire doesn't know how much current %s can draw, and %s can give only %d mA. Look it up in the datasheet%s, or use another supply"
                           % (listed([part.id for part in un]), name(source), gives[1], " and put it into the plan as ma" * all("own" in part.type for part in un)), "warning")
@@ -1188,6 +1240,32 @@ def zeners(c):
             yield problem(part.field, "%s would get %.2g W, and many zener diodes take only 0.5 W: %s %s. Use a larger resistor there, such as %s" % (part.id, part.row["volts"] * over / got[3], name(got[1]), got[2], fits), "warning")
 
 
+def regulated(c):
+    """An LM317 gives what its two resistors say, and some regulators need a capacitor"""
+    for part in (p for p in c.parts.values() if p.type.get("loses")):
+        out, adjust = (c.nets.root((part.id, pin)) for pin in ("OUT", "ADJ"))
+        needs = sized(part.type, part.type.get("steady"), part.row.get("size"))
+        if needs and not any(c.parts[id].row["type"].startswith("capacitor") for id, _ in c.net.get(out, ())):
+            yield problem(part.field, "%s has no capacitor at OUT. It needs %s from there to ground, close to its legs, or its voltage can swing" % (part.id, needs), "warning")
+        if "ADJ" not in part.roles or (part.id, "ADJ") not in c.field:
+            continue
+        volts, isGround = part.row["volts"], lambda net: net != out and c.levels.get(net, (1,))[0] == 0
+        up, down = c.between(adjust, lambda net: net == out), (0, 0) if isGround(adjust) else c.between(adjust, isGround)
+        if not up:
+            yield problem(part.field, "%s has no resistor from OUT to ADJ. Without it nothing holds its voltage. Put 240 ohms there" % part.id)
+        elif not down:
+            yield problem(part.field, "%s has no resistor from ADJ to ground, so nearly all that comes in goes out again. Put %s there for %g V" % (part.id, nearest((volts / ADJUST - 1) * up[1]), volts))
+        else:
+            (least, most), comes = (ADJUST * (1 + ohms / up[1]) for ohms in down), c.powered((part.id, "IN"))
+            if most > least:                        # somebody can turn it
+                most = min(most, comes[0] - part.type["loses"][0]) if comes else most
+                if abs(most / volts - 1) > 0.055:
+                    yield problem(part.field, "Turned up all the way, %s gives %.3g V, and the plan says %g V. Write %.3g as its volts, so that the check sees what everything on it has to take" % (part.id, most, volts, most), "warning")
+            elif abs(most / volts - 1) > 0.055:
+                yield problem(part.field, "%s gives %.3g V and not %g V: that follows from %s between OUT and ADJ and %s between ADJ and ground. Take %s for the second one, or write %.3g as its volts"
+                              % (part.id, most, volts, said(up[1]), said(down[1]), nearest((volts / ADJUST - 1) * up[1]), most))
+
+
 def lamps(c):
     """A resistor for each LED and at the base of each transistor, and plus at the anode"""
     for part in c.parts.values():
@@ -1295,7 +1373,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, lamps, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, lamps, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 

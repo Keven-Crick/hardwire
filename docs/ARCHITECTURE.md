@@ -427,7 +427,7 @@ What can be wired to a board in the page, by its driver chip:
 | Colour displays | ST7735, ST7789, ILI9341 with the touch chip XPT2046, and GC9A01, also with the touch chip CST816S |
 | Other displays | OLEDs with SSD1306 or SH1106, e-paper with SSD1680 or SSD1681, character LCDs with 16x2 or 20x4 letters, TM1637, plain 7-segment digits |
 | Light and sound | LEDs, NeoPixels, relay, SG90 servo, DRV8833 dual H-bridge, N20 DC motor, buzzer, the amplifier MAX98357A, the microphones INMP441 and PDM |
-| Power and wiring | bench power supply, batteries (LiPo, 18650, AA and 9 V), TP4056 1S LiPo charger breakout (with DW01A/FS8205A protection), resistors, fuses (glass and polyfuse), electrolytic and ceramic capacitors, diodes (1N5817, 1N4148, 1N4007 and zener diodes), BSS138 level shifter, breadboards with 170, 400 and 830 points |
+| Power and wiring | bench power supply, batteries (LiPo, 18650, AA and 9 V), TP4056 1S LiPo charger breakout (with DW01A/FS8205A protection), voltage regulators in a TO-220 case (L7805, L7809, L7812, LD1117V33 and the adjustable LM317), resistors, fuses (glass and polyfuse), electrolytic and ceramic capacitors, diodes (1N5817, 1N4148, 1N4007 and zener diodes), BSS138 level shifter, breadboards with 170, 400 and 830 points |
 | Switching and logic | NPN and PNP transistors, N-channel MOSFETs, the timer NE555, the shift register 74HC595 |
 | Input | buttons, switches, knobs, light sensor, soil moisture sensor, TMP36, BME280, BMP280, MPU-6050, ADS1115, VL53L0X, HC-SR04, SHT40 |
 
@@ -449,7 +449,7 @@ For battery-powered builds, any part in `wiring.json` can also carry optional `a
 `"battery": {"mah": 2000, "efficiency": 0.85}`. `wiring.py` keeps the peak `ma` supply-pin safety check unchanged and reports average current (`duty * avg_ma + (1 - duty) * sleep_ma`),
 `total_avg_ma`, `estimated_hours` and `estimated_days` in `power` (noting that real runtime also depends on temperature, regulator quiescent draw and discharge curve).
 
-Resistors, capacitors, LEDs, diodes, transistors, MOSFETs, timers, buttons, switches, knobs and analog sensors of a wiring plan are calculated as the circuit that they are, in
+Resistors, capacitors, LEDs, diodes, transistors, MOSFETs, regulators, timers, buttons, switches, knobs and analog sensors of a wiring plan are calculated as the circuit that they are, in
 `js/sim/analog-mna.js`: a knob gives less when something takes a current from it, a capacitor needs its time, and an LED is as bright as its current makes it. If an LED or a transistor
 gets too much current, or if there is a short circuit, the page says so, and agents find it under `warnings` in `pins`. What hangs together with any other part, such as a display on a bus,
 has plain high and low levels instead.
@@ -460,7 +460,10 @@ of the BZX84C, so below 5 V it is as soft as a real one: one of 3.3 V holds 2.6 
 takes a current there like a resistor of 60 or 167 ohms. For a motor that is a guess, because no plan says what it takes. Its start and the spike when it is switched off are not part of that.
 With fewer volts it turns slower: behind an NPN transistor as a follower it gets 3.5 of 5 V, and runs at 70 %.
 
-A sensor, a display, a strip of NeoPixels, a servo, a relay, a driver or a `module` can get its power through a transistor, a switch or a button. There it takes its `ma`, and it works while at
+A regulator loses as much as its datasheet says: from 6 V an L7805 gives 4.5 V, and an LD1117V33 still 3 V from 4 V. An LM317 gives what its two resistors say, also while somebody turns one of
+them. Nothing comes back through a regulator, and what it gives it takes from its supply. `wiring.py` also works out how hot it gets, but the virtual board doesn't.
+
+A sensor, a display, a strip of NeoPixels, a servo, a relay, a driver or a `module` can get its power through a transistor, a switch, a button or a regulator. There it takes its `ma`, and it works while at
 least the volts are left for it that it `takes`. Without power a strip and a display are dark, a sensor doesn't answer, and all of them forget what the program has told them. So a display that
 the program sets up only at the start stays dark when its power is back, as a real one does. Electronic paper keeps its picture, a servo stays where it is, and a relay opens. The light of a
 character display has pins of its own, A and K, so it can also be switched alone. Power and gaps of less than 0.1 ms don't count, because the capacitor beside each chip bridges them. So a strip

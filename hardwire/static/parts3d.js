@@ -3434,7 +3434,7 @@ function transistor(m) {
 }
 
 // A TO-220, upright on its legs. The metal tab with its hole stands behind the plastic
-function mosfet(m) {
+function to220(m, mark, batch) {
   const up = (m.top = m.plugged ? 4 : 2.2);
   const x = m.w / 2;
   m.legs();
@@ -3443,7 +3443,7 @@ function mosfet(m) {
   tab.holes.push(new Path().absarc(0, 12.6, 1.85, 0, 2 * Math.PI, true));
   m.claim(new BoxGeometry(10.2, 15.3, 1.3), x, 0.65, up + 7.65).trim(new ExtrudeGeometry(tab, { depth: 1.3, bevelEnabled: false, curveSegments: 32 }), steel(), x, 0, up, 0, 0.25);
   m.claim(new BoxGeometry(10, 9, 3.2), x, 2.9, up + 4.5).trim(new RoundedBoxGeometry(10, 9, 3.2, 1, 0.25), paint(EPOXY, 0.58, 0, { finish: GRAIN }), x, 2.9, up + 4.5, 0, 0.3);
-  front(m, 9, 6, [x, 4.515, up + 4.8], (ink) => [[markOf(m.part), 1.9, 1.7], ['N  526K', 4, 1.1]].forEach(([line, at, size]) => ink.text(line, 4.5, at, Math.min(size, 13.5 / line.length), { color: '#9a9ea5', font: SANS })));
+  front(m, 9, 6, [x, 4.515, up + 4.8], (ink) => [[mark, 1.9, 1.7], [batch, 4, 1.1]].forEach(([line, at, size]) => ink.text(line, 4.5, at, Math.min(size, 13.5 / line.length), { color: '#9a9ea5', font: SANS })));
 }
 
 function lightSensor(m) {
@@ -4279,6 +4279,6 @@ const ART = {
   hcsr04: hcsr04,
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
   'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, fuse, capacitor, 'capacitor-ceramic': (m) => disc(m, picofarads(m.part.value), '#b9783a'), diode: (m) => (m.part.size === '1N4148' ? inGlass(m) : ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5))), zener: inGlass,
-  transistor, mosfet, 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
+  transistor, mosfet: (m) => to220(m, markOf(m.part), 'N  526K'), regulator: (m) => to220(m, markOf(m.part), 'CHN 526'), lm317: (m) => to220(m, 'LM317T', 'CHN 526'), 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
   module: plain, chip: dip, ne555: dip, '74hc595': dip, board: plain,
 };

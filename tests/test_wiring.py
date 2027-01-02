@@ -85,6 +85,10 @@ PNP_TWINS = [{**part, "size": "2N3906"} if part["type"] == "transistor" else par
 HELD = [PICO, {"id": "psu", "type": "supply", "volts": 12}, {**R, "value": "2.4k"}, {"id": "z", "type": "zener", "volts": 3.3}]             # a zener diode keeps what is left of 12 V away from a pin
 ON_PI = ["mcu:PIN2 far:VCC", "mcu:PIN6 far:GND", "mcu:PIN16 far:TRIG"]                                    # by the numbers of its header
 PI_EAR = ["mcu:3V3 mic:VDD", "mcu:GND mic:GND", "mcu:GPIO18 mic:SCK", "mcu:GPIO19 mic:WS", "mcu:GPIO20 mic:SD", "mcu:GND mic:LR"]
+REG, LOW, ADJ = {"id": "reg", "type": "regulator"}, {"id": "reg", "type": "regulator", "size": "LD1117V33"}, {"id": "reg", "type": "lm317", "volts": 9}
+FROM = lambda volts: {"id": "psu", "type": "supply", "volts": volts}
+FEEDS, SETS = ["psu:+ reg:IN", "psu:- reg:GND", "reg:OUT pump:+", "reg:GND pump:-"], ["psu:+ reg:IN", "r:1 reg:OUT", "r:2 reg:ADJ", "r2:1 reg:ADJ", "r2:2 psu:-"]
+KNOB = {"id": "pot", "type": "potentiometer", "value": "5k"}
 CHIPS = [{"id": id, "type": "module", "name": id, "ma": 20, "pins": ["VCC power", "GND ground", *pins]} for id, *pins in (("lan", "SCLK in", "MOSI in", "MISO out", "CS in"), ("radio", "SCK in", "SDI in", "SDO out", "CSN in"), ("wet", "DO out"), ("hot", "DO out"))]
 FED = lambda *ids: ["mcu:%s %s:%s" % (own, id, pin) for id in ids for own, pin in (("3V3", "VCC"), ("GND", "GND"))]
 FUSED = [UNO, {"id": "psu", "type": "supply", "volts": 12}, {"id": "f", "type": "fuse", "value": "1A"}, {"id": "f2", "type": "fuse", "size": "polyfuse"}]           # for every check a fuse is a wire, also two in a row
@@ -126,6 +130,11 @@ FAULTS = {
                         ([PICO, BUTTON, LED, R], ["mcu:GP6 b:1", "mcu:GND b:2", "mcu:GP7 r:1", "r:2 led:A", "led:C mcu:GND"])),
     "one pin for two outputs, but not on an SPI bus": (([PICO, *CHIPS[2:]], FED("wet", "hot") + ["mcu:GP5 wet:DO", "mcu:GP5 hot:DO"], "wires.5", "GP5 of mcu is already used by DO of wet"),
                                                        ([PICO, *CHIPS[:2]], FED("lan", "radio") + ["mcu:GP18 lan:SCLK", "mcu:GP18 radio:SCK", "mcu:GP19 lan:MOSI", "mcu:GP19 radio:SDI", "mcu:GP16 lan:MISO", "mcu:GP16 radio:SDO", "mcu:GP17 lan:CS", "mcu:GP15 radio:CSN"])),
+    "too many volts for a regulator": (([FROM(24), LOW, CAN, PUMP], FEEDS + ["c:+ reg:OUT", "c:- reg:GND"], "wires.0", "IN of reg gets 24 V and takes 15 V at most"), ([FROM(5), LOW, CAN, PUMP], FEEDS + ["c:+ reg:OUT", "c:- reg:GND"])),
+    "an LM317 with the wrong resistor": (([FROM(12), ADJ, {**R, "value": "240"}, {**R2, "value": "680"}], SETS, "parts.1", "reg gives 4.79 V and not 9 V: that follows from 240 ohms between OUT and ADJ and 680 ohms between ADJ and ground. Take 1.5k"),
+                                         ([FROM(12), ADJ, {**R, "value": "240"}, {**R2, "value": "1.5k"}], SETS)),
+    "an LM317 with only one resistor": (([FROM(12), ADJ, {**R, "value": "240"}, {**R2, "value": "1.5k"}], SETS[:3] + ["r2:1 reg:OUT", "r2:2 psu:-"], "parts.1", "reg has no resistor from ADJ to ground, so nearly all that comes in goes out again. Put 1.5k there"),
+                                        ([FROM(12), ADJ, {**R, "value": "240"}, KNOB], SETS[:3] + ["pot:OUT reg:ADJ", "pot:GND psu:-"])),                # a knob has only two wires there
     "no common ground": (([PICO, OLED], I2C[:1] + I2C[2:], "parts.1", "no common ground"), ([PICO, OLED], I2C)),
     "no common ground behind a relay": (([PICO, *TANK, {**SENSOR, "logic": 3.3}], FILL + ["rel:NO far:VCC", "far:GND psu:-", "far:ECHO mcu:GP2"], "wires.5", "no common ground"),
                                         ([PICO, *TANK, PUMP], FILL + ["rel:NO pump:+", "pump:- psu:-"])),                                       # what it switches has a circuit of its own
@@ -196,6 +205,11 @@ WARNINGS = {
     "a transistor that is too small for a ring of LEDs": ([PICO, NPN, {**STRIP, "count": 16}, R], [*DRIVEN[:2], "q:E mcu:GND", "strip:GND q:C", "strip:VCC mcu:VBUS", "strip:DIN mcu:GP3"], "parts.1", "or keep its brightness below 62 % in code"),
     "a transistor without a resistor": ([PICO, NPN, FAN], ["mcu:GP2 q:B", *DRIVEN[2:5]], "parts.1", "q has no resistor between its B and GP2 of mcu"),
     "a zener diode with too small a resistor": ([HELD[1], {**R, "value": "47"}, {**HELD[3], "volts": 9.1}], ["psu:+ r:1", "r:2 z:K", "z:A psu:-"], "parts.2", "z would get 0.56 W, and many zener diodes take only 0.5 W: + of psu comes through r. Use a larger resistor there, such as 680 ohms"),
+    "too few volts for a regulator": ([FROM(6), REG, PUMP], FEEDS, "wires.0", "IN of reg gets 6 V and needs at least 7 V"),
+    "too much heat in a regulator": ([FROM(12), REG, PUMP], FEEDS, "parts.1", "reg has to turn up to 2.1 W into heat, because 7 V are lost in it with up to 300 mA"),
+    "more behind a regulator than its supply gives": ([UNO, LOW, CAN, {**PUMP, "ma": 600}], ["mcu:5V reg:IN", "mcu:GND reg:GND", *FEEDS[2:], "c:+ reg:OUT", "c:- reg:GND"], "parts.1", "5V of mcu can give 450 mA, but up to 608 mA are needed"),
+    "a regulator that needs a capacitor": ([FROM(5), LOW, PUMP], FEEDS, "parts.1", "reg has no capacitor at OUT. It needs 10uF from there to ground"),
+    "a knob that turns an LM317 higher than the plan says": ([FROM(12), {**ADJ, "volts": 5}, {**R, "value": "240"}, KNOB], SETS[:3] + ["pot:OUT reg:ADJ", "pot:GND psu:-"], "parts.1", "Turned up all the way, reg gives 9 V, and the plan says 5 V"),
     "plus of a capacitor on ground, and its minus at a minus supply": ([{"id": "psu", "type": "supply", "volts": 12}, CAN, R, {"id": "low", "type": "module", "name": "Supply 12 V", "pins": ["+ contact", "- contact"]}],
                                                                      ["psu:- c:+", "psu:- low:+", "low:- c:-", "psu:+ r:1", "r:2 c:-"], "parts.1", "c is the wrong way round, unless its - gets less than 0 V"),              # turned around it would burst
     "plus of a capacitor on ground, and who knows what at its minus": ([UNO, CAN, SPEAKER], ["mcu:GND c:+", "c:- voice:+"], "parts.1", "c is the wrong way round, unless its - gets less than 0 V"),
@@ -528,7 +542,7 @@ class Checks(unittest.TestCase):
         for part in ({"id": "psu", "type": "supply"}, {"id": "sun", "type": "supply", "name": "Solar cell"}):
             self.assertEqual(wiring.complete(plan([part], []))[0]["parts"][0]["type"], "supply")
         self.assertEqual(wiring.complete(plan([{**CELL, "mm": [62, 34, 5]}], []))[0]["parts"][0]["mm"], [34, 62, 5])                      # its wires are at a short side
-        for row, field in (({"mm": [34, 62]}, "mm"), ({"size": "pack"}, "volts"), ({"type": "zener"}, "volts"), ({"type": "fuse", "value": "500"}, "value"), ({"size": "lipo"}, "size")):
+        for row, field in (({"mm": [34, 62]}, "mm"), ({"size": "pack"}, "volts"), ({"type": "zener"}, "volts"), ({"type": "fuse", "value": "500"}, "value"), ({"type": "lm317"}, "volts"), ({"type": "regulator", "volts": 9}, "size"), ({"size": "lipo"}, "size")):
             self.assertEqual([p["field"] for p in wiring.complete(plan([{**CELL, **row}], []))[1]], ["parts.0." + field])
 
     def test_catalogue(self):
@@ -575,7 +589,7 @@ class Checks(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_page_sees_the_same_pins_and_nets(self):
         """netlist.js draws what wiring.py checks, so both have to agree on where a pin is and what it is joined to. And no two pins lie on each other in 3D, else nobody can see the wires there."""
-        rows = [{"id": "x", "type": kind, **({"size": size} if size else {}), **({"count": 16} if "count" in t.get("settings", {}) else {}), **({"volts": 12} if size == "pack" or kind == "zener" else {})}
+        rows = [{"id": "x", "type": kind, **({"size": size} if size else {}), **({"count": 16} if "count" in t.get("settings", {}) else {}), **({"volts": 12} if "volts" in t.get("settings", {}) and wiring.usual(t, "volts", size) is None else {})}
                 for kind, t in wiring.TYPES.items() if not t.get("own") for size in t.get("settings", {}).get("size", [None])]
         rows += [{**own, "id": "x"} for own in (SENSOR, OWN, PORTS, CHIP, {**CHIP, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30]}, {**OWN, "mm": [19.05, 30, 12]})]
         whole = [wiring.complete(plan([{key: value for key, value in row.items() if key not in ("on", "turn")}], []))[0]["parts"][0] for row in rows]       # with all their settings, as the 3D view gets them
@@ -1095,14 +1109,14 @@ class Checks(unittest.TestCase):
                  ({"type": "led", "color": "", "drawing": "/static/parts/led-green.webp"}, [red], None),
                  ({"type": "led", "color": "red"}, ["LED red 0603", red], red), ({"type": "resistor"}, ["Resistor 10k, 0805"], None), ({"type": "ne555"}, ["NE555DR SOIC-8"], None), ({"type": "neopixel-strip"}, ["WS2812B strip, 5050 SMD"], "WS2812B strip, 5050 SMD")]
         flat, tube, strip = "1N4148W SOD-123 diode", "1N4148 diode", "1N4148W"              # below, what the search was for comes first. It finds all of them
-        codes = [("1N4148", "diode", [flat], None), ("1N4148", "diode", [tube], tube), ("1N4148", "diode", [strip, tube], tube), ("1N4007", "diode", ["1N4007RLG"], "1N4007RLG"), ("BC547", "transistor", ["BC 547B"], "BC 547B"), ("2N3904", "transistor", ["2N3904BU TRANS NPN TO92-3"], "2N3904BU TRANS NPN TO92-3"),
+        codes = [("LM7805", "regulator", ["LM7805 voltage regulator"], "LM7805 voltage regulator"), ("7805", "regulator", ["Buck converter 5V, like a 7805", "7805 voltage regulator"], "7805 voltage regulator"), ("1N4148", "diode", [flat], None), ("1N4148", "diode", [tube], tube), ("1N4148", "diode", [strip, tube], tube), ("1N4007", "diode", ["1N4007RLG"], "1N4007RLG"), ("BC547", "transistor", ["BC 547B"], "BC 547B"), ("2N3904", "transistor", ["2N3904BU TRANS NPN TO92-3"], "2N3904BU TRANS NPN TO92-3"),
                  ("S8050", "transistor", ["S8050 J3Y SOT-23"], None), ("IRLZ44N", "mosfet", ["IRLZ44NS", "IRLZ44NPBF"], "IRLZ44NPBF"), ("1N5819", "diode", [("1N5819 Schottky diode", {"Package": "SMA"})], None), ("1N5819", "diode", [("1N5819 Schottky diode", {"Package": "DO-41", "Manufacturer": "SMC"})], "1N5819 Schottky diode")]
         cases += [({"type": kind, "query": query}, names, right) for query, kind, names, right in codes] + [({"type": "diode", "query": "1N4148", "item": 1}, [flat], flat)]
         named = [(line, [n if isinstance(n, tuple) else (n, {}) for n in names]) for line, names, _ in cases]
         found = [(line, [{"name": n, "qty": 1, "status": "in_stock", "specs": specs, "drawing": drawings.drawing(n), "pack": facts.is_pack(n)} for n, specs in names]) for line, names in named]
         prints = [({"type": "diode", "size": "1N4007"}, ["1N4007"]), ({"type": "diode", "size": "1N4007", "name": "1N4001"}, ["1N4001"]), ({"type": "diode", "size": "1N4007", "name": "1N4001 flyback diode"}, ["1N4001"]),
                   ({"type": "transistor", "size": "BC547", "name": "BC547B"}, ["BC547B", "BC547"]), ({"type": "transistor", "size": "NPN CBE", "name": "BC548"}, ["BC548"]), ({"type": "transistor", "size": "NPN CBE", "name": "Pump"}, ["BC547", "BC337", "NPN Transistor"]),
-                  ({"type": "zener", "volts": 3.3, "name": "BZX55C3V3"}, ["BZX55C3V3"]), ({"type": "resistor", "value": "10k", "name": "10k"}, None)]
+                  ({"type": "zener", "volts": 3.3, "name": "BZX55C3V3"}, ["BZX55C3V3"]), ({"type": "resistor", "value": "10k", "name": "10k"}, None), ({"type": "regulator", "size": "L7805"}, ["L7805", "LM7805", "MC7805", "KA7805", "UA7805", "7805"])]
         script = "const [{ mineOf }, { printsOf }] = await Promise.all(process.argv.slice(1, 3).map((file) => import(file))); const [found, parts] = JSON.parse(process.argv[3]); " \
                  "console.log(JSON.stringify([found.map(([line, some]) => mineOf({ count: 1, ...line }, some, line.query)?.name ?? null), parts.map(printsOf)]))"
         files = [(ROOT / "hardwire" / "static" / name).as_uri() for name in ("build_guide.js", "netlist.js")]

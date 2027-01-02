@@ -186,6 +186,31 @@ function current(supply, ohms, volts, amps = 0.01, thermal = 2 * 0.02585, series
   console.log(`ok   zener diodes of 2.4 to 33 V hold what their datasheet says. 12 V through 2.4k and one of 3.3 V: ${right.nodes.k.v.toFixed(2)} V with ${right.branches.z.i_ma.toFixed(1)} mA`);
 }
 
+// A regulator holds its voltage. With too little at IN it gives what is left, as its datasheet says, and nothing comes back through it. An LM317 gives what its two resistors say.
+{
+  const regulator = (type, pins, of = {}) => ({ id: 'reg', type, ...of, pins: { IN: 'V', OUT: 'out', ...pins } });
+  const gives = (volts, load, ...parts) => {
+    const net = { rails: { V: volts, GND: 0 }, parts: [...parts, r('load', 'out', 'GND', load)] };
+    const report = isFinite(new AnalogCircuit(net).solve());
+    assert.ok(gap(net, report) < 1e-9, 'the currents at a net add up to 0');
+    return report.nodes.out.v;
+  };
+  const [usual, low] = [['L7805', 5], ['LD1117V33', 3.3]].map(([size, volts]) => regulator('regulator', { GND: 'GND' }, { size, volts, carries: TYPES.regulator.carries[size] }));
+  for (const [part, volts, load, want, by] of [[usual, 9, '10', 5, 0.05], [usual, 7, '5.1', 4.95, 0.1], [usual, 6, '100', 4.5, 0.2], [usual, 1, '100', 0, 1e-3], [low, 5, '6.8', 3.3, 0.05], [low, 4, '33', 3, 0.05]])
+    near(gives(volts, load, part), want, by, `${part.size} with ${volts} V`);
+  const adjustable = (ohms) => [regulator('lm317', { ADJ: 'adj' }), r('r1', 'out', 'adj', '240'), r('r2', 'adj', 'GND', ohms)];
+  for (const [ohms, want] of [['390', 3.28], ['750', 5.16], ['1.5k', 9.06]]) near(gives(15, '100', ...adjustable(ohms)), want, 0.03, `an LM317 with ${ohms}`);
+  const held = { rails: { usb: 5, GND: 0 }, parts: [{ ...usual, pins: { IN: 'in', GND: 'GND', OUT: 'usb' } }, r('r', 'in', 'GND', '1k')] };
+  near(new AnalogCircuit(held).solve().nodes.in.v, 0, 1e-6, 'nothing comes back');
+  const parts = [{ id: 'mcu', type: 'uno' }, { id: 'bat', type: 'battery', size: '9V', volts: 9 }, { id: 's', type: 'switch' }, { ...usual, pins: undefined }, { id: 'arm', type: 'sg90' }];
+  const plan = { parts, wires: ['bat:+ s:COM', 's:2 reg:IN', 'bat:- reg:GND', 'mcu:GND bat:-', 'reg:OUT arm:VCC', 'arm:GND bat:-', 'arm:SIG mcu:D9'].map((w) => Object.fromEntries(w.split(' ').map((end, i) => [['from', 'to'][i], end]))) };
+  const circuit = new AnalogCircuit(circuitOf(plan, 'uno'));
+  const fed = [false, true].map((isOn) => (circuit.set('s', isOn), circuit.solve().nodes['reg:OUT'].v));
+  near(fed[0], 0, 1e-6, 'a servo behind a regulator that gets nothing');
+  near(fed[1], 5, 0.1, 'and with its battery');
+  console.log(`ok   regulators: an L7805 gives ${gives(9, '10', usual).toFixed(2)} V from 9 and ${gives(6, '100', usual).toFixed(2)} from 6, and an LM317 with 240 ohms and 1.5k ${gives(15, '100', ...adjustable('1.5k')).toFixed(2)} V`);
+}
+
 // ---- Transistors -----------------------------------------------------------------------------
 
 {

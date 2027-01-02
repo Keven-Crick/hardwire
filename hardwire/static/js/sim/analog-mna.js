@@ -50,6 +50,9 @@ const DIODES = { '1N5817': [0.39, 1, 1.05 * KELVIN, 0.1], '1N4148': [0.733, 0.01
 // How many times the current into its base a transistor lets through, at a few mA. Typical values from the datasheets. Any other small one has that at the end.
 const GAINS = { '2N3904': 200, '2N2222': 200, BC547: 300, BC337: 250, S8050: 200, '2N3906': 200, BC557: 300, BC327: 250, S8550: 200, other: 200 };
 const BACK = 2; // the same with C and E swapped
+// What a regulator loses between IN and OUT, as a Curve takes it: volts at so many amps, and how that changes. From the datasheets of the L78, the LM317 and the LD1117
+const LOSES = { usual: [2, 1, THERMAL, 0.35], low: [1.1, 0.8, KELVIN, 0.1] };
+const SHARP = 1e-3; // volts
 // At how many volts a MOSFET begins to open, and how steep it is then. That gives the ohms in its datasheet: 0.035 at 4 V and 0.025 at 5 V for an IRLZ44N. Any other is like an IRFZ44N.
 const CHANNELS = { IRLZ44N: [1.5, 11.4], IRLB8721: [1.8, 23], IRL540N: [1.5, 5.4], other: [3, 8] };
 
@@ -95,6 +98,26 @@ class Square {
     const over = THERMAL * (y > 30 ? y : Math.log1p(Math.exp(y)));
     this.slope = (this.steep * over) / (1 + Math.exp(-y));
     return (this.steep * over * over) / 2;
+  }
+
+  near(volts) {
+    return volts;
+  }
+}
+
+// What a regulator lets through grows with the volts that are missing at its end. Right at its aim, a millivolt decides.
+class Ramp {
+  slope = 0;
+
+  // steep: siemens for each volt above `from`
+  constructor(from, steep) {
+    Object.assign(this, { from, steep });
+  }
+
+  at(volts) {
+    const y = (volts - this.from) / SHARP;
+    this.slope = this.steep / (1 + Math.exp(-y));
+    return this.steep * SHARP * (y > 30 ? y : Math.log1p(Math.exp(y)));
   }
 
   near(volts) {
@@ -163,6 +186,15 @@ function sensor(join, ohms, toVolts, start) {
 }
 
 const INSIDE = '(B)'; // the base itself, behind the resistance of the way there
+const LOWER = '(IN)'; // inside a regulator, behind what it loses
+const isInside = (end) => end.endsWith(')'); // so no wire gets there
+
+// What comes in at IN goes on to OUT, until that is so many volts above another pin. Nothing comes back. With too few volts at IN, OUT gets all that is left.
+function regulator(join, sense, { volts, above, loses, carries }) {
+  join('IN', LOWER).curve = new Curve(...loses);
+  const lacks = (end) => Object.assign(sense(above, end), { curve: new Ramp(-volts, 30) });
+  Object.assign(join(LOWER, 'OUT'), { taps: [[lacks('OUT'), 1], [lacks(LOWER), -1]], limit: carries / 1e3 });
+}
 
 // What each type of part consists of. join(from, to) puts a branch between two of its pins, and sense(from, to) only looks at the volts there. Whoever has a control returns what moves it,
 // and that without a value puts it where it is at the start. Types, pins and settings are those of parts.json. flow: of a transistor, from which pin to which the current goes.
@@ -199,6 +231,8 @@ const PARTS = {
     Object.assign(join('D', 'S'), { taps: [[tap('S'), 1], [tap('D'), -1]], limit: SHORT });
     join('S', 'D').curve = new Curve(0.9, 10, 1.3 * KELVIN, 0.01);
   },
+  regulator: ({ volts, size, carries = 1000 }, join, sense) => regulator(join, sense, { volts, above: 'GND', loses: /^(LD|GND)/.test(size) ? LOSES.low : LOSES.usual, carries }),
+  lm317: ({ carries = 1500 }, join, sense) => regulator(join, sense, { volts: 1.25, above: 'ADJ', loses: LOSES.usual, carries }), // its two resistors do the rest
   button: (part, join) => {
     const contact = join('1', '2');
     return (isDown = false) => (contact.ohms = isDown ? 0 : Infinity);
@@ -254,7 +288,8 @@ const isDriven = ({ type }) => type === 'dc-motor' || type === 'buzzer';
 const isLoad = (part) => isDriven(part) || part.type === 'load';
 const isContact = ({ type }) => type === 'button' || type === 'switch';
 const isValve = ({ type }) => type === 'transistor' || type === 'mosfet';
-const isActive = (part) => isValve(part) || part.type === 'ne555'; // it switches what hangs on it
+const isRegulator = ({ type }) => type === 'regulator' || type === 'lm317';
+const isActive = (part) => isValve(part) || isRegulator(part) || part.type === 'ne555'; // it decides what the parts behind it get
 const isLogic = ({ type }) => type === '74hc595'; // parts.js says what its outputs do. In the circuit they are like pins of the board
 
 // ---- The netlist -----------------------------------------------------------------------------
@@ -289,7 +324,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
   // A net is called after the pin on it that says most: one of a supply, then of the board, then of a part. A strip of a breadboard only if nothing else is there.
   const rank = (end) => (circuit.role(end) === 'supply' ? 0 : ({ board: 1, power: 2, breadboard: 4 }[circuit.kind(end)] ?? 3));
   // Does a supply or ground decide what is there? The ground pin of a sensor is only ground if it is wired to that of a supply.
-  const isRail = (end) => circuit.net(end).some((one) => circuit.role(one) === 'supply' || (circuit.role(one) === 'ground' && ['board', 'power'].includes(circuit.kind(one))));
+  const isRail = (end) => circuit.net(end).some((one) => (circuit.role(one) === 'supply' && !isRegulator(partOf(one).part)) || (circuit.role(one) === 'ground' && ['board', 'power'].includes(circuit.kind(one))));
   const [nets, rails] = [{}, {}];
   const netOf = (end) => {
     const all = circuit.net(end);
@@ -311,7 +346,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
     return [...mine, ...behind].map(netOf).find((net) => rails[net] > 0);
   };
 
-  // Any other part whose power comes through a transistor or a switch. There it counts as a resistor that takes what it takes, and it has power while enough volts are left for it.
+  // Any other part whose power comes through a transistor, a switch or a regulator. There it counts as a resistor that takes what it takes, and it has power while enough volts are left for it.
   // parts.js can switch off each that has a pin for power. Of a strip of LEDs that is what it takes when it is dark, 1 mA each: what its light takes isn't known here. The light of a character
   // display has two pins of its own, A and K. It takes nearly all of the current, and it can be switched alone.
   const fed = new Map();
@@ -322,11 +357,12 @@ export function netlistOf(circuit, { board, pins, volts }) {
     if (part.type in PARTS || part.id === board || isLogic(part) || type.kind === 'power') continue;
     const [plus, minus] = ['power', 'ground'].map((role) => [...roles].filter(([, is]) => is === role).map(([pin]) => `${part.id}:${pin}`));
     const hasLight = type.kind === 'display' && plus[1] && minus[1];
-    const isSwitched = (end) => !circuit.reach(end).some(isRail) && circuit.net(end).some((other) => partOf(other).part.type in PARTS && partOf(other).type.closes?.flat().includes(other.slice(other.indexOf(':') + 1)));
+    const isRegulated = (end) => circuit.net(end).some((other) => isRegulator(partOf(other).part) && circuit.role(other) === 'supply') && !isRail(end);
+    const isSwitched = (end) => isRegulated(end) || (!circuit.reach(end).some(isRail) && circuit.net(end).some((other) => partOf(other).part.type in PARTS && partOf(other).type.closes?.flat().includes(other.slice(other.indexOf(':') + 1))));
     const pixels = part.count ?? part.size?.split('x').reduce((w, h) => w * h);
     const most = type.ma_each ? pixels : (part.ma ?? type.ma ?? 20);
     for (const [id, ma, ...ends] of [[part.id, hasLight ? 2 : most, plus[0], minus[0]], ...(hasLight ? [[lightOf(part), most, plus[1], minus[1]]] : [])]) {
-      const full = ends.every(Boolean) && ends.some(isSwitched) && rails[feedOf(one)];
+      const full = ends.every(Boolean) && ends.some(isSwitched) && (isRegulated(ends[0]) ? circuit.level(ends[0]).volts : rails[feedOf(one)]);
       if (full) fed.set(id, { id, type: 'load', ohms: (1e3 * full) / ma, full, pins: { '+': netOf(ends[0]), '-': netOf(ends[1]) } });
     }
   }
@@ -540,7 +576,7 @@ export class AnalogCircuit {
     const hot = branches.find((one) => !one.farads && Math.abs(one.amps) > SHORT);
     if (!hot) return null;
     const [part] = [...this.parts.values()].filter((one) => one.branches.includes(hot));
-    const [from, to] = [hot.a, hot.b].map((row) => [...this.rows].find(([, other]) => other === row)[0]);
+    const [from, to] = (isRegulator(part) ? [part.branches[0].a, part.branches[1].b] : [hot.a, hot.b]).map((row) => [...this.rows].find(([, other]) => other === row)[0]);
     return short(`${part.id} joins ${from} and ${to}`, part.id);
   }
 
@@ -696,12 +732,12 @@ export class AnalogCircuit {
   // ---- What solve() returns ------------------------------------------------------------------
 
   makeReport() {
-    this.shown = [...this.rows].filter(([net]) => !net.endsWith(INSIDE));
+    this.shown = [...this.rows].filter(([net]) => !isInside(net));
     const nodes = Object.fromEntries(this.shown.map(([net]) => [net, { v: 0 }]));
     const branches = {};
     for (const { id, type, branches: mine } of this.parts.values()) {
       const felt = mine.flatMap(({ taps }) => taps?.map(([tap]) => tap) ?? []); // with the gate of a MOSFET, where nothing goes in
-      const pins = Object.fromEntries([...mine, ...felt].flatMap(({ from, to }) => [from, to]).filter((pin) => pin !== INSIDE).map((pin) => [pin, 0]));
+      const pins = Object.fromEntries([...mine, ...felt].flatMap(({ from, to }) => [from, to]).filter((pin) => !isInside(pin)).map((pin) => [pin, 0]));
       branches[id] = { ...((Object.keys(pins).length === 2 || mine[0].taps) && { v: 0 }), i_ma: 0, pins, ...(isLamp({ type }) && { brightness: 0 }), ...(type === 'rgb-led' && { rgb: [0, 0, 0] }), warnings: [] };
     }
     for (const id of [...this.sources.map(({ net }) => net), ...[...this.pins.values()].map((pin) => pin.id)]) branches[id] = { i_ma: 0, warnings: [] };
@@ -724,8 +760,8 @@ export class AnalogCircuit {
       if (this.trouble?.part === part.id) row.warnings.push(this.trouble);
       part.branches.forEach((one, n) => {
         const ma = out[size + i] * 1e3;
-        if (one.from !== INSIDE) row.pins[one.from] += ma;
-        if (one.to !== INSIDE) row.pins[one.to] -= ma;
+        if (!isInside(one.from)) row.pins[one.from] += ma;
+        if (!isInside(one.to)) row.pins[one.to] -= ma;
         if (row.rgb) row.rgb[n] = light(ma);
         if (most[size + i] > one.limit) row.warnings.push(tooMuch(part, one, most[size + i] * 1e3));
         i++;
@@ -1042,7 +1078,7 @@ const light = (ma) => Math.min(Math.max(ma / 1e3 / RATED, 0), 1);
 const about = (ma) => `~${+ma.toPrecision(2)} mA`; // no plan says enough about a real part for more digits
 const short = (why, part) => ({ code: 'SHORT_CIRCUIT', ...(part && { part }), message: `A short circuit: ${why}. Nothing has power until that is gone` });
 const tooMuch = ({ id, type, print }, { from, to, limit }, ma) => {
-  const name = type === 'zener' ? 'One of 0.5 W' : print ? `A ${print}` : `Many a small ${type === 'diode' ? 'diode' : 'transistor'}`;
+  const name = type === 'zener' ? 'One of 0.5 W' : print ? `${/^[FHILMNRSX]/.test(print) ? 'An' : 'A'} ${print}` : isRegulator({ type }) ? 'It' : `Many a small ${type === 'diode' ? 'diode' : 'transistor'}`;
   const why = isLamp({ type }) ? `More than ${TOO_MUCH * 1e3} mA ruins an LED. Put 220 to 470 ohms in series` : `${name} carries no more than ${+(limit * 1e3).toPrecision(2)} mA`;
   return { code: 'OVERCURRENT', part: id, message: `${id}${type === 'rgb-led' ? ` (${from === 'COM' ? to : from})` : ''} gets ${about(ma)} (estimated). ${why}` };
 };

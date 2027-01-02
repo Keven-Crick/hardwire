@@ -22,7 +22,7 @@ CATEGORIES = [(category, re.compile(r"\b(?:%s)\b" % words, re.I)) for category, 
     ("radio", r"lora\w*|sx12\d\d|rfm\d\d\w*|nrf24\w*|cc1101|rfid|rc522|pn532|nfc|gps|gnss|neo-?[678m]\w*|antennas?|sim\d{3,4}\w*|zigbee|hc-?0[56]|rtl-?sdr|transceiver|433 ?mhz|868 ?mhz|915 ?mhz|xbee"),
     ("input", r"(?:push ?)?buttons?|switch(?:es)?|keypad|joystick|encoder|potentiometers?|knob|keyboard|trackball|slider|touch ?pad|tactile"),
     ("actuator", r"servos?|motors?|steppers?|relays?|solenoid|pump|valve|fan|l29[38]\w*|l9110\w*|a4988|drv8\d+\w*|tmc\d+\w*|tb6\d+\w*|uln2003\w*|sg90|mg99\w+|28byj\S*|nema ?\d\d|h-bridge"),
-    ("power", r"batter(?:y|ies)|lipo|li-?ion|18650|buck|boost|regulator|ldo|ams1117\S*|lm?78\d\d\w*|lm2596\w*|lm317\w*|mt3608|mp1584\w*|tp40\d\d|charger|power (?:supply|module)|psu|solar|"
+    ("power", r"batter(?:y|ies)|lipo|li-?ion|18650|buck|boost|regulator|ldo|(?:ams|ld|lm)1117\S*|(?:lm?)?78\d\d\w*|lm2596\w*|lm317\w*|mt3608|mp1584\w*|tp40\d\d|charger|power (?:supply|module)|psu|solar|"
               r"adapter|bms|(?:poly|pico)?fuses?|step[ -]?(?:up|down)|dc-?dc|ac-?dc"),
     ("passive", r"res(?:istors?)?|cap(?:acitors?)?|inductors?|crystals?|ferrite|trim ?pots?|\d+(?:\.\d+)? ?[kKM]? ?(?:Ω|ohms?)|\d+(?:\.\d+)? ?(?:[uµμnp]F|[uµμnm]H)"),
     ("chip", r"ics?|transistors?|mosfets?|diodes?|zeners?|bzx ?\d\d\w*|op-?amps?|ne555\w*|74\w{2,4}\d+\w*|cd4\d{3}\w*|lm3\d\d\w*|2n\d{4}\w*|bc\d{3}\w*|ir[fl]z?\d+\w*|bss138|eeprom|shift register|level (?:shifter|converter)|"
