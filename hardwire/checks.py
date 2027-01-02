@@ -537,7 +537,7 @@ def choice(c):
                 elif "driver" in c.parts[n[0]].type:
                     yield problem(c.field[n], "%s is far too weak for %s and can burn out. Put a %s in between" % (name(pin), n[0], c.parts[n[0]].type["driver"]))
                 elif role == "in" and "power" not in c.parts[n[0]].roles.values() and c.nets.root(n) == c.nets.root(pin) and takes / (1 + PIN * takes / 1e3 / (c.logic(pin) or 5)) > most:          # a buzzer lives on this pin alone, behind the ohms in there
-                    yield problem(c.field[n], "%s takes up to %d mA, and %s. Put a transistor in between" % (n[0], takes, harm), "warning")
+                    yield problem(c.field[n], "%s takes up to %d mA, and %s. Put a transistor in between" % (n[0], takes, harm(pin)), "warning")
             back = c.held_back(pin)
             if back:
                 yield problem(c.field[pin], "%s %s. Here %s %s it %s" % (name(pin), t["careful"][pin[1]], listed(back), "pull" if back[1:] else "pulls", "low" if t["at_start"][pin[1]] == "high" else "high"), "warning", accepted=free(c, pin[0]))
@@ -782,11 +782,13 @@ def lamps(c):
 
 
 def strength(c, n, exact=False):
-    """How many mA a pin may give or take: (the fewest that somebody names, from how many on it is too much, what to say then). What an LED or a buzzer takes is an estimate, so there it is a quarter more. exact: what goes through a resistor isn't. Of a part of the user's own nobody knows it, an NE555 gives 200, and an output for a motor a lot more"""
+    """How many mA a pin may give or take: (the fewest that somebody names, from how many on it is too much, a function that says so about one or more pins like this). What an LED or a buzzer takes is an estimate, so there it is a quarter more. exact: what goes through a resistor isn't. Of a part of the user's own nobody knows it, an NE555 gives 200, and an output for a motor a lot more"""
     part, (least, most) = c.parts[n[0]], c.parts[n[0]].pin_ma
     if part.type.get("own") or part.row["type"] == "ne555" or c.bridges(n):
-        return math.inf, math.inf, ""
-    return (least, most if exact else 1.25 * most, "%s may give %d at most" % (name(n), most)) if most < math.inf else (least, 1e3 * TOO_MUCH, "that is too much for " + name(n))
+        return math.inf, math.inf, None
+    if most < math.inf:
+        return least, most if exact else 1.25 * most, lambda *pins: "%s may give %d at most%s" % (name(*pins), most, " each" * (len(pins) > 1))
+    return least, 1e3 * TOO_MUCH, lambda *pins: "that is too much for " + name(*pins)
 
 
 def called(c, rows):
@@ -809,61 +811,75 @@ def crowds(c):
 
 def divided(rows, ma):
     """With so many ohms in each resistor of these rows, no more than so many mA go through all of them together"""
-    return 1e3 * sum({row.behind: row.left for row in sorted(rows, key=lambda row: row.left)}.values()) / ma
+    return 1e3 * sum({row.behind or row.key: row.left for row in sorted(rows, key=lambda row: row.left)}.values()) / ma
 
 
 def shining(c):
-    """A resistor for each LED, and not too much current through any of them, out of a pin or out of all pins together"""
-    found, told, ruins, every = {}, set(), 1e3 * TOO_MUCH, crowds(c)            # told: the keys of the LEDs that something is said about
+    """A resistor for each LED, and not too much current through any of them, out of a pin or out of all pins together. If several of these are wrong, each resistor still gets one size that is enough for all"""
+    found, single, enough, told, ruins, every = {}, {}, collections.defaultdict(float), set(), 1e3 * TOO_MUCH, crowds(c)
+    # found: what is wrong -> (how much, the Rows of the LEDs, the words, what to put there). single: where only the one resistor of some LEDs needs another size, (the pin that gives too much, or None, the key of an LED) -> (mA, the Rows, what says the harm)
+    # enough: the resistors on a way -> so many ohms. told: the keys of the LEDs that something is said about
     fits = lambda volts, ma: max(1, 1e3 * volts / min(ma, 200 / max(volts, 1)))             # ohms. A usual resistor can take a quarter of a watt
     crowd = [(rows, 0.8 * limit) for *_, pins, rows, limit in every if sum(pins.values()) > 0.8 * limit]
 
-    def say(key, much, row, words):
+    def say(where, key, much, rows, *more):
         """Of the same thing in several scenes only the worst"""
-        if much > found.get(key, (-1,))[0]:
-            found[key] = much, problem(c.parts[row.leds[0][0]].field, words, "warning")
+        told.update(led for row in rows for led in row.leds)
+        if much > where.get(key, (-1,))[0]:
+            where[key] = much, rows, *more
+
+    def resize(some, much, ma, most):
+        """These LEDs share a resistor, and in this scene it has to have so many ohms, too"""
+        share = max(1, min((ma[key] for key in some[0].behind), default=much) / much)               # so many of them share what comes through
+        enough[some[0].behind] = max(enough[some[0].behind], fits(max(row.left for row in some), min(20 * share, most)), *(divided(rows, limit) for rows, limit in crowd if some[0] in rows))
     for rows, ma, pins, _ in c.scenes:
         limits = [(n, *strength(c, n)) for n in pins]
         over = [(n, harm, [row for row in rows if n in dict(row.needs) and ma[row.key] > 0.01 * pins[n]]) for n, _, limit, harm in limits if pins[n] > limit]
         weak = next(((n, harm, some) for n, harm, some in over if some and sum(ma[leds[0]] for leds in {row.leds for row in some}) > 0.5 * pins[n]), None)
         most = min([20, *(0.8 * least for _, least, *_ in limits)]) if pins else math.inf            # mA. A fifth below the limit, because a real LED can need fewer volts than this one. And it doesn't count on the ohms of a pin and an LED, which are estimates
         bare = [row for row in rows if row.ohms < 1 and (not row.leds[1:] or ma[row.key] > ruins or weak)]          # enough of them in a row take all the volts themselves
-        told |= {key for row in bare for key in row.leds}
         for row in bare:
             who, least = called(c, [row])[0], fits(row.left, min(20, most))
             what = "%s have no resistor in their row, so they" % who if row.leds[1:] else "%s has no resistor from %s to %s, so it" % row.key
-            say(("bare", who if row.leds[1:] else row.key[0]), 0, row, "%s can draw excessive current. Put %s in series" % (what, "220 to 470 ohms" if least <= 220 else resistor(least)))
+            say(found, ("bare", who if row.leds[1:] else row.key[0]), 0, [row], what + " can draw excessive current", "%s in series" % ("220 to 470 ohms" if least <= 220 else resistor(least)))
         bright = collections.defaultdict(list)
         for row in rows:
             if row.ohms >= 1 and ma[row.key] > ruins:
                 bright[row.behind].append(row)
-        wrong = [(some, max(ma[row.key] for row in some), " each", "more than %d ruins a usual LED" % ruins) for some in bright.values()]
-        if weak and not bare and not wrong:
-            wrong = [(weak[2], pins[weak[0]], " together", weak[1])]
-        told |= {key for some, *_ in wrong for row in some for key in row.leds}
-        for some, much, how, why in wrong:
-            (who, one), first, left = called(c, some), some[0], {row.leds: row.left for row in some}
-            shared = next((i for i in (1, 2) if how == " together" and all((row.key[0], row.key[i]) == (first.key[0], first.key[i]) for row in some[1:])), None) if some[1:] else None            # the LEDs are in one part and have this pin in common, as in a digit
-            if all(row.behind == first.behind for row in some):
-                share = max(1, min((ma[key] for key in first.behind), default=much) / much)             # so many of them share what comes through
-                least = [fits(max(left.values()), min(20 * share, most)), *(divided(rows, limit) for rows, limit in crowd if first in rows)]
-                fix = "%s in series instead of %.3g ohms" % (resistor(max(least)), first.ohms)
-            else:
-                fix = resistor(1e3 * sum(left.values()) / most) + " in series with each"
-                if shared:
-                    others = len({key[shared] for key in c.leds if key[0] == first.key[0]}) > 1
-                    fix += " of its LEDs, or a transistor between %s and %s%s" % (name((first.key[0], first.key[shared])), name(weak[0]), ", and so for each digit" * others)
-                else:
-                    fix += ", or give them pins of their own"
-            say((how, who if how == " each" else first.key[0] if shared else weak[0]), much, first, "%s get%s about %d mA%s, and %s. Put %s" % (who, "s" * one, round(float("%.2g" % much)), how * (not one and (how == " each" or len(left) > 1)), why, fix))
-    for id, high, pins, rows, limit in every:
+                say(single, (None, row.key), max(ma[row.key], ruins + 1), [row], lambda: "more than %d ruins a usual LED" % ruins)
+        for some in bright.values():
+            resize(some, max(ma[row.key] for row in some), ma, most)
+        if not weak or bare or bright:
+            continue
+        (n, harm, some), (who, one), first = weak, called(c, weak[2]), weak[2][0]
+        if all(row.behind == first.behind for row in some):
+            resize(some, pins[n], ma, most)
+            say(single, (n, first.key), pins[n], some, harm)
+        else:
+            shared = next((i for i in (1, 2) if all((row.key[0], row.key[i]) == (first.key[0], first.key[i]) for row in some)), None)            # the LEDs are in one part and have this pin in common, as in a digit
+            others = shared and len({key[shared] for key in c.leds if key[0] == first.key[0]}) > 1
+            fix = " of its LEDs, or a transistor between %s and %s%s" % (name((first.key[0], first.key[shared])), name(n), ", and so for each digit" * others) if shared else ", or give them pins of their own"
+            say(found, first.key[0] if shared else n, pins[n], some, "%s get%s about %d mA%s, and %s" % (who, "s" * one, round(float("%.2g" % pins[n])), " together" * (not one), harm(n)),
+                "%s in series with each%s" % (resistor(1e3 * sum({row.leds: row.left for row in some}.values()) / most), fix))
+    groups, many = collections.defaultdict(list), collections.Counter(id for id, *_ in c.leds)
+    for (n, key), (much, rows, harm) in single.items():
+        if not n or not all((None, row.key) in single for row in rows):             # else what is enough for each of these LEDs is enough for their pin, too
+            ohms = resistor(enough[rows[0].behind])
+            groups[(not n, key[0], rows[0].ohms, ohms) if many[key[0]] > 1 else (n, rows[0].behind)].append((much, rows, harm, n, ohms))            # the LEDs of one part are one message if they need the same
+    for some in groups.values():
+        (_, _, harm, n, ohms), rows, much = some[0], [row for _, rows, *_ in some for row in rows], round(float("%.2g" % max(ma for ma, *_ in some)))
+        (who, one), isPart = called(c, rows), len(some) > 1 and many[rows[0].key[0]] > 1 and all(len(rows) == 1 for _, rows, *_ in some)             # several LEDs of one part, and not several digits
+        how = "" if one else " each" if isPart or not n else " together" * (len({row.leds for row in rows}) > 1)
+        say(found, (n, rows[0].key), much, rows, "%s%s get%s %sabout %d mA%s, and %s" % ("Each LED of " * (isPart and one), who, "s" * one, "up to " * isPart, much, how, harm(*(n for *_, n, _ in some if n))),
+            "%s in series%s instead of %.3g ohms" % (ohms, " with each" * (len({row.behind for row in rows}) > 1), rows[0].ohms))
+    for id, high, pins, rows, limit in [one for one in every if not {row.key for row in one[3]} <= told]:            # else what is said above is enough for this, too
         total, resistors = sum(pins.values()), frozenset(row.behind for row in rows)
-        if total > 1.25 * limit and not {key for row in rows for key in row.leds} <= told:          # what an LED takes is an estimate. And what is said above is enough for this, too
+        if total > 1.25 * limit:                                # what an LED takes is an estimate
             who, one = called(c, rows)
             where = "in series with each" + " of its LEDs" * one if len(resistors) > 1 else "in series instead of %.3g ohms" % rows[0].ohms
-            say(resistors, total, rows[0], "%s get%s about %d mA %s %d pins of %s, and all its pins together may %s %d at most. Put %s %s" % (
-                who, "s" * one, round(float("%.2g" % total)), "from" if high else "that go into", len(pins), id, "give" if high else "take", limit, resistor(divided(rows, 0.8 * limit)), where))
-    yield from (one for _, one in found.values())
+            say(found, resistors, total, rows, "%s get%s about %d mA %s %d pins of %s, and all its pins together may %s %d at most" % (
+                who, "s" * one, round(float("%.2g" % total)), "from" if high else "that go into", len(pins), id, "give" if high else "take", limit), "%s %s" % (resistor(divided(rows, 0.8 * limit)), where))
+    yield from (problem(c.parts[rows[0].leds[0][0]].field, "%s. Put %s" % (words, fix), "warning") for _, rows, words, fix in found.values())
 
 
 def loaded(c):
@@ -890,7 +906,7 @@ def loaded(c):
         else:
             fix = "Take %s or more instead of %s" % (resistor(ohms(sizes[0]) + need - has), sizes[0])
         yield problem(c.parts[first[0]].field, "%s about %d mA through%s while %s is %s, and %s. %s%s" % (
-            listed(first) + (" let" if first[1:] else " lets"), round(float("%.2g" % most)), " together" * bool(first[1:]), name(n), "high" if high else "low", harm, fix, "" if drives else ", or put a transistor in between"), "warning")
+            listed(first) + (" let" if first[1:] else " lets"), round(float("%.2g" % most)), " together" * bool(first[1:]), name(n), "high" if high else "low", harm(n), fix, "" if drives else ", or put a transistor in between"), "warning")
 
 
 def starved(c):

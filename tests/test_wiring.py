@@ -358,6 +358,9 @@ WARNINGS = {
     "a transistor that is too small for a digit": ([UNO, {**NPN, "size": "BC547"}, R, DIGIT, *({**one, "value": "120"} for one in SEGMENTS)], [*SEGMENTED, "d:COM q:C", "q:E mcu:GND", "mcu:D10 r:1", "r:2 q:B"], "parts.1", "q carries 100 mA at most, but d takes up to 136. Take 2N3904"),
     "a transistor without a resistor": ([PICO, NPN, FAN], ["mcu:GP2 q:B", *DRIVEN[2:5]], "parts.1", "q has no resistor between its B and GP2 of mcu"),
     "a zener diode with too small a resistor": ([HELD[1], {**R, "value": "47"}, {**HELD[3], "volts": 9.1}], ["psu:+ r:1", "r:2 z:K", "z:A psu:-"], "parts.2", "z would get 0.56 W, and many zener diodes take only 0.5 W: + of psu comes through r. Use a larger resistor there, such as 680 ohms"),
+    "a digit whose resistors are all too small": ([UNO, DIGIT, *({**one, "value": "47"} for one in SEGMENTS)], [*SEGMENTED, "d:COM mcu:GND"], "parts.1", "Each LED of d gets up to about 34 mA, and more than 25 ruins a usual LED. Put 220 ohms in series with each instead of 47 ohms"),
+    "a digit with one resistor that is too small": ([UNO, DIGIT, *({**one, "value": "47"} if one["id"] == "rA" else one for one in SEGMENTS)], [*SEGMENTED, "d:COM mcu:GND"], "parts.1", "A of d gets about 34 mA, and more than 25 ruins a usual LED. Put 220 ohms in series instead of 47 ohms"),
+    "an RGB LED with one resistor for all that is too small": ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "10"}], ["mcu:D9 rgb:R", "mcu:D10 rgb:G", "mcu:D11 rgb:B", "rgb:COM r:1", "r:2 mcu:GND"], "parts.1", "Each LED of rgb gets up to about 54 mA, and more than 25 ruins a usual LED. Put 220 ohms in series instead of 10 ohms"),
     "a digit that takes more than all pins of a board together may give": ([PICO, DIGIT, *({**one, "value": "68"} for one in SEGMENTS)], [*(wire.replace("mcu:D", "mcu:GP") for wire in SEGMENTED), "d:COM mcu:GND"], "parts.1", "d gets about 97 mA from 7 pins of mcu, and all its pins together may give 50 at most. Put 270 ohms in series with each of its LEDs"),
     "a digit that gives more than all pins of a board together may take": ([PICO, {**DIGIT, "common": "anode"}, *({**one, "value": "68"} for one in SEGMENTS)], [*(wire.replace("mcu:D", "mcu:GP") for wire in SEGMENTED), "d:COM mcu:3V3"], "parts.1", "d gets about 97 mA that go into 7 pins of mcu, and all its pins together may take 50 at most"),
     "a transistor that is too small for a pump and feeds the base of another one": ([PICO, {**NPN, "size": "2N3904"}, {**NPN, "id": "p"}, TANK[1], PUMP, FAN, R], ["psu:- mcu:GND", *DRIVEN[:2], "q:E p:B", "p:E psu:-", "pump:- q:C", "pump:+ psu:+", "fan:- p:C", "fan:+ psu:+"], "parts.1", "q carries 200 mA at most, but pump takes up to 300"),
@@ -479,6 +482,9 @@ class Checks(unittest.TestCase):
         for title, case in WARNINGS.items():
             with self.subTest(title):
                 self.finds(*case, "warning")
+        for parts, wires in (*(WARNINGS[title][:2] for title in ("a digit whose resistors are all too small", "an RGB LED with one resistor for all that is too small", "a common-anode 4-digit display named D1 on one pin per digit")),
+                             ([PICO, DIGIT], [*("mcu:GP%d d:%s" % (i, segment) for i, segment in enumerate("ABCDEFG", 2)), "d:COM mcu:GND"])):
+            self.assertEqual(len([p for p in look(parts, wires) if "room for" not in p["message"]]), 1)             # one for the whole part
         for source, more in (("psu:+", ". Wire + of psu to 3V3 of mcu instead"), ("mcu:GPIO14", ""), ("mcu:3V3", "")):                # only the supply of another part can go to another pin
             self.assertEqual([p["message"] for p in look([CAM, FROM(3.3)], [source + " mcu:5V", "psu:- mcu:GND"]) if p["field"] == "wires.0"], ["5V of mcu gets 3.3 V and needs at least 4.6 V" + more], source)
         found = look([FROM(9), {**R, "value": "100"}, LED, {**LED, "id": "two", "color": "blue"}], ["psu:+ r:1", *in_row("r:2", ROW[:1], "psu:-"), *in_row("r:2", ROW[1:2], "psu:-")])
@@ -545,15 +551,14 @@ class Checks(unittest.TestCase):
                 self.assertEqual([len(load("%.3g" % (share * edge))) for share in (0.96, 1.04)], [1, 0])
                 value, = re.findall(r"ake ([\d.]+k?)(?: ohms)? or more", load("%.3g" % (edge / 10))[0]["message"])
                 self.assertEqual(load(value), [])
-        for board, common, color, isShared in itertools.product(("pico", "nano-rp2040-connect", "pico2"), ("cathode", "anode"), ("red", "green"), (False, True)):            # a digit at seven pins, with a resistor for each segment or one for all
-            pin, rail = "mcu:D" if "nano" in board else "mcu:GP", "mcu:GND" if common == "cathode" else "mcu:3V3"
+        for board, common, color, isShared in itertools.product(("uno", "pico", "nano-rp2040-connect", "pico2"), ("cathode", "anode"), ("red", "green"), (False, True)):            # a digit at seven pins, with a resistor for each segment or one for all
+            pin, rail = "mcu:GP" if "pico" in board else "mcu:D", "mcu:GND" if common == "cathode" else "mcu:5V" if board == "uno" else "mcu:3V3"
             wires = [*("%s%d d:%s" % (pin, i, segment) for i, segment in enumerate("ABCDEFG", 2)), "d:COM r:1", "r:2 " + rail] if isShared else [*(wire.replace("mcu:D", pin) for wire in SEGMENTED), "d:COM " + rail]
             digit = lambda value: [p["message"] for p in look([{"id": "mcu", "type": board}, {**DIGIT, "common": common, "color": color}, *({**one, "value": value} for one in ([R] if isShared else SEGMENTS))], wires) if "room for" not in p["message"]]
             for value in ("10", "47", "100"):
                 with self.subTest(board, common=common, color=color, isShared=isShared, value=value):
                     found = digit(value)
-                    fits = {re.search(r"Put ([\d.]+k?)(?: ohms)? in series", said)[1] for said in found}              # all of them name the same resistor
-                    self.assertEqual((len(fits), [said for one in fits for said in digit(one)]), (bool(found), []))
+                    self.assertEqual((len(found[1:]), [said for one in found for said in digit(re.search(r"Put ([\d.]+k?)(?: ohms)? in series", one)[1])]), (0, []))               # one message, and what it suggests is enough
         for (_, most, board), (size, ma) in itertools.product(boards, (("2N2222", 300), ("2N3904", 80), ("BC547", 50), ("BC327", 200), ("S8550", 30))):            # a base resistor: with the one that it suggests the transistor opens, and the pin can take it
             pin, isPNP = "mcu:GPIO5" if "pi" in board else "mcu:D5", size in ("BC327", "S8550")
             load = lambda value: [p for p in look([{"id": "mcu", "type": board}, {**NPN, "size": size}, {**R, "value": value}, {**PUMP, "ma": ma}], [pin + " r:1", "r:2 q:B", *(["q:E mcu:3V3", "q:C pump:+", "pump:- mcu:GND"] if isPNP else ["q:E mcu:GND", "q:C pump:-", "pump:+ mcu:5V"])]) if " mA" in p["message"]]
