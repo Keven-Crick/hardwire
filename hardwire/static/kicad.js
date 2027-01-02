@@ -268,5 +268,7 @@ export function exportKiCad(plan, problems = []) {
   requireThat(!error, error?.message);
   const circuit = resolve(plan), uuid = ids(circuit.plan), root = uuid(), title = plan.title ?? 'Hardwire';
   const {components,nets} = extract(circuit,uuid);
-  return {schematic: schematic(title,root,uuid,components,nets,plan.unresolved ?? []), netlist: netlist(title,root,components,nets), warnings: problems.map(p => p.message)};
+  // A breadboard has no symbol there. So what is open about it belongs to none, and says which one it means, as in the build guide
+  const open = (plan.unresolved ?? []).map(({part, message}) => circuit.parts.get(part)?.type.columns ? {message: `${part}: ${message}`} : {part, message});
+  return {schematic: schematic(title,root,uuid,components,nets,open), netlist: netlist(title,root,components,nets), warnings: problems.map(p => p.message)};
 }

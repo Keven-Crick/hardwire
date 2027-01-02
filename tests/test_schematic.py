@@ -266,7 +266,7 @@ class Schematic(unittest.TestCase):
             {"id": "io", "type": "chip", "name": "PCF8574", "pins": ["A0 in", "P0 io", "P1 io", "GND ground", "P2 io", "SCL i2c-scl", "SDA i2c-sda", "VCC power"], "address": "0x20", "on": "bb"},
             {"id": "r", "type": "resistor", "value": "1k", "on": "bb"}, {"id": "z", "type": "zener", "volts": 3.3, "on": "bb"}, {"id": "d", "type": "diode", "name": "1N4448", "on": "bb"},
             {"id": "up", "type": "module", "name": "4056", "pins": ["IN power", "GND ground", "VOUT supply", "VOUT supply"], "gives": {"VOUT": 12}}, {"id": "load", "type": "resistor", "value": "10k", "on": "bb"}, {"id": "f", "type": "fuse", "on": "bb"}],
-            "unresolved": [{"part": "f", "message": "Nothing says at how many amps it blows"}, {"message": "The sheet \"power \\ 2\" isn't here, and nobody knows what ${VALUE} of it would be. Import the schematic together with all its sheets before anybody builds this on a breadboard"}],
+            "unresolved": [{"part": "f", "message": "Nothing says at how many amps it blows"}, {"part": "bb", "message": "Look whether its rails are split in the middle"}, {"message": "The sheet \"power \\ 2\" isn't here, and nobody knows what ${VALUE} of it would be. Import the schematic together with all its sheets before anybody builds this on a breadboard"}],
             "wires": [{"from": a, "to": b} for a, b in (("mcu:5V", "gas:VCC"), ("bb:tn", "gas:GND"), ("mcu:3V3", "bb:tp"), ("bb:tp", "io:VCC"), ("bb:tn", "io:GND"), ("bb:tn", "io:A0"), ("mcu:GND", "bb:tn"), ("mcu:GPIO6", "io:SDA"),
                                                         ("mcu:GPIO7", "io:SCL"), ("r:1", "gas:AO"), ("mcu:GPIO2", "r:2"), ("z:K", "r:2"), ("bb:tn", "z:A"), ("gas:DO", "d:A"), ("bb:tp", "f:1"), ("f:2", "up:IN"), ("bb:tn", "up:GND"), ("up:VOUT.2", "load:1"), ("load:2", "bb:tn"), ("mcu:GPIO3", "d:K"), ("q:E", "bb:tp"), ("q:B", "io:P0"))]}
         for name, raw in (("egg-watch", json.loads((ROOT / "examples/what-i-own/egg-watch/wiring.json").read_bytes())), ("custom", custom)):
@@ -279,8 +279,9 @@ class Schematic(unittest.TestCase):
                 self.assertEqual(plain(back), plain(plan))
                 self.assertEqual(nets(r["wiring"]), nets(raw))
                 self.assertEqual(sorted(p["message"] for p in r["problems"]), sorted(p["message"] for p in wiring.check({k: v for k, v in plan.items() if k != "unresolved"})))
-                self.assertEqual((r["equivalence"]["ok"], back.get("unresolved", [])), (True, raw.get("unresolved", [])))
-                self.assertEqual(r["review_items"], [{**row, "unresolved": True} for row in raw.get("unresolved", [])])
+                said = [{"message": "bb: " + row["message"]} if row.get("part") == "bb" else row for row in raw.get("unresolved", [])]             # a breadboard isn't in the schematic
+                self.assertEqual((r["equivalence"]["ok"], back.get("unresolved", [])), (True, said))
+                self.assertEqual(r["review_items"], [{**row, "unresolved": True} for row in said])
 
     def test_a_raspberry_pi(self):
         """Its header is known by its name, or by where a plain connector with 40 pins has ground and power. A number alone could also be that of a GPIO, so that is a question. Saved for KiCad, each pin has its number in the header"""
