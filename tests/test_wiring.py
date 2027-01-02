@@ -816,7 +816,7 @@ class Checks(unittest.TestCase):
         self.assertEqual(page["colors"][1], ["red", "black", "yellow", "green", "white", "blue", "gray", "brown", "purple"])   # no two wires to the same part look the same
         self.assertEqual(set(page["cables"]), {"GND black", "5V red", "GPIO2 yellow", "GPIO1 white", "GPIO9 yellow", "GPIO8 white", "GPIO17 yellow", "GPIO18 white", "GPIO10 white"})       # from the maker's pin tables
         flash = "GPIO9 GPIO10 GPIO11 GPIO8 GPIO7 GPIO6"                                            # a virtual board has its pins from the catalogue, too. Its chip knows all but these
-        self.assertEqual(page["dead"], {"nano": "A6 A7", "esp32": flash, "esp32-devkitc": flash, "waveshare-s3-amoled-2-41": "EXIO7 EXIO6 EXIO5"})
+        self.assertEqual(page["dead"], {"nano": "A6 A7", "nano-rp2040-connect": "A6 A7", "esp32": flash, "esp32-devkitc": flash, "waveshare-s3-amoled-2-41": "EXIO7 EXIO6 EXIO5"})
         for row, size, places, roles, numbers in zip(rows, page["sizes"], page["places"], page["roles"], page["numbers"]):
             part = wiring.Part(row, 0)
             self.assertEqual({str(number): pin for number, (pin, _, _) in zip(numbers, places) if number}, part.numbers)
