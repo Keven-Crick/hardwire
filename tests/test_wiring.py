@@ -558,12 +558,18 @@ class Checks(unittest.TestCase):
             isPart = chip == REGISTER["type"]
             pin, rail = "mcu:GP" if "pico" in chip else "mcu:D", "mcu:GND" if common == "cathode" else "mcu:5V" if chip == "uno" or isPart else "mcu:3V3"
             wires = REGISTERED if isPart else [wire.replace("mcu:D", pin) for wire in SEGMENTED]
+            at = [wire.split()[0] for wire in wires if re.search(r" r.:1$", wire)]
             wires = [*(re.sub(r" r.:1$", " d:" + wire[-3], wire) for wire in wires if " d:" not in wire), "d:COM r:1", "r:2 " + rail] if isShared else [*wires, "d:COM " + rail]
-            digit = lambda value: [p["message"] for p in look([{"id": "mcu", "type": "uno" if isPart else chip}, *[REGISTER] * isPart, {**DIGIT, "common": common, "color": color}, *({**one, "value": value} for one in ([R] if isShared else SEGMENTS))], wires) if "room for" not in p["message"]]
-            for value in ("10", "47", "100", "220"):
-                with self.subTest(chip, common=common, color=color, isShared=isShared, value=value):
-                    found = digit(value)
-                    self.assertEqual((len(found[1:]), [said for one in found for said in digit(re.search(r"Put ([\d.]+k?)(?: ohms)? in series", one)[1])]), (0, []))               # one message, and what it suggests is enough
+
+            def digit(value, beside):
+                more = [{**R, "id": "p%d" % i, "value": beside} for i in range(7) if beside]
+                parts = [{"id": "mcu", "type": "uno" if isPart else chip}, *[REGISTER] * isPart, {**DIGIT, "common": common, "color": color}, *({**one, "value": value} for one in ([R] if isShared else SEGMENTS)), *more]
+                return [p["message"] for p in look(parts, [*wires, *(wire for one, pin in zip(more, at) for wire in ("%s %s:1" % (pin, one["id"]), "%s:2 %s" % (one["id"], rail)))]) if "room for" not in p["message"]]
+            for value, beside in (*((value, "") for value in ("10", "47", "100", "220")), *((value, "330") for value in ("68", "220") if chip in ("pico", REGISTER["type"]))):
+                with self.subTest(chip, common=common, color=color, isShared=isShared, value=value, beside=beside):
+                    found = digit(value, beside)
+                    sizes = [(re.findall(words % r"([\d.]+k?)(?: ohms)?", " ".join(found)) or [old])[0] for words, old in (("ut %s in series", value), ("ake %s or more for p0", beside))]
+                    self.assertEqual((len(found[1 + bool(beside):]), digit(*sizes)), (0, []))               # one message, and what it suggests is enough, also with another resistor at each pin
         for (_, most, board), (size, ma) in itertools.product(boards, (("2N2222", 300), ("2N3904", 80), ("BC547", 50), ("BC327", 200), ("S8550", 30))):            # a base resistor: with the one that it suggests the transistor opens, and the pin can take it
             pin, isPNP = "mcu:GPIO5" if "pi" in board else "mcu:D5", size in ("BC327", "S8550")
             load = lambda value, low="": [p for p in look([{"id": "mcu", "type": board}, {**NPN, "size": size}, {**R, "value": value}, {**PUMP, "ma": ma}, *[{**R2, "value": low}] * bool(low)], [pin + " r:1", "r:2 q:B", *(["q:E mcu:3V3", "q:C pump:+", "pump:- mcu:GND"] if isPNP else ["q:E mcu:GND", "q:C pump:-", "pump:+ mcu:5V"]),
