@@ -1349,6 +1349,9 @@ def connected(c):
     islands = c.islands(home) if home else ()
     for part in c.parts.values():
         wired = [pin for pin in part.roles if (part.id, pin) in c.field]
+        inlet = [pin for pin, role in part.roles.items() if role == "power"]
+        if wired and inlet and part.kind == "board" and not {"usb", "supply", "own"} & part.type.keys() and not {*inlet} & {*wired}:
+            yield problem(part.field, "%s has no USB socket, and nothing gives it power. Wire a supply to %s of it, unless it sits on its programmer board" % (part.id, listed(inlet)), "warning")
         needs = part.type.get("needs") or [pin for pin, role in part.roles.items() if role in ("ground", "power", "i2c-sda", "i2c-scl")]
         if part is board or part.kind == "breadboard" or part.clash:
             continue
@@ -1693,9 +1696,9 @@ def choice(c):
                 yield problem(c.field[pin], "%s %s. Here %s %s it %s" % (name(pin), t["careful"][pin[1]], listed(back), "pull" if back[1:] else "pulls", "low" if t["at_start"][pin[1]] == "high" else "high"), "warning", accepted=free(c, pin[0]))
             elif users and pin[1] in t.get("careful", ()):
                 yield problem(c.field[users[0]], "%s %s" % (name(pin), t["careful"][pin[1]]), "warning")
-    for part in c.parts.values():                               # a supply with a catch, such as one that the program has to switch on
+    for part in c.parts.values():                               # a supply with a catch, such as one that the program has to switch on, or an input that looks like a supply or a ground
         for pin in part.type.get("careful", ()):
-            if part.roles.get(pin) == "supply" and (part.id, pin) in c.field:
+            if part.roles.get(pin) in ("supply", "in") and (part.id, pin) in c.field:
                 yield problem(c.field[part.id, pin], "%s %s" % (name((part.id, pin)), part.type["careful"][pin]), "warning")
 
 

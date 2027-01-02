@@ -656,6 +656,7 @@ class Schematic(unittest.TestCase):
             ("113991254", "113991254", "xiao-esp32-c6", "GND", "TX/D6", "D6"), ("ESP32-DEVKITC-32E", "ESP32-DEVKITC-32E", "esp32-devkitc", "GND_1", "SENSOR_VP_2", "GPIO36"),         # by their order numbers, and with the number of the pin behind its name
             ("ESP32_DEVKITV1", "ESP32 DevKit V1", "esp32-devkit-v1", "GND", "D13", "GPIO13"), ("ESP32-DEVKIT-V1-30Pin", "ESP32-DEVKIT-V1-30Pin", "esp32-devkit-v1", "GND", "SENS-VN_GPIx39_ADC1-CH3", "GPIO39"),         # here a version is another board
             ("NodeMCU_1.0_(ESP-12E)", "NodeMCU_1.0_(ESP-12E)", "nodemcu", "GND", "D6(GPIO12)", "D6"), ("WEMOS_D1_mini", "WEMOS_D1_mini", "d1-mini", "GND", "SCK/D5", "D5"), ("D1_mini_Pro", "D1_mini_Pro", None, "GND", "D5", "D5"),
+            ("ESP32-CAM", "ESP32-CAM", "esp32-cam", ".GND", "IO3/U0R", "GPIO3"), ("ESP32-Cam_AI-Thinker_Model", "ESP32-Cam AI-Thinker Model", "esp32-cam", "GND", "IO04", "GPIO4"),
             ("BBC_microbit", "micro:bit", "microbit-v2", "GND_22", "P8", "P8"),                             # with all of its pins, so in a breakout
             ("ESP32-DevKit-V1", "ESP32-DevKit-V1", "esp32-devkitc", "GND", "GPIO0", "GPIO0"),                 # and that one doesn't have this pin
         ):

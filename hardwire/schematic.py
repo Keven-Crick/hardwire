@@ -620,7 +620,7 @@ def plain(pin):
 
 def called(pin):
     """What the pin of a board or module may be called there: D0/RX -> D0/RX, D0, RX, and GPIO26_ADC0 -> GPIO26_ADC0, GPIO26"""
-    pieces = [p for p in (p.strip("_") for p in re.split(r"[/\s(),]+", re.sub(r"~|\{|\}", "", pin))) if p]
+    pieces = [p for p in (p.strip("_.") for p in re.split(r"[/\s(),]+", re.sub(r"~|\{|\}", "", pin))) if p]
     return list(dict.fromkeys([*pieces, *(p.lstrip("+") for p in pieces if p != "+"), *(long.sub(short, p) for p in pieces for long, short in LONGER if long.fullmatch(p)), *(ALSO[p.upper()] for p in pieces if p.upper() in ALSO)]))
 
 

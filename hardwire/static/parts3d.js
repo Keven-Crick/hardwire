@@ -2218,6 +2218,40 @@ function devkitV1(m) {
   m.grains([11.4, 30.2, 1], [12.9, 30.2, 1], [14.4, 30.2, 1], [15.9, 30.2, 1], [17.4, 30.2, 1], [6.9, 29.2], [6.9, 31.2], [22, 29.2], [22, 31.2], [11.7, 34.3, 1], [23.1, 34.3, 1], [13.6, 37.3], [13.6, 39.6], [13.6, 41.9], [6.6, 44.4], [10.2, 44.4], [18.6, 44.4], [22.2, 44.4]);
 }
 
+// ESP32-CAM. Its radio module is on the back, between the pins, and the camera lies on the SD slot. The rows are from a seller's drawing, and all else on the front is from a straight photo, measured against those.
+// How high the lens stands is not from a drawing: the camera is loose, so that differs
+function espCam(m) {
+  if (!m.plugged && !m.boxed) m.lift(3.4);
+  m.pcb('#131417', {
+    radius: 1.8, size: 0.95, labels: 'on end', outside: true,
+    silk: (ink) => (ink.text('ESP32-CAM', 13.3, 38.6, 2.5), ink.line([[0.2, 34.6], [26.8, 34.6]], '#3a3d42', 0.12)),
+  }).header();
+  m.box(13.05, 7.5, 15.3, 14.9, 1.9, steel(), { round: 0.25 }).box(5.2, 4.6, 0.9, 2.2, 0.9, steel(), { round: 0.1 }).box(21, 4.6, 0.9, 2.2, 0.9, steel(), { round: 0.1 });
+  m.box(13.65, 24.5, 15.6, 2.6, 1.5, plastic('#17181b'), { round: 0.2 }).box(13.65, 27.2, 17.2, 3.1, 1.3, plastic('#e9e2d8'), { round: 0.15 });
+  const lens = m.top + 1.9;
+  m.box(13.1, 7.9, 8.2, 8.2, 2.9, plastic('#101113'), { up: lens, round: 0.2 }).rod(13.1, 7.9, 3.75, 2.3, plastic('#141518'), { up: lens + 2.9 }).rod(13.1, 7.9, 1.5, 0.12, paint('#0b1020', 0.06, 0.1), { up: lens + 5.2 });
+  m.window({ kind: 'eye', x: 13.1, y: 7.9, r: 4, up: lens + 5.2, sink: 1.4 });
+  ribbon(m, 13.5, 17.6, 6.2, 11.4, lens + 0.06);
+  m.box(24.9, 30, 3.5, 3.5, 0.9, plastic('#f4f2ea'), { round: 0.1 }).rod(24.9, 30, 1.3, 0.04, paint('#f7c53a', 0.5), { up: m.top + 0.9 }).window({ kind: 'lamp', x: 24.9, y: 30, r: 2.2, up: m.top + 1 });
+  const [flash, isOn] = [m.glow(24.9, 30, m.top + 1.4, 24, '#fff3c4'), pinIs('GPIO4')];
+  let was = 0;
+  m.live((mine, pins) => {
+    const now = pins ? seen(isOn(mine, pins)) : 0;
+    if (Math.abs(now - was) < 0.02) return false;
+    flash((was = now));
+    return true;
+  });
+  m.chip(2.95, 26.4, 1.4, 2.8, { legs: 2 }).chip(25.3, 26, 1.4, 2.8, { legs: 2 }).chip(8, 20.4, 1.4, 2.8, { legs: 2 }).box(5.2, 20.2, 1.5, 2.6, 1.3, plastic('#b98a4a'), { round: 0.12 });
+  m.grains([2.3, 29.2, 1], [3.9, 29.2, 1], [7.6, 31.2, 1], [8.9, 31.2, 1], [10.2, 31.2, 1], [11.5, 31.2, 1], [12.8, 31.2, 1], [16, 31.2, 1], [17.6, 17.2, 1], [19.2, 17.2, 1], [22.2, 17.2], [22.2, 18.4], [22.2, 19.6], [18.6, 20.4, 1], [20, 20.4, 1]);
+  const high = m.plugged ? 2.4 : 3.2; // a breadboard leaves no more room below it
+  onBack(m, 13.5, 27.2, 18, 25.5, 0.8, plastic('#141518'));
+  onBack(m, 13.5, 24.2, 16, 17.9, high, lid());
+  m.aerial(13.5, 37.2, 18, 6);
+  onBack(m, 5.4, 3.6, 3.4, 3.4, 1.8, steel()); // the reset button
+  onBack(m, 11.5, 5.4, 6.5, 3.5, 1.7, CHIP()); // its regulator
+  onBack(m, 20.5, 6.4, 5.3, 5.3, 1.8, CHIP()); // the PSRAM
+}
+
 // The two DevKitC-1 boards have the same plan. The module is drawn narrower to leave room for the names.
 function devkit(m, { module, down, keys }) {
   m.pcb('#131518', {
@@ -4528,7 +4562,7 @@ function hcsr04(m) {
 }
 
 const ART = {
-  uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-every': nanoEvery, 'nano-rp2040-connect': nanoConnect, 'nano-33-ble': nano33, 'nano-33-iot': nano33, 'nano-esp32': nanoS3, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32, 'esp32-devkit-v1': devkitV1,
+  uno, leonardo, mega, 'uno-r4-minima': unoMinima, 'uno-r4-wifi': unoWifi, zero, micro, nano, 'nano-old': nano, 'nano-every': nanoEvery, 'nano-rp2040-connect': nanoConnect, 'nano-33-ble': nano33, 'nano-33-iot': nano33, 'nano-esp32': nanoS3, teensy40: teensy, teensy41: teensy, teensy32: teensy, pico, pico2: pico, 'pico-w': pico, 'pico2-w': pico, 'esp32-devkitc': esp32, 'esp32-devkit-v1': devkitV1, 'esp32-cam': espCam,
   'esp32-s3-devkitc-1': (m) => devkit(m, { module: 'ESP32-S3-WROOM-1', down: 34, keys: ['BOOT', 'RST'] }),
   'esp32-c6-devkitc-1': (m) => devkit(m, { module: 'ESP32-C6-WROOM-1', down: 27.6, keys: ['RST', 'BOOT'] }),
   'esp32-c5-devkitc-1': (m) => devkitNew(m, { module: 'ESP32-C5-WROOM-1', rgb: 27 }).box(14.2, 24.8, 3.4, 3.4, 1.6, inductor(), { round: 0.4 }).chip(18, 25.6, 1.6, 2.8, { legs: 2 }).lamp(17.6, 21.6, '#ff5a5a', always),

@@ -149,6 +149,7 @@ export function drawBoard(bench, type) {
       s('linearGradient', { id: `${id}-metal`, x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, '#4b4f56'), stop(0.12, '#2b2e33'), stop(0.88, '#1d1f23'), stop(1, '#34373c')),
       s('radialGradient', { id: `${id}-green` }, stop(0, '#d6ffe4'), stop(0.18, '#5fcf8a'), stop(1, '#5fcf8a', 0)),
       s('radialGradient', { id: `${id}-amber` }, stop(0, '#fff1d0'), stop(0.18, '#f5c97a'), stop(1, '#f5c97a', 0)),
+      s('radialGradient', { id: `${id}-white` }, stop(0, '#ffffff'), stop(0.2, '#fff6dc'), stop(1, '#fff6dc', 0)),
       s('radialGradient', { id: `${id}-blue` }, stop(0, '#dce8ff'), stop(0.18, '#6c9dff'), stop(1, '#6c9dff', 0)),
     ),
     s('rect', { class: 'pcb', x: 0.5, y: 0.5, width: w - 1, height: h - 1, rx: r }),

@@ -34,17 +34,17 @@
     "GPIO34 to 39 are inputs only and have no pull-up or pull-down.",
     "GPIO12 has to be low while the chip starts, or it doesn't start. GPIO0 low at that moment means boot loader.",
     "ADC2 (GPIO0, 2, 4, 12 to 15, 25 to 27) doesn't work while Wi-Fi is on. Use GPIO32 to 39.",
-    "On modules with PSRAM (WROVER), GPIO16 and 17 are taken.",
+    "Some other boards have a module with PSRAM (WROVER). On those GPIO16 and 17 are taken.",
     "debug on a real board needs an adapter such as ESP-PROG on GPIO12 to 15. The chip has no USB of its own.",
-    "The virtual ESP32 has no sound over I2S, no DAC, no PSRAM, no pulse counter and no MCPWM, and no button wakes it from deep sleep, only the clock. For sound or such a button, test on a virtual S3."
+    "The virtual ESP32 has no sound over I2S, no DAC, no pulse counter and no MCPWM, and no button wakes it from deep sleep, only the clock. For sound or such a button, test on a virtual S3."
   ],
   "sources": ["https://documentation.espressif.com/esp32_datasheet_en.pdf", "https://github.com/espressif/arduino-esp32"],
   "boards": [
     {
       "id": "esp32-devkitc", "name": "ESP32-DevKitC", "aliases": ["esp32 devkit", "esp32 38pin", "esp32 devkit v1 38pin", "esp32 devkit v1 38 pin", "nodemcu-32s", "esp32-devkitc-32e", "esp32-devkitc-32ue", "esp32-devkitc-ve", "esp32-devkitc-vie"],
       "usb": [{"id": "10c4:ea60", "is": "bridge"}, {"id": "1a86:7523", "is": "bridge"}, {"id": "1a86:55d4", "is": "bridge"}],
-      "facts": ["The original has no LED of its own. Many copies have one on GPIO2."],
-      "sources": ["https://dl.espressif.com/dl/schematics/esp32_devkitc_v4_sch.pdf"]
+      "facts": ["The original has no LED of its own. Many copies have one on GPIO2.", "It is also sold with a WROVER module (DevKitC-VE). Its PSRAM takes GPIO16 and 17. The virtual one has none."],
+      "sources": ["https://dl.espressif.com/dl/schematics/esp32_devkitc_v4_sch.pdf", "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html"]
     },
     {
       "id": "esp32-devkit-v1", "name": "ESP32 DevKit V1 (30 pins)", "aliases": ["esp32 devkit v1", "doit esp32 devkit v1", "esp32 devkitv1", "esp32doit-devkit-v1", "esp32 doit devkit", "esp32 30pin", "esp32 30p"],
@@ -57,6 +57,31 @@
         "Count the pins. With 36 or 38 it is another board that is sold under the same name, with its pins in other places. With 38 that is a DevKitC (esp32-devkitc)."
       ],
       "sources": ["https://github.com/SmartArduino/ESPboard/blob/master/esp32manual.rar", "https://mischianti.org/doit-esp32-dev-kit-v1-high-resolution-pinout-and-specs/", "https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/boot-mode-selection.html"]
+    },
+    {
+      "id": "esp32-cam", "name": "ESP32-CAM (AI-Thinker)", "aliases": ["esp32-cam", "esp32cam", "ai-thinker esp32-cam", "esp32-cam camera module"], "psram_kb": 4096,
+      "usb": [{"id": "1a86:7523", "is": "bridge"}],
+      "build": {"arduino": {"fqbn": "esp32:esp32:esp32cam", "index": "https://espressif.github.io/arduino-esp32/package_esp32_index.json"}, "platformio": {"platform": "espressif32", "board": "esp32cam"}},
+      "sim": {"runner": "browser", "parts": {}},
+      "pins": {"flash LED": "4 (on when high)", "LED": "33 (red, on when low)", "I2C SDA": "14", "I2C SCL": "15", "SD CLK": "14", "SD CMD": "15", "SD D0": "2", "SD D1": "4", "SD D2": "12", "SD D3": "13"},
+      "facts": [
+        "A camera board: OV2640, SD slot, a bright flash LED and 4 MB of PSRAM. It has no USB socket and no button BOOT, only reset on its back.",
+        "For esp_camera it is CAMERA_MODEL_AI_THINKER: PWDN 32, RESET -1, XCLK 0, SIOD 26, SIOC 27, Y9 to Y2 35, 34, 39, 36, 21, 19, 18 and 5, VSYNC 25, HREF 23, PCLK 22.",
+        "GPIO13, 14 and 15 are the best pins for other parts, as long as no card is in the SD slot. SD_MMC.begin(\"/sdcard\", true) takes only 14, 15 and 2, so with a card GPIO13 and 12 stay free.",
+        "At 5 V it takes 180 mA, and 310 mA with the flash LED at full brightness."
+      ],
+      "traps": [
+        "To flash it, put it on its programmer (ESP32-CAM-MB, the one with the USB socket), or wire an adapter from USB to serial with 3.3 V signals: TX to U0R, RX to U0T, GND, 5 V to 5V, and IO0 to GND. Press reset when the upload says Connecting.",
+        "After an upload with such an adapter take the wire away from IO0 and press reset again. As long as it is there, your program doesn't start.",
+        "Give it 5 V at the pin 5V, from a strong source: one seller asks for 2 A. Fed at 3V3 or from a weak one it can restart again and again, and it prints Brownout detector was triggered.",
+        "The corner pin beside U0T is ground on older boards only. Where it says GND/R, as on those sold with the programmer board, it is the reset, and a wire from it to ground stops the board. Take another GND.",
+        "The pin VCC only gives a voltage: 3.3 V, or 5 V if somebody has moved a tiny bridge beside it. Never feed the board there.",
+        "GPIO0 is the clock of the camera, and GPIO16 belongs to the PSRAM. GPIO4 lights the flash LED, also while the SD card is in use. GPIO12 high at power-up keeps the board from starting.",
+        "Wire.begin() without pins takes GPIO21 and 22, and those belong to the camera. Write Wire.begin(14, 15) for your own I2C parts.",
+        "None of its pins can measure a voltage while Wi-Fi is on, because all are on ADC2. Use an ADS1115.",
+        "The virtual one has the flash LED and the PSRAM, but no camera, no SD card and no red LED."
+      ],
+      "sources": ["https://github.com/SeeedDocument/forum_doc/raw/master/reg/ESP32_CAM_V1.6.pdf", "https://media.digikey.com/pdf/Data%20Sheets/DFRobot%20PDFs/DFR0602_Web.pdf", "https://github.com/raphaelbs/esp32-cam-ai-thinker/raw/master/assets/ESP32-CAM_Product_Specification.pdf", "https://github.com/espressif/arduino-esp32/blob/master/libraries/ESP32/examples/Camera/CameraWebServer/camera_pins.h", "https://randomnerdtutorials.com/esp32-cam-ai-thinker-pinout/", "https://randomnerdtutorials.com/upload-code-esp32-cam-mb-usb/"]
     },
     {
       "id": "cyd", "name": "ESP32-2432S028R (Cheap Yellow Display)", "aliases": ["cheap yellow display", "esp32-2432s028r", "esp32-2432s028", "cyd2usb"],

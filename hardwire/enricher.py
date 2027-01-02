@@ -249,7 +249,7 @@ def fit(name, title):
 
 ABOUT_IT = re.compile(r"(?:gpio|io|d|data)\d*|pins?|num|q?spi|i2[cs]|uart|cs|s?clk|sck|rst|reset|mosi|miso|sda|scl|dc|signals?|init|config\w*|definitions?|assignments?|mapping|mounting|holes?|outline|wiring|"
                       r"github|com|site|repository|official|sources?|code|examples?|h|v\d[\w.,]*|n\d{1,2}(?:r\d{1,2})?[vsx]?", re.I)          # what agents want to know about a board, its version and its memory: N16R8, N4X
-VARIANT = re.compile(r"pro|plus|mini|lite|long|sense|amoled|se|adv(?:anced?)?|matter|reverse", re.I)            # what makers call another board of the same family
+VARIANT = re.compile(r"pro|plus|mini|lite|long|sense|amoled|se|adv(?:anced?)?|matter|reverse|wrover", re.I)            # what makers call another board of the same family
 NO_NAME = re.compile(r"\b(?:%s)\b" % VARIANT.pattern)           # with small letters it is an ordinary word: plus 5V
 WORD = re.compile(r"v?\d+(?:[.,]\d+)+\w*|[^\W_]+", re.I)
 # What goes with a board. A thing whose name says one of these isn't the board, unless it only comes with it
@@ -322,20 +322,20 @@ def known_boards(text):
 KIT = re.compile(r"kits?|bundle|package", re.I)
 A_BOARD = re.compile(r"(?:mother|main)?boards?|brd|computers?|desktop|sbc|(?:micro)?controllers?|mcu|modules?", re.I)
 # What shops say about any board: its maker, what is soldered to it, its memory, how many there are
-PLAIN = re.compile(r"(?:pre|un)?soldered|pre|headers?|pins?|usb|flash|p?s?ram|memory|cores?|single|dual|quad|bit|arm|cortex|cpu|processor|[gmk]hz|[gmk]b|wireless|wi-?fi|wlan|lan|bluetooth|ble|internet|things|iot|serial|interface|control|"
+PLAIN = re.compile(r"(?:pre|un)?soldered|pre|headers?|pins?|usb|flash|p?s?ram|memory|cores?|single|dual|quad|bit|arm|cortex|cpu|processor|[gmk]hz|wireless|wi-?fi|wlan|lan|bluetooth|ble|internet|things|iot|serial|interface|control|"
                    r"lua|micropython|circuitpython|open|source|free|data|detailed|tutorial|learning|projects?|general|flexible|works|great|low|high|cost|power|performance|smallest|tiny|size|micro|mini|max|minimum|system|"
                    r"starter|beginners?|plug|play|super|ultimate|complete|completed|full|basic|most|extreme|barebones|essentials?|kickstarter|go|based|based? on|master|components|"
                    r"original|genuine|genuino|official|clone|new|used|spare|latest|discontinued|eol|version|model|edition|type|my|the|an|of|on|in|by|uk|us|eu|non?|x\d*|black|blue|red|green|white|purple|smd|dip|"
-                   r"arduino|nodemcu|esp|wroom|wrover|az|delivery|azdelivery|hiletgo|elegoo|keeyees|makerfocus|diymore|aitrip|canakit|vilros|pcs|pieces?|rev\d?|r[1-3]|20[12]\d|\d+[.,]\d+|\d[\d.,]*(?:[gmk](?:b|hz|bit|bytes?)?|bit|pcs?|pack|pins?|x|[deufs])|(?:a|abx|akx|bbc)?\d{5,}|bcm\d+\w*", re.I)
+                   r"arduino|nodemcu|esp|wroom|az|delivery|azdelivery|hiletgo|elegoo|keeyees|makerfocus|diymore|aitrip|canakit|vilros|pcs|pieces?|rev\d?|r[1-3]|20[12]\d|\d+[.,]\d+|\d[\d.,]*(?:[gmk](?:b|hz|bit|bytes?)?|bit|pcs?|pack|pins?|x|[deufs])|(?:a|abx|akx|bbc)?\d{5,}|bcm\d+\w*", re.I)
 A_PI = re.compile(r"raspberry|r?pi\d?|zero|model|modbp|\d?b|\d+|plus|[12]?wh?|h", re.I)          # all that the name of a Raspberry Pi says
 SOCKET = re.compile(r"\b(?:(?:micro|mini)[ -]?usb|(?:usb[ -]?)?type[ -]?c|usb[ -][abc])\b", re.I)          # a Nano with mini USB is no Nano Mini
 RADIOS = {"WiFi", "BLE", "LoRa", "Zigbee", "Ethernet"}
 SUPPLY = re.compile(r"suppl(?:y|ies)|psus?|chargers?", re.I)
-SIGNS = {",": r"[()\[\],;|]|[:\u2013\u2014-](?=\s)|(?<=\s)[\u2013\u2014-]", "~": r"\bnot\s+incl\w*", "!": r"\bincluded\b|\bincl\b\.?(?=\s*(?:[)\],;|]|$))", "-": r"\bw/o\b|\b(?:without|excl\w*|no)\b(?=\.?\s)", "+": r"\bw/(?!o\b)|\b(?:with|incl(?:udes|uding)?)\b\.?|(?<=\s)\+(?=\s)"}
+SIGNS = {",": r"[()\[\],;|]|[:\u2013\u2014-](?=\s)|(?<=\s)[\u2013\u2014-]", "~": r"\bnot\s+incl\w*", "!": r"\bincluded\b|\bincl\b\.?(?=\s*(?:[)\],;|]|$))", "-": r"\bw/o\b|\b(?:without|excl\w*|no)\b(?=\.?\s)", "+": r"\bw/(?!o\b)|\b(?:with|incl(?:udes|uding)?)\b\.?|(?<=\s)\+(?=\s)(?!\s+(?:wi-?fi|bluetooth|ble|bt)\b)"}
 TOKEN = re.compile("|".join("(%s)" % sign for sign in SIGNS.values()) + "|wi-fi|based? on|" + WORD.pattern, re.I)
-# The board isn't what is missing. [Who sells it] [a kit with] what any board can be called, its name. A number or a variant right behind it belongs to it: Nano 33, Nano (Matter).
+# The board isn't what is missing, and no variant stands right behind its name: ESP32 CAM, ESP32-WROVER Board. [Who sells it] [a kit with] what any board can be called, its name. A number or a variant right behind it belongs to it: Nano 33, Nano (Matter).
 # There it ends, or something comes with it or is missing, or it says that it is a board, or a kit with it
-ITSELF = re.compile(r"(?!.*-[^,+]*[no]),*(?:(?=[^+-]*[nk])u)?(?:[pnkdv,]*k[pnkdv,]*\+u?)?[pnkdv,]*o(?:[op,]|(?<!o)(?<!o,)[dv])*"
+ITSELF = re.compile(r"(?!.*-[^,+]*[no]|.*ov),*(?:(?=[^+-]*[nk])u)?(?:[pnkdv,]*k[pnkdv,]*\+u?)?[pnkdv,]*o(?:[op,]|(?<!o)(?<!o,)[dv])*"
                     r"(?:(?:\+(?:[ponkdv]*|[^cr,+-]*b[^,+-]*)(?:[,+-].*)?|-.*)?|n[^bcr,+-]*(?:[,+-].*)?|k(?!p?[bc]).*)")
 squeezed = lambda name: re.sub(r"[\W_]", "", name.lower())
 
