@@ -60,6 +60,7 @@ STEPS = 1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10       # the
 FINE = *STEPS, 1.1, 1.3, 1.6, 2, 2.4, 3, 3.6, 4.3, 5.1, 6.2, 7.5, 9.1       # twice as many of them, as in a large assortment
 # What follows is as in static/js/sim/analog-mna.js, so that the virtual board says the same about an LED
 GLOW = {"orange": 2, "yellow": 2, "green": 2.2, "blue": 3.1, "white": 3.1}  # volts at 10 mA
+DARK = 0.4                                                                 # so many volts more than one beside it on the same resistor, and an LED gets 3 % of the current at most, by the curves in js/sim/analog-mna.js
 INSIDE, PIN, TOO_MUCH = 15, 35, 0.025                                      # ohms in an LED, and of a pin that is high or low; amperes that ruin an LED
 COLUMN = "jihgf  edcba"                                                    # one column of a breadboard from above, with its gap. Where column 1 is on the left, row a is at the bottom
 MODELS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "model/stl", ".bin": "application/octet-stream",
@@ -1316,6 +1317,22 @@ class Circuit:
         return found
 
     @functools.cached_property
+    def in_the_dark(self):
+        """The LEDs that stay dark, because one beside them on the same resistor takes fewer volts: [(that one, the volts that it takes, [(one that stays dark, the volts that it needs), ...]), ...]. Each is (its id, its anode, its cathode).
+        The colours of an RGB LED are there to be mixed, so with them it doesn't matter that each has a pin of its own. Of other LEDs at different pins nobody knows if they are ever on at once"""
+        beside, found = collections.defaultdict(list), []
+        for part, above, below in itertools.chain(*self.lit_together.values()):
+            if above[1][3] + below[1][3] >= 1:
+                ways = passed(above[1]), [id for id in passed(below[1]) if id not in below[2]]
+                ends = part.id if part.row["type"] == "rgb-led" else (self.nets.root((part.id, above[0])), below[1][1])
+                takes = glow(part, above[0], below[0]) + bool(below[2]) * below[1][0]
+                beside[str((ends, ways))].append((drives(self, part, above, below)[0], (part.id, above[0], below[0]), takes, 1 + len(below[2])))
+        for some in beside.values():
+            most, first, volts, _ = max(some, key=lambda one: one[0])
+            found.append((first, volts, [(led, needs) for left, led, needs, many in some if most - left > many * DARK - 0.001]))
+        return [one for one in found if one[2]]
+
+    @functools.cached_property
     def under(self):
         """This circuit upside down as Flow has it, or None if nothing in it gives a voltage"""
         return Flow(self, down=True) if self.levels else None
@@ -2153,6 +2170,11 @@ def lamps(c):
             yield problem(c.field[wrong], "%s is the wrong way round: its %s goes to %s" % (part.id, wrong[1], "plus" if c.role(wrong) == "anode" else "ground"))
         elif (glare := too_bright(c, part)) and glare[0][0] == part.id:             # the first one speaks for all of them
             yield problem(part.field, glare[1], "warning")
+    for first, volts, some in c.in_the_dark:
+        called = lambda led: name((led[0], next(pin for pin in led[1:] if pin != "COM"))) if c.parts[led[0]].row["type"] == "rgb-led" else led[0]
+        who = listed([called(led) for led, _ in some])
+        yield problem(c.parts[some[0][0][0]].field, "%s %s dark while %s is on. They share a resistor, %s takes only %.2g V, and %s %.2g. Give each of them a resistor of its own" % (
+            who, "stay" if some[1:] else "stays", called(first), called(first), volts, "the others need" if some[1:] else who + " needs", min(needs for _, needs in some)), "warning")
     for id, wrong in at_one_pin(c):
         yield problem(c.parts[id].field, wrong, "warning")
 
@@ -2218,7 +2240,7 @@ def too_bright(c, part):
     """An LED whose resistor is too small, or a row of them, or several rows side by side: (the ids of all of them, what is wrong and what fits), or None"""
     for above, below in itertools.product(*sides(c, part)):
         there = above[1][3] + below[1][3]
-        if there >= 1:                                      # without any resistor that is said already
+        if there >= 1 and not any((part.id, above[0], below[0]) == led for *_, some in c.in_the_dark for led, _ in some):            # without any resistor that is said already
             rows = side_by_side(c, part, above, below)
             (wrong, least), ids = lit(c, part, above, below, len(rows)), list(dict.fromkeys(itertools.chain(*rows)))
             if wrong:

@@ -281,6 +281,8 @@ WARNINGS = {
     "LEDs side by side that take too much from one pin": ([UNO, {**R, "value": "47"}, *ROW[:2]], ["mcu:D3 r:1", *in_row("r:2", ROW[:1], "mcu:GND"), *in_row("r:2", ROW[1:2], "mcu:GND")], "parts.2", "led and two get about 37 mA together, and that is too much for D3 of mcu. Put 180 ohms in series instead of 47"),
     "LEDs side by side that only together take too much from a pin": ([{**UNO, "type": "nano-r4"}, {**R, "value": "287"}, *ROW[:2]], ["mcu:D3 r:1", *in_row("r:2", ROW[:1], "mcu:GND"), *in_row("r:2", ROW[1:2], "mcu:GND")], "parts.2", "led and two get about 10 mA together, and D3 of mcu may give 8 at most. Put 1k in series instead of 287"),
     "LEDs at one pin, each with a resistor that is fine for it alone": ([UNO, *({**R, "id": "r%d" % i, "value": "220"} for i in range(3)), *ROW], [wire for i, one in enumerate(ROW) for wire in ("mcu:D3 r%d:1" % i, *in_row("r%d:2" % i, [one], "mcu:GND"))], "parts.4", "led, two and three get about 30 mA together, and that is too much for D3 of mcu. Put 560 ohms in series with each, or give them pins of their own"),
+    "blue LED beside a red one on the same resistor": ([UNO, {**R, "value": "220"}, LED, {**LED, "id": "two", "color": "blue"}], ["mcu:5V r:1", *in_row("r:2", ROW[:1], "mcu:GND"), *in_row("r:2", ROW[1:2], "mcu:GND")], "parts.3", "two stays dark while led is on. They share a resistor, led takes only 1.8 V, and two needs 3.1. Give each of them a resistor of its own"),
+    "RGB LED with one resistor for all of its colours": ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "220"}], ["mcu:D9 rgb:R", "mcu:D10 rgb:G", "mcu:D11 rgb:B", "rgb:COM r:1", "r:2 mcu:GND"], "parts.1", "G of rgb and B of rgb stay dark while R of rgb is on. They share a resistor, R of rgb takes only 1.8 V, and the others need 3.1. Give each of them a resistor of its own"),
     "LED at a pin that pulls it low, with a resistor that is too small": ([UNO, LED, {**R, "value": "47"}], ["mcu:5V r:1", "r:2 led:A", "led:C mcu:D2"], "parts.1", "led gets about 35 mA"),
     "LED behind a button without a resistor": ([PICO, BUTTON, LED], ["mcu:3V3 b:1", "b:2 led:A", "led:C mcu:GND"], "parts.2", "no resistor"),
     "LED at a transistor without a resistor": ([PICO, NPN, R, LED], [*DRIVEN[:3], "mcu:3V3 led:A", "led:C q:C"], "parts.3", "led has no resistor"),
@@ -393,6 +395,8 @@ class Checks(unittest.TestCase):
         for title, case in WARNINGS.items():
             with self.subTest(title):
                 self.finds(*case, "warning")
+        found = look([FROM(9), {**R, "value": "100"}, LED, {**LED, "id": "two", "color": "blue"}], ["psu:+ r:1", *in_row("r:2", ROW[:1], "psu:-"), *in_row("r:2", ROW[1:2], "psu:-")])
+        self.assertEqual([p["message"].partition(",")[0] for p in found if "room for" not in p["message"]], ["led gets about 64 mA", "two stays dark while led is on. They share a resistor"])            # nobody says that the dark one gets too much
 
     def test_what_it_suggests_works(self):
         """Whoever follows a suggestion, another pin, address or place, doesn't run into the next finding"""
@@ -454,6 +458,7 @@ class Checks(unittest.TestCase):
                              ([{"id": "psu", "type": "supply", "volts": 12}, {**R, "value": "100"}, BUTTON], ["psu:+ r:1", "r:2 b:1", "b:2 psu:-"]),      # it is only pressed for a moment
                              *(([UNO, FROM(12), NPN, FAN, DIODE, *pair], ["psu:- mcu:GND", "mcu:D3 q:B", "psu:+ q:C", "q:E fan:+", "fan:- psu:-", "d:A psu:-", "d:K fan:+", *more]) for pair, more in (([], []), ([{**NPN, "id": "p", "size": "BC327"}], ["q:B p:B", "p:E q:E", "p:C psu:-"]))),    # E follows B, so the base takes next to nothing, also in a push-pull pair
                              ([FROM(12), *({**NPN, "id": id, "size": "2N3906"} for id in "qp"), {**R, "value": "10k"}, R2], ["psu:+ q:E", "psu:+ p:E", "q:B p:B", "q:B q:C", "q:C r:1", "r:2 psu:-", "p:C r2:1", "r2:2 psu:-"]),      # a current mirror, which never closes
+                             ([UNO, {**R, "value": "220"}, *({**one, "color": color} for one, color in zip(ROW, ("red", "yellow", "green")))], [*("mcu:D%d %s:A" % (i, one["id"]) for i, one in enumerate(ROW, 2)), *(one["id"] + ":C r:1" for one in ROW), "r:2 mcu:GND"]),       # a traffic light, where one is on at a time
                              ([UNO, {**R, "value": "150"}, *ROW[:2], *({**one, "id": one["id"] + name} for name in "ab" for one in (R, NPN))], ["mcu:D3 r:1", *(wire for name, one, pin in zip("ab", ROW, ("D8", "D9")) for wire in (*in_row("r:2", [one], "q%s:C" % name), "q%s:E mcu:GND" % name, "mcu:%s r%s:1" % (pin, name), "r%s:2 q%s:B" % (name, name)))]),            # two digits that take turns
                              ([UNO, {"id": "uln", "type": "chip", "name": "ULN2803A", "pins": ["IN1 in", "OUT1 out", "GND ground", "COM power"], "takes": [0, 50], "ma": 1}, {**R, "value": "82"}, *ROW[:2]],
                               ["mcu:D3 uln:IN1", "uln:GND mcu:GND", "uln:COM mcu:5V", "mcu:5V r:1", *in_row("r:2", ROW[:1], "uln:OUT1"), *in_row("r:2", ROW[1:2], "uln:OUT1")]),          # 27 mA. Nobody here knows what a chip of the user's own can take
