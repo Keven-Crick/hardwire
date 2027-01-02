@@ -440,10 +440,17 @@ class InventoryTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_the_guide_and_its_saved_list_say_the_same(self):
         """Which of the user's parts can be the one that a plan needs? Not one that would get too hot, has other volts, another value or no legs, whoever asks and whoever has chosen it. And what somebody buys later counts at once if it fits"""
-        rows = [(part, mine, chosen, wrong) for part, some in (                # chosen: does the plan name it? wrong: what both say then. None: it fits
+        rows = (                # what the plan needs, and for each of the user's parts: does the plan name it, and what do both say then? None: it fits
             ({"type": "supply", "volts": 12}, (("Power supply 48V", False, ""), ("Power supply 48V", True, "has 48 V"), ("12V 2A power supply", False, None), ("Lab power supply 30V", False, None), ("Power supply", False, None),
                                                 ("Power supply 12V AC", False, ""), ("AC/AC power supply 12V 2A", False, ""), ("AC-AC adapter 12V", True, "gives 12 V AC"), ("Power supply 230V AC", False, None),
                                                 ("Power supply 120V AC output", False, ""), ("Power supply 120V AC output", True, "gives 120 V AC"), ("12V/24V AC output supply", True, "gives 12 V AC"), ("Power supply 24V AC input", True, None), ("12V AC adapter", True, None), ("AC-DC power supply 12V", False, None))),
+            # an inverter gives AC, and what can also give AC or more than 60 V only counts for what it calls DC
+            ({"type": "supply", "volts": 12}, (("Inverter power supply 12V to 220V 500W", False, ""), ("Inverter power supply 12V to 220V 500W", True, "gives AC"), ("Power inverter 300W 12V to 110V", True, "gives AC"), ("12V inverter 110V AC output", True, "gives AC"), ("12V car inverter 300W", True, "gives AC"),
+                                                ("AC variable power supply 0-130V", False, ""), ("AC variable power supply 0-130V", True, "gives 0 to 130 V"), ("AC power supply 12V or 24V, transformer", False, ""), ("AC power supply 12V or 24V, transformer", True, "gives AC"),
+                                                ("Power supply AC output: 120V or 12V", False, ""), ("Power supply AC output: 120V or 12V", True, "gives 120 V AC"), ("Power supply AC output 120V, 12V", False, ""), ("Power supply AC output 120V, 12V", True, "gives 120 V AC"),
+                                                *((name, True, None) for name in ("12V DC power supply; 12V 2A Power Supply with 2.1mm Barrel Jack; AC/DC adapter 12V 2A; AC to DC 12V 5A power supply; AC 100-240V to DC 12V 2A adapter; AC adapter 12V 1A; 120V AC input power supply 12V; "
+                                                                                  "Power supply, input 100-240V AC, output 12V DC; Mean Well LRS-50-12 12V; LED driver 12V 30W; AC 110V/220V to DC 12V switching power supply; 12V DC wall wart; Power station 230V AC output, 12V DC output; "
+                                                                                  "Isolated converter, 1000 VDC isolated, 24V input, 12V output").split("; ")))),
             ({"type": "regulator", "size": "IN GND OUT", "volts": 3.3}, (("Voltage regulator L7812", True, "has 12 V"), ("Voltage regulator L7812", False, ""))), ({"type": "zener", "volts": 3.3}, (("Zener diode 12V", True, "has 12 V"),)),
             ({"type": "regulator", "size": "L7805"}, (("Voltage regulator L7805CDT-TR", False, ""), ("Voltage regulator L7805CDT-TR", True, "has no legs"), ("L7805CV", False, None), ("LM7805CT", False, None))),
             ({"type": "diode", "size": "1N4148"}, (("1N4148W", False, ""), ("1N4148W", True, "has no legs"), ("1N4148TR", False, None))), ({"type": "diode", "size": "1N4007"}, (("1N4001", False, ""), ("1N4001", True, None), ("1N4007S", True, None))),
@@ -455,12 +462,12 @@ class InventoryTest(unittest.TestCase):
             ({"type": "resistor", "value": "4.7k"}, (("Resistor 4K7 5%", False, None), ("Resistor 4R7", False, ""))), ({"type": "capacitor", "value": "10uF"}, (("Electrolytic capacitor 10\u00b5F 25V", False, None), ("Electrolytic capacitor 10nF", False, ""))),
             ({"type": "capacitor-ceramic", "value": "100nF"}, (("Ceramic capacitor 104", False, None), ("Ceramic capacitor 103", False, ""))), ({"type": "zener", "volts": 5.1}, (("Zener diode 5V1", False, None), ("Zener diode 12V", False, ""), ("Zener diode", False, ""))),
             ({"type": "resistor", "value": "100", "name": "2W"}, (("Resistor 100 ohms 1/4 W", True, "only takes 0.25 W"), ("Resistor 100 ohms 1/4 W", False, ""), ("Resistor 100 ohms", False, ""), ("Resistor 100 ohms", True, None), ("Resistor 100 ohms 3 W", False, None))),
-            ({"type": "fuse", "value": "500mA"}, (("Fuse 10A", True, "has 10A"), ("Glass fuse 0.5A", True, None), ("Glass fuse 0.5A", False, None), ("Fuse", False, ""))), ({"type": "potentiometer", "value": "10k"}, (("Potentiometer 1M", False, ""), ("Potentiometer B10K", False, None))), ({"type": "led", "color": "red"}, (("LED green", False, ""), ("LED green", True, None)))) for mine, chosen, wrong in some]
-        plan, _ = wiring.complete({"schema": "hardwire-wiring/1", "parts": [{"id": "p%d" % i, **part} for i, (part, *_) in enumerate(rows)], "wires": []})
+            ({"type": "fuse", "value": "500mA"}, (("Fuse 10A", True, "has 10A"), ("Glass fuse 0.5A", True, None), ("Glass fuse 0.5A", False, None), ("Fuse", False, ""))), ({"type": "potentiometer", "value": "10k"}, (("Potentiometer 1M", False, ""), ("Potentiometer B10K", False, None))), ({"type": "led", "color": "red"}, (("LED green", False, ""), ("LED green", True, None))))
+        plan, _ = wiring.complete({"schema": "hardwire-wiring/1", "parts": [{"id": "p%d" % i, **part} for i, (part, _) in enumerate(rows)], "wires": []})
         script = "const { lineFor, partsList } = await import(process.argv[1]); console.log(JSON.stringify(partsList(JSON.parse(process.argv[2]).parts.map((part) => lineFor(part)))))"
         ran = subprocess.run(["node", "--input-type=module", "-e", script, (REPO / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(plan)], capture_output=True, text=True, check=True)
         photo = self.app.media.add(png(1), "photo.png")["id"]
-        for item, (_, mine, chosen, wrong) in zip(json.loads(ran.stdout), rows, strict=True):
+        for item, (mine, chosen, wrong) in [(item, one) for item, (_, some) in zip(json.loads(ran.stdout), rows, strict=True) for one in some]:
             with self.subTest(item["name"], mine=mine, chosen=chosen):
                 guide = lambda item: inventory.ROUTES["POST /api/inventory/count"](types.SimpleNamespace(app=self.app, body={"items": [item]}))["items"][0]
                 part, = self.app.run("inventory_upsert", parts=[{"name": mine, "qty": 0, "category": "other"}])["parts"]
