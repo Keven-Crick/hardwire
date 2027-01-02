@@ -234,11 +234,11 @@ class Inventory:
     def fitting(self, need):
         """The user's parts that can be this one of a plan, the best first. Each search only counts if those before it have found none that is there"""
         some, searches, every = [], {}, lambda query: " AND ".join(search_words(query))
-        for query in need["queries"]:
+        for query in matching.searches(need):
             searches.setdefault(every(query), query)          # SSD1306 and ssd1306 find the same
         searches[" OR ".join("(%s)" % words for words in map(every, need.get("kits", ())) if words)] = ""
         for words, query in searches.items():
-            found = self.db.read("SELECT parts.* FROM parts_fts JOIN parts ON parts.id = parts_fts.rowid WHERE parts_fts MATCH ? ORDER BY %s LIMIT 50" % RANK, words) if words else []
+            found = self.db.read("SELECT parts.* FROM parts_fts JOIN parts ON parts.id = parts_fts.rowid WHERE parts_fts MATCH ? ORDER BY %s" % RANK, words) if words else []
             fit = matching.usable(need, found, query)
             if any(p["qty"] for p in fit):
                 return fit

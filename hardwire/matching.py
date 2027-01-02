@@ -52,19 +52,26 @@ def values_of(kind, name):
     return wiring.values_in(kind, wiring.plainly(facts.head(name))) if "value" in TYPES.get(kind, {}).get("settings", {}) else []
 
 
+def searches(need):
+    """What to search for, the best first. 0.5A is 500mA and 4k7 is 4.7k, but no search for words knows that. So at the end come all parts of this type"""
+    byValue = need.get("value") or need.get("type") == "zener"
+    return [*need["queries"], *([TYPES[need["type"]]["name"]] if byValue and need.get("type") in TYPES else [])]
+
+
 def misfit(need, part, query=None):
-    """Why this part of the user's can't be the one that a plan needs, in words that go on after Yours, or None. query: the one of need that has found it. It also finds what only begins like that.
+    """Why this part of the user's can't be the one that a plan needs, in words that go on after Yours, or None. query: the one of searches() that has found it. It also finds what only begins like that.
     Without a query, somebody has chosen it. Then it counts, whatever it is, unless its name says that it can't do the same."""
     kind, name, pack = need.get("type"), part["name"], facts.is_pack(part["name"])
     t, watts = TYPES.get(kind, {}), wiring.watts_in(name)           # a cable has no type
+    isAny = query and query not in need["queries"]                 # the search was for all of this type, so the name has to say that it is the right one
     if need.get("watts") and (watts or query is not None) and (watts or 0) < need["watts"]:          # it would get too hot
         return "only takes %g W" % watts if watts else "doesn't say how many watts it takes"
     volts, some = need.get("volts"), [one if isinstance(one, tuple) else (one, one) for one in volts_of(kind, name)]
-    if volts and some and not any(low - 0.15 * volts <= volts <= high + 0.15 * volts for low, high in some):          # as with meets() in wiring.py, they only have to be about the same
-        return "has %s V" % ", ".join("%g" % low if low == high else "%g to %g" % (low, high) for low, high in some)
+    if volts and (some or isAny) and not any(low - 0.15 * volts <= volts <= high + 0.15 * volts for low, high in some):          # as with meets() in wiring.py, they only have to be about the same
+        return "has %s V" % ", ".join("%g" % low if low == high else "%g to %g" % (low, high) for low, high in some) if some else "doesn't say how many volts it has"
     values = values_of(kind, name) if need.get("value") else []
-    if values and need["value"] not in values and not (pack and len(values) > 1):
-        return "has " + " and ".join(values)
+    if need.get("value") and need["value"] not in values and (isAny or values and not (pack and len(values) > 1)):
+        return "has " + " and ".join(values) if values else "doesn't say its value"
     queries = [one for one in need["queries"] if t.get("kind") == "small" and wiring.PRINT.fullmatch(one)]
     if t and not t.get("solder") and (t.get("dip") or t["kind"] in ("small", "light", "input")):          # else it comes on a board of its own, and that can say SMD
         case = " ".join([name, *(str(words) for what, words in json.loads(part["specs_json"]).items() if CASE.search(what))])
