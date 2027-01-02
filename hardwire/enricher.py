@@ -211,18 +211,20 @@ def picture_from(url, media, width=600, looks_up=False):
 # Is it the same thing? A wrong picture is worse than none.
 
 SAYS_LITTLE = {"and", "to", "with", "board", "breakout", "module", "dev", "development", "compatible", "style", "original", "pack", "data", "solderless", "r3", "adafruit", "seeed", "sparkfun", "studio"}
-AMOUNT = re.compile(r"(?<![\w-])\d+(?:[.,]\d+)?[ -]?(?:[km]?(?:v|w(?!/)|a|ah|m|ohms?|ω)|cm|[gmk]b|pcs|pieces?|packs?|pins?)(?!\w)", re.I)
+AMOUNT, NO_VOLTS = (re.compile(r"(?<![\w-])\d+(?:[.,]\d+)?[ -]?(?:[km]?(?:%sw(?!/)|a|ah|m|ohms?|ω)|cm|[gmk]b|pcs|pieces?|packs?|pins?)(?!\w)" % volts, re.I) for volts in ("v|", ""))          # the second one leaves volts alone
 
 
 def words(text):
-    text = re.sub(r"\brev\.? ?(\d)", r"r\1", re.sub(r"(\d)\s+(?=(?:v|a|w|k|mm|cm|mah|ma)\b(?!/))", r"\1", text.lower()))          # 5 W, but not BugC2 w/ M5StickC
+    text = re.sub(r"\brev\.? ?(\d)", r"r\1", re.sub(r"(\d)\s+(?=(?:v|a|w|k|mm|cm|mah|ma)\b(?!/))", r"\1", re.sub(r"(?<=\d) ?v[ad]c\b", "v", text.lower())))          # 12 VDC, and 5 W, but not BugC2 w/ M5StickC
     text = re.sub(r"\besp32[ -]?(?=[schp]\d)", "esp32", re.sub(r"\beps32", "esp32", text))       # ESP32-C3 and ESP32C3. Sellers also write EPS32
     text = re.sub(r"\bsuper[ -]mini\b", "supermini", re.sub(r"(?<=blue)pill|(?<=black)pill", " pill", text))
     text = re.sub(r"\bwi-fi\b", "wifi", re.sub(r"\bmicro[: ]bit\b", "microbit", text))
     return {w if len(w) < 4 or w.endswith("ss") else w.rstrip("s") for w in re.findall(r"\d+[.,]\d+\w*|[^\W_]+", text)} - SAYS_LITTLE
 
 
-VALUE = re.compile(r"\d+(?:[.,]\d+)?-?(?:[kmgµμunp]?(?:v|w|a|ah|f|h|m|hz|b|ohm|ω)?|x\d+\w*|pcs|piece|pin|point|way|p|inch|bit|ch|channel)|(?:v|rev)\d+(?:[.,]\d+)*|i2[cs]|rs-?(?:485|232)|usb-?\d.*|mp3|rj45|m5stack")
+A_NUMBER, A_UNIT = r"\d+(?:[.,]\d+)?", r"[kmgµμunp]?(?:v(?:ac|dc)?|w|a|ah|f|h|m|hz|b|ohm|ω)"
+VALUE = re.compile(r"{0}-?(?:{1}|[kmgµμunp]|x\d+\w*|x?a{{2,3}}|pcs|piece|pack|pin|point|way|p|inch|bit|ch|channel)?|(?:{0}(?:{1})?[/-])+{0}{1}|{0}v{0}m?a".format(A_NUMBER, A_UNIT)          # 100nF, 2xAA, 3-6V, 5.5mm/2.1mm, 5V3A
+                   + r"|(?:v|rev)\d+(?:[.,]\d+)*|i2[cs]|rs-?(?:485|232)|usb-?\d.*|mp3|rj45|m5stack")
 MCU = re.compile(r"(?:ws28|sk68)\d\d[a-z0-9]*|ch34\d[a-z]?|cp210\d|(?:esp32|esp8266|rp2\d{3}|nrf5\d+|stm32|gd32|ch32|atmega|attiny|samd)[a-z0-9]*(?:-[schp]\d+)?")
 
 
@@ -953,8 +955,9 @@ def shop_page(base, p):
 
 def in_shops(name, drawn):
     """The product that fits best -> what the shop says, or None. If Hardwire has a picture of its own, only the same product is better than that."""
-    if kind_of(name)[0] != "board":            # amounts and sizes are written differently everywhere. Only for a board they can be its name: Pico 2 W
-        name = AMOUNT.sub(" ", facts.head(name)).strip(" ,") or name
+    isBoard = kind_of(name)[0] == "board"
+    if not isBoard:            # amounts and sizes are written differently everywhere. Only for a board they can be its name: Pico 2 W. But the volts have to be the same, because who follows the link buys that
+        name = NO_VOLTS.sub(" ", without_extras(facts.head(name))).strip(" ,") or name
     known, best, late, query = models(name), (0, None), None, essence(name)
     for shop, base, only, more in SHOPS:
         if only and not re.search(only, name, re.I):
@@ -967,7 +970,8 @@ def in_shops(name, drawn):
         except (Refused, ValueError, KeyError, TypeError):      # it turns programs away, or answers in another way now. The others may still have it
             continue
         for p in found:
-            score = fit(name, p["title"])
+            # What a thing is stands first, and what comes with it doesn't matter. A number can stand anywhere: Round display with GC9A01
+            score = fit(name, p["title"] if isBoard or known or drawn else without_extras(p["title"].split("|")[0]))
             if score > best[0] and (score >= 1 or not drawn):
                 best = score, (shop, base, p)
         if best[0] > 1.6 or not known and best[0] == 1:     # it can't get much better, so leave the other shops in peace

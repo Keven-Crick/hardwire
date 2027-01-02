@@ -285,6 +285,7 @@ class InventoryTest(unittest.TestCase):
         for name, product, same in (
                 ("Seeed Studio XIAO ESP32-C3", "Seeed XIAO ESP32C3", True), ("Arduino Uno", "Arduino Uno Rev3", True), ("HC-SR501 PIR motion sensor", "Motion Sensor Motion Detection Module HC-SR501 PIR Compatible with Arduino", True),
                 ("Capacitive soil moisture sensor v1.2", "Grove - Light Sensor v1.2", False), ("NeoPixel ring, 16 × WS2812B", "Smart LED WS2812B Ring12", False), ("Raspberry Pi Pico 2 W", "Raspberry Pi Pico W", False),
+                ("Fan 5VDC", "Pololu Basic SPDT Relay Carrier with 5VDC Relay (Assembled)", False), ("Power supply 9-12V", "802.3af PoE Output Data & Power Splitter - 5/9/12V", False), ("1N-4148 diode", "1N4148 Signal Diode", True),          # an amount is no number of a part
                 ("SG90 servo", "SG90 servo bracket", False), ("SG90 servo bracket", "SG90 servo", False), ("18650 battery", "18650 battery holder", False), ("TP4056", "TP4056 battery charger", True), ("L298N motor driver", "L298N Dual H-Bridge Motor Driver Controller Board", True), ("LM2596 buck converter", "LM2596 DC-DC Buck Converter Power Supply Module", True), ("Slide potentiometer 10k", "Slide potentiometer 10k panel mount", True)):          # what is only for it
             with self.subTest(name, product=product):
                 self.assertEqual(enricher.fit(name, product) > 0, same)
@@ -360,6 +361,13 @@ class InventoryTest(unittest.TestCase):
             return b"<html>One moment, please" if len(asked) == 2 else json.dumps({"resources": {"results": {"products": [product]}}}).encode(), url
         with mock.patch.object(enricher, "ask", shops):
             self.assertEqual(enricher.in_shops("KY-040 rotary encoder", False)["images"], [product["image"]])
+        titles = ["AMS1117 3.3V power supply module for Raspberry Pi", "12V 2A Power Supply with 2.1mm Barrel Jack", "Pololu Basic SPDT Relay Carrier with 5VDC Relay (Assembled)", "Small Lock-style Solenoid 6VDC @ 600mAh with 2-pin JST", "Small Lock-style Solenoid - 12VDC @ 350mAh with 2-pin JST", "DC Motor + Stepper FeatherWing", "Round display with GC9A01"]
+        offer = json.dumps({"resources": {"results": {"products": [{"title": title, "url": "/products/%d" % i} for i, title in enumerate(titles)]}}}).encode()
+        with mock.patch.object(enricher, "ask", lambda url, *_: (offer, url)):           # who follows the link buys that, so the volts have to be the same
+            for name, right in {"Power supply 12V": 1, "Power supply 12 VDC, 3 A": 1, "Power supply 9V": None, "Power supply 9-12V": None, "Fan 5VDC": None, "Small lock-style solenoid 12 V": 4, "DC motor": None, "GC9A01": 6}.items():
+                with self.subTest(name):
+                    found = enricher.in_shops(name, drawings.drawing(name) is not None)
+                    self.assertEqual(found and titles.index(found["title"].rpartition(", ")[0]), right)
 
     def test_turned_off_no_name_leaves(self):
         run, sent, asked, answered = self.app.run, [], threading.Event(), threading.Event()
