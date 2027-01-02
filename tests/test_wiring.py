@@ -733,7 +733,7 @@ class Checks(unittest.TestCase):
                     part = done["parts"][0]
                     self.assertEqual((found, part["name"], " ".join(str(part[key]) for key in wiring.TYPES[part["type"]]["settings"] if key in part) + "?" * bool(done.get("unresolved"))), ([], name, has))
                     self.assertEqual(wiring.complete(json.loads(wiring.text(done)))[0], done)
-        for kind, names in {"supply": "120V DC; 230VAC; DC supply, 12V or 72V; 12V/72V DC supply; 0-72V DC bench supply; 12V, 24V or 120V DC supply; 120, 24 or 12V; 12V/110V/220V; 12V, 110V or 220V; 12V or 100-240V; 12V, 110V, 220V; 12V supply or 110V/220V; 12V 110V/220V inverter; Inverter DC 12V AC 220V; 12V supply with 220V AC output 300W; 12V to 220V AC boost converter; 48V-72V; 1,000V; 5 kV", "battery": "Battery 72V; Battery 12V or 72V; 110V/220V; 2-400V", "regulator": "Input 230V AC"}.items():
+        for kind, names in {"supply": "120V DC; 230VAC; DC supply, 12V or 72V; 12V/72V DC supply; 0-72V DC bench supply; 12V, 24V or 120V DC supply; 120, 24 or 12V; 12V/110V/220V; 12V, 110V or 220V; 12V or 100-240V; 12V, 110V, 220V; 12V supply or 110V/220V; 12V 110V/220V inverter; Inverter DC 12V AC 220V; 12V supply with 220V AC output 300W; 12V output 220V AC; 12V output 110V/220V; 12V to 220V AC boost converter; 48V-72V; 1,000V; 5 kV", "battery": "Battery 72V; Battery 12V or 72V; 110V/220V; 2-400V", "regulator": "Input 230V AC"}.items():
             for name in names.split("; "):
                 with self.subTest(name, danger=True):
                     done, _ = wiring.complete(plan([{"id": "x", "type": kind, "name": name}], []))

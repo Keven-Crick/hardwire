@@ -261,8 +261,9 @@ def volts_in(name):
         ahead, before, volts = name[:m.start()], name[end:m.start()], plain(float(decimal(m[1])) * (1000 if m[2] else 1) if m[1] else float("%s.%s" % m.group(3, 4)))
         told, kind = BEFORE.search(before), KIND.match(name, m.end())
         way = None if told["into"] or told["out"] else WAY.match(name, kind.end())           # either input 12V, output 5V or 12V in, 5V out
-        end = (way or kind).end()
-        out = bool(told["out"] or way and way["out"] and not NEXT.match(name, end))
+        if way and way["out"] and NEXT.match(name, way.end()):
+            way = None
+        end, out = (way or kind).end(), bool(told["out"] or way and way["out"])
         into = told["into"] or way and way["into"] and (not re.match(r" ?\d", name[end:]) or GIVEN.search(name))             # 5V input 12V: nobody knows which one of them that is about
         one = {"is": volts, "ac": bool(told["ac"] or kind["ac"]), "dc": bool(told["dc"] or kind["dc"]), "out": out, "shares": bool(told["into"] or told["out"] or told["ac"])}
         one["in"] = bool(into) or one["ac"] and not (out or inverts)
