@@ -69,6 +69,10 @@ SIZED = ((3.7, r"(?<!\d)(?:14500|14650|16340|17500|18350|18500|18650|20700|21700
 COUNTED = r"(?:(?<!\w)(?<!\d[.,])(\d\d?) ?[x节]%s ?)?(?:%s)(?: ?x ?(\d\d?)(?![\w.,]| ?[cm]m))?"
 IN_A_ROW = re.compile(r"(?<!\w)(?<!\d[.,])(\d\d?)(?:S(?:\d+P)?(?!\w)|[ -]?cells?(?!\w)|串)", ANY)
 
+# What its maker calls a zener diode says its volts: a BZX55C5V1, a ZMM5V1, a MM3Z5V1 and a 1N4733A have 5.1
+ZENER = re.compile(r"\b(?:1N47(2[89]|[345]\d)(?!\d)|(?:BZ[A-Z]\d{2,3}-?[A-F]|ZMM|ZPD)(\d{1,2})(?:[V.](\d+))?(?!\d)|MM\w?Z(\d{1,2})V(\d+)(?!\d))", re.I)
+ZENERS = (3.3, 3.6, 3.9, 4.3, 4.7, 5.1, 5.6, 6.2, 6.8, 7.5, 8.2, 9.1, 10, 11, 12, 13, 15, 16, 18, 20, 22, 24, 27, 30, 33, 36, 39, 43, 47, 51, 56, 62)            # of a 1N4728, a 1N4729 and so on
+
 # How people write the value of a part: 10k, 4k7, 330 ohm, B10K and 1M, and 100nF, 100n, 4u7 and 1F, and 500mA, T500mA and 2AT, with letters for slow and fast
 OHM, FARAD, AMP = r"(?: ?(?:(?:[kKM]|[Mm]eg)(?:[ -]?(?:[Oo]hms?|\u03a9))?|[Oo]hms?|OHMS?|\u03a9)|[RrE])", r"(?:[pnu\u03bc]F?|m?F)", r"m?A(?:mps?)?(?!\w)"
 OHMS_IN = re.compile(r"(?<!\w)(?<!\d[.,])[ABC]?(%s%s|\d+[kKMRr]\d+)[ABC]?(?!\w)" % (N, OHM), re.A)
@@ -263,6 +267,13 @@ def battery_volts(text):
     return distinct([volts for way in ways for volts in battery_volts(way)] if len(ways) > 1 else said)               # 9V or AA
 
 
+def zener_volts(name):
+    """How many volts a zener diode with such a number holds, or None if there is none in this name"""
+    m = ZENER.search(name)
+    volts = m and (ZENERS[int(m[1]) - 28] if m[1] else float("%s.%s" % ((m[2] or m[4]), m[3] or m[5] or 0)))
+    return plain(volts) if volts and 1 <= volts <= MOST_VOLTS else None
+
+
 def values_in(kind, name):
     """What a name says about the value of such a part, as a plan writes it: ["10k"] for a Pull-up 10k, ["100nF"] for a ceramic capacitor called 104, and ["330"] for a Resistor 330"""
     pattern, unit, steps, one = (AMPS, AMP, AMPERES, 1) if kind == "fuse" else (FARADS_IN, FARAD, FARADS, 1e-6) if kind.startswith("capacitor") else (OHMS_IN, OHM, OHMS, 1)
@@ -373,6 +384,8 @@ def heard(row):
             if kind == "battery":
                 some = battery_volts(name) or ["that it is a %s" % found[0] for found in CELLS.finditer(name) if key in row][:1]
                 some, hints, isSure = some or takes, [] if some else just, bool(some)
+            elif kind == "zener" and (number := zener_volts(name)):
+                some = distinct([number, *some])
             elif kind == "bare-relay":
                 some = [one for one in some if all(volts in COILS for volts in (one if isinstance(one, tuple) else (one,)))]
             elif kind == "supply":                  # Buck from 12V only says what goes in

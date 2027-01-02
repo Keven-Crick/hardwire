@@ -24,7 +24,7 @@ from .catalogue import COLUMN, MOST_VOLTS, PITCH, TYPES, Part, apart, clear, spl
 from .circuit import Groups
 from .contract import Refused
 from .media import MAX_FILE
-from .names import AMPERES, AMPS, FARADS, OHMS, amount, battery_volts, spell, watts_in
+from .names import AMPERES, AMPS, FARADS, OHMS, amount, battery_volts, spell, watts_in, zener_volts
 
 SHEETS = 200                                        # a file that wants more of them has a loop or is an attack
 LARGEST = 8 << 20                                   # bytes of one file
@@ -502,7 +502,6 @@ MODEL = "IN1+", "IN1-", "VCC", "GND", "OUT1"       # the nodes of an op-amp with
 LEGS = (("NPN CBE", r"bc(?:5(?:4[6-9]|50|17)|33[78])|p2n2222"), ("PNP CBE", r"bc(?:5(?:5[6-9]|60|16)|32[78])|p2n2907"), ("NPN EBC", r"pn2222|2n(?:3903|4401|5551)|s?s90(?:13|14|18)|ss8050|mpsa(?:06|13|14|18|42)"),
         ("PNP EBC", r"(?:pn|2n)2907|2n(?:3905|4403|5401)|s?s901[25]|ss8550|mpsa(?:56|92)"), ("NPN ECB", r"(?:2s)?c(?:945|1815)|bc63[579]|bd13[579]"), ("PNP ECB", r"(?:2s)?a(?:733|1015)|bc6(?:36|38|40)|bd1(?:36|38|40)"))
 PCH = re.compile(r"irf[a-z]{0,2}9\w+|irf(?:4905|5305|5210|6215)\w*|(?:fqp|ndp|ntd|spp|ipp|stp|mtp|rfp|fdn|fds)\w*\dp(?:\d\w*)?|ao(?:34(?:01|07|15)|44(?:03|07)|d4(?:03|09))\w*|si23(?:01|05|23)\w*|bss84\w*|bs250\w*|tp0610\w*|zvp\w+", re.I)       # MOSFETs that are P-channel, though only their number says so
-ZENERS = (3.3, 3.6, 3.9, 4.3, 4.7, 5.1, 5.6, 6.2, 6.8, 7.5, 8.2, 9.1, 10, 11, 12, 13, 15, 16, 18, 20, 22, 24, 27, 30, 33, 36, 39, 43, 47, 51, 56, 62)            # volts of a 1N4728, a 1N4729 and so on
 WORDS = {"L": "Inductor", "R": "Resistor", "C": "Capacitor", "D": "Diode", "Q": "Transistor", "R Potentiometer": "Potentiometer"}           # short names of symbols
 
 # What the name of a symbol says. The whole name has to fit, with anything after an underscore. The first line that fits decides; without one the letter in front of the number of the part does.
@@ -605,9 +604,8 @@ def most(span):
 
 def zener(text):
     """How many volts such a diode holds, as people write it: BZX55C3V3, 1N4728A, 5V1, Zener 3.3 V. None: it is another diode, or nothing says it. SMAJ5.0A doesn't: that one begins at 6.4 V."""
-    number = re.search(r"\b1N47(2[89]|[345]\d)(?!\d)", text, re.I)
-    found = re.search(r"\b(?:BZ[A-Z]\d{2,3}-?[A-F]|ZMM|ZPD)(\d{1,2})(?:[V.](\d+))?(?!\d)", text, re.I) or re.search(r"zener|\bBZ[A-Z]\d|\bMM\w*Z\d", text, re.I) and re.search(r"(?<![A-Y\d.,])(\d+)(?:V(\d+)|(?:[.,](\d+))? ?V)(?![A-Z\d])", text, re.I)
-    level = ZENERS[int(number[1]) - 28] if number else float("%s.%s" % (found[1], next(filter(None, found.groups()[1:]), 0))) if found else 0
+    found = re.search(r"zener|\bBZ[A-Z]\d|\bMM\w*Z\d", text, re.I) and re.search(r"(?<![A-Y\d.,])(\d+)(?:V(\d+)|(?:[.,](\d+))? ?V)(?![A-Z\d])", text, re.I)
+    level = zener_volts(text) or (float("%s.%s" % (found[1], found[2] or found[3] or 0)) if found else 0)
     return level if 1 <= level <= MOST_VOLTS else None
 
 
