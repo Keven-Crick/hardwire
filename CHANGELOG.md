@@ -2,6 +2,23 @@
 
 Release history for Hardwire. For earlier releases (`v1.1.26` and older), see [GitHub Releases](https://github.com/Keven-Crick/hardwire/releases).
 
+## [v1.4.1](https://github.com/Keven-Crick/hardwire/releases/tag/v1.4.1) (2027-01-02): Hotfix for two-value part-name persistence in `v1.4.0`, amber LED fix, `ESP32-CAM`, and onboard I2C conflict checks
+
+### Important fixes for `v1.4.0` users
+- **Check plans saved with `v1.4.0` for two-value part names:** Whoever saved a plan with `v1.4.0` should look once at supplies, batteries, and fuses whose name gives two values (such as `"DC supply, 12V or 72V"`, `"5V/12V DC adapter"`, `"9V or 12V battery"`, or `"fuse 500mA or 10A"`), because `v1.4.0` wrote its guessed value into the saved `wiring.json` file as if chosen explicitly. `v1.4.1` flags ambiguous names as `unresolved` (including `>60 V` hazard warnings, even in mixed low/mains choices like `"12V/110V/220V"`), keeps input-to-output specs like `"12V to 5V"` resolving cleanly, stops saving mere guesses into `wiring.json`, refuses to save unparseable battery voltages (`0.5V`), parses narrow spaces/alternate hyphens/CJK/thousands separators/`SS34`/`1N4733A`, and cross-checks `PNP`, `N/P-channel`, and pin-order notes.
+- **Amber LEDs on schematic import:** Fixed the `v1.4.0` regression where an amber LED turned red instead of yellow.
+
+### What's better for you
+- **`ESP32-CAM` support:** Adds `ESP32-CAM` to 3D wiring, Build Guide (disconnect/switch-on power-supply steps, `VCC` output-only and corner-pin `GND`/reset warnings), printed cases (lens and flash-LED openings with lens-height reminder), and virtual boards (flash LED and `4 MB` PSRAM, no virtual camera; physical board and case printing untested), plus `WROVER` variant and `D1 mini Lite` guards.
+- **Onboard I2C conflict detection & bus-wide address suggestions:** Checks external I2C addresses against built-in I2C chips across 19 boards (from maker schematics and datasheets) and scans all parts on the same bus before suggesting a free address.
+- **Cleaner imports & Hardware Explorer categorization:** Handles Eagle `P$1` to `P$16` pins and `BAT_NEG` battery minus nets, removes false pin-collision warnings on multiple sockets sharing one I2C bus (93 false warnings across 13 of 411 KiCad schematics) while keeping multi-output errors strict, ends signal tracing at supply/ground pins, keeps real boards with shop/bundle suffixes recognized (`1,824` marketplace + `12,093` shop titles verified), and categorizes board-named heat sinks, USB cables, and battery holders as accessories/wiring instead of boards.
+
+**How to update:** Run `hardwire update` in your terminal, press the in-app **Update** button, or run `git pull` if you run from a source checkout.
+
+**Desktop AppImages:** Both Ubuntu 22.04 AppImages (`amd64` and `aarch64`), their `.zsync` files, and `SHA256SUMS` are unchanged from `v1.1.13` because the AppImage is a thin desktop tray launcher that installs the latest tagged Hardwire release via `uv` and updates to `v1.4.1` when you click **Update** (or run `hardwire update`).
+
+**Open-source scope:** Hardwire is standalone, local-first, MIT-licensed open-source software with no new Python dependencies (pure Python 3.11+ standard library on macOS and Linux; `pyserial` only on Windows).
+
 ## [v1.4.0](https://github.com/Keven-Crick/hardwire/releases/tag/v1.4.0) (2027-01-02): Offline single-file Build Guide export, 22 new analog/logic parts, 7 newly wired boards, series & negative supplies, and part-name safety fixes
 
 ### Important fixes for earlier releases

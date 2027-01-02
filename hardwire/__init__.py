@@ -2,4 +2,4 @@
 
 Copyright (c) 2026 Keven Crick. SPDX-License-Identifier: MIT"""
 
-__version__ = "1.4.0"
+__version__ = "1.4.1"
