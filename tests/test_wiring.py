@@ -89,6 +89,8 @@ REG, LOW, ADJ = {"id": "reg", "type": "regulator"}, {"id": "reg", "type": "regul
 FROM = lambda volts: {"id": "psu", "type": "supply", "volts": volts}
 FEEDS, SETS = ["psu:+ reg:IN", "psu:- reg:GND", "reg:OUT pump:+", "reg:GND pump:-"], ["psu:+ reg:IN", "r:1 reg:OUT", "r:2 reg:ADJ", "r2:1 reg:ADJ", "r2:2 psu:-"]
 KNOB = {"id": "pot", "type": "potentiometer", "value": "5k"}
+RELAY = {"id": "k", "type": "bare-relay"}
+COILED = ["mcu:5V k:COIL1", "k:COIL2 q:C", "q:E mcu:GND", "mcu:D7 r:1", "r:2 q:B", "d:K k:COIL1", "d:A k:COIL2"]                      # a transistor that switches it, and a diode
 OPAMP, WARM = {"id": "amp", "type": "lm358"}, {"id": "t", "type": "tmp36"}
 TIMES = ["mcu:5V amp:VCC", "mcu:GND amp:GND", "mcu:5V t:VCC", "mcu:GND t:GND", "t:OUT amp:IN1+", "t:OUT mcu:A1", "amp:OUT1 mcu:A0", "amp:OUT1 r:1", "r:2 amp:IN1-", "r2:1 amp:IN1-", "r2:2 mcu:GND"]              # an amplifier
 CHIPS = [{"id": id, "type": "module", "name": id, "ma": 20, "pins": ["VCC power", "GND ground", *pins]} for id, *pins in (("lan", "SCLK in", "MOSI in", "MISO out", "CS in"), ("radio", "SCK in", "SDI in", "SDO out", "CSN in"), ("wet", "DO out"), ("hot", "DO out"))]
@@ -137,6 +139,9 @@ FAULTS = {
                                          ([FROM(12), ADJ, {**R, "value": "240"}, {**R2, "value": "1.5k"}], SETS)),
     "an LM317 with only one resistor": (([FROM(12), ADJ, {**R, "value": "240"}, {**R2, "value": "1.5k"}], SETS[:3] + ["r2:1 reg:OUT", "r2:2 psu:-"], "parts.1", "reg has no resistor from ADJ to ground, so nearly all that comes in goes out again. Put 1.5k there"),
                                         ([FROM(12), ADJ, {**R, "value": "240"}, {**KNOB, "type": "trimmer"}], SETS[:3] + ["pot:OUT reg:ADJ", "pot:GND psu:-"])),                # one that is turned has only two wires there
+    "a bare relay at a pin": (([UNO, RELAY], ["mcu:D7 k:COIL1", "k:COIL2 mcu:GND"], "wires.0", "D7 of mcu is far too weak for k"), ([UNO, RELAY, NPN, R, DIODE], COILED)),
+    "too many volts for a relay": (([UNO, FROM(12), RELAY, NPN, R, DIODE], ["psu:+ k:COIL1", "psu:- mcu:GND", *COILED[1:]], "parts.2", "The coil of k gets 12 V and takes 6 V at most"),
+                                   ([UNO, FROM(12), {**RELAY, "volts": 12}, NPN, R, DIODE], ["psu:+ k:COIL1", "psu:- mcu:GND", *COILED[1:]])),
     "too many volts for an op-amp": (([FROM(9), {**OPAMP, "size": "MCP6002"}], ["psu:+ amp:VCC", "psu:- amp:GND"], "wires.0", "VCC of amp gets 9 V and takes 6 V at most"), ([UNO, OPAMP, WARM, R, R2], TIMES)),                # its input is no second user of A1
     "no common ground": (([PICO, OLED], I2C[:1] + I2C[2:], "parts.1", "no common ground"), ([PICO, OLED], I2C)),
     "no common ground behind a relay": (([PICO, *TANK, {**SENSOR, "logic": 3.3}], FILL + ["rel:NO far:VCC", "far:GND psu:-", "far:ECHO mcu:GP2"], "wires.5", "no common ground"),
@@ -211,6 +216,8 @@ WARNINGS = {
     "too few volts for a regulator": ([FROM(6), REG, PUMP], FEEDS, "wires.0", "IN of reg gets 6 V and needs at least 7 V"),
     "too much heat in a regulator": ([FROM(12), REG, PUMP], FEEDS, "parts.1", "reg has to turn up to 2.1 W into heat, because 7 V are lost in it with up to 300 mA"),
     "more behind a regulator than its supply gives": ([UNO, LOW, CAN, {**PUMP, "ma": 600}], ["mcu:5V reg:IN", "mcu:GND reg:GND", *FEEDS[2:], "c:+ reg:OUT", "c:- reg:GND"], "parts.1", "5V of mcu can give 450 mA, but up to 608 mA are needed"),
+    "a bare relay without a diode": ([UNO, RELAY, NPN, R], COILED[:5], "parts.1", "k has no diode beside its coil. Each time q switches it off, the coil gives a spike that can destroy q"),
+    "too few volts for a relay": ([UNO, {**RELAY, "volts": 12}, NPN, R, DIODE], COILED, "parts.1", "The coil of k gets 5 V and needs at least 9 V to switch"),
     "an op-amp that needs more volts": ([UNO, {**OPAMP, "size": "TL072"}, WARM, R, R2], TIMES, "wires.0", "VCC of amp gets 5 V and needs at least 8 V"),
     "an op-amp with only one input": ([UNO, OPAMP, WARM], TIMES[:7], "parts.1", "IN1- of amp isn't connected, so nobody knows what OUT1 of amp gives"),
     "a regulator that needs a capacitor": ([FROM(5), LOW, PUMP], FEEDS, "parts.1", "reg has no capacitor at OUT. It needs 10uF from there to ground"),

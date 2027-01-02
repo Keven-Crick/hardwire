@@ -411,6 +411,18 @@ class Relay {
   }
 }
 
+// One without a board. Mostly the circuit around it is calculated, and says what it does. Else its coil is on while its two ends differ.
+class CoilRelay extends Relay {
+  attach(board, { COIL1, COIL2 }) {
+    const tell = () => {
+      const [a, b] = [board.strong(COIL1), board.strong(COIL2)];
+      Object.assign(this, { closed: a !== null && b !== null && a !== b, dirty: true });
+    };
+    for (const pin of [COIL1, COIL2]) if (pin) board.watchDrive(pin, tell);
+    tell();
+  }
+}
+
 // Measures how much of the time an H-bridge drives (fwd, rev) and brakes, so both fast-decay and slow-decay PWM measure cleanly. The rest of the time it coasts.
 class BridgeMeter {
   state = 'coast';
@@ -729,6 +741,7 @@ const TYPES = {
   led: Led,
   'rgb-led': Led,
   relay: Relay,
+  'bare-relay': CoilRelay,
   sg90: Servo,
   drv8833: Drv8833,
   'dc-motor': DcMotor,

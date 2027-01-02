@@ -286,6 +286,19 @@ const PARTS = {
     const contact = join('1', '2');
     return (isDown = false) => (contact.ohms = isDown ? 0 : Infinity);
   },
+  // It switches on at 75 % of its volts and off at a quarter. The datasheet of the SRD only says 10 % or more for that
+  'bare-relay': ({ volts = 5 }, join) => {
+    const [coil, yes, no] = [join('COIL1', 'COIL2'), join('COM', 'NO'), join('COM', 'NC')];
+    Object.assign(coil, { ohms: volts ** 2 / 0.36, isLoad: true, isOn: false });
+    const turn = () => ([yes.ohms, no.ohms] = coil.isOn ? [0, Infinity] : [Infinity, 0]);
+    coil.decide = (x) => {
+      const was = coil.isOn;
+      coil.isOn = Math.abs(x[coil.a] - x[coil.b]) > (was ? 0.25 : 0.75) * volts;
+      turn();
+      return coil.isOn !== was;
+    };
+    turn();
+  },
   switch: (part, join) => {
     const [one, two] = [join('COM', '1'), join('COM', '2')];
     return (isOn = false) => ([one.ohms, two.ohms] = isOn ? [Infinity, 0] : [0, Infinity]);
@@ -332,7 +345,8 @@ const PARTS = {
 const isLamp = ({ type }) => type === 'led' || type === 'rgb-led';
 const isDriven = ({ type }) => type === 'dc-motor' || type === 'buzzer';
 const isLoad = (part) => isDriven(part) || part.type === 'load';
-const isContact = ({ type }) => type === 'button' || type === 'switch';
+const isRelay = ({ type }) => type === 'bare-relay';
+const isContact = (part) => part.type === 'button' || part.type === 'switch' || isRelay(part);
 const isValve = ({ type }) => type === 'transistor' || type === 'mosfet';
 const isRegulator = ({ type }) => type === 'regulator' || type === 'lm317';
 const isActive = (part) => isValve(part) || isRegulator(part) || part.type === 'ne555' || part.type === 'lm358'; // it decides what the parts behind it get
@@ -815,6 +829,7 @@ export class AnalogCircuit {
       const [first] = part.branches;
       if ('v' in row) [row.v, row.i_ma] = [out[first.a] - out[first.b], row.pins[first.from]];
       else row.i_ma = Object.values(row.pins).reduce((sum, ma) => sum + Math.max(ma, 0), 0); // with more than two pins: what goes in
+      if (isRelay(part)) Object.assign(row, { isOn: part.branches[0].isOn, i_ma: out[size + i - part.branches.length] * 1e3 }); // of its coil
       if (isLamp(part)) row.brightness = row.rgb ? Math.max(...row.rgb) : light(row.i_ma);
       if (row.warnings.length && row.warnings[0] !== this.trouble) warnings.push(...row.warnings);
     }
@@ -877,10 +892,10 @@ export class LiveCircuit {
     const island = this.homes.get(id);
     const { set, type } = island.circuit.parts.get(id);
     const look = (at) => {
-      const { v, i_ma, brightness, rgb, warnings } = this.look(at).branches[id];
-      return { ...(rgb ? { rgb: [...rgb] } : { level: brightness, volts: v }), ma: i_ma, warnings: [...warnings] };
+      const { v, i_ma, brightness, rgb, isOn, warnings } = this.look(at).branches[id];
+      return { ...(rgb ? { rgb: [...rgb] } : { level: brightness ?? +isOn, volts: v }), ma: i_ma, warnings: [...warnings] };
     };
-    return { ...(set && { set: (value) => island.turn(id, value) }), ...(isLamp({ type }) && { look }) };
+    return { ...(set && { set: (value) => island.turn(id, value) }), ...((isLamp({ type }) || isRelay({ type })) && { look }) };
   }
 
   // As solve() of AnalogCircuit, but averages. at: the time of the chip now, in ns.

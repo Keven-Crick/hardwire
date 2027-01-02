@@ -3945,6 +3945,20 @@ function buzzer(m) {
   sound(m, 6, 6, 6.2, m.top + 7, (mine) => +(mine?.hz > 0));
 }
 
+// The blue cube alone. It lies on its back if nobody has soldered it in, so its legs are seen
+function bareRelay(m) {
+  const up = (m.top = 3.6);
+  const blue = paint('#1a55b8', 0.36, 0, { finish: GRAIN });
+  m.claim(new BoxGeometry(m.w, 15.3, m.d), m.w / 2, m.d / 2, up + 7.65);
+  m.trim(slab(m.w - 0.2, m.d - 0.2, 0.9, 0.7), blue, m.w / 2, m.d / 2, up, 0, 0.3).trim(slab(m.w, m.d, 14.4, 0.9, 0.35, 3), blue, m.w / 2, m.d / 2, up + 0.9, 0, 0.2);
+  for (const s of m.spots) m.trim(s.pin.startsWith('COIL') ? new CylinderGeometry(0.3, 0.3, up, 16) : new BoxGeometry(...(s.pin === 'COM' ? [0.4, up, 1.1] : [1, up, 0.4])), tin(), s.x, s.y, up / 2);
+  m.decal(m.w / 2, m.d / 2, m.w - 1, m.d - 1, up + 15.3, (ink) => {
+    const [cx, color] = [(m.w - 1) / 2, '#dfe8f7'];
+    [[`SRD-${String(m.part.volts ?? 5).padStart(2, '0')}VDC-SL-C`, 4, 1.7], ['10A 250VAC   10A 125VAC', 7.4, 1.05], ['10A 30VDC   10A 28VDC', 9.2, 1.05]].forEach(([line, y, size]) => ink.text(line, cx, y, size, { color, font: SANS }));
+    ink.disc(1.5, 1.5, 0.5, '#123f8c');
+  });
+}
+
 function relay(m) {
   m.pcb('#123063', { chip: [13, 38, 5], labels: false });
   m.header(m.spots.slice(0, 3));
@@ -4319,7 +4333,7 @@ const ART = {
   vl53l0x: (m) => breakout(m, '#5b2c6f', 'VL53L0X', 3, () => m.grains([10.5, 6.4, 1], [14.5, 6.4, 1]).window({ kind: 'eye', x: m.w / 2, y: m.d * 0.58, r: 3, up: m.top + 1 })),
   hcsr04: hcsr04,
   tmp36, 'light-sensor': lightSensor, 'soil-moisture': soilProbe, potentiometer: knob, trimmer, sg90: servo, 'dc-motor': dcMotor, drv8833, button, switch: slideSwitch, led: bulb, 'rgb-led': bulb,
-  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, resistor, fuse, capacitor, 'capacitor-ceramic': (m) => disc(m, picofarads(m.part.value), '#b9783a'), diode: (m) => (m.part.size === '1N4148' ? inGlass(m) : ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5))), zener: inGlass,
+  'neopixel-ring': ring, 'neopixel-strip': strip, 'neopixel-matrix': matrix, buzzer, relay, 'bare-relay': bareRelay, resistor, fuse, capacitor, 'capacitor-ceramic': (m) => disc(m, picofarads(m.part.value), '#b9783a'), diode: (m) => (m.part.size === '1N4148' ? inGlass(m) : ringed(m, 1.35, 2.6, paint(EPOXY, 0.45), paint('#cfd2d6', 0.5))), zener: inGlass,
   transistor, mosfet: (m) => to220(m, markOf(m.part), 'N  526K'), regulator: (m) => to220(m, markOf(m.part), 'CHN 526'), lm317: (m) => to220(m, 'LM317T', 'CHN 526'), 'level-shifter': shifter, supply, battery: cell, tp4056, breadboard, 'breadboard-mini': breadboard, 'breadboard-full': breadboard,
   module: plain, chip: dip, ne555: dip, lm358: dip, '74hc595': dip, board: plain,
 };

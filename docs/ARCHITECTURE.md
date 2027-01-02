@@ -466,6 +466,9 @@ them. Nothing comes back through a regulator, and what it gives it takes from it
 An op-amp amplifies what is between its inputs 20,000 times, and its output gets as far as in the datasheet: with 5 V an LM358 ends 1.1 to 1.5 V below its supply, and an MCP6002 reaches both
 ends. So amplifiers, comparators, triggers and oscillators work, also with a transistor in the loop. How fast a real one is and which voltages its inputs can take are not part of that.
 
+A bare relay switches on at 75 % of its volts and off at a quarter, and its contacts are part of the circuit: what hangs on them runs or stands still. Those of a relay module only show whether they
+are open or closed.
+
 A sensor, a display, a strip of NeoPixels, a servo, a relay, a driver or a `module` can get its power through a transistor, a switch, a button or a regulator. There it takes its `ma`, and it works while at
 least the volts are left for it that it `takes`. Without power a strip and a display are dark, a sensor doesn't answer, and all of them forget what the program has told them. So a display that
 the program sets up only at the start stays dark when its power is back, as a real one does. Electronic paper keeps its picture, a servo stays where it is, and a relay opens. The light of a

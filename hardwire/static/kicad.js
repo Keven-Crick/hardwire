@@ -9,7 +9,7 @@ const electrical = {
   'i2s-sck': 'input', 'i2s-ws': 'input', in: 'input', out: 'output', analog: 'output',
   anode: 'passive', cathode: 'passive', contact: 'passive', none: 'no_connect',
 };
-const prefixes = { resistor: 'R', fuse: 'F', capacitor: 'C', 'capacitor-ceramic': 'C', transistor: 'Q', mosfet: 'Q', diode: 'D', zener: 'D', button: 'SW', switch: 'SW', led: 'D', 'rgb-led': 'D', supply: 'J', battery: 'BT' };
+const prefixes = { resistor: 'R', fuse: 'F', capacitor: 'C', 'capacitor-ceramic': 'C', transistor: 'Q', mosfet: 'Q', diode: 'D', zener: 'D', relay: 'K', 'bare-relay': 'K', button: 'SW', switch: 'SW', led: 'D', 'rgb-led': 'D', supply: 'J', battery: 'BT' };
 const OWN = ['pins', 'takes', 'gives', 'ma', 'logic', 'max', 'pullups', 'mm']; // what a plan says about a module, chip or board of its own
 function requireThat(ok, why) {
   if (!ok) throw new Error(`KiCad: ${why}`);

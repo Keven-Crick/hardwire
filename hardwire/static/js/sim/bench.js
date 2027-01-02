@@ -57,6 +57,7 @@ export const PART_TYPES = {
   led: { kind: 'lamp', name: 'LED' },
   'rgb-led': { kind: 'lamp', name: 'RGB LED' },
   relay: { kind: 'lamp', name: 'Relay' },
+  'bare-relay': { kind: 'lamp', name: 'Relay' },
   sg90: { kind: 'lamp', name: 'SG90 micro servo' },
   drv8833: { kind: 'lamp', name: 'DRV8833' },
   'dc-motor': { kind: 'lamp', name: 'DC motor' },

@@ -239,6 +239,18 @@ function current(supply, ohms, volts, amps = 0.01, thermal = 2 * 0.02585, series
   console.log(`ok   op-amps: 0.3 V times 11 is ${gives('LM358', 0.3, times11).toFixed(2)} V, an LM358 with 5 V ends at ${gives('LM358', 1, times11).toFixed(2)} and an MCP6002 at ${gives('MCP6002', 1, times11).toFixed(2)}, and one with 100k and 1uF swings with ${(1000 / (turns.at(-1) - turns.at(-3))).toFixed(1)} Hz`);
 }
 
+// A bare relay behind a transistor. Its coil takes 72 mA, and its contacts switch a motor and a lamp with a supply of their own. In between it keeps what it was
+{
+  const relay = { id: 'k', type: 'bare-relay', volts: 5, pins: { COIL1: 'coil', COIL2: 'GND', COM: 'far', NO: 'fan', NC: 'lamp' } };
+  const look = (circuit) => (({ branches: { k, fan, lamp } }) => [k.isOn, fan.i_ma > 100, lamp.i_ma > 1])(isFinite(circuit.solve()));
+  const at = (volts) => ({ rails: { coil: volts, far: 12, GND: 0 }, parts: [relay, { id: 'fan', type: 'dc-motor', pins: { '+': 'fan', '-': 'GND' } }, led('lamp', 'lamp', 'end', 'green'), r('r', 'end', 'GND', '1k')] });
+  assert.deepEqual([0, 3.5, 4, 5].map((volts) => look(new AnalogCircuit(at(volts)))), [[false, false, true], [false, false, true], [true, true, false], [true, true, false]], 'it switches on at 3.75 V');
+  const slow = new AnalogCircuit({ ...at(0), rails: { V: 5, far: 12, GND: 0 }, parts: [...at(0).parts, knob('pot', 'V', 'coil', 'GND', '1')] }); // a knob of 1 ohm moves the volts at the coil
+  assert.deepEqual([40, 80, 40, 20].map((percent) => (slow.set('pot', percent), look(slow)[0])), [false, true, true, false], 'and off at 1.25 V');
+  near(new AnalogCircuit(at(5)).solve().branches.k.i_ma, 72, 1, 'what its coil takes');
+  console.log('ok   a bare relay switches on at 75 % of its volts and off at a quarter, and what hangs on its contacts follows');
+}
+
 // ---- Transistors -----------------------------------------------------------------------------
 
 {
