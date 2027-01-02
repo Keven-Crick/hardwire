@@ -54,6 +54,7 @@ PULL = 1e4                                                                 # ohm
 DROP = TYPES["diode"]["drops"]["1N5817"]                                    # of a Schottky diode
 GLOWS = 1.8                                                                # volts that a red LED takes, and any other more
 CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch", "zener", "fuse"}        # they bring no voltage of their own
+PASSIVE = CALM - {"button", "switch"} | {"diode"}                           # and nobody operates these
 HEAT = 1.5                                                                 # W that a TO-220 can take without a heat sink: 50 degrees hotter for each, as the datasheets have it, and 125 at most
 ADJUST = 1.25                                                              # V between OUT and ADJ of an LM317
 WATTS = (0.5, 1, 2, 3, 5, 10, 25, 50, 100)                                 # for which resistors are sold, above the usual quarter of one
@@ -1781,6 +1782,31 @@ class Unplugged(Circuit):
         self.source = next((got for got in map(self.powered, inlets) if got and got[0] > 0 and got[1][0] != board.id), None)
 
 
+class Driven(Circuit):
+    """The circuit while its transistors are on: the B of each one is 0.7 V away from its E then. bases: {the net of such a B: the volts there}"""
+
+    def __init__(self, c):
+        self.__dict__.update(c.__dict__)
+        some = [(c.nets.root((id, "B")), part, c.level((id, "E"))) for id, part in c.parts.items() if part.row["type"] == "transistor" and c.level((id, "E")) and not c.level((id, "B"))]
+        self.bases = {net: (level[0] + (0.7 if part.higher[0] == "C" else -0.7), (part.id, "B")) for net, part, level in some}
+        self.levels = {**c.levels, **self.bases}
+
+    def load(self, n):
+        """What always lets a current through between pin n and the supplies, ground and bases: ({a key: a link}, [the volts at each end], does the pin surely drive it?). Nothing if the pin only listens, because something else sends to it, somebody operates a contact there, or it lies between a supply and ground"""
+        nets, links = [self.nets.root(n)], {}
+        for net in nets:                                        # it grows on the way
+            for one in self.links.get(net, ()) if net not in self.levels else ():
+                if not one.stands:
+                    links[one.key] = one
+                    nets += [end for end in (one.high, one.low) if end not in nets]
+        ends = [self.levels[net][0] for net in nets if net in self.levels]
+        drives = any(net in self.bases for net in nets) or any(key in self.leds for key in links)
+        plain = lambda m: self.role(m) not in SENDS and (self.role(m) != "contact" or self.parts[m[0]].kind == "breadboard" or self.parts[m[0]].row["type"] in PASSIVE)
+        if not ends or min(ends) <= 0 < max(ends) and not drives or not all(plain(m) for net in nets if net not in self.levels for m in self.net.get(net, ()) if m != n):
+            return {}, [], False
+        return links, ends, drives
+
+
 def mixed(ways):
     """What several ways bring to one net: [(is it a contact, minus its volts, ohms, the pin they come from, how), ...] -> (volts, pin, how, ohms), or None"""
     volts, siemens, best = 0, 0, None
@@ -2494,6 +2520,33 @@ def shining(c):
     yield from (one for _, one in found.values())
 
 
+def loaded(c):
+    """No pin of a board gives or takes too much through resistors and diodes. If most of it goes through LEDs, shining() says so"""
+    c = Driven(c)
+    for n in [n for n in c.field if c.parts[n[0]].kind == "board" and c.role(n) == "io" and not c.level(n)]:
+        (least, most, harm), (links, ends, drives), worst = strength(c, n), c.load(n), None
+        for high in (True, False) if links and most < math.inf else ():
+            ma, pins = c.currents({(n, high)}, next(iter(links.values())))
+            lights = sum(ma[leds[0]] for leds in {row.leds for row in c.lit if row.needs <= {(n, high)} and row.key in ma})
+            if pins[n] > max(most, 2 * lights):
+                worst, most = (high, ma), pins[n]
+        if not worst:
+            continue
+        (high, ma), here = worst, c.nets.root(n)
+        volts = max(abs(c.pushes(n, high) - end) for end in ends)
+        need, has = 1e3 * volts / min(20, 0.8 * least), 1e3 * volts / most - PIN          # ohms. A fifth less than the limit, as in shining()
+        first = list(dict.fromkeys(key[0] for key, one in links.items() if here in (one.high, one.low) and ma.get(key, 0) > 0.01 * most))
+        sizes = [c.parts[id].row["value"] for id in first if c.parts[id].row["type"] == "resistor"]
+        if len(sizes) < len(first):
+            fix = "Put %s in series" % resistor(need - has)
+        elif sizes[1:]:
+            fix = "Take ones with %s or more" % resistor(len(sizes) * need)
+        else:
+            fix = "Take %s or more instead of %s" % (resistor(ohms(sizes[0]) + need - has), sizes[0])
+        yield problem(c.parts[first[0]].field, "%s about %d mA through%s while %s is %s, and %s. %s%s" % (
+            listed(first) + (" let" if first[1:] else " lets"), round(float("%.2g" % most)), " together" * bool(first[1:]), name(n), "high" if high else "low", harm, fix, "" if drives else ", or put a transistor in between"), "warning")
+
+
 def starved(c):
     """No LED takes the current from the others on the same resistor, because it needs fewer volts"""
     found, usual = {}, {row.key: row for row in c.lit}
@@ -2624,7 +2677,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, unplugged, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, shining, starved, hot, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, unplugged, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, shining, loaded, starved, hot, crowded) for p in rule(c)]
     return sorted(as_wired(c, found), key=lambda p: p["level"] == "warning")
 
 

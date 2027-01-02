@@ -294,6 +294,11 @@ WARNINGS = {
     "a resistor that gets too hot and shares its volts with another one": ([FROM(9), {**R, "value": "0.75"}, {**R2, "value": "0.78", "name": "50W"}], ["psu:+ r:1", "r:2 r2:1", "r2:2 psu:-"], "parts.1", "r turns about 26 W into heat, and most resistors can take only a quarter of a watt. Take one for 50 W, with 50W in its name, or one with 470 ohms or more"),
     "a resistor that gets too hot while a pin has its transistor on": ([UNO, {"id": "psu", "type": "supply", "volts": 12}, NPN, R, {**R2, "value": "100"}], ["mcu:D3 r:1", "r:2 q:B", "q:E psu:-", "mcu:GND psu:-", "psu:+ r2:1", "r2:2 q:C"], "parts.4", "r2 turns about 1.4 W into heat while q is on"),
     "an LED that gets more than the pin may give": ([{"id": "mcu", "type": "nano-r4"}, LED, {**R, "value": "220"}], ["mcu:D3 r:1", "r:2 led:A", "led:C mcu:GND"], "parts.1", "led gets about 12 mA, and D3 of mcu may give 8 at most. Put 1k in series"),
+    "a resistor without an LED that takes too much from the pin": ([UNO, {**R, "value": "22"}], ["mcu:D3 r:1", "r:2 mcu:GND"], "parts.1", "r lets about 88 mA through while D3 of mcu is high, and that is too much for D3 of mcu. Take 270 ohms or more instead of 22, or put a transistor in between"),
+    "resistors that only together take too much from the pin": ([UNO, {**R, "value": "220"}, {**R2, "value": "220"}], ["mcu:D3 r:1", "r:2 mcu:GND", "mcu:D3 r2:1", "r2:2 mcu:GND"], "parts.1", "r and r2 let about 34 mA through together while D3 of mcu is high, and that is too much for D3 of mcu. Take ones with 560 ohms or more"),
+    "a resistor beside an LED that takes too much from the pin": ([UNO, {**R, "value": "47"}, {**R2, "value": "100k"}, LED], ["mcu:D3 r:1", "r:2 mcu:GND", "mcu:D3 r2:1", "r2:2 led:A", "led:C mcu:GND"], "parts.1", "r lets about 61 mA through while D3 of mcu is high"),
+    "a base that takes too much from the pin": ([UNO, {**NPN, "size": "2N3906"}, {**R, "value": "100"}, R2], ["mcu:D3 r:1", "r:2 q:B", "q:E mcu:5V", "q:C r2:1", "r2:2 mcu:GND"], "parts.2", "r lets about 32 mA through while D3 of mcu is low, and that is too much for D3 of mcu. Take 220 ohms or more instead of 100"),
+    "a diode that leads a pin to ground": ([UNO, DIODE], ["mcu:D3 d:A", "d:K mcu:GND"], "parts.1", "Put 270 ohms in series"),
     "a buzzer that takes more than the pin may give": ([{"id": "mcu", "type": "d1-mini"}, {"id": "b", "type": "buzzer"}], ["mcu:D5 b:+", "mcu:GND b:-"], "wires.0", "b takes up to 30 mA, and D5 of mcu may give 12 at most. Put a transistor in between"),
     "a pin that the board comes with at ground": ([SMALL32, SENSOR], ["mcu:5V far:VCC", "mcu:GND far:GND", "mcu:D2 far:TRIG", "far:ECHO mcu:D12"], "wires.2", "D2 of mcu is joined with GND by a jumper that the board comes with. Pull that off first"),
     "the wire that an upload needs": ([CAM, FTDI], [*UPLOAD, "mcu:IO0 mcu:GND"], "wires.4", "Lead it to ground only for an upload, and leave it open afterwards"),
@@ -489,6 +494,14 @@ class Checks(unittest.TestCase):
                 value, = re.findall(r"[\d.]+k?(?=(?: ohms)? in series with each)", found["message"])
                 self.assertEqual(lights(value), [])
                 self.assertLessEqual(many * 1000 * (volts - 1.8) / wiring.ohms(value), most)
+        for (volts, most, board), many, rail in itertools.product(boards, (1, 2, 3), ("GND", "3V3")):         # and without an LED
+            pin = "mcu:GPIO5" if "pi" in board else "mcu:D5"
+            load = lambda value: [p for p in look([{"id": "mcu", "type": board}, *({**R, "id": "r%d" % i, "value": value} for i in range(many))], [wire for i in range(many) for wire in ("%s r%d:1" % (pin, i), "r%d:2 mcu:%s" % (i, rail))]) if "room for" not in p["message"]]
+            with self.subTest(board, many=many, rail=rail):
+                found, = load("10")
+                value, = re.findall(r"Take (?:ones with )?([\d.]+k?)(?: ohms)? or more", found["message"])
+                self.assertEqual(load(value), [])
+                self.assertLessEqual(many * 1000 * (volts if rail == "GND" else 3.3) / wiring.ohms(value), most)
         alike = {str([t[what] for what in ("gives", "takes", "without_usb")]): (kind, t) for kind, t in wiring.TYPES.items() if "without_usb" in t}
         for kind, t in alike.values():                      # a part that has its volts from USB, while the board also gets power at another pin
             (pin, other), = t["without_usb"].items()
@@ -562,7 +575,9 @@ class Checks(unittest.TestCase):
                              ([UNO, {**R, "value": "220"}, LED, BUTTON], [*in_row("mcu:5V", [LED], "r:1"), "r:2 mcu:GND", "led:A b:1", "led:C b:2"]),            # a button that puts it out
                              ([UNO, SWITCH, {**R, "value": "220"}, LED, {**LED, "id": "two", "color": "blue"}], ["mcu:5V r:1", "r:2 s:COM", *in_row("s:1", ROW[:1], "mcu:GND"), *in_row("s:2", ROW[1:2], "mcu:GND")]),          # a switch for red or blue
                              ([UNO, *({**R, "id": "r%d" % i, "value": "150"} for i in range(3)), *({**LED, "id": "l%d%d" % (i, k)} for i in range(3) for k in range(3))], [*("mcu:D%d r%d:1" % (i + 2, i) for i in range(3)), *(wire for i in range(3) for k in range(3) for wire in ("r%d:2 l%d%d:A" % (i, i, k), "l%d%d:C mcu:D%d" % (i, k, k + 8)))]),             # a matrix
-                             ([UNO, {**R, "value": "47"}, {**R2, "value": "100k"}, LED], ["mcu:D3 r:1", "r:2 mcu:GND", "mcu:D3 r2:1", "r2:2 led:A", "led:C mcu:GND"]),            # non-LED load on the pin does not blame or crash LED check
+                             *(([UNO, {**R, "value": "100"}, *more], ["mcu:A0 r:1", *wires]) for more, wires in (                             # these pins only listen: to a button,
+                                 ([BUTTON], ["r:2 b:1", "b:2 mcu:GND"]), ([BUTTON], ["r:2 mcu:5V", "mcu:A0 b:1", "b:2 mcu:GND"]), ([{**R2, "value": "100"}], ["r:2 mcu:5V", "mcu:A0 r2:1", "r2:2 mcu:GND"]),        # or to what two resistors make of a supply
+                                 ([{**R2, "value": "10k"}, GATE, FAN, FROM(12), DIODE], ["r:2 mcu:GND", "mcu:D3 q:G", "r2:1 q:G", "r2:2 mcu:GND", "q:S mcu:A0", "q:D fan:-", "fan:+ psu:+", "psu:- mcu:GND", "d:A q:D", "d:K psu:+"]))),       # or to the current of a motor
                              ([UNO, DIGIT, *SEGMENTS, R, NPN], [*SEGMENTED, "d:COM q:C", "q:E mcu:GND", "mcu:D10 r:1", "r:2 q:B"]),            # a digit over a transistor
                              ([UNO, {**R, "value": "150"}, *ROW[:2], *({**one, "id": one["id"] + name} for name in "ab" for one in (R, NPN))], ["mcu:D3 r:1", *(wire for name, one, pin in zip("ab", ROW, ("D8", "D9")) for wire in (*in_row("r:2", [one], "q%s:C" % name), "q%s:E mcu:GND" % name, "mcu:%s r%s:1" % (pin, name), "r%s:2 q%s:B" % (name, name)))]),            # two digits that take turns
                              ([UNO, {"id": "uln", "type": "chip", "name": "ULN2803A", "pins": ["IN1 in", "OUT1 out", "GND ground", "COM power"], "takes": [0, 50], "ma": 1}, {**R, "value": "82"}, *ROW[:2]],
