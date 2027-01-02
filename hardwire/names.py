@@ -63,6 +63,9 @@ CONVERTS = re.compile(r"(?<![a-z])(?:boost|buck|step|dc[ /-]?dc|convert\w*)(?![a
 AC_TO_AC = re.compile(r"(?<!\w)AC ?(?:[-/]|->|\u2192|to) ?AC(?!\w)", ANY)                # what is called so gives AC, wherever its volts stand in the name
 AC_OUT = re.compile(r"(?<!\w)(?<!V )AC OUT(?:PUTS?)?(?!\w)(?!\W*\d[\d.,/ -]*V)", ANY)                # so does a 12V supply with AC output. But in 230V AC output, 12V that is only said about the 230
 ADAPTS = re.compile(r"(?<= AC)[ -](?:(?:power|supply|wall|mains|plug|travel|switching|usb)[ -])*(?:adapt[eo]r|charger)", ANY)                # most of those that are called 12V AC adapter give DC, and AC is what they are plugged into
+# What it withstands: 1kV isolation, isolation voltage 1500V. But 600V isolation 4kV has 600 V as well, and a 1000V isolation transformer or a 1000V isolated output gives them
+ISOLATION = re.compile(r"(?:rms)?[ -]?(?:galvanic )?isolat(?:(?P<sure>ion)(?! transformer|(?: (?:voltage|rating|test|of))*[ :=(]*(?:\d{3}|\d[\d.,]* ?k))|ed(?![^\d,;|/]*(?<![a-z])out))", ANY)
+ISOLATION_OF = re.compile(r"(?P<sure>isolation)(?: (?:voltage|rating|test|of))*[ :=(]*$", ANY)
 INVERTER = re.compile(r"(?<![a-z])inverter(?![a-z])|逆变", ANY)
 # AC power supply and AC transformer, but not AC power supply adapter, 230V AC power supply and AC/DC power supply
 AC_SUPPLY = re.compile(r"(?<!\w)(?<!V )(?<![-/])AC (?:(?:variable|adjustable|regulated|stabili[sz]ed|isolated|bench|lab|linear|power) )*(?:supply|source|transformer)(?!\w| (?:adapt[eo]r|charger))", ANY)
@@ -200,6 +203,7 @@ def read_volts(name, isSupply=False):
         into = told["into"] or way and way["into"] and (not re.match(r" ?\d", name[end:]) or GIVEN.search(name))             # 5V input 12V: nobody knows which one of them that is about
         one = {"is": volts, "ac": bool(told["ac"] or kind["ac"] or (isAC or of == "AC") and not (told["dc"] or kind["dc"])), "dc": bool(told["dc"] or kind["dc"] or of == "DC"), "out": out, "into": bool(into or not isAC and ADAPTS.match(name, kind.end())), "most": volts, "end": kind.end(), "shares": bool(told["into"] or told["out"] or told["ac"])}
         one["in"] = bool(into) or one["ac"] and not (out or inverts)
+        one["withstands"] = volts >= 500 and (ISOLATION_OF.search(before) or ISOLATION.match(name, kind.end()))
         last = link = None
         if times := re.search(r"(?<!\w)(\d\d?) ?x ?$", before, ANY) or re.match(r" ?x ?(\d\d?)(?![\w.,]| ?[AW](?!\w))", name[m.end():], ANY):
             one["is"] = "%s x %g V" % (times[1], volts)
@@ -233,6 +237,9 @@ def read_volts(name, isSupply=False):
         either = re.search(r"(?:(?<!\w)or|或) ?$", before, ANY) is not None
         one.update({"list": first, "or": either, "row": some[-1]["row"] if some and (either or link == "list" or re.fullmatch(r" ?[,;|+、] ?", name[some[-1]["end"]:m.start()])) else len(some)})
         some.append(one)
+    rest = [one for one in some if one["out"] or not one["withstands"]]
+    isSaid = any(one["in"] for one in rest) and any(one["out"] for one in rest)             # a 1000V isolated supply can give 1000 V, unless its name says what goes in and what comes out
+    some = [one for one in some if one in rest or not (isSaid or one["withstands"]["sure"] and any(not other["in"] for other in rest))]
     from_a_wall = lambda these: all(map(is_mains, these)) and len({volts for one in these for volts in ends(one)}) > 1          # 100-240V, 115/230V
     for one in some:                                # in 12V, 110V, 220V and in 12V or 100-240V they are a choice, but not in 12V supply, 110V or 220V
         beside, row = ([other for other in some if other[key] == one[key]] for key in ("list", "row"))
@@ -415,6 +422,9 @@ def heard(row):
                 some, isSure = some or takes, bool(some) and not (CONVERTS.search(name) and not takes)
                 number = not some and number_in(name)
                 hints = (["that it is a %s" % number] if number else just) + ["that it is adjustable"] * bool(ADJUSTABLE.search(name))
+                if INVERTER.search(name) and not any(one["dc"] and one["out"] for one in read_volts(name, True)):
+                    some = [one for one in some if isinstance(one, str) or max(one if isinstance(one, tuple) else [one]) > MOST_VOLTS]            # the 12 V go in, so they can't be what the plan has
+                    hints.append("that it is an inverter, and most of those give AC")
         elif isinstance(rule, list):
             some = [one for one in rule if re.search(r"%s(?:(?<!\w)(?:%s)(?!\w)%s)" % (NOT, WORDS.get(one, one), CHINESE.get(one, "")), name, ANY)]
         if not some and not hints and name != whole and (key == "volts" and kind in ("battery", "supply", "regulator") or kind == "fuse"):           # what it is for tells something, too
