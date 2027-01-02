@@ -10,13 +10,14 @@ import re
 
 from .catalogue import QWIIC, Part, clear, listed, sized, split
 from .circuit import CLOSED, DROP, HEARS, PIN, TOO_MUCH, Circuit, Driven, Unplugged, name, node, ohms
-from .names import FINE, STEPS, most_from, watts_in
+from .names import FINE, STEPS, amount, amps_in, most_from, plainly, size_named, watts_in
 from .schema import problem
 
 HEAT = 1.5                                                                 # W that a TO-220 can take without a heat sink: 50 degrees hotter for each, as the datasheets have it, and 125 at most
 ADJUST = 1.25                                                              # V between OUT and ADJ of an LM317
 WATTS = (0.5, 1, 2, 3, 5, 10, 25, 50, 100)                                 # for which resistors are sold, above the usual quarter of one
 STARTS = 400                                                               # mA that a small motor takes at least, until it turns
+CONTACTS = {"button": "buttons", "switch": "slide switches", "relay": "relays", "bare-relay": "relays"}            # parts whose contacts carry only so much, and what one calls several of them
 # mA that all pins of the chip on a board may give together, and as many that they may take, as the datasheets have it. Of an ESP32 it is so much that nobody gets there. A chip that is a part of its own has it in parts.json
 TOGETHER = {"RP2040": 50, "RP2350": 100, "RA4M1": 60, "ATtiny85": 60, "STM32G4": 100, "STM32L4": 100, "STM32F411": 120}
 VARIES = 0.3                                                               # volts that a usual LED needs more or less than glow() says. Red digits have 1.8 to 2 V at 10 mA, and it counts with 1.8
@@ -142,7 +143,7 @@ def turnable(c, part):
 
 def supplied(c):
     """The right voltage at each power pin, and not more current than the supply can give"""
-    draw, unknown, fed = collections.defaultdict(list), collections.defaultdict(list), collections.defaultdict(set)     # supply -> [(mA, part)], [part]; part -> supplies
+    draw, unknown, fed = collections.defaultdict(list), collections.defaultdict(list), collections.defaultdict(dict)     # supply -> [(mA, part)], [part]; part -> {a supply: its power pins there}
     for part in c.parts.values():
         for pin in (pin for pin, role in part.roles.items() if role == "power" and (part.id, pin) in c.field):
             n, takes, (low, high) = (part.id, pin), part.type.get("takes"), needs(part, pin)
@@ -166,7 +167,7 @@ def supplied(c):
             elif pin in part.type.get("charges", ()) and not any((part.id, other) in c.field for other in takes if other != pin):
                 yield problem(field, "%s only charges the battery of %s, and the plan has none there. Wire one to %s" % (name(n), part.id, name(*((part.id, other) for other in takes if other != pin))), "warning")
             elif pin not in part.aside:                 # what a board passes on comes neither from the battery of its clock nor from what only charges another one
-                fed[part.id].add(level[1])
+                fed[part.id].setdefault(level[1], []).append(pin)
                 ma = most_ma(part)
                 if ma is None:
                     if part is not c.parts[level[1][0]] and part not in unknown[level[1]]:
@@ -213,8 +214,10 @@ def supplied(c):
             yield problem(board.field, "The regulator of %s gets too hot: with %g V at %s it can pass on %d mA, but up to %d mA are needed, %d of them for %s. That would be %.2g W of heat. %s %s a supply of %s own and join the grounds"
                           % (board.id, comes[0], inlet, most(comes[0]) // 10 * 10, round(total), round(ma), who, (comes[0] - makes) * total / 1e3, "Feed %s with %g V, or give" % (inlet, fewer) if fewer else "Give", who, "its" if one else "their"), "warning")
 
+    taken = {}
     for source in dict.fromkeys((*draw, *unknown, *loads)):
         giver, (known, un) = c.parts[source[0]], behind(source)
+        taken[source] = {part.id: ma for ma, part in known if part}
         gives = giver.type["gives"][source[1]]
         if giver.type.get("loses"):
             gives, comes, total = [gives[0], giver.carries or gives[1]], c.powered((giver.id, "IN")), sum(ma for ma, _ in known)
@@ -243,6 +246,61 @@ def supplied(c):
                 how = ", or ".join(ways)
                 can = "%s can give %d mA%s" % (name(source), limit, why and ", as " + why) if said or not own else "Most %s like %s give %d mA at most" % (own, giver.id, limit)
                 yield problem(field, "%s, but up to %d mA are needed, %d of them for %s. %s%s" % (can, round(total), round(most), who, how[0].upper() + how[1:], note), "warning")
+    yield from lined(c, taken, fed)
+
+
+def allowed(part):
+    """(how many mA a contact, a fuse or a diode lets through at most, or None if nobody knows, do its name, its id or what is printed on it say so)"""
+    row, name = part.row, plainly(part.row.get("name", ""))
+    said = [amount(row["value"])] if row["type"] == "fuse" else amps_in(name) or amps_in(part.id)
+    if said or not part.drops:
+        return (1e3 * max(said), True) if said else (part.carries, False)
+    number = next((one for one in part.type["carries"] if re.match(one + r"(?!\d)", size_named(row), re.I)), None)
+    return part.type["carries"].get(number) if number and (number.lower() in name.lower() or not re.search(r"\d", name)) else None, True             # of an SS34 nobody here knows it
+
+
+def lined(c, taken, fed):
+    """No button, switch, relay, fuse or diode in the line of a supply has to let more through than it can. taken: {a supply pin: {the id of a part: how many mA it takes there}}. fed: {that id: {the supply pin: its power pins there}}"""
+    at = lambda id, pins: {c.nets.root((id, pin)) for pin in pins if (id, pin) in c.field}
+    grounds = {id: at(id, [pin for pin, role in part.roles.items() if role == "ground"]) for id, part in c.parts.items()}
+    movers = {id: at(id, [pin for pin in part.roles if pin in ("+", "-") or pin.startswith("COIL")]) for id, part in c.parts.items() if part.row["type"] == "dc-motor" or "coil" in part.type}
+    poles = {source: ({*c.reach([c.nets.root(source)], True)}, {*c.reach(grounds[source[0]], False)}) for source in c.supplies}
+    for part in (part for part in c.parts.values() if part.row["type"] in CONTACTS or part.row["type"] == "fuse" or part.drops):
+        (most, isSaid), (need, loads, load) = allowed(part), (0, {}, None)
+        for source, (plus, minus) in ((source, way) for source in c.supplies for way in c.past(part, source) if most and any(way)):
+            high, low = poles[source]
+            some = {id: ma for id, ma in taken.get(source, {}).items() if at(id, fed[id][source]) <= plus or grounds[id] and grounds[id] <= minus}
+            some.update({id: STARTS if c.parts[id].row["type"] == "dc-motor" else most_ma(c.parts[id]) for id, ends in movers.items() if ends & plus and ends & low or ends & minus and ends & high})             # its other end has to get to the other pole
+            rest = c.heaviest([*plus, *minus], lambda ma: max(-sum(c.into(net, ma, part.id) for net in plus), sum(c.into(net, ma, part.id) for net in minus)))
+            need, loads, load = max((need, loads, load), (sum(some.values()) + rest.ma - 0.2 * rest.lights, some, rest), key=lambda one: one[0])            # what an LED takes is an estimate
+        if most and need > most:
+            need, takes, ways = burden(c, loads, load, most)
+            amps, kind = math.ceil(round(need) / 1e3), part.row["type"]
+            if kind == "button":
+                fix = "Let a MOSFET such as an IRLZ44N switch that, and %s only the MOSFET" % part.id
+            elif kind == "fuse":
+                fix = "Take one with %dA instead" % amps
+            elif kind == "diode":
+                isLike = lambda one: one == "1N5817" or one in part.type["alike"]["1N5817"].split()               # a Schottky diode
+                better = [(ma, one) for one, ma in part.type["carries"].items() if ma >= 1.25 * need and isLike(one) == (part.drops < 0.5)]
+                fix = "Take a %s instead" % max(one for ma, one in better if ma == min(better)[0]) if better else "Take one for %d A or more, with %dA in its name" % (amps, amps)
+            else:
+                fix = "Take one for %d A or more, with %dA in its name" % (amps, amps)
+            lets = "%s opens above %d mA" if kind == "fuse" else "%s carries %d mA at most" if isSaid else "Most " + CONTACTS[kind] + " like %s carry %d mA at most"
+            yield problem(part.field, "%s, but %s. %s%s" % (lets % (part.id, most), takes, fix, "".join(", or " + way for way in ways)), "warning")
+
+
+def burden(c, loads, load, most):
+    """What is too much for a part that carries so many mA: (how many mA that are, what takes them, in words, [a way to need fewer])"""
+    need = sum(loads.values())
+    who, one, _, ways = eased(c, load, most - need) if need <= most or load.ma > 0.1 * need else ("", True, "", [])             # a small LED beside a motor isn't what takes too much
+    need += load.ma * bool(who)
+    some = [*("what %s passes on" % id if c.parts[id].kind == "board" else id for id in sorted(loads)), *filter(None, [who])]
+    only = c.parts[next(iter(loads))] if len(some) == len(loads) == 1 else None                 # the one module or motor that takes it all
+    takes = "%s may take about %d or more when it starts. That is an estimate for a small motor, and its stall current says it exactly" % (only.id, STARTS) if only and only.row["type"] == "dc-motor" else "%s %s up to %d" % (listed(some), "takes" if one and not some[1:] else "take", round(need))
+    if only and "ma_each" in only.type and most > 0.05 * need:
+        ways = ["keep its brightness below %d %% in code" % (100 * most / need)]
+    return need, takes, ways
 
 
 def eased(c, load, left):
@@ -602,15 +660,9 @@ def carried(c):
         need = sum(loads.values())
         if need + load.ma - 0.2 * load.lights <= part.carries:  # what an LED takes is an estimate
             continue
-        who, one, _, ways = eased(c, load, part.carries - need) if need <= part.carries or load.ma > 0.1 * need else ("", True, "", [])             # a small LED beside a motor isn't what takes too much
-        need += load.ma * bool(who)
-        some = [*sorted(loads), *filter(None, [who])]
-        only = c.parts[some[0]] if len(some) == len(loads) == 1 else None             # the one module or motor that takes it all
-        takes = "%s may take about %d or more when it starts. That is an estimate for a small motor, and its stall current says it exactly" % (only.id, STARTS) if only and only.row["type"] == "dc-motor" else "%s %s up to %d" % (listed(some), "takes" if one and not some[1:] else "take", round(need))
+        need, takes, ways = burden(c, loads, load, part.carries)
         better = [size for size, ma in part.type["carries"].items() if ma >= 1.25 * need and sized(part.type, part.type["higher"], size) == part.higher]
         better += ["a MOSFET such as an IRLZ44N"] if part.higher[0] == "C" and (part.id, "C") in ends else [] if better else ["a MOSFET such as an IRLZ44N between its minus and ground"]
-        if only and "ma_each" in only.type and part.carries > 0.05 * need:
-            ways = ["keep its brightness below %d %% in code" % (100 * part.carries / need)]
         yield problem(part.field, "%s carries %d mA at most, but %s. Take %s instead%s" % (part.id, part.carries, takes, " or ".join(filter(None, (", ".join(better[:-1]), better[-1]))), "".join(", or " + way for way in ways)), "warning")
 
 

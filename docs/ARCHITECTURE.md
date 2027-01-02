@@ -534,6 +534,10 @@ Many boards make their 5 V from VIN with a small linear regulator, which turns t
 ST allows its Nucleo boards 450 mA at 9 V, so 1.8 W, and that is the number for all of them. Boards with a converter, such as an Uno R4, don't have it.
 For the Nucleos ST also says how much may come in with other volts, only 250 mA above 9 V. These numbers are in `lets_in`, and the lower one counts.
 
+The same sums say what a button, a switch, a relay, a fuse or a diode in the line of a supply has to carry. `past()` in `circuit.py` finds what only this part joins with the supply or with its ground, also through
+more parts in a row, and `lined()` adds up what hangs there. What the name or the id of the part says counts first, such as Rocker switch 6A. Else it is `carries` in `parts.json`: 50 mA for a small button, 500 for a slide switch,
+10 A for a relay. Of two parts side by side nobody knows how they share, so these stay quiet.
+
 `carried()` asks the same of each transistor, and `opened()` whether enough gets to its base for that. Of one type some amplify two or three times as much as others.
 So there the highest number in the datasheets counts, `amplifies` in `parts.json`, and only what surely is too little gets a warning.
 If a resistor from the base to E takes so much that the pin has too little left for the base, that one has to be larger, too.

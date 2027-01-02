@@ -498,7 +498,7 @@ class Circuit:
         """What goes through resistors, LEDs and diodes: {what is so, as needs of a Row: {a key: mA, as in a Scene}}. First what always flows, and then that together with what a pin, a contact or a transistor switches on. Of two of them nobody knows if they are ever on together.
         What gets far too much, such as an LED without a resistor or anything in a short circuit, counts as nothing: that is wrong in itself, and other rules say so"""
         flows, scenes, on = collections.defaultdict(dict, {frozenset(): {}}), self.scenes, Driven(self)
-        ruins = lambda key: 1e3 * TOO_MUCH if key in self.leds else 1e3 if self.parts[key[0]].drops else 200 if self.parts[key[0]].row["type"] == "zener" else 3e4
+        ruins = lambda key: 1e3 * TOO_MUCH if key in self.leds else 10 * self.parts[key[0]].carries if self.parts[key[0]].drops else 200 if self.parts[key[0]].row["type"] == "zener" else 3e4
         settle = lambda state, ma: flows[state].update(dict.fromkeys(ma, 0) if any(abs(one) > ruins(key) for key, one in ma.items()) else ma)
 
         def ask(state, link):
@@ -551,6 +551,24 @@ class Circuit:
                     near += [end for end in (link.high, link.low) if end not in near and end not in self.levels]
         rows = [row for row in self.lit if row.needs <= state and row.key in ways]
         return Load(total, sum(ma[leds[0]] for leds in {row.leds for row in rows}), rows, list(dict.fromkeys(id for id, *_ in ways)))
+
+    def reach(self, nets, along, shut=()):
+        """All nets that these are joined with by contacts that are closed, fuses, diodes and a few ohms. along: from plus on, the way that the current goes. Else from ground back. shut: the keys of links that let nothing through"""
+        found = [*nets]
+        for net in found:                                       # it grows on the way
+            for link in self.links.get(net, ()):
+                other, part = link.low if net == link.high else link.high, self.parts[link.key[0]]
+                isBlocked = link.key in shut or link.ohms > 10 or part.row["type"] == "zener" or "track" in part.type or link.curve and net != (link.high if along else link.low)
+                if not isBlocked and other not in found and (other not in self.levels or (self.levels[other][0] > 0) == along):
+                    found.append(other)
+        return found
+
+    def past(self, part, source):
+        """What only this part joins with a supply pin, for each way that it can stand: [(the nets that get their plus through it, those whose current goes back through it), ...]"""
+        keys, ground = [link.key for link in self.linked(part)], {self.nets.root((source[0], pin)) for pin, role in self.parts[source[0]].roles.items() if role == "ground"}
+        both = lambda shut: [{*self.reach(nets, along, shut)} for nets, along in (([self.nets.root(source)], True), (ground, False))]
+        without = both(keys)
+        return [tuple(with_it - rest for with_it, rest in zip(both([one for one in keys if one != key]), without)) for key in keys]
 
     def foot(self, id):
         """At how many volts a part has its ground. Less than 0 for an op-amp with a supply below ground"""

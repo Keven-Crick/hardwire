@@ -366,6 +366,9 @@ WARNINGS = {
     "a digit that gives more than all pins of a board together may take": ([PICO, {**DIGIT, "common": "anode"}, *({**one, "value": "68"} for one in SEGMENTS)], [*(wire.replace("mcu:D", "mcu:GP") for wire in SEGMENTED), "d:COM mcu:3V3"], "parts.1", "d gets about 97 mA that go into 7 pins of mcu, and all its pins together may take 50 at most"),
     "a digit that takes more than all outputs of a shift register together may give": ([UNO, REGISTER, DIGIT, *SEGMENTS], [*REGISTERED, "d:COM mcu:GND"], "parts.2", "d gets about 87 mA from 7 pins of sr, and all its pins together may give 70 at most. Put 390 ohms in series with each of its LEDs"),
     "a digit that gives more than all outputs of a shift register together may take": ([UNO, REGISTER, {**DIGIT, "common": "anode"}, *SEGMENTS], [*REGISTERED, "d:COM mcu:5V"], "parts.2", "d gets about 87 mA that go into 7 pins of sr, and all its pins together may take 70 at most. Put 390 ohms in series with each of its LEDs"),
+    "a small button that switches a pump": ([FROM(5), BUTTON, PUMP], ["psu:+ b:1", "b:2 pump:+", "pump:- psu:-"], "parts.1", "Most buttons like b carry 50 mA at most, but pump takes up to 300. Let a MOSFET such as an IRLZ44N switch that, and b only the MOSFET"),
+    "a button in the ground line of a motor": ([CELL, BUTTON, {"id": "fan", "type": "dc-motor"}], ["cell:+ fan:+", "fan:- b:1", "b:2 cell:-"], "parts.1", "Most buttons like b carry 50 mA at most, but fan may take about 400 or more when it starts"),
+    "a slide switch in front of a board that feeds a strip": ([UNO, {"id": "psu", "type": "supply", "volts": 7.5, "name": "7.5V 4A"}, SWITCH, {**STRIP, "count": 10}], ["psu:+ s:COM", "s:1 mcu:VIN", "psu:- mcu:GND", "mcu:5V strip:VCC", "mcu:GND strip:GND", "mcu:D6 strip:DIN"], "parts.2", "what mcu passes on takes up to 600. Take one for 1 A or more, with 1A in its name"),
     "a transistor that is too small for a pump and feeds the base of another one": ([PICO, {**NPN, "size": "2N3904"}, {**NPN, "id": "p"}, TANK[1], PUMP, FAN, R], ["psu:- mcu:GND", *DRIVEN[:2], "q:E p:B", "p:E psu:-", "pump:- q:C", "pump:+ psu:+", "fan:- p:C", "fan:+ psu:+"], "parts.1", "q carries 200 mA at most, but pump takes up to 300"),
     "a base resistor that is too large for a pump": ([PICO, NPN, TANK[1], PUMP, {**R, "value": "10k"}], ["psu:- mcu:GND", *DRIVEN[:2], "q:E psu:-", "pump:- q:C", "pump:+ psu:+"], "parts.4", "q lets no more than 78 mA through, but pump takes up to 300. Only 0.26 mA get to its base through r, and a 2N2222 makes 300 times as much of that at most. Take 270 ohms instead of 10k"),
     "a base resistor and a pull-down that are swapped": ([PICO, NPN, TANK[1], PUMP, {**R, "value": "10k"}, {**R2, "value": "1k"}], ["psu:- mcu:GND", *DRIVEN[:2], "r2:1 q:B", "r2:2 mcu:GND", "q:E psu:-", "pump:- q:C", "pump:+ psu:+"], "parts.4", "q never opens, and pump takes up to 300. What comes through r goes on through r2, so nothing gets to its base. Take 220 ohms instead of 10k for r"),
@@ -546,7 +549,7 @@ class Checks(unittest.TestCase):
                 self.assertEqual(load(value), [])
                 self.assertLessEqual(many * 1000 * (volts if rail == "GND" else 3.3) / wiring.ohms(value), most)
         through = [UNO, FROM(12), {**NPN, "size": "BC547"}, {**R, "id": "base"}], ["mcu:GND psu:-", "mcu:D3 base:1", "base:2 q:B", "q:E psu:-"]
-        for (most, volts, parts, wires, plus, minus), many in itertools.product(((50, 3.3, [UNO], [], "mcu:3V3", "mcu:GND"), (450, 5, [UNO, BUTTON], ["mcu:5V b:1"], "b:2", "mcu:GND"),               # at a supply pin, also behind a button,
+        for (most, volts, parts, wires, plus, minus), many in itertools.product(((50, 3.3, [UNO], [], "mcu:3V3", "mcu:GND"), (450, 5, [UNO, {**BUTTON, "name": "Button 5A"}], ["mcu:5V b:1"], "b:2", "mcu:GND"),               # at a supply pin, also behind a button,
                                                                                  (3000, 12, [{**FROM(12), "name": "12V 3A"}], [], "psu:+", "psu:-"), (100, 12, *through, "psu:+", "q:C")), (1, 3)):       # and through a transistor
             load = lambda value: [p for p in look([*parts, *({**R, "id": "r%d" % i, "value": value, "name": "200W"} for i in range(many))], [*wires, *(wire for i in range(many) for wire in ("%s r%d:1" % (plus, i), "r%d:2 %s" % (i, minus)))]) if "room for" not in p["message"]]
             with self.subTest(plus, most=most, many=many):
@@ -572,6 +575,18 @@ class Checks(unittest.TestCase):
                     found = digit(value, beside)
                     sizes = [{*re.findall(words % r"([\d.]+k?)(?: ohms)?", " ".join(found))} or {old} for words, old in (("ut %s in series", value), ("ake %s or more for p0", beside))]
                     self.assertEqual((len(found[1 + (isAtPin or bool(beside)):]), [*map(len, sizes)], digit(*map(min, sizes))), (0, [1, 1], []))            # one size for each resistor, and it is enough, also with another one at each pin
+        self.assertEqual([p for p in look([UNO, BUTTON, {"id": "fan", "type": "dc-motor"}], ["fan:- b:1", "b:2 mcu:GND"]) if "carry" in p["message"]], [])                 # nothing feeds this motor yet
+        kinds = ((BUTTON, 50), (SWITCH, 500), ({**TANK[0], "type": "bare-relay"}, 10000), ({"id": "f", "type": "fuse", "value": "1A"}, 1000), ({**DIODE, "size": "1N4148"}, 300), ({**DIODE, "name": "1N5822"}, 3000), ({**SWITCH, "name": "Rocker switch 6A"}, 6000))
+        for (part, most), isGround in itertools.product(kinds, (False, True)):              # what a part in the line of a supply carries, also in that to ground and behind a fuse. And with what it suggests it is enough
+            a, b = {"switch": ("COM", "1"), "bare-relay": ("COM", "NO"), "diode": ("A", "K")}.get(part["type"], ("1", "2"))
+            ends = ["%s:%s" % (part["id"], pin) for pin in (a, b)]
+            wires = ["psu:+ big:1", *(["big:2 pump:+", "pump:- " + ends[0], ends[1] + " psu:-"] if isGround else ["big:2 " + ends[0], ends[1] + " pump:+", "pump:- psu:-"])]
+            load = lambda ma, **more: [p for p in look([{**FROM(5), "name": "5V 99A"}, {"id": "big", "type": "fuse", "value": "99A"}, {**part, **more}, {**PUMP, "ma": ma}], wires) if " mA" in p["message"]]
+            with self.subTest(part, isGround=isGround):
+                self.assertEqual([len(load(round(share * most))) for share in (1, 1.02)], [0, 1])
+                said = load(round(1.02 * most))[0]["message"]
+                size = re.search(r"with (\d+A)|Take a (1N\d+) instead", said)
+                self.assertEqual((bool(size), load(round(1.02 * most), **({"value" if part["type"] == "fuse" else "name": size[1] or size[2]} if size else {}))), (part is not BUTTON, [] if size else load(round(1.02 * most))))
         for (_, most, board), (size, ma) in itertools.product(boards, (("2N2222", 300), ("2N3904", 80), ("BC547", 50), ("BC327", 200), ("S8550", 30))):            # a base resistor: with the one that it suggests the transistor opens, and the pin can take it
             pin, isPNP = "mcu:GPIO5" if "pi" in board else "mcu:D5", size in ("BC327", "S8550")
             load = lambda value, low="": [p for p in look([{"id": "mcu", "type": board}, {**NPN, "size": size}, {**R, "value": value}, {**PUMP, "ma": ma}, *[{**R2, "value": low}] * bool(low)], [pin + " r:1", "r:2 q:B", *(["q:E mcu:3V3", "q:C pump:+", "pump:- mcu:GND"] if isPNP else ["q:E mcu:GND", "q:C pump:-", "pump:+ mcu:5V"]),
@@ -608,7 +623,7 @@ class Checks(unittest.TestCase):
                     self.assertEqual((len(found), fed("mcu:" + pin)), (other != inlet or volts < least - 0.05, []))              # nothing with USB alone
                     for of, id in re.findall(r"Use (\S+) of (\w+) instead", str(found)):
                         self.assertEqual(fed("%s:%s" % (id, of), FROM(volts)), [])
-        for value, parts, wires in (("1k", [LED], ["psu:+ r:1", "r:2 led:A", "led:C psu:-"]), ("100", [], ["psu:+ r:1", "r:2 psu:-"]), ("100", [SWITCH], ["psu:+ r:1", "r:2 s:COM", "s:1 psu:-"]), ("100", [BUTTON], ["psu:+ r:1", "r:2 b:1", "b:2 psu:-"])):
+        for value, parts, wires in (("1k", [LED], ["psu:+ r:1", "r:2 led:A", "led:C psu:-"]), ("100", [], ["psu:+ r:1", "r:2 psu:-"]), ("100", [SWITCH], ["psu:+ r:1", "r:2 s:COM", "s:1 psu:-"]), ("100", [{**BUTTON, "name": "Button 5A"}], ["psu:+ r:1", "r:2 b:1", "b:2 psu:-"])):
             hot = lambda **more: look([{"id": "psu", "type": "supply", "volts": 24}, {**R, "value": value, **more}, *parts], wires)
             (watts, larger), = re.findall(r"Take one for [\d.]+ W, with ([\d.]+W) in its name, or one with ([\d.]+k?)(?: ohms)? or more", hot()[0]["message"])
             self.assertEqual((hot(name=watts), hot(value=larger)), ([], []))
@@ -711,6 +726,9 @@ class Checks(unittest.TestCase):
                              ([UNO, TANK[1], {**NPN, "size": "BC547"}, {**NPN, "id": "p", "size": "BC327"}, R, PUMP], ["psu:- mcu:GND", "mcu:D3 r:1", "r:2 q:B", "q:C p:B", "p:E psu:+", "q:E pump:+", "p:C pump:+", "pump:- psu:-"]),             # and so do an NPN and a PNP one. The first one only takes what the base of the other one does
                              ([UNO, RELAY, NPN, {**R, "value": "10k"}, DIODE], COILED),                                                        # 0.43 mA are enough for 72
                              ([R4, FROM(12), {**PUMP, "ma": 400}], ["psu:+ mcu:VIN", "psu:- mcu:GND", "mcu:5V pump:+", "mcu:GND pump:-"]),                      # a converter makes its 5 V, and that loses next to nothing
+                             *(([{**FROM(5), "name": "5V 5A"}, SWITCH, *parts], ["psu:+ s:COM", "s:1 pump:+", "pump:- psu:-", *wires]) for parts, wires in (
+                                 ([{**SWITCH, "id": "t"}, {**PUMP, "ma": 800}], ["psu:+ t:COM", "t:1 pump:+"]),                                         # two side by side share what the pump takes
+                                 ([{**PUMP, "ma": 400}, {**PUMP, "id": "p", "ma": 400}], ["s:2 p:+", "p:- psu:-"]))),                                     # and these two are never on together
                              ([UNO, {"id": "psu", "type": "supply", "name": "5V 20A"}, {**STRIP, "count": 300}], ["psu:+ strip:VCC", "psu:- strip:GND", "mcu:GND psu:-", "mcu:D6 strip:DIN"]),               # its name says that it gives enough
                              ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "150"}, {**R2, "value": "100"}], ["mcu:5V r:1", "r:2 rgb:R", "mcu:5V r2:1", "r2:2 rgb:B", "rgb:COM mcu:GND"]),           # blue takes more of it than red
                              ([{**part, "value": "220"} if part["id"] == "r3" else part for part in BLINK], BLINKS),                         # an NE555 loses 1.4 V

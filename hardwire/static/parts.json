@@ -43,7 +43,7 @@
     "isolates": "its contacts share no ground with the rest of it, as in a relay. What they switch can be a circuit of its own",
     "higher": "[a, b]: pin a must never get fewer volts than pin b, or the part is the wrong way round. harm: what happens then",
     "drops": "the volts that are lost in a diode, for each size. A current goes through it from A to K only",
-    "carries": "the most mA that a transistor can switch, that a diode or a regulator lets through or that an output of a chip gives, for each size that says so, and for those in alike that take more or less than their size",
+    "carries": "the most mA that a transistor can switch, that a diode, a regulator or a contact lets through or that an output of a chip gives, for each size that says so, and for those in alike that take more or less than their size",
     "together": "the most mA that all outputs of a chip may give at once, and as many that they may take, for each size that says so. All of that goes through its power pin or its GND. For the chip on a board, checks.py has it",
     "amplifies": "how many times the current at its base a transistor lets through at most, for each size: the highest hFE in the datasheets",
     "loses": "[least, most] of a regulator, for each size: how many volts more than it gives have to come in, and the most volts that may come in",
@@ -2119,14 +2119,14 @@
       "kind": "input", "name": "Button", "called": "^(?!.*(?:cell|batter|arcade|illuminated|led|metal|touch|capacitive|keypad|matrix|emergency|membrane|module)).*(?:\\btact|\\bbuttons?\\b)", "looks": ["size", "color"],
       "mm": {"6mm": [6, 6], "12mm": [12, 12]},
       "rows": {"6mm": [[-0.81, 0.46, "right", "1 1", 7.62], [-0.81, 5.54, "right", "2 2", 7.62]], "12mm": [[-0.35, 3.46, "right", "1 1", 12.7], [-0.35, 8.54, "right", "2 2", 12.7]]},
-      "pins": {"1": "contact", "2": "contact"}, "needs": ["1", "2"], "closes": [["1", "2"]],
+      "pins": {"1": "contact", "2": "contact"}, "needs": ["1", "2"], "closes": [["1", "2"]], "carries": 50,
       "alike": {"12mm": "12x12"}, "settings": {"size": ["6mm", "12mm"], "color": ["black", "red", "yellow", "green", "blue", "white"]},
       "planning": ["Wire it between a pin and GND and switch the pin's pull-up on in code. Then it needs no resistor and reads low while pressed."]
     },
     "switch": {
       "kind": "input", "name": "Slide switch", "called": "\\bslide\\b.*\\bswitch|\\bss-?12", "mm": [8.6, 4.4],
       "rows": [[1.76, 2.2, "right", "1 COM 2"]],
-      "pins": {"1": "contact", "COM": "contact", "2": "contact"}, "needs": ["COM"], "closes": [["COM", "1"], ["COM", "2"]],
+      "pins": {"1": "contact", "COM": "contact", "2": "contact"}, "needs": ["COM"], "closes": [["COM", "1"], ["COM", "2"]], "carries": 500,
       "notes": {"COM": "Joined to 1 or to 2, depending on the position"}
     },
 
@@ -2183,7 +2183,7 @@
       "holes": [[2.4, 2.4, 2.8], [23.6, 2.4, 2.8], [2.4, 47.6, 2.8], [23.6, 47.6, 2.8]],
       "rows": [[10.46, 47.6, "right", "VCC GND IN"], [7.92, 5, "right", "NO COM NC", 5.08, "screws"]],
       "pins": {"VCC": "power", "GND": "ground", "IN": "in", "NO": "contact", "COM": "contact", "NC": "contact"}, "also": {"SIG": "IN", "S": "IN"},
-      "takes": [4.5, 5.5], "ma": 75, "needs": ["VCC", "GND", "IN"], "closes": [["COM", "NO"], ["COM", "NC"]], "isolates": true,
+      "takes": [4.5, 5.5], "ma": 75, "needs": ["VCC", "GND", "IN"], "closes": [["COM", "NO"], ["COM", "NC"]], "carries": 10000, "isolates": true,
       "settings": {"active": ["low", "high"]},
       "lead": 6.2,
       "notes": {"NO": "Joined to COM while the relay is on", "NC": "Joined to COM while the relay is off"},
@@ -2196,7 +2196,7 @@
       "kind": "output", "name": "Relay without a board", "called": "^(?!.*(?:module|board|channel|shield|solid|ssr|reed|socket|din ?rail|automotive|sm[dt])).*(?:\\bsrd-?[ps]?-?\\d\\d?vdc|\\bjqc-?3f|\\bg5le?-|\\brelays?\\b)", "mm": [19.1, 15.5], "solder": "wires",
       "rows": [[1.4, 7.75, "right", "COM"], [3.4, 1.75, "down", "COIL1 COIL2", 12], [15.6, 1.75, "down", "NC NO", 12]],
       "pins": {"COIL1": "contact", "COIL2": "contact", "COM": "contact", "NO": "contact", "NC": "contact"}, "also": {"A1": "COIL1", "A2": "COIL2", "COIL+": "COIL1", "COIL-": "COIL2", "C": "COM"},
-      "needs": ["COIL1", "COIL2"], "closes": [["COM", "NO"], ["COM", "NC"]], "isolates": true, "driver": "transistor with a diode beside the coil", "coil": 0.36, "lead": 6.2,
+      "needs": ["COIL1", "COIL2"], "closes": [["COM", "NO"], ["COM", "NC"]], "carries": 10000, "isolates": true, "driver": "transistor with a diode beside the coil", "coil": 0.36, "lead": 6.2,
       "settings": {"volts": {"default": 5}},
       "notes": {"COIL1": "One end of the coil, mostly to plus", "COIL2": "The other end, to the transistor. Both ends are alike", "COM": "The contact that moves", "NO": "Joined to COM while the relay is on", "NC": "Joined to COM while the relay is off"},
       "about": ["Its coil is made for the volts in its name, such as 5 V for an SRD-05VDC-SL-C. It takes 0.36 W, so 72 mA at 5 V and 30 mA at 12 V. That is far too much for a pin of a board.", "A diode such as a 1N4007 goes beside the coil, K at plus. Without it the coil destroys the transistor when it is switched off.", "Its legs don't fit into a breadboard: the two of the coil are 12 mm apart. Solder wires to them.", "Mains voltage on its contacts can kill, and a breadboard isn't made for it. Practise with a 5 V or 12 V load."],

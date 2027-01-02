@@ -538,11 +538,16 @@ def as_battery(row):
     return {**row, "size": battery_size(name, some[0]), "volts": some[0]}
 
 
+def amps_in(text):
+    """[how many A each number with such a unit says, ...]: [0.5, 10] for 500mA or 10A. But not 123 of a CR123A"""
+    return [amount(m[1]) for m in AMPS.finditer(spread(text, AMP)) if not m.string[:m.start()][-1:].isalpha()]
+
+
 def most_from(row, volts):
     """(how many mA this supply or battery can give, why if nobody has written it): (2000, "") for one called 5V 2A or with the id psu_5v_2a, (5000, "") for 12V 60W, and (250, "a 9V block does") for one of these. The most if it says several, as a charger does. (None, "") if nobody knows"""
     texts, size = [facts.head(plainly(text)) for text in (row.get("name", ""), words_of(row))], row.get("size", "")
     for text in texts:                              # what the name says comes first
-        amps, watts = [amount(m[1]) for m in AMPS.finditer(spread(text, AMP)) if not m.string[:m.start()][-1:].isalpha()], watts_in(text)           # but not 123 of a CR123A
+        amps, watts = amps_in(text), watts_in(text)
         if amps or watts and volts:
             return 1e3 * max(amps) if amps else 1e3 * watts / volts, ""
     text = " ".join(texts)
