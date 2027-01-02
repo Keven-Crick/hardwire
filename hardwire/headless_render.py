@@ -193,7 +193,7 @@ def colours(c):
     wires = []                                      # (its net, its colour if the plan or a cable says that)
     for wire in c.plan["wires"]:
         ends = [wiring.node(wire[k]) for k in ("from", "to")]
-        wires.append((c.nets.root(ends[0]), wire.get("color") or next((cables[id][pin] for id, pin in ends if pin in cables[id]), None)))
+        wires.append((c.nets.root(c.chip_pin(wire["from"])), wire.get("color") or next((cables[id][pin] for id, pin in ends if pin in cables[id]), None)))
     supplies = sorted({c.levels[net][0] for net, _ in wires if net in c.levels and c.levels[net][0] > 0})
     wired = {net for net, _ in wires}
     wires += [(net, None) for net in c.net if net not in wired]         # last, what only meets in a breadboard
@@ -230,11 +230,13 @@ def colours(c):
 
 
 def nets(plan):
-    """-> (the circuit, what copper joins: a Net each). A breadboard only joins, so it isn't among the pins."""
+    """-> (the circuit, what copper joins: a Net each). A breadboard only joins, so it isn't among the pins. If several pins are one inside a part, only those that somebody wires are there."""
     c, found = wiring.Circuit(plan), []
-    colour = colours(c)
+    colour, called = colours(c), collections.defaultdict(list)          # a pin as the circuit sees it -> what the plan calls it: QWIIC_SDA is SDA of a Feather
+    for end in (wire[k] for wire in plan["wires"] for k in ("from", "to")):
+        called[c.chip_pin(end)].append(wiring.node(end))
     for root, nodes in c.net.items():
-        pins = [n for n in nodes if c.parts[n[0]].kind != "breadboard"]
+        pins = [*dict.fromkeys(pin for n in nodes if c.parts[n[0]].kind != "breadboard" for pin in called.get(n) or [n] * ("on" in c.parts[n[0]].row))]
         if len(pins) < 2:
             continue
         level = c.level(root)
@@ -246,7 +248,7 @@ def nets(plan):
         found.append(Net(name, colour[root], pins, kind))
     for wire in plan["wires"]:
         ends = [wiring.node(wire[k]) for k in ("from", "to")]
-        if c.nets.root(ends[0]) != c.nets.root(ends[1]) and all(c.parts[n[0]].kind != "breadboard" for n in ends):       # a short circuit. Whoever looks at this has to see it
+        if len({c.nets.root(c.chip_pin(wire[k])) for k in ("from", "to")}) > 1 and all(c.parts[n[0]].kind != "breadboard" for n in ends):       # a short circuit. Whoever looks at this has to see it
             found.append(Net("must not be joined", "red", ends, "error"))
     return c, found
 

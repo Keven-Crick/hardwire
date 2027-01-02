@@ -948,7 +948,7 @@ class Checks(unittest.TestCase):
                  wiring.complete(plan([UNO, BREAD, *NINES, {**NINES[0], "id": "b3"}, {**OPAMP, "size": "TL072", "on": "bb"}, R, SWITCH, *FUSED[2:3], REG], [*SPLIT, "bb:tp s:COM", "s:1 f:1", "f:2 b3:-", "b3:+ r:2", "bb:bn reg:GND", "bb:tn reg:IN", "reg:OUT r:2"]))[0],          # 9 V more behind a switch and a fuse, and a regulator that stands below ground
                  wiring.complete(plan([PICO, DIODE, R, BUTTON], ["mcu:GP2 d:A", "d:K r:1", "r:2 b:1", "b:2 mcu:GND"]))[0],          # one signal, also behind a diode
                  wiring.complete(plan([DOIT, NINES[0], SWITCH, DIODE], ["b1:+ s:COM", "s:1 d:A", "d:K mcu:VIN", "b1:- mcu:GND", "mcu:3V3 mcu:EN"]))[0],            # VIN takes that, and gives nothing any more
-                 wiring.complete(plan([{"id": "mcu", "type": "uno-r4-wifi"}, AIR], QWIIC))[0],                                            # a socket with 3.3 V on a board with 5 V
+                 *(wiring.complete(plan([{"id": "mcu", "type": board}, AIR], QWIIC))[0] for board in ("uno-r4-wifi", "feather-rp2040")),             # a socket with 3.3 V on a board with 5 V, and one with the same pins as SDA and SCL
                  wiring.complete(plan([PICO, CELL, SWITCH, DIODE], GUARDED))[0]]
         script = """import { chipOf, Circuit, describe, numberOf, places, plugs, sizeNamed, sizeOf, TYPES, wattsIn } from %s; const { rows, named, whole, plans, watts } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });
@@ -992,10 +992,11 @@ class Checks(unittest.TestCase):
         for one, nets, colors in zip(plans, page["nets"], page["colors"]):
             c = wiring.Circuit(one)
             drawn = headless_render.colours(c)                                                     # an agent gets a picture that Python draws. Its wires look the same
-            self.assertEqual(colors, [drawn[c.nets.root(wiring.node(wire["from"]))] for wire in one["wires"]])
+            self.assertEqual(colors, [drawn[c.nets.root(c.chip_pin(wire["from"]))] for wire in one["wires"]])
+            self.assertEqual(any(net.kind == "error" for net in headless_render.nets(one)[1]), bool(c.shorts))       # and only a short circuit looks like one
             for wire, (net, volts) in zip(one["wires"], nets):
-                n = wiring.node(wire["from"])
-                self.assertEqual(net, sorted("%s:%s" % m for m in c.net[c.nets.root(n)]))
+                n = c.chip_pin(wire["from"])
+                self.assertEqual(sorted({"%s:%s" % c.chip_pin(m) for m in net}), sorted("%s:%s" % m for m in c.net[c.nets.root(n)]))
                 self.assertEqual(volts, (c.level(n) or [None])[0])
 
 
