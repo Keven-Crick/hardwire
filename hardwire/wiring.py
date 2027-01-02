@@ -2290,15 +2290,15 @@ def choice(c):
         for pin in c.with_role(nodes, "io"):
             t, users = c.parts[pin[0]].type, c.users(nodes)
             for n in users:
-                role = c.role(n)
+                role, takes = c.role(n), most_ma(c.parts[n[0]]) or 0
                 if role == "analog" and pin[1] not in t.get("analog", [pin[1]]):
                     yield problem(c.field[n], "%s gives a voltage, but %s can't measure one%s" % (name(n), name(pin), "" if t["analog"] else ", and no other pin there can. Put an ADS1115 in between"), accepted=free(c, pin[0], t["analog"]))
                 elif pin[1] in t.get("input_only", ()) and role not in ("analog", "out", "uart-tx", "spi-miso", "contact"):
                     yield problem(c.field[n], "%s can only be an input, but %s needs a signal from it" % (name(pin), name(n)), accepted=free(c, pin[0]))
                 elif "driver" in c.parts[n[0]].type:
                     yield problem(c.field[n], "%s is far too weak for %s and can burn out. Put a %s in between" % (name(pin), n[0], c.parts[n[0]].type["driver"]))
-                elif role == "in" and "power" not in c.parts[n[0]].roles.values() and c.nets.root(n) == c.nets.root(pin) and (most_ma(c.parts[n[0]]) or 0) > 1.25 * c.parts[pin[0]].pin_ma[1]:          # a buzzer lives on this pin alone
-                    yield problem(c.field[n], "%s takes up to %d mA, and %s may give %d at most. Put a transistor in between" % (n[0], most_ma(c.parts[n[0]]), name(pin), c.parts[pin[0]].pin_ma[1]), "warning")
+                elif role == "in" and "power" not in c.parts[n[0]].roles.values() and c.nets.root(n) == c.nets.root(pin) and takes / (1 + PIN * takes / 1e3 / (c.logic(pin) or 5)) > 1.25 * c.parts[pin[0]].pin_ma[1]:          # a buzzer lives on this pin alone, behind the ohms in there
+                    yield problem(c.field[n], "%s takes up to %d mA, and %s may give %d at most. Put a transistor in between" % (n[0], takes, name(pin), c.parts[pin[0]].pin_ma[1]), "warning")
             back = c.held_back(pin)
             if back:
                 yield problem(c.field[pin], "%s %s. Here %s %s it %s" % (name(pin), t["careful"][pin[1]], listed(back), "pull" if back[1:] else "pulls", "low" if t["at_start"][pin[1]] == "high" else "high"), "warning", accepted=free(c, pin[0]))
@@ -2563,6 +2563,7 @@ def loaded(c):
     c = Driven(c)
     for n in [n for n in c.field if c.parts[n[0]].kind == "board" and c.role(n) == "io" and not c.level(n)]:
         (least, most, harm), (links, ends, drives), worst = strength(c, n), c.load(n), None
+        most = min(most, c.parts[n[0]].pin_ma[1])               # what a resistor lets through is no estimate, as it is with an LED
         for high in (True, False) if links and most < math.inf else ():
             ma, pins = c.currents({(n, high)}, next(iter(links.values())))
             lights = sum(ma[leds[0]] for leds in {row.leds for row in c.lit if row.needs <= {(n, high)} and row.key in ma})
@@ -2572,7 +2573,7 @@ def loaded(c):
             continue
         (high, ma), here = worst, c.nets.root(n)
         volts = max(abs(c.pushes(n, high) - end) for end in ends)
-        need, has = 1e3 * volts / min(20, 0.8 * least), 1e3 * volts / most - PIN          # ohms. A fifth less than the limit, as in shining()
+        need, has = 1e3 * volts / min(20, least), 1e3 * volts / most - PIN          # ohms. What it suggests doesn't count on those in the pin
         first = list(dict.fromkeys(key[0] for key, one in links.items() if here in (one.high, one.low) and ma.get(key, 0) > 0.01 * most))
         sizes = [c.parts[id].row["value"] for id in first if c.parts[id].row["type"] == "resistor"]
         if len(sizes) < len(first):

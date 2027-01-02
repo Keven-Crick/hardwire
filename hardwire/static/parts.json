@@ -20,7 +20,7 @@
     "levels": "{pin: volts} of pins whose high signal has other volts than logic, such as those of a Qwiic socket on a board with 5 V. They take 0.3 more at most",
     "bridge": "the supply pin whose volts its contacts put out, such as those of an H-bridge to a motor and of an amplifier to a speaker",
     "max": "most volts a signal pin can take. Without it: logic + 0.3. tolerant: pins that can take 5.5, but no more than max while they measure a voltage",
-    "pin_ma": "the most mA that a signal pin may give, if an LED isn't ruined before. Or [the lowest that anybody names, what the maker of the board names]: then the check warns from the second one on, and what it suggests keeps to the first",
+    "pin_ma": "the most mA that a signal pin may give, as the maker of the board or the chip has it. Or [the lowest that anybody names, what the maker of the board names]: then the check warns from the second one on, and what it suggests keeps to the first. Of an LED or a buzzer it only knows about how much they take, so there it warns from a quarter above",
     "high": "a signal must reach this share of the part's supply to count as high",
     "takes": "lowest and highest voltage at the power pin. For a board: per pin",
     "gives": "[volts, most mA] of each supply pin. One that is in takes, too, gives the volts of USB until a supply comes to it from outside. Then it takes that",
@@ -82,7 +82,7 @@
   },
   "types": {
     "uno": {
-      "kind": "board", "usb": "USB-B", "usb_at": [["b", -6.2, 15.3, "left"]], "name": "Arduino Uno R3", "chip": "ATmega328P", "mm": [68.6, 53.4],
+      "kind": "board", "usb": "USB-B", "usb_at": [["b", -6.2, 15.3, "left"]], "name": "Arduino Uno R3", "chip": "ATmega328P", "pin_ma": 20, "mm": [68.6, 53.4],
       "holes": [[13.97, 50.8, 3.2], [15.24, 2.54, 3.2], [66.04, 17.78, 3.2], [66.04, 45.72, 3.2]], "sockets": true,
       "rows": [
         [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5"],
@@ -101,7 +101,7 @@
       "notes": {"D13": "The board's own LED is on this pin"}
     },
     "leonardo": {
-      "like": "uno", "usb": "Micro-USB", "usb_at": [["micro", -1.4, 15.24, "left"]], "name": "Arduino Leonardo", "chip": "ATmega32U4",
+      "like": "uno", "usb": "Micro-USB", "usb_at": [["micro", -1.4, 15.24, "left"]], "name": "Arduino Leonardo", "chip": "ATmega32U4", "pin_ma": 10,
       "rows": [
         [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5"],
         [27.94, 50.8, "right", "NC IOREF RST 3V3 5V GND GND VIN"],
@@ -168,7 +168,7 @@
       "planning": ["A4 and A5 have no pull-ups on the board. The pins of its Qwiic socket are QWIIC_SDA and QWIIC_SCL here, and that bus is Wire1 in code.", "The six pins of the ESP header beside the USB socket are not here."]
     },
     "zero": {
-      "like": "uno", "usb": "Micro-USB", "usb_at": [["micro", -1.4, 14.9, "left"], ["micro", -1.4, 30.8, "left"]], "name": "Arduino Zero", "chip": "ATSAMD21G18",
+      "like": "uno", "usb": "Micro-USB", "usb_at": [["micro", -1.4, 14.9, "left"], ["micro", -1.4, 30.8, "left"]], "name": "Arduino Zero", "chip": "ATSAMD21G18", "pin_ma": 7,
       "rows": [
         [50.8, 50.8, "right", "A0 A1 A2 A3 A4 A5"],
         [27.94, 50.8, "right", "ATN IOREF RST 3V3 5V GND GND VIN"],
@@ -186,7 +186,7 @@
       "notes": {"D13": "The board's own LED is on this pin", "A0": "Can also put out a voltage, as a DAC", "D22": "MISO, pin 1 of the 6-pin SPI header", "D24": "SCK, pin 3 of the 6-pin SPI header", "D23": "MOSI, pin 4 of the 6-pin SPI header"}
     },
     "micro": {
-      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 9, -1.5, "far"]], "down": true, "name": "Arduino Micro", "chip": "ATmega32U4", "mm": [18, 48.5],
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 9, -1.5, "far"]], "down": true, "name": "Arduino Micro", "chip": "ATmega32U4", "pin_ma": 10, "mm": [18, 48.5],
       "holes": [[1.38, 1.38, 1.5], [16.62, 1.38, 1.5], [1.38, 47.12, 1.5], [16.62, 47.12, 1.5]],
       "rows": [
         [1.38, 3.92, "down", "D13 3V3 AREF A0 A1 A2 A3 A4 A5 NC NC 5V RST GND VIN D14 D15"],
@@ -202,7 +202,7 @@
       "notes": {"D13": "The board's own LED is on this pin", "D2": "Also SDA", "D3": "Also SCL", "D14": "MISO", "D15": "SCK", "D16": "MOSI", "D17": "SS. The board's RX light is on it too"}
     },
     "nano": {
-      "kind": "board", "usb": "Mini-USB", "usb_at": [["mini", 9, -1.4, "far"]], "name": "Arduino Nano", "chip": "ATmega328P", "mm": [18, 45],
+      "kind": "board", "usb": "Mini-USB", "usb_at": [["mini", 9, -1.4, "far"]], "name": "Arduino Nano", "chip": "ATmega328P", "pin_ma": 20, "mm": [18, 45],
       "holes": [[1.4, 1.4, 1.6], [16.6, 1.4, 1.6], [1.4, 43.6, 1.6], [16.6, 43.6, 1.6]], "solder": "headers",
       "rows": [
         [1.38, 4.72, "down", "D13 3V3 AREF A0 A1 A2 A3 A4 A5 A6 A7 5V RST GND VIN"],
@@ -235,7 +235,7 @@
       "planning": ["It fits where a Nano was: the same pins in the same places, and 5 V as well. But only D3, D5, D6, D9 and D10 can do PWM, so D11 can't.", "The board has no pull-ups for I2C."]
     },
     "nano-33-ble": {
-      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 8.9, -1.6, "far"]], "name": "Arduino Nano 33 BLE", "chip": "nRF52840", "mm": [17.8, 44],
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 8.9, -1.6, "far"]], "name": "Arduino Nano 33 BLE", "chip": "nRF52840", "pin_ma": 10, "mm": [17.8, 44],
       "holes": [[1.4, 1.4, 1.6], [16.4, 1.4, 1.6], [1.4, 42.6, 1.6], [16.4, 42.6, 1.6]], "solder": "headers",
       "rows": [
         [1.27, 3.81, "down", "D13 3V3 AREF A0 A1 A2 A3 A4 A5 A6 A7 VUSB RST GND VIN"],
@@ -252,7 +252,7 @@
       "planning": ["In code TX is pin 0 and RX is pin 1. The print on the back has it the other way round."]
     },
     "nano-33-iot": {
-      "like": "nano-33-ble", "name": "Arduino Nano 33 IoT", "chip": "ATSAMD21G18",
+      "like": "nano-33-ble", "name": "Arduino Nano 33 IoT", "chip": "ATSAMD21G18", "pin_ma": 7,
       "gives": {"3V3": [3.3, 300]},
       "also": {"SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "D0": "RX", "D1": "TX", "5V": "VUSB", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
       "i2c": [{"sda": ["A4"], "scl": ["A5"]}], "pullups": ["A4", "A5"], "on_i2c": {"A4": {"0x6A": "motion sensor", "0x60": "crypto chip"}}, "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}],
@@ -262,7 +262,7 @@
       "planning": null
     },
     "mkr-wifi-1010": {
-      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 12.5, -1.4, "far"]], "name": "Arduino MKR WiFi 1010", "chip": "ATSAMD21G18", "mm": [25, 61.5],
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 12.5, -1.4, "far"]], "name": "Arduino MKR WiFi 1010", "chip": "ATSAMD21G18", "pin_ma": 7, "mm": [25, 61.5],
       "holes": [[2.2, 2.2, 2.2], [22.8, 2.2, 2.2], [2.2, 59.3, 2.2], [22.8, 59.3, 2.2]], "sockets": true,
       "rows": [
         [2.34, 22.13, "down", "AREF A0 A1 A2 A3 A4 A5 A6 D0 D1 D2 D3 D4 D5"],
@@ -310,7 +310,7 @@
       "planning": ["A4 and A5 have no pull-ups on the board. The pins of its Qwiic socket are QWIIC_SDA and QWIIC_SCL here, and that bus is Wire1 in code."]
     },
     "nano-rp2040-connect": {
-      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 8.89, -1.7, "far"]], "name": "Arduino Nano RP2040 Connect", "chip": "RP2040", "mm": [17.78, 43.18],
+      "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 8.89, -1.7, "far"]], "name": "Arduino Nano RP2040 Connect", "chip": "RP2040", "pin_ma": 12, "mm": [17.78, 43.18],
       "holes": [[1.27, 1.27, 1.65], [16.51, 1.27, 1.65], [1.27, 41.91, 1.65], [16.51, 41.91, 1.65]], "solder": "headers",
       "rows": [
         [1.27, 3.81, "down", "D13 3V3 AREF A0 A1 A2 A3 A4 A5 A6 A7 VUSB REC GND VIN"],
