@@ -789,7 +789,9 @@ class Schematic(unittest.TestCase):
         self.assertIn("nothing says for how many volts", str(r["review_items"]))
         r = made("* diodes\nV1 V 0 5\nR1 V A 1k\nD1 A 0 D\nD2 A 0 1N4003\nD3 A 0 UF4004\nD4 A 0 SS34\nD5 A 0 Schottky\n", "x.cir")
         self.assertEqual({p["id"]: (p.get("size"), p.get("name")) for p in r["wiring"]["parts"] if p["type"] == "diode"},
-                         {"D1": ("1N4007", None), "D2": (None, "1N4003"), "D3": ("1N4007", "UF4004"), "D4": (None, "SS34"), "D5": (None, "Schottky")})         # without a size the type knows it from the name
+                         {"D1": ("1N4007", None), "D2": (None, "1N4003"), "D3": ("1N4007", "UF4004"), "D4": ("1N5817", "SS34"), "D5": (None, "Schottky")})         # without a size the type knows it from the name
+        r = made("* lamps\nV1 VCC 0 5\nR1 VCC A 1k\nD1 A 0 LED Amber\nR2 VCC B 1k\nD2 B 0 LED green\n", "x.cir")
+        self.assertEqual({p["id"]: p["color"] for p in r["wiring"]["parts"] if p["type"] == "led"}, {"D1": "yellow", "D2": "green"})
         for name, volts in {"BZX84-C12,215": 12, "BZX84C6V2L": 6.2, "1N4733A": 5.1, "3V6 Device:D_Zener": 3.6, "Zener 0.5W 5,1 V": 5.1, "MMSZ3V3": 3.3, "ZPD5.1": 5.1, "SMAJ5.0A Device:D_Zener": None, "Zener 500mW": None, "1N4148": None, "1N4759A": None}.items():
             self.assertEqual(schematic.zener(name), volts, name)
 

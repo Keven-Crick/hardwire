@@ -22,7 +22,7 @@ import re
 from . import enricher, wiring
 from .contract import Refused
 from .media import MAX_FILE
-from .wiring import AMPERES, AMPS, COLUMN, FARADS, MOST_VOLTS, OHMS, PITCH, TYPES, WORDS, Groups, Part, amount, apart, battery_volts, clear, spell, split
+from .wiring import AMPERES, AMPS, COLUMN, FARADS, MOST_VOLTS, OHMS, PITCH, TYPES, Groups, Part, amount, apart, battery_volts, clear, spell, split
 
 SHEETS = 200                                        # a file that wants more of them has a loop or is an attack
 LARGEST = 8 << 20                                   # bytes of one file
@@ -955,7 +955,7 @@ class Bill:
             with contextlib.suppress(ValueError):
                 return steady(float(part["fields"].get("volts") or usual({"type": own, "name": "", **{key: part["fields"][key] for key in ("size", "name") if part["fields"].get(key)}}).get("volts") or 0) or None)
         if part["kind"] == "battery":
-            return steady(next(iter(battery_volts(part["value"])), None))
+            return steady(next((volts for volts in battery_volts(part["value"]) if not isinstance(volts, (str, tuple))), None))
         level, wave, span = source(written(part), self.by)
         if not wave and self.by == "KiCad" and part["lib"].rpartition(":")[2].upper() not in ("VDC", "V"):
             wave = part["value"] or part["lib"]
@@ -1261,7 +1261,7 @@ class Bill:
 
     def led(self, part):
         said = "%s %s" % (part["value"], part["lib"])
-        color = next((c for c in TYPES["led"]["settings"]["color"] if re.search(r"(?<![a-z])(?:%s)(?![a-z])" % WORDS.get(c, c), said, re.I)), None)
+        color = next((c for c in TYPES["led"]["settings"]["color"] if re.search(r"(?<![a-z])(?:%s)(?![a-z])" % wiring.WORDS.get(c, c), said, re.I)), None)
         ends = self.sides(part, ("A", "+", "2"), ("K", "C", "-", "1"))
         if ends:
             return self.add(part, {"type": "led", **({"color": color} if color else {})}, zip("AC", ends))
@@ -1283,14 +1283,15 @@ class Bill:
             self.ask(part, "%s is drawn as a zener diode, but nothing says for how many volts. So it is a plain diode here, which holds none. Look it up, and make it the type zener with its volts" % name)
             self.differs[part["key"]] = "diode", part["ref"]
         row = {"type": "diode", "name": name}
-        if "size" not in wiring.alike(row) and not re.search(r"scho|diodesch|\b(?:MBR|BAT\d|B58\d|S[BKS]\d|PMEG|PDS\d)", said, re.I):         # a plain symbol mostly means a silicon diode
-            row = {"type": "diode", "size": "1N4007", **({"name": name} if re.search(r"\d", name) else {})}
+        if "size" not in wiring.alike(row):         # a plain symbol mostly means a silicon diode
+            isSchottky = re.search(r"scho|diodesch|\b(?:MBR|BAT\d|B58\d|S[BKS]\d|PMEG|PDS\d)", said, re.I)
+            row = {"type": "diode", "size": "1N5817" if isSchottky else "1N4007", **({"name": name} if isSchottky or re.search(r"\d", name) else {})}
         return self.add(part, row, zip("AK", ends))
 
     def fuse(self, part):
         """It stays a part, because a wire in its place protects nothing"""
         said, m = part["value"].strip(), AMPS.search(part["value"])
-        amps = m and float(m[1].replace(",", ".")) * (1e-3 if m[2] else 1)
+        amps = m and amount(m[1])
         if not amps:
             self.ask(part, BLOWS % (": " + said if re.search(r"\d", said) else ""))
         size = "polyfuse" if re.search(r"poly|ptc|resett|hold|trip|rxef|mf-\w", "%s %s" % (said, part["lib"]), re.I) else "glass"
@@ -1377,7 +1378,7 @@ class Bill:
 
     def battery(self, part):
         said = "%s %s" % (part["value"], " ".join(self.called.get(self.net(pin), "") for pin in part["pins"][:1]))
-        level = next(iter(battery_volts(part["value"])), None) or volts(said)
+        level = next((one for one in battery_volts(part["value"]) if not isinstance(one, (str, tuple))), None) or volts(said)
         if not level or not 1 <= level <= MOST_VOLTS:
             level = 3.7
             self.ask(part, "It doesn't say how many volts it has. Taken as 3.7 V. Correct it before you build this")
