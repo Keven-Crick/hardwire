@@ -558,7 +558,7 @@ class Guide {
       }),
       ...plan.parts.filter((p) => TYPES[p.type].drops || p.type === 'zener').map((p) => [`check ${p.id}`, `Look at the ring on the diode ${p.id}`, `It is at the end called K. ${p.type === 'zener' ? 'The other way round it holds only 0.7 V' : 'The other way round no current comes through'}.`]),
       ...plan.parts.filter((p) => TYPES[p.type].loses).map((p) => [`check ${p.id}`, `Read what is printed on the regulator ${p.id}`, `It has to be ${p.type === 'lm317' ? 'LM317' : /\d/.test(p.size) ? sizeNamed(p) : (p.name ?? `one for ${p.volts} V`)}. Others look the same, but have their legs in another order.`]),
-      ...plan.parts.filter((p) => p.type === 'relay' && c.net(`${p.id}:COM`).length > 1).map((p) => [`check ${p.id}`, `Keep mains voltage away from ${p.id}`, 'This guide is for low voltage only.']),
+      ...plan.parts.filter((p) => ['relay', 'bare-relay'].includes(p.type) && c.net(`${p.id}:COM`).length > 1).map((p) => [`check ${p.id}`, `Keep mains voltage away from ${p.id}`, 'This guide is for low voltage only.']),
       ['check on', boards.length ? `Plug in the ${typeOf(boards[0]).supply ? 'power supply' : 'USB cable'} of ${nameOf(boards[0])}` : 'Switch it on', 'If anything gets hot or smells, pull the plug at once and look for a mistake.'],
       ...boards.filter((p) => starter(c, p)).map((p) => [`start ${p.id}`, `To run it from the battery, switch ${nameOf(p)} on with ${starter(c, p)[0]}`, 'It doesn’t start by itself then. A printed case has an opening there, for the tip of a pencil.']),
     ];

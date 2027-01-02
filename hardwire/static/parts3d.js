@@ -3703,7 +3703,7 @@ function trimmer(m) {
   const turn = new Group();
   turn.position.set(x, up + high, y);
   m.group.add(turn);
-  m.proud.push([x - r, y - r, x + r, y + r, up + high, up + high + (isTall ? 1.52 : 0.2)]);
+  m.proud.push([x - r, y - r, up + high, x + r, y + r, up + high + (isTall ? 1.52 : 0.2)]);
   const parts = isTall
     ? [[new CylinderGeometry(r, r, 1.5, 28).translate(0, 0.76, 0), paint('#d2a94e', 0.3, 0.9)], [new BoxGeometry(2.3, 0.5, 0.56).translate(0, 1.28, 0), paint('#3a2f14', 0.8)]]
     : [[new CylinderGeometry(r, r, 0.25, 36).translate(0, 0.02, 0), paint('#eceae4', 0.5)], ...[0, Math.PI / 2].map((way) => [new BoxGeometry(2.77, 0.12, 0.64).rotateY(way).translate(0, 0.1, 0), paint('#55524b', 0.8)]), [new BoxGeometry(0.5, 0.1, 0.9).translate(0, 0.11, -1.75), paint('#55524b', 0.8)]]; // a cross, and a mark that says where it is
