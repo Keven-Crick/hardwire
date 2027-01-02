@@ -647,6 +647,8 @@ class Schematic(unittest.TestCase):
             ("RPi_GPIO", "GPIO", "raspberry-pi-4", "GND", "BCM18_PCM_C", "GPIO18"), ("Pi40", "Raspberry Pi", "raspberry-pi-4", "GND", "GPIO17", "GPIO17"), ("XIAO-ESP32-S3-SMD", "XIAO-ESP32-S3-SMD", "xiao-esp32-s3", "GND", "D0/GPIO1_A0", "D0"),
             ("ESP32-S3-DevKitC", "ESP32-S3-DevKitC", "esp32-s3-devkitc-1", "GND", "GPIO4/ADC1_CH3", "GPIO4"), ("Arduino_UNO_R2", "Arduino_UNO_R2", "uno", "GND", "D7", "D7"), ("Arduino_Nano_Every", "Arduino_Nano_Every", None, "GND", "D7", "D7"),
             ("113991254", "113991254", "xiao-esp32-c6", "GND", "TX/D6", "D6"), ("ESP32-DEVKITC-32E", "ESP32-DEVKITC-32E", "esp32-devkitc", "GND_1", "SENSOR_VP_2", "GPIO36"),         # by their order numbers, and with the number of the pin behind its name
+            ("ESP32_DEVKITV1", "ESP32 DevKit V1", "esp32-devkit-v1", "GND", "D13", "GPIO13"), ("ESP32-DEVKIT-V1-30Pin", "ESP32-DEVKIT-V1-30Pin", "esp32-devkit-v1", "GND", "SENS-VN_GPIx39_ADC1-CH3", "GPIO39"),         # here a version is another board
+            ("ESP32-DevKit-V1", "ESP32-DevKit-V1", "esp32-devkitc", "GND", "GPIO0", "GPIO0"),                 # and that one doesn't have this pin
         ):
             with self.subTest(symbol, value=value):
                 SYMBOLS["My:" + symbol] = [(1, gnd, "power_in", 0, 0), (2, pin, "bidirectional", 5.08, 0), (3, "5V", "power_out", 7.62, 0)]

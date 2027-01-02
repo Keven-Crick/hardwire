@@ -471,11 +471,11 @@ SENDS = re.compile(r"[RT]XD?\d?|SDA|SCL|SCK|[MS]?CLK|MOSI|MISO|SD[IO]|CS|INT|IRQ
 NEGATIVE = re.compile(r"-(?:V(?!IN|OUT|REF|FB|SENSE)[A-Z]{0,3}|\d+(?:[.,]\d+)?V?\w*)|VEE\w*|V(?:CC|DD|S)?-|VNEG\w*|\w+_NEG", re.I)            # -12V, -VCC and VEE, but not -IN of a comparator
 SMD = re.compile(r"SO(?:IC|T|P|N)?-|QF[NP]|BGA|SMD|_\d{4}_\d{4}Metric|TSSOP|LGA|DFN|WLCSP")             # cases that go into no breadboard
 ROLES = {"input": "in", "output": "out", "tri_state": "out", "no_connect": "none", "io": "io"}         # the others are contact: nobody can say what such a pin does
-ALSO = {"VDD": "VCC", "VDDIO": "VCC", "VIN": "VCC", "V+": "VCC", "+": "VCC", "VSS": "GND", "V-": "GND", "-": "GND", "SDI": "SDA", "SCK": "SCL", "SCLK": "SCL", "DATA": "SDA", "CLK": "SCL", "RESET": "RST", "CHIP_PU": "EN"}
+ALSO = {"VDD": "VCC", "VDDIO": "VCC", "VIN": "VCC", "V+": "VCC", "+": "VCC", "VSS": "GND", "V-": "GND", "-": "GND", "SDI": "SDA", "SCK": "SCL", "SCLK": "SCL", "DATA": "SDA", "CLK": "SCL", "RESET": "RST", "CHIP_PU": "EN", "V5": "5V"}
 # What makers of boards add to the name of a pin in their symbols: GPIO26_ADC0, 3V3_OUT, GND_3. And for a Raspberry Pi many people write BCM17 for GPIO17
-LONGER = [(re.compile(long, re.I), short) for long, short in ((r"((?:GPIO|GP|IO|[AD]|P[A-K])\d+)_.+", r"\1"), (r"BCM(\d+)(?:_.+)?", r"GPIO\1"), (r"(?:[ADPS]|USB_)?GND[-_@.]?\d*", "GND"), (r"\+?(\d+V\d*|V(?:CC|IN|BUS|SYS))(?:_OUT|[_@.]\d+)", r"\1"))]
+LONGER = [(re.compile(long, re.I), short) for long, short in ((r"((?:GPIO|GP|IO|[AD]|P[A-K])\d+)_.+", r"\1"), (r"(?:.+_)?(?:BCM|GPI[XO]?)(\d+)(?:_.+)?", r"GPIO\1"), (r"(?:[ADPS]|USB_)?GND[-_@.]?\d*", "GND"), (r"\+?(\d+V\d*|V(?:CC|IN|BUS|SYS))(?:_OUT|[_@.]\d+)", r"\1"))]
 # And to the name of a board: how its symbol is soldered or how many pins it shows, and a version with the same pins
-SAME_BOARD = re.compile(r"\bv\d+(?:\.[\dx]+)*\b|[- ](?:SM[DT]|DIP|THT|debug|extensive|R2)\b", re.I)
+SAME_BOARD = re.compile(r"\bv\d+(?:\.[\dx]+)*\b|[- ](?:SM[DT]|DIP|THT|debug|extensive|R2|symbol)\b", re.I)
 # The pins of a socket for USB, and those of a regulator or a converter. Its output is where others get their power from
 USB = re.compile(r"(V_?BUS\d?|\+?5V)|GND\d?|D[-+PMN]\d?|DATA[-+]|ID|CC\d?|SBU\d?|[TR]X\d?[-+PN]\d?|SH\w*|NC\d?|EP", re.I)
 REGULATOR = re.compile(r"(V?OUT\+?|VO|OUTPUT|TAB)|V?IN[-+]?|VI|INPUT|V?OUT-|GND\d?|COM|ADJ(?:UST)?|FB|EN|SHDN|BYP|NC\d?", re.I)
@@ -644,13 +644,13 @@ def plain(pin):
 
 def called(pin):
     """What the pin of a board or module may be called there: D0/RX -> D0/RX, D0, RX, and GPIO26_ADC0 -> GPIO26_ADC0, GPIO26"""
-    pieces = [p for p in re.split(r"[/\s(),]+", re.sub(r"~|\{|\}", "", pin)) if p]
+    pieces = [p for p in (p.strip("_") for p in re.split(r"[/\s(),]+", re.sub(r"~|\{|\}", "", pin))) if p]
     return list(dict.fromkeys([*pieces, *(p.lstrip("+") for p in pieces if p != "+"), *(long.sub(short, p) for p in pieces for long, short in LONGER if long.fullmatch(p)), *(ALSO[p.upper()] for p in pieces if p.upper() in ALSO)]))
 
 
-def names_of(part):
+def names_of(part, more=SAME_BOARD):
     """What a part is called, as its value and as its symbol, without what the makers of symbols add"""
-    return [SAME_BOARD.sub("", text.replace("_", " ")).strip() for text in (part["value"], part["lib"].rpartition(":")[2].rpartition("\\")[2])]
+    return [more.sub("", text.replace("_", " ")).strip() for text in (part["value"], part["lib"].rpartition(":")[2].rpartition("\\")[2])]
 
 
 def model_of(part):
@@ -667,9 +667,10 @@ def relay_legs(part):
 
 
 def boards_of(part, *others):
-    """Which boards a part can be, by its value, by both of its names, and by its symbol. The value says more than the symbol: Pico 2 W. others: what else it can be called"""
-    value, name = names_of(part)
-    return [*dict.fromkeys(id for text in dict.fromkeys((value, *others, "%s %s" % (value, name), name)) for way in (text, re.sub(r"(?<=[a-z])(?=[A-Z]|\d{4})", " ", text)) for id in boards_named(way))]
+    """Which boards a part can be, by its value, by both of its names, and by its symbol. The value says more than the symbol: Pico 2 W. others: what else it can be called.
+    A version can also be another board: an ESP32 DevKit V1 has 30 pins. Without it that is the name of a DevKitC, which comes next, because some call that one V1, too"""
+    (value, name), (whole, all) = names_of(part), names_of(part, re.compile("(?!)"))
+    return [*dict.fromkeys(id for text in dict.fromkeys((whole, value, *others, "%s %s" % (value, name), all, name)) for way in (text, re.sub(r"(?<=[a-z])(?=[A-Z]|\d{4})", " ", text)) for id in boards_named(way))]
 
 
 @functools.lru_cache(1024)
@@ -1128,7 +1129,7 @@ class Bill:
         said, model = value if name == value else "%s %s" % (value, name), model_of(part)
         if part["kind"] == "connector" and self.is_header(part) and not re.search(r"raspberry|\br?pi(?![a-z])", said, re.I):
             said = "Raspberry Pi"
-        boards = boards_of(part, said)
+        boards = sorted(boards_of(part, said), key=lambda kind: len(part["pins"]) > len(Part({"id": "x", "type": kind}, 0).places))         # an ESP32 DevKit V1 with 38 pins is a DevKitC
         fed = self.ground.keys() | self.power.keys() | self.minus.keys()        # a power supply may still come to these
         used, missing = [pin for pin in part["pins"] if (self.users[self.net(pin)] > 1 or self.net(pin) in fed) and pin["type"] != "no_connect"], []
         smd = SMD.search(part["fields"].get("Footprint", ""))
