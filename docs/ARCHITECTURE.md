@@ -508,6 +508,9 @@ A regulator loses as much as its datasheet says: from 6 V an L7805 gives 4.5 V, 
 them. Nothing comes back through a regulator, and what it gives it takes from its supply. `wiring.py` also works out how hot it gets, and so it does for each
 resistor, but the virtual board doesn't.
 
+The check of a plan solves the same circuit in Python, in `currents()` of `wiring.py`, because it also has to work where there is no Node.js. There it is only about what goes through LEDs, resistors
+and pins once everything has settled. Both have the same numbers for an LED, a diode and a pin. If you change one, change the other: `test_currents_are_those_of_the_virtual_board` holds them together.
+
 An op-amp amplifies what is between its inputs 20,000 times, and its output gets as far as in the datasheet: with 5 V an LM358 ends 1.1 to 1.5 V below its supply, and an MCP6002 reaches both
 ends. So amplifiers, comparators, triggers and oscillators work, also with a transistor in the loop. How fast a real one is and which voltages its inputs can take are not part of that. But
 `wiring.py` warns if those of a TL072 or an NE5532 can't get as far above its GND as they have to, such as with one battery and an input at ground.

@@ -80,6 +80,8 @@ PUMPED = ["mcu:GP2 q:G", "r:1 q:G", "r:2 mcu:GND", "q:S psu:-", "psu:- mcu:GND",
 BLINK = [{"id": "psu", "type": "supply", "volts": 9}, {"id": "t", "type": "ne555"}, {**R, "value": "10k"}, {**R2, "value": "68k"}, {**R, "id": "r3", "value": "470"}, CAN, DISC, LED]
 BLINKS = ["psu:+ t:VCC", "psu:- t:GND", "t:RESET t:VCC", "r:1 t:VCC", "r:2 t:DISCH", "r2:1 t:DISCH", "r2:2 t:THRES", "t:2 t:6", "c:+ t:THRES", "c:- t:GND", "k:1 t:CONT", "k:2 t:GND", "t:OUT r3:1", "r3:2 led:A", "led:C t:GND"]
 ROW = [LED, {**LED, "id": "two"}, {**LED, "id": "three"}]
+DIGIT, SEGMENTS = {"id": "d", "type": "7seg-1"}, [{**R, "id": "r%s" % segment, "value": "220"} for segment in "ABCDEFG"]
+SEGMENTED = [wire for i, segment in enumerate("ABCDEFG", 2) for wire in ("mcu:D%d r%s:1" % (i, segment), "r%s:2 d:%s" % (segment, segment))]
 in_row = lambda plus, leds, minus: ["%s %s" % ends for ends in zip([plus, *(one["id"] + ":C" for one in leds)], [*(one["id"] + ":A" for one in leds), minus])]
 TWINS = [BLINK[0], NPN, {**NPN, "id": "p"}, CAN, {**CAN, "id": "e"}, LED, {**LED, "id": "two"}, *({**R, "id": id} for id in ("r", "r2", "r3", "r4"))]                 # they blink in turn: each switches the other one off through a capacitor
 TWIN = ["psu:+ r:1", "r:2 led:A", "led:C q:C", "c:+ q:C", "c:- p:B", "psu:+ r2:1", "r2:2 p:B", "p:E psu:-", "psu:+ r3:1", "r3:2 two:A", "two:C p:C", "e:+ p:C", "e:- q:B", "psu:+ r4:1", "r4:2 q:B", "q:E psu:-"]
@@ -264,6 +266,7 @@ WARNINGS = {
     "a base right at an analog signal, which can get as low as the base of a PNP must not": ([{"id": "psu", "type": "supply"}, {"id": "wave", "type": "module", "name": "Signal", "pins": ["OUT analog", "GND ground"], "logic": 5}, {**NPN, "size": "2N3906"}, R],
                                                                                             ["psu:+ q:E", "wave:OUT q:B", "q:C r:1", "r:2 psu:-", "wave:GND psu:-"], "parts.2", "q has no resistor between its B and OUT of wave"),
     "a resistor that gets too hot": ([{"id": "psu", "type": "supply", "volts": 24}, {**R, "name": "1/2W"}], ["psu:+ r:1", "r:2 psu:-"], "parts.1", "r turns about 0.58 W into heat, and its name says 0.5 W. Take one for 1 W, with 1W in its name"),
+    "a resistor that gets too hot and shares its volts with another one": ([FROM(9), {**R, "value": "0.75"}, {**R2, "value": "0.78", "name": "50W"}], ["psu:+ r:1", "r:2 r2:1", "r2:2 psu:-"], "parts.1", "r turns about 26 W into heat, and most resistors can take only a quarter of a watt. Take one for 50 W, with 50W in its name, or one with 470 ohms or more"),
     "a resistor that gets too hot while a pin has its transistor on": ([UNO, {"id": "psu", "type": "supply", "volts": 12}, NPN, R, {**R2, "value": "100"}], ["mcu:D3 r:1", "r:2 q:B", "q:E psu:-", "mcu:GND psu:-", "psu:+ r2:1", "r2:2 q:C"], "parts.4", "r2 turns about 1.4 W into heat while q is on"),
     "an LED that gets more than the pin may give": ([{"id": "mcu", "type": "nano-r4"}, LED, {**R, "value": "220"}], ["mcu:D3 r:1", "r:2 led:A", "led:C mcu:GND"], "parts.1", "led gets about 12 mA, and D3 of mcu may give 8 at most. Put 1k in series"),
     "a buzzer that takes more than the pin may give": ([{"id": "mcu", "type": "d1-mini"}, {"id": "b", "type": "buzzer"}], ["mcu:D5 b:+", "mcu:GND b:-"], "wires.0", "b takes up to 30 mA, and D5 of mcu may give 12 at most. Put a transistor in between"),
@@ -286,9 +289,13 @@ WARNINGS = {
     "LEDs side by side that take too much from one pin": ([UNO, {**R, "value": "47"}, *ROW[:2]], ["mcu:D3 r:1", *in_row("r:2", ROW[:1], "mcu:GND"), *in_row("r:2", ROW[1:2], "mcu:GND")], "parts.2", "led and two get about 37 mA together, and that is too much for D3 of mcu. Put 180 ohms in series instead of 47"),
     "LEDs side by side that only together take too much from a pin": ([{**UNO, "type": "nano-r4"}, {**R, "value": "287"}, *ROW[:2]], ["mcu:D3 r:1", *in_row("r:2", ROW[:1], "mcu:GND"), *in_row("r:2", ROW[1:2], "mcu:GND")], "parts.2", "led and two get about 10 mA together, and D3 of mcu may give 8 at most. Put 1k in series instead of 287"),
     "LEDs at one pin, each with a resistor that is fine for it alone": ([UNO, *({**R, "id": "r%d" % i, "value": "220"} for i in range(3)), *ROW], [wire for i, one in enumerate(ROW) for wire in ("mcu:D3 r%d:1" % i, *in_row("r%d:2" % i, [one], "mcu:GND"))], "parts.4", "led, two and three get about 30 mA together, and that is too much for D3 of mcu. Put 560 ohms in series with each, or give them pins of their own"),
+    "LEDs at one pin, each with a resistor of its own behind a small one for all": ([UNO, {**R, "id": "all", "value": "10"}, *({**R, "id": "r%d" % i, "value": "220"} for i in range(3)), *ROW], ["mcu:D3 all:1", *(wire for i, one in enumerate(ROW) for wire in ("all:2 r%d:1" % i, *in_row("r%d:2" % i, [one], "mcu:GND")))], "parts.5", "led, two and three get about 27 mA together, and that is too much for D3 of mcu. Put 560 ohms in series with each, or give them pins of their own"),
+    "a digit that leads to one pin": ([UNO, DIGIT, *SEGMENTS], [*SEGMENTED, "d:COM mcu:D10"], "parts.1", "d gets about 46 mA, and that is too much for D10 of mcu. Put 1.2k in series with each of its LEDs, or a transistor between COM of d and D10 of mcu"),
+    "green LED beside a red one on the same resistor": ([FROM(9), {**R, "value": "270"}, LED, {**LED, "id": "two", "color": "green"}], ["psu:+ r:1", *in_row("r:2", ROW[:1], "psu:-"), *in_row("r:2", ROW[1:2], "psu:-")], "parts.3", "two gets only about 3 mA while led gets 23. They share a resistor, led takes only 1.8 V, and two needs 2.2. Give each of them a resistor of its own"),
     "blue LED beside a red one on the same resistor": ([UNO, {**R, "value": "220"}, LED, {**LED, "id": "two", "color": "blue"}], ["mcu:5V r:1", *in_row("r:2", ROW[:1], "mcu:GND"), *in_row("r:2", ROW[1:2], "mcu:GND")], "parts.3", "two stays dark while led is on. They share a resistor, led takes only 1.8 V, and two needs 3.1. Give each of them a resistor of its own"),
-    "RGB LED with one resistor for all of its colours": ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "220"}], ["mcu:D9 rgb:R", "mcu:D10 rgb:G", "mcu:D11 rgb:B", "rgb:COM r:1", "r:2 mcu:GND"], "parts.1", "G of rgb and B of rgb stay dark while R of rgb is on. They share a resistor, R of rgb takes only 1.8 V, and the others need 3.1. Give each of them a resistor of its own"),
-    "LED at a pin that pulls it low, with a resistor that is too small": ([UNO, LED, {**R, "value": "47"}], ["mcu:5V r:1", "r:2 led:A", "led:C mcu:D2"], "parts.1", "led gets about 35 mA"),
+    "RGB LED with one resistor for all of its colours": ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "220"}], ["mcu:D9 rgb:R", "mcu:D10 rgb:G", "mcu:D11 rgb:B", "rgb:COM r:1", "r:2 mcu:GND"], "parts.1", "G and B of rgb stay dark while R of rgb is on. They share a resistor, R of rgb takes only 1.8 V, and the others need 3.1. Give each of them a resistor of its own"),
+    "LED at a pin that pulls it low, with a resistor that is too small": ([UNO, LED, {**R, "value": "47"}], ["mcu:5V r:1", "r:2 led:A", "led:C mcu:D2"], "parts.1", "led gets about 34 mA"),
+    "LEDs in a row at a pin that pulls them low, with a resistor that is too small": ([{"id": "mcu", "type": "nano-r4"}, *ROW[:2], {**R, "value": "47"}], ["mcu:5V r:1", *in_row("r:2", ROW[:2], "mcu:D3")], "parts.1", "led and two get about 15 mA, and D3 of mcu may give 8 at most. Put 470 ohms in series instead of 47"),
     "LED behind a button without a resistor": ([PICO, BUTTON, LED], ["mcu:3V3 b:1", "b:2 led:A", "led:C mcu:GND"], "parts.2", "no resistor"),
     "LED at a transistor without a resistor": ([PICO, NPN, R, LED], [*DRIVEN[:3], "mcu:3V3 led:A", "led:C q:C"], "parts.3", "led has no resistor"),
     "a transistor that is too small for a pump": ([PICO, {**NPN, "size": "2N3904"}, TANK[1], PUMP, R], ["psu:- mcu:GND", *DRIVEN[:2], "q:E psu:-", "pump:- q:C", "pump:+ psu:+"], "parts.1", "q carries 200 mA at most, but pump takes up to 300. Take 2N2222, BC337, S8050 or a MOSFET such as an IRLZ44N instead"),
@@ -401,7 +408,7 @@ class Checks(unittest.TestCase):
             with self.subTest(title):
                 self.finds(*case, "warning")
         found = look([FROM(9), {**R, "value": "100"}, LED, {**LED, "id": "two", "color": "blue"}], ["psu:+ r:1", *in_row("r:2", ROW[:1], "psu:-"), *in_row("r:2", ROW[1:2], "psu:-")])
-        self.assertEqual([p["message"].partition(",")[0] for p in found if "room for" not in p["message"]], ["led gets about 64 mA", "two stays dark while led is on. They share a resistor"])            # nobody says that the dark one gets too much
+        self.assertEqual([p["message"].partition(",")[0] for p in found if "room for" not in p["message"]], ["led gets about 63 mA", "two gets only about 0.065 mA while led gets 63. They share a resistor"])            # nobody says that the dark one gets too much
 
     def test_what_it_suggests_works(self):
         """Whoever follows a suggestion, another pin, address or place, doesn't run into the next finding"""
@@ -431,10 +438,11 @@ class Checks(unittest.TestCase):
                     for value in values:
                         self.assertEqual(behind(value), [])
                         self.assertLessEqual(1000 * (volts - many * own) / wiring.ohms(value), most * (beside if source["id"] == "psu" else 1))
-        for (volts, most, board), many in itertools.product(boards, (4, 8)):                   # several at one pin, each over a resistor that would be fine for it alone
+        for (volts, most, board), many, small in itertools.product(boards, (4, 8), (None, "10")):           # several at one pin, each over a resistor that would be fine for it alone. Or all of them behind one more
             pin, all_of_them = "mcu:GPIO5" if "pi" in board else "mcu:D5", [({**R, "id": "r%d" % i}, {**LED, "id": "led%d" % i}) for i in range(many)]
-            lights = lambda value: [p for p in look([{"id": "mcu", "type": board}, *({**r, "value": value} for r, _ in all_of_them), *(one for _, one in all_of_them)], [wire for r, one in all_of_them for wire in ("%s %s:1" % (pin, r["id"]), *in_row(r["id"] + ":2", [one], "mcu:GND"))]) if "room for" not in p["message"]]
-            with self.subTest(board, many=many):
+            first = [{**R, "id": "all", "value": small}] if small else []
+            lights = lambda value: [p for p in look([{"id": "mcu", "type": board}, *first, *({**r, "value": value} for r, _ in all_of_them), *(one for _, one in all_of_them)], [pin + " all:1"] * bool(small) + [wire for r, one in all_of_them for wire in ("%s %s:1" % ("all:2" if small else pin, r["id"]), *in_row(r["id"] + ":2", [one], "mcu:GND"))]) if "room for" not in p["message"]]
+            with self.subTest(board, many=many, small=small):
                 found, = lights("%d" % (1.3 * 1000 * (volts - 1.8) / most))
                 value, = re.findall(r"[\d.]+k?(?=(?: ohms)? in series with each)", found["message"])
                 self.assertEqual(lights(value), [])
@@ -454,6 +462,33 @@ class Checks(unittest.TestCase):
             hot = lambda **more: look([{"id": "psu", "type": "supply", "volts": 24}, {**R, "value": value, **more}, *parts], wires)
             (watts, larger), = re.findall(r"Take one for [\d.]+ W, with ([\d.]+W) in its name, or one with ([\d.]+k?)(?: ohms)? or more", hot()[0]["message"])
             self.assertEqual((hot(name=watts), hot(value=larger)), ([], []))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_currents_are_those_of_the_virtual_board(self):
+        """The check and the virtual board each work out what goes through an LED, with the same numbers and the same method. Here with the same plans, where no formula for one way of wiring would do"""
+        ohms, led = lambda id, value: {"id": id, "type": "resistor", "value": value}, lambda id, color="red": {"id": id, "type": "led", "color": color}
+        plans = [plan([UNO, *parts], wires) for parts, wires in (
+            ([ohms("all", "10"), ohms("a", "220"), ohms("b", "220"), led("x"), led("y")], ["mcu:D3 all:1", "all:2 a:1", "all:2 b:1", "a:2 x:A", "b:2 y:A", "x:C mcu:GND", "y:C mcu:GND"]),
+            ([ohms("all", "220"), led("x"), led("y", "green"), led("z", "yellow")], ["mcu:5V all:1", *(wire for id in "xyz" for wire in ("all:2 %s:A" % id, "%s:C mcu:D4" % id))]),              # side by side
+            ([ohms("all", "47"), ohms("a", "100"), ohms("b", "150"), led("x"), led("y", "orange"), led("z", "blue")], ["mcu:D3 all:1", "all:2 a:1", "all:2 b:1", "a:2 x:A", "a:2 y:A", "b:2 z:A", *("%s:C mcu:GND" % id for id in "xyz")]),              # two groups in one
+            ([ohms("all", "100"), led("x"), led("y"), led("z", "white")], ["mcu:5V all:1", "all:2 x:A", "x:C y:A", "all:2 z:A", "y:C mcu:GND", "z:C mcu:GND"]),                               # a row beside one
+            ([ohms("a", "220"), ohms("b", "1k"), ohms("c", "1k"), ohms("d", "100"), led("x")], ["mcu:5V a:1", "a:2 x:A", "x:A b:1", "b:2 mcu:GND", "mcu:5V c:1", "c:2 x:C", "x:C d:1", "d:2 mcu:GND"]),             # a bridge
+            ([ohms("all", "150"), {"id": "dd", "type": "diode", "size": "1N4148"}, led("x")], ["mcu:D3 all:1", "all:2 dd:A", "dd:K x:A", "x:C mcu:GND"]),
+            ([ohms("all", "220"), {"id": "x", "type": "rgb-led"}], ["mcu:D9 x:R", "mcu:D10 x:G", "mcu:D11 x:B", "x:COM all:1", "all:2 mcu:GND"]))]
+        here = []
+        for one in plans:
+            c = wiring.Circuit(wiring.complete(one)[0])
+            rows, ma, pins = max(c.scenes, key=lambda scene: len(scene[0]))                           # with the most LEDs on
+            here.append(({pin: high for (_, pin), high in frozenset().union(*(row.needs for row in rows))}, {**{"%s:%s" % (id, minus if plus == "COM" else plus): ma[id, plus, minus] for id, plus, minus in c.leds}, **{"mcu:" + pin: one for (_, pin), one in pins.items()}}))
+        script = """import { readFileSync } from 'node:fs'; import { circuitOf } from %s; import { AnalogCircuit } from %s;
+            console.log(JSON.stringify(JSON.parse(readFileSync(0, 'utf8')).map(([plan, [drive]]) => { const c = new AnalogCircuit(circuitOf(plan, 'uno')); for (const pin in drive) c.drive(pin, drive[pin]); const { branches } = c.solve();
+              return Object.fromEntries(Object.entries(branches).flatMap(([id, { pins, i_ma }]) => [[id, Math.abs(i_ma)], ...Object.entries(pins ?? {}).map(([pin, ma]) => [`${id}:${pin}`, Math.abs(ma)])])); })));""" % tuple(json.dumps((ROOT / "hardwire" / "static" / "js" / path).as_uri()) for path in ("plan.js", "sim/analog-mna.js"))
+        ran = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps([*zip(plans, here)]), capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        for one, (pins, ma), there in zip(plans, here, json.loads(ran.stdout), strict=True):
+            for what, mine in ma.items():
+                with self.subTest([part["id"] for part in one["parts"]], pins=pins, what=what):
+                    self.assertAlmostEqual(mine, there[what], delta=0.01 * there[what] + 0.001)
 
     def test_no_false_alarms(self):
         self.assertEqual(look([BREAD, PICO, {**OLED, "on": "bb:3b.a"}, {**AIR, "on": "bb:12t.j"}], BUS), [])     # two parts share a bus
@@ -475,6 +510,13 @@ class Checks(unittest.TestCase):
                              *(([UNO, FROM(12), NPN, FAN, DIODE, *pair], ["psu:- mcu:GND", "mcu:D3 q:B", "psu:+ q:C", "q:E fan:+", "fan:- psu:-", "d:A psu:-", "d:K fan:+", *more]) for pair, more in (([], []), ([{**NPN, "id": "p", "size": "BC327"}], ["q:B p:B", "p:E q:E", "p:C psu:-"]))),    # E follows B, so the base takes next to nothing, also in a push-pull pair
                              ([FROM(12), *({**NPN, "id": id, "size": "2N3906"} for id in "qp"), {**R, "value": "10k"}, R2], ["psu:+ q:E", "psu:+ p:E", "q:B p:B", "q:B q:C", "q:C r:1", "r:2 psu:-", "p:C r2:1", "r2:2 psu:-"]),      # a current mirror, which never closes
                              ([UNO, {**R, "value": "220"}, *({**one, "color": color} for one, color in zip(ROW, ("red", "yellow", "green")))], [*("mcu:D%d %s:A" % (i, one["id"]) for i, one in enumerate(ROW, 2)), *(one["id"] + ":C r:1" for one in ROW), "r:2 mcu:GND"]),       # a traffic light, where one is on at a time
+                             ([UNO, {**R, "id": "all", "value": "100"}, *({**R, "id": "r%d" % i, "value": "220"} for i in range(3)), *ROW], ["mcu:D3 all:1", *(wire for i, one in enumerate(ROW) for wire in ("all:2 r%d:1" % i, *in_row("r%d:2" % i, [one], "mcu:GND")))]),              # 16 mA in all
+                             *(([FROM(12), *ROW[:many], NPN, {**R, "value": "220" if many == 1 else "47"}, R2, *more], [*in_row("psu:+", ROW[:many], "q:C"), "q:E r:1", "r:2 psu:-", "psu:+ r2:1", "r2:2 q:B", *wires]) for many, more, wires in (           # always 15 to 20 mA, whatever the supply has
+                                 (1, [{"id": "z", "type": "zener", "volts": 5.1}], ["z:K q:B", "z:A psu:-"]), (2, [{**NPN, "id": "p"}], ["p:C q:B", "p:B q:E", "p:E psu:-"]))),
+                             ([UNO, {**R, "value": "220"}, LED, BUTTON], [*in_row("mcu:5V", [LED], "r:1"), "r:2 mcu:GND", "led:A b:1", "led:C b:2"]),            # a button that puts it out
+                             ([UNO, SWITCH, {**R, "value": "220"}, LED, {**LED, "id": "two", "color": "blue"}], ["mcu:5V r:1", "r:2 s:COM", *in_row("s:1", ROW[:1], "mcu:GND"), *in_row("s:2", ROW[1:2], "mcu:GND")]),          # a switch for red or blue
+                             ([UNO, *({**R, "id": "r%d" % i, "value": "150"} for i in range(3)), *({**LED, "id": "l%d%d" % (i, k)} for i in range(3) for k in range(3))], [*("mcu:D%d r%d:1" % (i + 2, i) for i in range(3)), *(wire for i in range(3) for k in range(3) for wire in ("r%d:2 l%d%d:A" % (i, i, k), "l%d%d:C mcu:D%d" % (i, k, k + 8)))]),             # a matrix
+                             ([UNO, DIGIT, *SEGMENTS, R, NPN], [*SEGMENTED, "d:COM q:C", "q:E mcu:GND", "mcu:D10 r:1", "r:2 q:B"]),            # a digit over a transistor
                              ([UNO, {**R, "value": "150"}, *ROW[:2], *({**one, "id": one["id"] + name} for name in "ab" for one in (R, NPN))], ["mcu:D3 r:1", *(wire for name, one, pin in zip("ab", ROW, ("D8", "D9")) for wire in (*in_row("r:2", [one], "q%s:C" % name), "q%s:E mcu:GND" % name, "mcu:%s r%s:1" % (pin, name), "r%s:2 q%s:B" % (name, name)))]),            # two digits that take turns
                              ([UNO, {"id": "uln", "type": "chip", "name": "ULN2803A", "pins": ["IN1 in", "OUT1 out", "GND ground", "COM power"], "takes": [0, 50], "ma": 1}, {**R, "value": "82"}, *ROW[:2]],
                               ["mcu:D3 uln:IN1", "uln:GND mcu:GND", "uln:COM mcu:5V", "mcu:5V r:1", *in_row("r:2", ROW[:1], "uln:OUT1"), *in_row("r:2", ROW[1:2], "uln:OUT1")]),          # 27 mA. Nobody here knows what a chip of the user's own can take

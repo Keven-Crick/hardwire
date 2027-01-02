@@ -60,8 +60,9 @@ STEPS = 1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10       # the
 FINE = *STEPS, 1.1, 1.3, 1.6, 2, 2.4, 3, 3.6, 4.3, 5.1, 6.2, 7.5, 9.1       # twice as many of them, as in a large assortment
 # What follows is as in static/js/sim/analog-mna.js, so that the virtual board says the same about an LED
 GLOW = {"orange": 2, "yellow": 2, "green": 2.2, "blue": 3.1, "white": 3.1}  # volts at 10 mA
-DARK = 0.4                                                                 # so many volts more than one beside it on the same resistor, and an LED gets 3 % of the current at most, by the curves in js/sim/analog-mna.js
 INSIDE, PIN, TOO_MUCH = 15, 35, 0.025                                      # ohms in an LED, and of a pin that is high or low; amperes that ruin an LED
+DIODES = {"1N5817": (0.1, (0.39, 1, 0.027)), "1N4148": (0.7, (0.733, 0.01, 0.05)), "1N4007": (0.035, (0.92, 1, 0.048))}              # ohms, and the curve of a Link
+BEND = 0.0517                                                              # volts that an LED takes more with 2.7 times the current. All of these are as in js/sim/analog-mna.js
 COLUMN = "jihgf  edcba"                                                    # one column of a breadboard from above, with its gap. Where column 1 is on the left, row a is at the bottom
 MODELS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".stl": "model/stl", ".bin": "application/octet-stream",
           ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
@@ -1047,9 +1048,14 @@ def nearest(ohms):
     return said(min((step * 10 ** n for step in FINE for n in range(7)), key=lambda one: abs(math.log(one / max(ohms, 1)))))
 
 
+def bend(volts):
+    """How many volts more a zener diode takes with 2.7 times the current. Below 5 V that is a good deal"""
+    return 0.05 + 0.35 / (1 + math.exp(4 * (volts - 5.1)))
+
+
 def zener(volts, amps):
-    """What such a diode holds with this current: its volts with 5 mA, and below 5 V a good deal more with more. The formula is that of analog-mna.js"""
-    return volts + (0.05 + 0.35 / (1 + math.exp(4 * (volts - 5.1)))) * math.log(amps / 0.005) + 5 * (amps - 0.005)
+    """What such a diode holds with this current: its volts with 5 mA, and more with more. The formula is that of analog-mna.js"""
+    return volts + bend(volts) * math.log(amps / 0.005) + 5 * (amps - 0.005)
 
 
 class Groups:
@@ -1077,6 +1083,12 @@ class Groups:
             if volts or self.over:
                 self.over[top] = self.above(b) - self.above(a) - volts
             self.up[top] = other
+
+
+# What lets a current through. key: (its part, a pin, another one). high, low: the nets there. curve: of an LED or a diode, which lead from high to low only: (volts, with so many amperes, how many more with 2.7 times that). stands: (its part, how that has to stand)
+Link = collections.namedtuple("Link", "key high low ohms curve stands")
+# A way for a current through the link with this key, from a supply or a pin to another one. leds, behind: the keys of the LEDs and the resistors on it. volts: what the LEDs take. left: what is left for resistors. ohms: what these have. alone: about how many mA that makes if nothing else takes any. needs: what has to be so: {(a pin, is it high) or (a part, how it stands), ...}
+Row = collections.namedtuple("Row", "key leds behind volts left ohms alone needs")
 
 
 class Circuit:
@@ -1118,36 +1130,53 @@ class Circuit:
                 a, b = (part.id, a), (part.id, b)
                 if "links" in part.type or not any(self.level(n) or self.nets.root(n) in self.supply_nets for n in (a, b)):          # a resistor to a supply is a pull-up, or measures it
                     self.signals.join(self.nets.root(a), self.nets.root(b))
-        self.lights = collections.defaultdict(list)             # the same as ways, through an LED
-        self.zeners = collections.defaultdict(list)             # the same as ways, through a zener diode
-        self.closed, self.ways, self.power = Groups(), collections.defaultdict(list), {}    # nets that closed contacts join; net -> [(part, other net, ohms, volts that are lost)]
+        self.links, self.leds = collections.defaultdict(list), {}                           # net -> [what lets a current through there]; the key of an LED -> its link
+        self.ways, self.zeners, self.lights = (collections.defaultdict(list) for _ in range(3))               # the same in short: net -> [(part, other net, ohms, volts that are lost)], also through a zener diode, and through an LED
+        self.closed, self.power = Groups(), {}                  # nets that closed contacts join
         self.knobs = collections.defaultdict(list)              # net -> [(part, one end, the tap, the other end, ohms)], for each potentiometer on it
+        steady = {self.nets.root((part.id, "ADJ")) for part in self.parts.values() if "ADJ" in part.roles}            # an LM317 keeps 1.25 V between there and OUT
         for part in self.parts.values():
-            for a, b, r in [(a, b, CLOSED) for a, b in part.type.get("closes", ())] + ([("1", "2", ohms(part.row["value"]))] if part.row["type"] == "resistor" else []):
-                a, b = self.nets.root((part.id, a)), self.nets.root((part.id, b))
-                self.ways[a].append((part.id, b, r, 0))
-                self.ways[b].append((part.id, a, r, 0))
-                if r == CLOSED:
-                    self.closed.join(a, b)
+            isLED = "anode" in part.roles.values()
+            for link in self.linked(part):
+                if link.high != link.low and not {link.high, link.low} & steady:
+                    self.links[link.high].append(link)
+                    self.links[link.low].append(link)
+                    if isLED:
+                        self.leds[link.key] = link
+                if link.curve:                                  # nothing comes back to high
+                    (self.zeners if part.row["type"] == "zener" else self.lights if isLED else self.ways)[link.low].append((part.id, link.high, CLOSED, part.drops or link.curve[0]))
+                elif "track" not in part.type:
+                    self.ways[link.high].append((part.id, link.low, link.ohms, 0))
+                    self.ways[link.low].append((part.id, link.high, link.ohms, 0))
+                if "closes" in part.type:
+                    self.closed.join(link.high, link.low)
             if "track" in part.type:
                 track = [self.nets.root((part.id, pin)) for pin in part.type["track"]]
                 for net in dict.fromkeys(track):
                     self.knobs[net].append((part.id, *track, ohms(part.row["value"])))
-            if part.drops:                                      # a diode: nothing comes back to A
-                self.ways[self.nets.root((part.id, "K"))].append((part.id, self.nets.root((part.id, "A")), CLOSED, part.drops))
-            if part.row["type"] == "zener":                     # from A to K it is a diode like any other
-                a, k = (self.nets.root((part.id, pin)) for pin in "AK")
-                self.zeners[a].append((part.id, k, CLOSED, part.row["volts"]))
-                self.zeners[k].append((part.id, a, CLOSED, 0.7))
-            anodes, cathodes = ([self.nets.root((part.id, pin)) for pin, role in part.roles.items() if role == side] for side in ("anode", "cathode"))
-            for minus in cathodes:
-                self.lights[minus] += [(part.id, plus, CLOSED, GLOWS) for plus in anodes]
         self.net, self.signal = collections.defaultdict(list), collections.defaultdict(list)
         for n in self.field:
             self.net[self.nets.root(n)].append(n)
             self.signal[self.signals.root(self.nets.root(n))].append(n)
         # a pin that is only plugged into a breadboard, with nothing else in its strip, isn't wired yet
         self.field = {n: field for n, field in self.field.items() if any(m != n and self.parts[m[0]].kind != "breadboard" for m in self.net[self.nets.root(n)])}
+
+    def linked(self, part):
+        """All that lets a current through this part: [Link, ...]. A switch has one for each way that it can stand, and a potentiometer stands at the one or the other end"""
+        kind, size = part.row["type"], ohms(part.row.get("value", "0")) if part.row["type"] == "resistor" or "track" in part.type else 0
+        plus, minus = ([pin for pin, role in part.roles.items() if role == side] for side in ("anode", "cathode"))
+        some = [(a, b, INSIDE, (glow(part, a, b), 0.01, BEND), None) for a, b in itertools.product(plus, minus)]
+        some += [(a, b, CLOSED, None, None if kind == "fuse" else i) for i, (a, b) in enumerate(part.type.get("closes", ()))]
+        if kind == "resistor":
+            some = [("1", "2", size, None, None)]
+        elif part.drops:
+            some = [("A", "K", *sized(part.type, DIODES, part.row.get("size")), None)]
+        elif kind == "zener":                                   # from A to K it is a diode like any other
+            some = [("A", "K", CLOSED, (0.7, 0.01, BEND), None), ("K", "A", 5, (part.row["volts"], 0.005, bend(part.row["volts"])), None)]
+        elif "track" in part.type:
+            low, tap, high = part.type["track"]
+            some = [(low, tap, CLOSED, None, 0), (tap, high, size, None, 0), (low, tap, size, None, 1), (tap, high, CLOSED, None, 1)]
+        return [Link((part.id, a, b), *(self.nets.root((part.id, pin)) for pin in (a, b)), max(r, CLOSED), curve, None if stands is None else (part.id, stands)) for a, b, r, curve, stands in some]
 
     def fed_from_outside(self, copper):
         """A pin that gives the 5 V of USB and takes a supply as well, such as VIN of an ESP32 DevKit V1, is a power pin like any other if another supply comes to it, also through contacts or a diode"""
@@ -1336,35 +1365,115 @@ class Circuit:
             open = [id for id in open if id not in closed]
         return open
 
-    @functools.cached_property
-    def lit_together(self):
-        """The LEDs that share what comes through, by what shares() says of each: {...: [(the LED, or the first one of a row, and two of its sides()), ...]}, in the order of the plan"""
-        found = collections.defaultdict(list)
-        for part in self.parts.values():
-            for above, below in itertools.product(*sides(self, part)) if "anode" in part.roles.values() else ():
-                found[shares(self, part, above, below)].append((part, above, below))
+    def pushes(self, n, high):
+        """The volts that a pin gives while it is high, or low. An NE555 loses 1.4 V"""
+        return self.logic(n) - 1.4 * (self.parts[n[0]].row["type"] == "ne555") if high else self.foot(n[0])
+
+    def ends(self, net, down, shut, but):
+        """Where a current can come from that gets to this net, or go to from there if down: [(volts, ohms, what has to be so, ((a key, the net behind it), ...) on the way), ...] for each supply, ground and pin. Of several ways it takes the one that costs the fewest volts. shut: parts that let nothing through. but: nets that it can't pass"""
+        heap, been, found = [(0, 0, net, frozenset(), ())], collections.defaultdict(list, {net: [frozenset()] for net in but}), []
+        while heap:
+            lost, r, at, needs, way = heapq.heappop(heap)
+            if len(been[at]) > 7 or any(before <= needs for before in been[at]):            # there is a better way, which needs no more. Eight to one net are enough: with many switches in a row there would be thousands
+                continue
+            been[at].append(needs)
+            if at in self.levels:                               # a supply or ground decides alone
+                found.append((self.levels[at][0] + (lost if down else -lost), r, needs, way))
+                continue
+            found += [(self.pushes(n, not down) + (lost if down else -lost), r, needs | {(n, not down)}, way) for n in self.net.get(at, ()) if (self.role(n) in SENDS or self.bridges(n)) and self.logic(n)]
+            for link in self.links.get(at, ()):
+                if link.key[0] not in shut and not (link.curve and at != (link.high if down else link.low)):
+                    volts, size = (lost + link.curve[0], r) if link.curve else (lost, r + link.ohms)
+                    other = link.low if at == link.high else link.high
+                    heapq.heappush(heap, (volts, size, other, needs | {link.stands} - {None}, (*way, (link.key, other))))
+        return found
+
+    def rows(self, link, shut=()):
+        """All ways on which a current can go through this link from high to low: [Row, ...]"""
+        found = []
+        for top, r, high, before in self.ends(link.high, False, shut, {link.low}):
+            for bottom, more, low, after in self.ends(link.low, True, shut, {link.high, *(net for _, net in before)}):
+                keys, needs = [*(key for key, _ in reversed(before)), link.key, *(key for key, _ in after)], (high | low | {link.stands}) - {None}
+                leds, left, rest = tuple(key for key in keys if key in self.leds), top - bottom - (link.curve[0] if link.curve else 0), 0 if link.curve else link.ohms
+                if left > -0.5 * len(leds) and len(dict(needs)) == len(needs):           # with half a volt less an LED gets a hundredth of a mA. And nothing stands in two ways at once
+                    behind, volts = frozenset(key for key in keys if self.parts[key[0]].row["type"] == "resistor"), sum(self.leds[key].curve[0] for key in leds)
+                    found.append(Row(link.key, leds, behind, volts, left, r + more, 1e3 * left / (r + more + rest + INSIDE + PIN * any(isinstance(n, tuple) for n, _ in needs)), needs))
         return found
 
     @functools.cached_property
-    def in_the_dark(self):
-        """The LEDs that stay dark, because one beside them on the same resistor takes fewer volts: [(that one, the volts that it takes, [(one that stays dark, the volts that it needs), ...]), ...]. Each is (its id, its anode, its cathode).
-        The colours of an RGB LED are there to be mixed, so with them it doesn't matter that each has a pin of its own. Of other LEDs at different pins nobody knows if they are ever on at once"""
-        beside, found = collections.defaultdict(list), []
-        for part, above, below in itertools.chain(*self.lit_together.values()):
-            if above[1][3] + below[1][3] >= 1:
-                ways = passed(above[1]), [id for id in passed(below[1]) if id not in below[2]]
-                ends = part.id if part.row["type"] == "rgb-led" else (self.nets.root((part.id, above[0])), below[1][1])
-                takes = glow(part, above[0], below[0]) + bool(below[2]) * below[1][0]
-                beside[str((ends, ways))].append((drives(self, part, above, below)[0], (part.id, above[0], below[0]), takes, 1 + len(below[2])))
-        for some in beside.values():
-            most, first, volts, _ = max(some, key=lambda one: one[0])
-            found.append((first, volts, [(led, needs) for left, led, needs, many in some if most - left > many * DARK - 0.001]))
-        return [one for one in found if one[2]]
+    def lit(self):
+        """The ways for a current through each LED, in the order of the plan. Of each the one that lets most through is the last"""
+        return [row for link in self.leds.values() for row in sorted(self.rows(link), key=lambda row: row.alone)]
+
+    def currents(self, state, link):
+        """How many mA go through all that hangs together with this link, and through the pins there, while this is so and nothing else: ({a key: mA}, {a pin: mA}). state: as needs of a Row.
+        It is nodal analysis with Newton's method, as in js/sim/analog-mna.js: each LED and each diode counts as a voltage with a resistor, which are right for the current that came out before"""
+        nets, links = [link.high, link.low], {link.key: link}
+        for net in nets:                                        # it grows on the way
+            for one in self.links.get(net, ()) if net not in self.levels else ():
+                if not one.stands or one.stands in state:
+                    links[one.key] = one
+                    nets += [end for end in (one.high, one.low) if end not in nets]
+        at = {net: i for i, net in enumerate(nets)}
+        held = {n: (at[self.nets.root(n)], self.pushes(n, high), CLOSED if self.bridges(n) else PIN) for n, high in state if isinstance(n, tuple) and self.nets.root(n) in at}
+        fixed = [*held.values(), *((at[net], self.levels[net][0], 1e-9) for net in nets if net in self.levels)]
+
+        def reached(down):
+            """The nets that a current can get to from a supply or a pin, or from which it can get to one if not down"""
+            found = [nets[i] for i, *_ in fixed]
+            for net in found:
+                for one in self.links.get(net, ()):
+                    if one.key in links and not (one.curve and net != (one.high if down else one.low)):
+                        found += [end for end in (one.high, one.low) if end not in found]
+            return {*found}
+        fed, drained = reached(True), reached(False)            # most LEDs of a matrix are off, and without them it takes a tenth of the time
+        links = {key: one for key, one in links.items() if not one.curve or one.high in fed and one.low in drained}
+        amps = dict.fromkeys(links, 0.01)
+        for _ in range(99):
+            rows, bent = [[1e-12 * (i == k) for k in range(len(nets) + 1)] for i in range(len(nets))], {}              # so a net that nothing holds gets an answer, too
+            for i, volts, r in fixed:
+                rows[i][i] += 1 / r
+                rows[i][-1] += volts / r
+            for key, one in links.items():
+                a, b, r, lost = at[one.high], at[one.low], one.ohms, 0
+                if one.curve:
+                    volts, usual, more = one.curve
+                    r, lost = r + more / amps[key], volts + more * (math.log(amps[key] / usual) - 1) - r * usual
+                bent[key] = a, b, r, lost
+                for i, k, volts in (a, b, lost), (b, a, -lost):
+                    rows[i][i] += 1 / r
+                    rows[i][k] -= 1 / r
+                    rows[i][-1] += volts / r
+            for i, row in enumerate(rows):                      # Gauss and Jordan
+                row[:] = [x / row[i] for x in row]
+                for other in rows:
+                    if other is not row and other[i]:
+                        other[:] = [x - other[i] * y for x, y in zip(other, row)]
+            was, amps = amps, {key: (rows[a][-1] - rows[b][-1] - lost) / r for key, (a, b, r, lost) in bent.items()}
+            amps.update({key: max(amps[key], 0.1 * was[key], 1e-12) for key, one in links.items() if one.curve})          # nothing goes back through an LED
+            if all(abs(amps[key] - was[key]) < 1e-4 * abs(was[key]) + 1e-9 for key in amps):
+                break
+        return {key: 1e3 * abs(one) for key, one in amps.items()}, {n: 1e3 * abs(volts - rows[i][-1]) / r for n, (i, volts, r) in held.items()}
 
     @functools.cached_property
-    def under(self):
-        """This circuit upside down as Flow has it, or None if nothing in it gives a voltage"""
-        return Flow(self, down=True) if self.levels else None
+    def scenes(self):
+        """What is on at once, for each pin and each transistor that LEDs hang at: [(a Row for each LED that is on then, {a key: mA}, {a pin: mA}), ...]. Of LEDs at different pins or transistors nobody knows if they ever are. But those in one part that share a pin of it are, such as the colours of an RGB LED. Behind a transistor that never closes all the way it says 0 mA, because how much that lets through isn't worked out here"""
+        best = {row.key: row for row in self.lit}
+        asked, found, seen = [(row.needs, row.key) for row in (*best.values(), *self.lit)], [], set()
+        for id in dict.fromkeys(id for id, *_ in best):
+            for pin in min((dict.fromkeys(key[i] for key in best if key[0] == id) for i in (2, 1)), key=len):            # its cathodes or its anodes, whatever it has fewer of
+                rows = [row for row in best.values() if row.key[0] == id and pin in row.key]
+                state = frozenset().union(*(row.needs for row in rows))
+                asked += [(state, rows[0].key)] * (len(dict(state)) == len(state))
+        for state, key in asked:
+            if (state, key) not in seen:
+                ma, pins = self.currents(state, self.leds[key])
+                rows = {row.key: row for row in self.lit if row.needs <= state and row.key in ma}
+                seen |= {(state, key) for key in rows}
+                if {id for id, _ in state} & {*self.half_open}:
+                    ma, pins = dict.fromkeys(ma, 0), {}
+                found.append(([*rows.values()], ma, pins))
+        return found
 
     def foot(self, id):
         """At how many volts a part has its ground. Less than 0 for an op-amp with a supply below ground"""
@@ -1554,37 +1663,6 @@ class Below(Circuit):
         return out + [(-self.foot(m[0]), m, "pulls it down", 0) for m in self.net.get(net, ()) if m != n and self.foot(m[0]) < 0 and self.role(m) in ("out", "analog", "uart-tx", "spi-miso", "i2c-sda", "i2c-scl")]
 
 
-class Flow(Circuit):
-    """What the supplies alone put on each net, also through LEDs, while all that can be closed is closed. down: the same upside down, so arrives() says how many volts below the highest supply a net can get.
-    long: only with what can stay closed for long, and not with a button, which is pressed for a moment"""
-
-    def __init__(self, c, down=False, long=False):
-        self.__dict__.update(c.__dict__)
-        self.top = max(volts for volts, _ in c.levels.values())
-        steady = {c.nets.root((part.id, "ADJ")) for part in c.parts.values() if "ADJ" in part.roles}            # an LM317 keeps 1.25 V between there and OUT, and gives less if somebody turns that down
-        open = {*c.half_open, *(id for id, part in c.parts.items() if long and part.row["type"] in ("button", "ne555"))}
-        self.ways, self.zeners = ({net: [way for way in ways if way[0] not in open] for net, ways in some.items() if net not in steady} for some in (c.ways, c.zeners))
-        self.knobs = {net: some for net, some in c.knobs.items() if net not in steady}
-        for part in c.parts.values():
-            for plus, minus in itertools.product(*([pin for pin, role in part.roles.items() if role == side] for side in ("anode", "cathode"))):
-                self.ways.setdefault(c.nets.root((part.id, minus)), []).append((part.id, c.nets.root((part.id, plus)), CLOSED, glow(part, plus, minus)))
-        self.lights = {}
-        if down:
-            self.levels = {net: (self.top - volts, pin) for net, (volts, pin) in c.levels.items()}
-            self.ways, self.zeners = map(self.turned_over, (self.ways, self.zeners))
-
-    def turned_over(self, all):
-        """Upside down, a current gets through a diode from the other end"""
-        found = collections.defaultdict(list)
-        for net, ways in all.items():
-            for id, other, r, lost in ways:
-                found[other if lost else net].append((id, net if lost else other, r, lost))
-        return found
-
-    def drives(self, n, net):
-        return [(*self.levels[net], "is wired to it", 0)] if net in self.levels else []
-
-
 class Unplugged(Circuit):
     """The circuit while no USB cable is in this board. usb: its pins that have their volts from there. Now they give nothing, or what comes in at another pin of the board. source: (volts, the pin) that the board runs from now, or None"""
 
@@ -1599,11 +1677,6 @@ class Unplugged(Circuit):
             self.levels.update({net: level for net, (_, source) in c.levels.items() if level and source == n})
         inlets = [(board.id, pin) for pin in board.type["takes"] if pin not in board.type.get("charges", ())]
         self.source = next((got for got in map(self.powered, inlets) if got and got[0] > 0 and got[1][0] != board.id), None)
-
-
-def passed(got):
-    """The ids of the parts that it came through, of what arrives() says"""
-    return [id for id in got[2].partition("through ")[2].split(" and ") if id]
 
 
 def mixed(ways):
@@ -1849,7 +1922,7 @@ def runs_on(c, part, volts, usb):
     feeds = [needs(part, pin) for pin, role in part.roles.items() if role == "power" and (part.id, pin) in c.field]
     if feeds:
         return all(low - 0.05 <= volts <= high for low, high in feeds)
-    return abs(usb - volts) < DROP or "anode" in part.roles.values() and volts < usb and all(drives(c, part, *way)[0] - (usb - volts) > 1 for way in itertools.product(*sides(c, part)))
+    return abs(usb - volts) < DROP or "anode" in part.roles.values() and volts < usb and any(row.left - (usb - volts) > 1 for row in c.lit if row.key[0] == part.id)
 
 
 def pixels(row):
@@ -2239,7 +2312,7 @@ def contrast(c):
 
 
 def lamps(c):
-    """A resistor for each LED and at the base of each transistor, and plus at the anode"""
+    """A resistor at the base of each transistor, and plus at the anode of each LED"""
     for part in c.parts.values():
         wrong = None                                # the pin that is on the wrong side
         least = -max((got[0] for pin, role in part.roles.items() if role == "cathode" and (part.id, pin) in c.field and (got := c.below.arrives((part.id, pin)))), default=0) if c.below else 0         # how far down the other side can get
@@ -2251,23 +2324,8 @@ def lamps(c):
             got, role = n in c.field and c.arrives(n), c.role(n)
             if got and c.rests(n) and (got[0] <= min(0, least) if role == "anode" else got[0] > 0 and c.role(got[1]) == "supply" and all(volts > 0 for volts, *_ in c.rails(c.nets.root(n)))):        # a pull-up at a pin that pulls low is fine, and so is a part that nobody knows at the other side
                 wrong = wrong or n
-        bare = [next((one for one in some if one[1][3] < 1), None) for some in sides(c, part)]              # where nothing limits the current. A closed contact is no resistor
-        if all(bare):
-            (glare, least), row = lit(c, part, *bare), bare[1][2]
-            what, who = ("%s have no resistor in their row" % listed([part.id, *row]), "they") if row else ("%s has no resistor from %s to %s" % (part.id, bare[0][0], bare[1][0]), "it")
-            if not row or glare:               # enough of them in a row take all the volts themselves
-                yield problem(part.field, "%s, so %s can draw excessive current. Put %s in series" % (what, who, "220 to 470 ohms" if least <= 220 else resistor(least)), "warning")
-        if wrong:
+        if wrong and not any(row.key[0] == part.id for row in c.lit):               # a button beside an LED brings plus to its cathode, but it can light up
             yield problem(c.field[wrong], "%s is the wrong way round: its %s goes to %s" % (part.id, wrong[1], "plus" if c.role(wrong) == "anode" else "ground"))
-        elif (glare := too_bright(c, part)) and glare[0][0] == part.id:             # the first one speaks for all of them
-            yield problem(part.field, glare[1], "warning")
-    for first, volts, some in c.in_the_dark:
-        called = lambda led: name((led[0], next(pin for pin in led[1:] if pin != "COM"))) if c.parts[led[0]].row["type"] == "rgb-led" else led[0]
-        who = listed([called(led) for led, _ in some])
-        yield problem(c.parts[some[0][0][0]].field, "%s %s dark while %s is on. They share a resistor, %s takes only %.2g V, and %s %.2g. Give each of them a resistor of its own" % (
-            who, "stay" if some[1:] else "stays", called(first), called(first), volts, "the others need" if some[1:] else who + " needs", min(needs for _, needs in some)), "warning")
-    for id, wrong in at_one_pin(c):
-        yield problem(c.parts[id].field, wrong, "warning")
 
 
 def glow(part, plus, minus):
@@ -2275,96 +2333,79 @@ def glow(part, plus, minus):
     return GLOW.get("blue" if part.row["type"] == "rgb-led" and {plus, minus} & {"G", "B"} else part.row.get("color"), GLOWS)          # the green one in an RGB LED is made like the blue one
 
 
-def sides(c, part):
-    """What is at the anodes of an LED, and what at its cathodes: two lists of (pin, what arrives() says there, the ids of the LEDs that follow on it in a row). So the first one of a row, at plus, stands for all of them"""
-    plus, minus = ([(pin, got, []) for pin, role in part.roles.items() if role == side and (part.id, pin) in c.field and (got := c.arrives((part.id, pin)))] for side in ("anode", "cathode"))
-    for pin in (pin for pin, role in part.roles.items() if plus and role == "cathode" and (part.id, pin) in c.field):
-        got = c.under and c.under.arrives((part.id, pin), path=(part.id,))
-        row = [id for id in reversed(passed(got)) if "anode" in c.parts[id].roles.values()] if got else []           # from this one on, and not from ground
-        minus += [(pin, (c.under.top - got[0], *got[1:]), row)] if row else []
-    return plus, minus
+def strength(c, n):
+    """How many mA a pin may give or take: (the fewest that somebody names, from how many on it is too much, what to say then). Of a part of the user's own nobody knows it, an NE555 gives 200, and an output for a motor a lot more"""
+    part, (least, most) = c.parts[n[0]], c.parts[n[0]].pin_ma
+    if part.type.get("own") or part.row["type"] == "ne555" or c.bridges(n):
+        return math.inf, math.inf, ""
+    return (least, 1.25 * most, "%s may give %d at most" % (name(n), most)) if most < math.inf else (least, 1e3 * TOO_MUCH, "that is too much for " + name(n))
 
 
-def shares(c, part, above, below):
-    """What LEDs have in common that hang side by side, each between two of its sides(): the net at their anodes, their volts, where they lead to and the parts on the way there"""
-    return c.nets.root((part.id, above[0])), round(below[1][0] + glow(part, above[0], below[0]), 3), below[1][1], tuple(id for id in passed(below[1]) if id not in below[2])
+def called(c, rows):
+    """The LEDs in these rows as people call them, in the order of the plan, and if it is only one. Of an RGB LED or a digit the pins, if not all that are wired are meant"""
+    keys = [key for key in c.leds if any(key in row.leds for row in rows)]
+    whole = [id for id in dict.fromkeys(id for id, *_ in keys) if all(row.key in keys for row in c.lit if row.key[0] == id)]
+    pins = [(id, minus if plus == "COM" else plus) for id, plus, minus in keys if id not in whole]
+    return listed(whole + ([name(*pins)] if pins else [])), len(whole) + len(pins) == 1
 
 
-def side_by_side(c, part, above, below):
-    """The rows of LEDs that share the current with this one, because the same parts let it through to all of them: [[the ids of a row], ...] with its own"""
-    rows = [[first.id, *row] for first, _, (_, _, row) in c.lit_together[shares(c, part, above, below)]]
-    last = [id for row in rows for id in row[1:]]
-    return rows if len({*last}) == len(last) else [[part.id, *below[2]]]            # if several lead to the same LED, that one gets it all
+def shining(c):
+    """A resistor for each LED, and not too much current through any of them or out of a pin"""
+    found, ruins = {}, 1e3 * TOO_MUCH
+    fits = lambda volts, ma: max(1, 1e3 * volts / min(ma, 200 / max(volts, 1)))             # ohms. A usual resistor can take a quarter of a watt
+
+    def say(key, much, row, words):
+        """Of the same thing in several scenes only the worst"""
+        if much > found.get(key, (-1,))[0]:
+            found[key] = much, problem(c.parts[row.leds[0][0]].field, words, "warning")
+    for rows, ma, pins in c.scenes:
+        limits = [(n, *strength(c, n)) for n in pins]
+        weak = next(((n, harm) for n, _, limit, harm in limits if pins[n] > limit), None)
+        most = min([20, *(0.8 * least for _, least, *_ in limits)]) if pins else math.inf            # mA. A fifth below the limit, because a real LED can need fewer volts than this one. And it doesn't count on the ohms of a pin and an LED, which are estimates
+        bare = [row for row in rows if row.ohms < 1 and (not row.leds[1:] or ma[row.key] > ruins or weak)]          # enough of them in a row take all the volts themselves
+        for row in bare:
+            who, least = called(c, [row])[0], fits(row.left, min(20, most))
+            what = "%s have no resistor in their row, so they" % who if row.leds[1:] else "%s has no resistor from %s to %s, so it" % row.key
+            say(("bare", who if row.leds[1:] else row.key[0]), 0, row, "%s can draw excessive current. Put %s in series" % (what, "220 to 470 ohms" if least <= 220 else resistor(least)))
+        bright = collections.defaultdict(list)
+        for row in rows:
+            if row.ohms >= 1 and ma[row.key] > ruins:
+                bright[row.behind].append(row)
+        wrong = [(some, max(ma[row.key] for row in some), " each", "more than %d ruins a usual LED" % ruins) for some in bright.values()]
+        if weak and not bare and not wrong:
+            wrong = [([row for row in rows if weak[0] in dict(row.needs) and ma[row.key] > 0.01 * pins[weak[0]]], pins[weak[0]], " together", weak[1])]
+        for some, much, how, why in wrong:
+            (who, one), first, left = called(c, some), some[0], {row.leds: row.left for row in some}
+            shared = next((i for i in (1, 2) if how == " together" and all((row.key[0], row.key[i]) == (first.key[0], first.key[i]) for row in some[1:])), None) if some[1:] else None            # the LEDs are in one part and have this pin in common, as in a digit
+            if all(row.behind == first.behind for row in some):
+                share = min((ma[key] for key in first.behind), default=much) / much             # so many of them share what comes through
+                fix = "%s in series instead of %.3g ohms" % (resistor(fits(max(left.values()), min(20 * share, most))), first.ohms)
+            else:
+                fix = resistor(1e3 * sum(left.values()) / most) + " in series with each"
+                if shared:
+                    others = len({key[shared] for key in c.leds if key[0] == first.key[0]}) > 1
+                    fix += " of its LEDs, or a transistor between %s and %s%s" % (name((first.key[0], first.key[shared])), name(weak[0]), ", and so for each digit" * others)
+                else:
+                    fix += ", or give them pins of their own"
+            say((how, who if how == " each" else first.key[0] if shared else weak[0]), much, first, "%s get%s about %d mA%s, and %s. Put %s" % (who, "s" * one, round(float("%.2g" % much)), how * (not one and (how == " each" or len(left) > 1)), why, fix))
+    yield from (one for _, one in found.values())
 
 
-def drives(c, part, above, below, rows=1):
-    """What drives the current through an LED, or a row of them, between two of its sides(): the volts that are left for a resistor, the same with what the LEDs take for their own ohms, all ohms but those of a pin, and the pins of boards and chips
-    that it comes from and goes to. rows: so many of them hang side by side and share it. Such a pin counts as high at the anode and as low at the cathode, because then the most comes through."""
-    (plus, high, _), (minus, low, row) = above, below
-    left, many = high[0] - 1.4 * (c.parts[high[1][0]].row["type"] == "ne555") - low[0] * (bool(row) or c.role(low[1]) == "supply" or low[0] < 0) - glow(part, plus, minus), 1 + len(row)
-    return left, left + INSIDE * 0.01 * many, high[3] + low[3] + INSIDE * many / rows, [n for _, n, *_ in (high, low) if c.role(n) not in ("supply", "ground")]
-
-
-def weakest(c, pins):
-    """Of these pins the one that may give least: (the lowest mA that somebody names, the mA that are too much, what to say then, the pin). Of a part of the user's own nobody knows it, and an NE555 gives 200 mA"""
-    known = [(*c.parts[n[0]].pin_ma, n) for n in pins if c.parts[n[0]].row["type"] != "ne555" and not c.parts[n[0]].type.get("own")]
-    least, most, pin = min(known, default=(math.inf, math.inf, None))
-    return (least, 1.25 * most, "%s may give %d at most" % (name(pin), most), pin) if most < math.inf else (least, 1e3 * TOO_MUCH if pin else math.inf, pin and "that is too much for " + name(pin), pin)
-
-
-def lit(c, part, above, below, rows=1):
-    """Of an LED, or a row of them, between two of its sides(): what is wrong with the current there, or None, and the ohms that a resistor should have at least. rows: as for drives()"""
-    left, volts, r, pins = drives(c, part, above, below, rows)
-    total = 1e3 * volts / (r + PIN * len(pins))            # mA
-    least, most, harm, pin = weakest(c, pins)
-    about = lambda ma, word: "about %d mA%s" % (round(float("%.2g" % ma)), word * (rows > 1))
-    wrong = None
-    if total / rows > 1e3 * TOO_MUCH:
-        wrong = "%s, and more than %d ruins a usual LED" % (about(total / rows, " each"), 1e3 * TOO_MUCH)
-    elif total > most:
-        wrong = "%s, and %s" % (about(total, " together"), harm)
-    best = min(20 if pin else 20 * rows, 0.8 * least, 200 / max(left, 1))       # mA. A fifth below the limit, because a real LED can need fewer volts than this one. And a usual resistor can take a quarter of a watt
-    return wrong, max(1e3 * left / best, 1)                 # the ohms of a pin and an LED are estimates, so what it suggests doesn't rely on them
-
-
-def too_bright(c, part):
-    """An LED whose resistor is too small, or a row of them, or several rows side by side: (the ids of all of them, what is wrong and what fits), or None"""
-    for above, below in itertools.product(*sides(c, part)):
-        there = above[1][3] + below[1][3]
-        if there >= 1 and not any((part.id, above[0], below[0]) == led for *_, some in c.in_the_dark for led, _ in some):            # without any resistor that is said already
-            rows = side_by_side(c, part, above, below)
-            (wrong, least), ids = lit(c, part, above, below, len(rows)), list(dict.fromkeys(itertools.chain(*rows)))
-            if wrong:
-                return ids, "%s get%s %s. Put %s in series instead of %.3g ohms" % (listed(ids), "" if ids[1:] else "s", wrong, resistor(least), there)
-    return None
-
-
-Branch = collections.namedtuple("Branch", "ma behind left ohms ids fine")            # LEDs at a pin: what they would take if that had no ohms, the resistors on the way, the volts that are left for those, all ohms on the way, and is it fine alone
-
-
-def at_one_pin(c):
-    """Several LEDs at one pin, each over a resistor that is fine for it alone, but together they take too much from that pin: (the id of the first one, what is wrong and what fits). Those between two pins or over a transistor don't count,
-    because nobody knows which of them are on at once"""
-    takes = collections.defaultdict(list)           # (the pin, does it give or take) -> its branches
-    for (part, above, below), *_ in c.lit_together.values():
-        rows, way = side_by_side(c, part, above, below), {*passed(above[1]), *passed(below[1])}
-        left, volts, r, pins = drives(c, part, above, below, len(rows))
-        if len(pins) == 1 and not {c.parts[id].row["type"] for id in way} & {"transistor", "mosfet", "phototransistor"}:
-            fine = above[1][3] + below[1][3] >= 1 and not lit(c, part, above, below, len(rows))[0]
-            takes[pins[0], pins[0] == above[1][1]].append(Branch(1e3 * volts / r, {id for id in way if c.parts[id].row["type"] == "resistor"}, left, r, {*itertools.chain(*rows)}, fine))
-    for (pin, _), some in takes.items():
-        used, alone = set(), []
-        for one in sorted(some, key=lambda one: -one.ma):           # behind one resistor it doesn't add up. There the LEDs with the fewest volts take most of it
-            if not one.behind & used:
-                used |= one.behind
-                alone.append(one)
-        least, most, harm, _ = weakest(c, [pin])
-        total = sum(one.ma for one in alone) / (1 + PIN * sum(1 / one.ohms for one in alone))              # all of them share the ohms of the pin
-        if alone[1:] and all(one.fine for one in some) and total > most:
-            ids = [id for id in c.parts if any(id in one.ids for one in alone)]
-            each = min(20, 0.8 * least) / len(alone)
-            yield ids[0], "%s get about %d mA together, and %s. Put %s in series with each, or give them pins of their own" % (
-                listed(ids), round(float("%.2g" % total)), harm, resistor(1e3 * max(one.left for one in alone) / each))
+def starved(c):
+    """No LED takes the current from the others on the same resistor, because it needs fewer volts"""
+    found, usual = {}, {row.key: row for row in c.lit}
+    for rows, ma, _ in c.scenes:
+        dim = collections.defaultdict(list)                     # the one that takes it -> those that get less than a third, of that and of what they would get alone
+        for row in rows:
+            rivals = [other for other in rows if other.behind & row.behind and ma[other.key] > 3 * ma[row.key]]
+            if rivals and row == usual[row.key] and ma[row.key] < row.alone / 3:
+                dim[max(rivals, key=lambda other: ma[other.key])].append(row)
+        for first, some in dim.items():
+            (who, one), (top, _), got = called(c, some), called(c, [first]), max(ma[row.key] for row in some)
+            what = "stay%s dark while %s is on" % ("s" * one, top) if got < 1e-3 else "get%s only about %.2g mA while %s gets %.0f" % ("s" * one, got, top, ma[first.key])
+            need = "%s needs" % who if one else "the others need" + " together" * bool(some[0].leds[1:])
+            found.setdefault(who, problem(c.parts[some[0].leds[0][0]].field, "%s %s. They share a resistor, %s takes only %.2g V, and %s %.2g. Give each of them a resistor of its own" % (who, what, top, first.volts, need, min(row.volts for row in some)), "warning"))
+    yield from found.values()
 
 
 def watts_in(name):
@@ -2375,23 +2416,21 @@ def watts_in(name):
 
 def hot(c):
     """No resistor turns more into heat than it can take for long. That is a quarter of a watt, unless its name says more"""
-    levels = [volts for volts, _ in c.levels.values()]
-    some = [(part, ohms(part.row["value"]), watts_in(part.row.get("name", ""))) for part in c.parts.values() if part.row["type"] == "resistor"]
-    some = [one for one in some if one[1] and (max(levels) - min(levels)) ** 2 > 1.1 * (one[2] or 0.25) * one[1]] if levels else []
-    up, down = (Flow(c, long=True), Flow(c, down=True, long=True)) if some else (None, None)
-    for part, r, said in some:
-        most, found = said or 0.25, []
-        for a, b in ("12", "21"):
-            high, low = up.arrives((part.id, a), path=(part.id,)), down.arrives((part.id, b), path=(part.id,))
-            if high and low and high[0] + low[0] > up.top:
-                volts, more = high[0] + low[0] - up.top, high[3] + low[3]
-                found.append(((volts / (r + more)) ** 2 * r, volts, more, passed(high) + passed(low)))
-        watts, volts, more, others = max(found, default=(0, 0, 0, []))
-        if watts < 1.1 * most or any("anode" in c.parts[id].roles.values() and too_bright(c, c.parts[id]) for id in others):            # lamps() says that already, and what it suggests stays cool
+    levels, shut = [volts for volts, _ in c.levels.values()], {*c.half_open, *(id for id, part in c.parts.items() if part.row["type"] in ("button", "ne555"))}            # a button is only pressed for a moment
+    bright = {key for _, ma, _ in c.scenes for key in ma if key in c.leds and ma[key] > 1e3 * TOO_MUCH}               # shining() says that already, and what it suggests stays cool
+    for part in (part for part in c.parts.values() if part.row["type"] == "resistor"):
+        (link,), said = c.linked(part), watts_in(part.row.get("name", ""))
+        most = said or 0.25
+        if not levels or (max(levels) - min(levels)) ** 2 < 1.1 * most * link.ohms:
             continue
-        on = [id for id in others if "closes" in c.parts[id].type and c.parts[id].row["type"] != "fuse"]
+        rows = [row for one in (link, link._replace(high=link.low, low=link.high)) for row in c.rows(one, shut) if not any(isinstance(n, tuple) for n, _ in row.needs)]
+        most_first = sorted(rows, key=lambda row: -row.alone)[:4]
+        watts, row = max(((c.currents(row.needs, link)[0][link.key] ** 2 * link.ohms / 1e6, row) for row in most_first), key=lambda one: one[0], default=(0, None))
+        if watts < 1.1 * most or bright & {*row.leds}:
+            continue
+        on = [id for id, _ in row.needs if "closes" in c.parts[id].type]
         larger = next(("%g" % size for size in WATTS if size > 1.6 * watts), None)
-        fixes = ["one for %s W, with %sW in its name" % (larger, larger)] * bool(larger) + ["one with %s or more" % resistor(volts ** 2 / (0.8 * most))] * (more < 1)
+        fixes = ["one for %s W, with %sW in its name" % (larger, larger)] * bool(larger) + ["one with %s or more" % resistor(row.left ** 2 / (0.8 * most))] * (row.ohms < 1)
         yield problem(part.field, "%s turns about %g W into heat%s, and %s. Take %s" % (
             part.id, float("%.2g" % watts), " while %s %s on" % (listed(on), "are" if on[1:] else "is") if on else "", "its name says %g W" % said if said else "most resistors can take only a quarter of a watt", ", or ".join(fixes) or "several that share it"), "warning")
 
@@ -2469,7 +2508,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, unplugged, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, hot, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, unplugged, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, enabled, seeing, coils, contrast, lamps, shining, starved, hot, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 
