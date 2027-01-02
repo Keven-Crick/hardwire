@@ -38,7 +38,7 @@ def number_of(query, endings):
 
 @functools.cache
 def volts_of(kind, name):
-    """The volts that its name says a part of this type has: [12], or [(0, 30)] for an adjustable supply. [] if it doesn't say so"""
+    """The volts that its name says a part of this type has: [12], [(0, 30)] for an adjustable supply, or ["9 V AC"]. [] if it doesn't say so"""
     if kind in ("supply", "battery"):
         return names.gives(name)
     if kind not in ("regulator", "zener", "bare-relay"):          # an LM317 is set to them, and a charger only passes them on
@@ -70,7 +70,10 @@ def misfit(need, part, query=None):
     isAny = query and query not in need["queries"]                 # the search was for all of this type, so the name has to say that it is the right one
     if need.get("watts") and (watts or query is not None) and (watts or 0) < need["watts"]:          # it would get too hot
         return "only takes %g W" % watts if watts else "doesn't say how many watts it takes"
-    volts, some = need.get("volts"), [one if isinstance(one, tuple) else (one, one) for one in volts_of(kind, name)]
+    volts, said = need.get("volts"), volts_of(kind, name)
+    some = [one if isinstance(one, tuple) else (one, one) for one in said if not isinstance(one, str)]
+    if volts and said and not some:            # a plan needs DC
+        return "gives %s" % said[0]
     if volts and (some or isAny) and not any(low - 0.15 * volts <= volts <= high + 0.15 * volts for low, high in some):          # as with meets() in names.py, they only have to be about the same
         return "has %s V" % ", ".join("%g" % low if low == high else "%g to %g" % (low, high) for low, high in some) if some else "doesn't say how many volts it has"
     values = values_of(kind, name) if need.get("value") else []

@@ -60,6 +60,7 @@ GIVEN = re.compile(r"(?<![a-z])(?:%s)" % COMES_OUT, ANY)
 LINK = re.compile(r" ?(?:AC|DC)? ?(?:(?P<into>->|=>|\u2192|转)|(?P<to>to|到|至)|(?P<up>-|~|\.\.+)|(?P<list>[/&]|or|and|或)) ?(?:AC|DC|USB(?:-C)?|V?OUT(?:PUTS?)?:?|输出)? ?", ANY)
 ADJUSTABLE = re.compile(r"(?<![a-z])(?:lab|bench|adjustable|variable)(?![a-z])|可调", ANY)
 CONVERTS = re.compile(r"(?<![a-z])(?:boost|buck|step|dc[ /-]?dc|convert\w*)(?![a-z])|[升降]压", ANY)            # is that what goes in, or what comes out?
+AC_TO_AC = re.compile(r"(?<!\w)AC ?(?:[-/]|->|\u2192|to) ?AC(?!\w)", ANY)                # what is called so gives AC, wherever its volts stand in the name
 INVERTS = re.compile(r"(?<![a-z])(?:inverter|generator|(?-i:UPS)|power ?(?:station|bank))(?![a-z])|逆变", ANY)              # of these 110V/220V come out
 
 CELLS = re.compile(r"(?<!\w)(?:Ni-?(?:MH|Cd)|lead[ -]?acid|AGM|SLA|(?:coin|button)[ -]?cell|(?:car|truck|boat|bike|motorcycle|scooter|drill|laptop|UPS)[ -](?:battery|akku))(?!\w)", ANY)          # how many volts they have depends on how many cells are in them
@@ -180,7 +181,7 @@ def volts_in(name):
     """-> (the volts that a part of this name gives, those that go into it, and which of both no plan can have): ([12], [], []) for a 12V adapter, ([12, 72], [], ["72 V"]) for 12V or 72V, ([(0, 30)], [], []) for 0-30V, ([5], [12], []) for 12V to 5V, and ([12], ["230 V AC"], ["230 V AC"]) for AC 230V to DC 12V.
     The words only decide between the first two. A text stands for what no plan can have, such as 2 x 12 V"""
     name, some, first, end = spread(GLUED.sub(r"\1 ", WALL.sub(r"\1\2\3V", name)), VOLT), [], 0, 0                 # first: where the last list begins, as in 12V/24V to 5V
-    inverts = INVERTS.search(name) is not None
+    inverts, isAC = INVERTS.search(name) is not None, AC_TO_AC.search(name) is not None
     ends = lambda one: one["is"] if isinstance(one["is"], tuple) else (one["is"],)
     is_mains = lambda one: not (one["dc"] or one["out"] or inverts) and all(not isinstance(volts, str) and (85 <= volts <= 130 or 180 <= volts <= 265) for volts in ends(one))
     for m in VOLTS.finditer(name):
@@ -191,7 +192,7 @@ def volts_in(name):
             way = None
         end, out = (way or kind).end(), bool(told["out"] or way and way["out"])
         into = told["into"] or way and way["into"] and (not re.match(r" ?\d", name[end:]) or GIVEN.search(name))             # 5V input 12V: nobody knows which one of them that is about
-        one = {"is": volts, "ac": bool(told["ac"] or kind["ac"]), "dc": bool(told["dc"] or kind["dc"]), "out": out, "most": volts, "end": kind.end(), "shares": bool(told["into"] or told["out"] or told["ac"])}
+        one = {"is": volts, "ac": bool(told["ac"] or kind["ac"] or isAC and not (told["dc"] or kind["dc"])), "dc": bool(told["dc"] or kind["dc"]), "out": out, "most": volts, "end": kind.end(), "shares": bool(told["into"] or told["out"] or told["ac"])}
         one["in"] = bool(into) or one["ac"] and not (out or inverts)
         last = link = None
         if times := re.search(r"(?<!\w)(\d\d?) ?x ?$", before, ANY) or re.match(r" ?x ?(\d\d?)(?![\w.,]| ?[AW](?!\w))", name[m.end():], ANY):
@@ -447,13 +448,14 @@ def filled(row):
 
 @functools.cache
 def gives(name):
-    """The volts of a supply or a battery that is called so: [12], [5, 9, 12] for one with a switch, and [(0, 30)] for an adjustable one. [] if its name doesn't say them. Cells made of NiMH have 1.2 V and go where others of 1.5 V go, so that is (1.2, 1.5)"""
+    """The volts of a supply or a battery that is called so: [12], [5, 9, 12] for one with a switch, [(0, 30)] for an adjustable one, and ["9 V AC"] for one that no plan can use. [] if its name doesn't say them, or only those of the socket in the wall. Cells made of NiMH have 1.2 V and go where others of 1.5 V go, so that is (1.2, 1.5)"""
     name = plainly(name)
     if CALLED_BATTERY.match(name) or CELLS.search(name):
         isMixed = any(cell.volts == 1.2 for cell in cells_in(name))
         return [(one, plain(round(one * 1.25, 2))) if isMixed and not isinstance(one, tuple) else one for one in battery_volts(facts.head(name)) if not isinstance(one, str)]
     some, _, isSure = heard({"type": "supply", "name": name}).get("volts", ([], [], False))
-    return [(0, one) if ADJUSTABLE.search(name) and not isinstance(one, tuple) else one for one in some if isSure and not isinstance(one, str)]
+    ac = [one for one in some if isinstance(one, str) and one.endswith(" AC") and float(re.search(r"[\d.]+", one)[0]) <= MOST_VOLTS]
+    return [(0, one) if ADJUSTABLE.search(name) and not isinstance(one, tuple) else one for one in some if isSure and not isinstance(one, str)] or ac
 
 
 def size_named(row):
