@@ -194,6 +194,8 @@ function rolesOf(part) {
   return new Map(places(part).map(({ pin }) => [base(pin), role(t.same?.[pin] ?? base(pin))]));
 }
 
+const thousandths = (volts) => Math.round(1000 * volts) / 1000;
+
 // A plan as a circuit. A net is all pins that copper joins. Its pins are written as in the plan, without a place: mcu:GND.
 export class Circuit {
   #up = new Map();
@@ -203,14 +205,18 @@ export class Circuit {
   constructor(plan) {
     this.plan = plan;
     this.parts = new Map(plan.parts.map((part) => [part.id, { part, type: typeOf(part), roles: rolesOf(part) }]));
+    const copper = plan.parts.filter(({ on }) => on).flatMap((part) => [...holesOf(part)].map(([pin, hole]) => [`${part.id}:${base(pin)}`, `${partOf(part.on)}:${base(hole)}`]));
+    copper.push(...plan.wires.map(({ from, to }) => [node(from), node(to)]));
+    const feet = this.#standing(copper);
     for (const [id, { part, type, roles }] of this.parts) {
+      const foot = Math.min(...[...roles].filter(([, role]) => role === 'ground').map(([pin]) => feet.get(`${id}:${pin}`) ?? 0), Infinity);
       for (const [pin, role] of roles) {
-        const volts = role === 'ground' ? 0 : role === 'supply' ? (part.volts ?? [type.gives[pin]].flat()[0]) : null;
-        if (volts !== null) this.#levels.set(`${id}:${pin}`, { volts, from: `${id}:${pin}` });
+        const n = `${id}:${pin}`;
+        const volts = role === 'ground' ? (feet.get(n) ?? 0) : role === 'supply' ? thousandths((part.volts ?? [type.gives[pin]].flat()[0]) + (Number.isFinite(foot) ? foot : 0)) : null;
+        if (volts !== null) this.#levels.set(n, { volts, from: n });
       }
     }
-    for (const part of plan.parts) if (part.on) for (const [pin, hole] of holesOf(part)) this.#join(`${part.id}:${base(pin)}`, `${partOf(part.on)}:${base(hole)}`);
-    for (const wire of plan.wires) this.#join(node(wire.from), node(wire.to));
+    for (const pair of copper) this.#join(...pair);
     for (const [id, { type }] of this.parts) for (const [pin, other] of Object.entries(type.same ?? {})) if (this.#up.has(`${id}:${pin}`)) this.#join(`${id}:${pin}`, `${id}:${other}`);
     const fuses = plan.parts.filter(({ type }) => type === 'fuse').map(({ id }) => [`${id}:1`, `${id}:2`]);
     for (const _ of fuses) { // until it blows, what is on one side of a fuse is on the other one, too, also through several in a row. But they stay two nets, as in wiring.py
@@ -220,6 +226,55 @@ export class Circuit {
       }
     }
     this.#nets = Map.groupBy(this.#up.keys(), (n) => this.#root(n));
+  }
+
+  // Where batteries and power supplies stand that don't stand on ground: Map(a minus or a ground -> the volts there). As standing() in wiring.py, where it is explained
+  #standing(copper) {
+    const cells = new Map([...this.parts].filter(([, { part }]) => ['battery', 'supply'].includes(part.type)));
+    const [up, over, feet] = [new Map(), new Map(), new Map()];
+    if (!cells.size) return feet;
+    const climb = (n) => { // [the one that stands for its group, how many volts n is above that]
+      let volts = 0;
+      for (; up.has(n); n = up.get(n)) volts += over.get(n);
+      return [n, volts];
+    };
+    const join = (a, b, volts = 0) => { // b is so many volts above a
+      const [[top, low], [other, high]] = [climb(a), climb(b)];
+      if (top === other) return;
+      up.set(top, other);
+      over.set(top, high - low - volts);
+    };
+    const wired = new Set(copper.flat());
+    for (const pair of copper) join(...pair);
+    for (const [id, { type }] of this.parts) for (const [a, b] of Object.entries(type.same ?? {})) join(`${id}:${a}`, `${id}:${b}`);
+    const isCell = (n) => cells.has(partOf(n));
+    const isBoard = (n) => this.kind(n) === 'board';
+    const grounds = [...this.parts].filter(([id]) => !cells.has(id)).flatMap(([id, { roles }]) => [...roles].filter(([, role]) => role === 'ground').map(([pin]) => `${id}:${pin}`));
+    const ends = [...[...cells.keys()].map((id) => `${id}:-`), ...grounds];
+    const pins = [...wired].filter((n) => this.kind(n) !== 'breadboard').map((n) => climb(n)[0]);
+    const meet = new Map(ends.map((n) => [n, pins.filter((net) => net === climb(n)[0]).length]));
+    for (const [id, { part, type }] of cells) join(`${id}:-`, `${id}:+`, part.volts ?? [type.gives['+']].flat()[0]);
+    const contacts = [...this.parts].flatMap(([id, { part, type }]) => (['switch', 'button', 'fuse'].includes(part.type) ? type.closes.map((pair) => pair.map((pin) => `${id}:${pin}`)) : [])).filter((pair) => pair.every((n) => wired.has(n)));
+    const lows = new Set([...cells.keys()].map((id) => climb(`${id}:-`)[0]));
+    const isLow = (pair) => pair.some((n) => lows.has(climb(n)[0]));
+    const moved = new Set();
+    for (const [a, b] of [...contacts.filter(isLow), ...contacts.filter((pair) => !isLow(pair))]) {
+      if (moved.has(partOf(a)) || climb(a)[0] === climb(b)[0]) continue;
+      moved.add(partOf(a));
+      join(a, b);
+    }
+    const typeAt = (n) => this.parts.get(partOf(n)).type;
+    const rank = (n) => (isCell(n) ? 0 : isBoard(n) ? 3 : typeAt(n).gives ? 2 : Number(!typeAt(n).dip));
+    const high = (n) => climb(n)[1];
+    for (const group of Map.groupBy(ends, (n) => climb(n)[0]).values()) {
+      if (!group.some(isCell)) continue;
+      const [zero] = group.toSorted((a, b) => rank(b) - rank(a) || meet.get(b) - meet.get(a) || high(a) - high(b));
+      for (const n of group) {
+        const volts = thousandths(high(n) - high(zero));
+        if (isCell(n) ? volts : volts < 0 && !isBoard(n)) feet.set(n, volts);
+      }
+    }
+    return feet;
   }
 
   #root(n) {
@@ -278,7 +333,7 @@ export class Circuit {
     const comes = (at, been) => {
       for (const [next, lost] of this.#behind(at, false)) {
         const level = this.level(next) ?? (been.includes(this.#root(next)) ? undefined : comes(next, [...been, this.#root(next)]));
-        if (level?.volts > lost) return { ...level, volts: Math.round(1000 * (level.volts - lost)) / 1000 };
+        if (level?.volts > lost) return { ...level, volts: thousandths(level.volts - lost) };
       }
     };
     const here = [this.#root(node(end))];
@@ -362,13 +417,13 @@ const SIDE = { board: 0, breadboard: 1 };
 // spots: from plugs(). A wire that is part of a cable has the colour that it has there
 export function describe(plan, spots = []) {
   const c = new Circuit(plan);
-  const supplies = [...new Set(plan.wires.map((w) => c.level(w.from)?.volts).filter(Boolean))].sort((a, b) => b - a);
+  const supplies = [...new Set(plan.wires.map((w) => c.level(w.from)?.volts).filter((volts) => volts > 0))].sort((a, b) => b - a);
   const signals = plan.wires.map(({ from, to, color }, i) => {
     const level = c.level(from) ?? c.level(to) ?? c.switched(from);
     const all = c.reach(from);
     const users = all.filter((n) => !['board', 'breadboard', 'small'].includes(c.kind(n)) && !['power', 'ground', 'none'].includes(c.role(n)));
     const [role, words, usual] = (!level && CARRIES.find(([r]) => users.some((n) => c.role(n) === r))) || [];
-    const normal = level ? (level.volts === 0 ? 'black' : supplies.length > 1 && level.volts === supplies.at(-1) ? 'orange' : 'red') : usual;
+    const normal = level ? (level.volts === 0 ? 'black' : level.volts < 0 ? 'blue' : supplies.length > 1 && level.volts === supplies.at(-1) ? 'orange' : 'red') : usual;
     return { level, all, users, role, words, fixed: color ?? spots[i]?.find((s) => s.color)?.color ?? normal };
   });
   // Signals without a usual colour take turns. Each skips those of other wires to the same part, as long as one is left

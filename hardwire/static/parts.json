@@ -1832,7 +1832,7 @@
       "kind": "power", "name": "Power supply", "mm": [34, 24], "outside": true, "lead": 6.2, "rows": [[14.46, 22.6, "right", "+ -", 5.08, "screws"]],
       "pins": {"+": "supply", "-": "ground"}, "also": {"GND": "-", "VCC": "+"}, "needs": ["+", "-"], "gives": {"+": [5, 2000]},
       "settings": {"volts": {"default": 5}},
-      "about": ["It stays outside of the printed case. Its cable goes through a notch between base and lid, so lay it in before you close the case."]
+      "about": ["It stays outside of the printed case. Its cable goes through a notch between base and lid, so lay it in before you close the case.", "For volts below ground, as many op-amps need, wire its + to ground."]
     },
     "battery": {
       "kind": "power", "name": "Battery", "called": "^(?=.*(?:batter|akku|\\bcells?\\b|\\d ?mah))(?!.*(?:charg|holder|box|case|bag|clip|snap|shield|module|board|pack|protect|batter\\w+ (?:connect|plug|socket)|bms|gauge|check|test|indicat|boost|cable|adapt)).*(?:\\bli-?po(?:ly|lymer)?\\b|\\bpolymer\\b|\\b9v\\b)", "looks": ["size"], "sideways": true, "own_wires": true,
@@ -1844,7 +1844,7 @@
         "mm": {}
       },
       "notes": {"+": "The red wire", "-": "The black wire"},
-      "about": ["A printed case keeps a place free for it, as large as mm says in the plan. Measure yours: LiPo batteries come in hundreds of sizes, and holders for 18650 or AA cells differ, too."]
+      "about": ["A printed case keeps a place free for it, as large as mm says in the plan. Measure yours: LiPo batteries come in hundreds of sizes, and holders for 18650 or AA cells differ, too.", "Two in a row add up: + of the first one to - of the second. For volts below ground, as many op-amps need, wire its + to ground."]
     },
     "regulator": {
       "kind": "small", "name": "Voltage regulator", "called": "^(?!.*(?:module|board|breakout|buck|boost|step|sm[dt]|\\bsot|\\bd2?pak|\\bto-?(?:92|252|263)|78[lm]\\d|kit|assort)).*\\b(?:(?:l|lm|ka|mc|ua)?78(?:05|09|12)[a-z]{0,3}|ld1117v33)\\b", "mm": [10.4, 4.6],
@@ -1896,7 +1896,7 @@
       "settings": {"size": ["LM358", "MCP6002", "TL072", "NE5532"]}, "looks": ["size"], "alike": {"LM358": "LM2904 LM258", "MCP6002": "", "TL072": "TL082 TL062", "NE5532": "RC4558 JRC4558 NJM4558 4558"},
       "takes": {"LM358": [3, 30], "MCP6002": [1.8, 6], "TL072": [8, 30], "NE5532": [10, 30]}, "ma": {"LM358": 2, "MCP6002": 1, "TL072": 5, "NE5532": 16}, "carries": {"LM358": 40, "MCP6002": 23, "TL072": 26, "NE5532": 38},
       "needs": ["GND", "VCC"], "listens": ["IN1-", "IN1+", "IN2-", "IN2+"],
-      "notes": {"OUT1": "Of the first op-amp", "IN1-": "The input that turns the signal around", "IN1+": "The other input of the first op-amp", "OUT2": "Of the second op-amp", "IN2-": "The input that turns the signal around", "IN2+": "The other input of the second op-amp", "GND": "Of an LM358 and an MCP6002 to ground", "VCC": "MCP6002: 6 V at most"},
+      "notes": {"OUT1": "Of the first op-amp", "IN1-": "The input that turns the signal around", "IN1+": "The other input of the first op-amp", "OUT2": "Of the second op-amp", "IN2-": "The input that turns the signal around", "IN2+": "The other input of the second op-amp", "GND": "To ground, or to a supply below ground if the output has to get there, too", "VCC": "MCP6002: 6 V at most"},
       "about": ["Two op-amps in one chip. size is what is printed on it: LM358 for 3 to 30 V, MCP6002 for 1.8 to 6 V, TL072 from 8 V on and NE5532 from 10 V on. All have the same legs.", "With 5 V or 3.3 V take an MCP6002 or an LM358. The output of an MCP6002 reaches both ends of its supply. That of an LM358 gets down to 0 V, but stays 1.5 V below its supply, so with 5 V it ends at 3.5 V. A TL072 and an NE5532 stay 1.5 to 2 V away from both ends, and the inputs of a TL072 have to be 4 V above its GND.", "As an amplifier it needs a resistor from OUT to IN-. With 10k there, 1k from IN- to GND and the signal at IN+, it gives 11 times the signal. Without one it compares: OUT is high while IN+ is higher than IN-.", "Of one that isn't needed, join OUT with IN- and IN+ with GND, or it can swing by itself.", "It gives about 20 mA. That is enough for an LED with its resistor, but not for a motor or a relay."]
     },
     "74hc00": {

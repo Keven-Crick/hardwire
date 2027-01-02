@@ -225,6 +225,9 @@ function current(supply, ohms, volts, amps = 0.01, thermal = 2 * 0.02585, series
   for (const [size, least, most] of [['LM358', 3.5, 3.95], ['MCP6002', 4.95, 5]]) assert.ok(gives(size, 1, times11) >= least && gives(size, 1, times11) <= most, `the output of an ${size} with 5 V ends at ${gives(size, 1, times11)} V`);
   const follower = [transistor('q', 'V', 'base', 'fb'), r('load', 'fb', 'GND', '100')]; // with a transistor for more current. What counts is behind that
   near(new AnalogCircuit({ rails: { ...rails, in: 2 }, parts: [amp('LM358', 'in', 'fb', 'base'), ...follower] }).solve().nodes.fb.v, 2, 1e-3, 'a follower with a transistor in its loop');
+  const split = amp('TL072', 'GND', 'fb', 'out');
+  const turned = new AnalogCircuit({ rails: { V: 9, minus: -9, GND: 0, in: 1 }, parts: [{ ...split, pins: { ...split.pins, GND: 'minus' } }, r('r1', 'in', 'fb', '10k'), r('r2', 'out', 'fb', '20k')] });
+  near(turned.solve().nodes.out.v, -2, 0.01, 'twice the signal, turned around, with a supply below ground');
   const trigger = new AnalogCircuit({ rails: { ...rails, ref: 2 }, parts: [amp('MCP6002', 'p', 'in', 'out'), r('a', 'ref', 'p', '10k'), r('b', 'out', 'p', '47k'), knob('pot', 'V', 'in', 'GND', '1k')] });
   const high = [30, 48, 56, 48, 38, 30].map((percent) => (trigger.set('pot', percent), trigger.solve().nodes.out.v > 2.5));
   assert.deepEqual(high, [true, true, false, false, false, true], 'it turns at 2.53 V on the way up and at 1.65 V on the way down');

@@ -193,7 +193,7 @@ def colours(c):
     for wire in c.plan["wires"]:
         ends = [wiring.node(wire[k]) for k in ("from", "to")]
         wires.append((c.nets.root(ends[0]), wire.get("color") or next((cables[id][pin] for id, pin in ends if pin in cables[id]), None)))
-    supplies = sorted({c.levels[net][0] for net, _ in wires if net in c.levels and c.levels[net][0]})
+    supplies = sorted({c.levels[net][0] for net, _ in wires if net in c.levels and c.levels[net][0] > 0})
     wired = {net for net, _ in wires}
     wires += [(net, None) for net in c.net if net not in wired]         # last, what only meets in a breadboard
     users = {net: c.users(c.signal[c.signals.root(net)]) for net, _ in wires}
@@ -201,7 +201,7 @@ def colours(c):
     def normal(net):
         volts = c.levels[net][0] if net in c.levels else switched(c, net)
         if volts is not None:
-            return "black" if not volts else "orange" if supplies[1:] and volts == supplies[0] else "red"
+            return "black" if not volts else "blue" if volts < 0 else "orange" if supplies[1:] and volts == supplies[0] else "red"
         return next((colour for role, colour in USUAL if any(c.role(n) == role for n in users[net])), None)
 
     usual, said, turns, taken = {net: normal(net) for net in users}, {}, {}, collections.defaultdict(set)

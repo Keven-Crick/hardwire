@@ -569,7 +569,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
   }));
   return {
     board, volts, parts, rails: only(rails), pins: Object.fromEntries(ends), passes, outs, nets: only(nets), unknown,
-    supplies: supplies.filter(({ most }) => most > 0), // ground has no rating, and that of some boards nobody knows
+    supplies: supplies.filter(({ most, volts }) => most > 0 && volts > 0), // ground has no rating, and that of some boards nobody knows
     shorts: circuit.plan.wires.filter(isShort).map(({ from, to }) => [from, to]),
   };
 }

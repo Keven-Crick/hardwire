@@ -96,6 +96,8 @@ ANDS = {"id": "g", "type": "74hc00", "size": "74HC08"}
 GATED = ["mcu:5V g:VCC", "mcu:GND g:GND", "mcu:D2 g:1A", "mcu:D3 g:1B", "mcu:D2 g:2A", "mcu:D3 g:2B", "g:1Y r:1", "r:2 led:A", "led:C mcu:GND"]         # two gates at the same pins
 SHIFT, RING = {"id": "ls", "type": "74ahct125"}, {"id": "ring", "type": "neopixel-ring", "count": 8}
 SHIFTED = ["mcu:VBUS ls:VCC", "mcu:GND ls:GND", "mcu:VBUS ring:VCC", "mcu:GND ring:GND", "mcu:GP2 ls:1A", "mcu:GND ls:1OE", "ls:1Y ring:DIN"]                         # 3.3 V from a Pico become 5 V for a ring
+NINES = [{"id": id, "type": "battery", "size": "9V"} for id in ("b1", "b2")]
+SPLIT = ["mcu:GND bb:tn", "b1:- bb:tn", "b2:+ bb:tn", "b1:+ bb:tp", "b2:- bb:bn", "bb:tp amp:VCC", "bb:bn amp:GND", "bb:tn amp:IN1+", "amp:OUT1 bb:30t", "bb:30t amp:IN1-", "bb:30t r:1"]              # one gives 9 V above ground and the other one 9 V below it
 OPAMP, WARM = {"id": "amp", "type": "lm358"}, {"id": "t", "type": "tmp36"}
 TIMES = ["mcu:5V amp:VCC", "mcu:GND amp:GND", "mcu:5V t:VCC", "mcu:GND t:GND", "t:OUT amp:IN1+", "t:OUT mcu:A1", "amp:OUT1 mcu:A0", "amp:OUT1 r:1", "r:2 amp:IN1-", "r2:1 amp:IN1-", "r2:2 mcu:GND"]              # an amplifier
 CHIPS = [{"id": id, "type": "module", "name": id, "ma": 20, "pins": ["VCC power", "GND ground", *pins]} for id, *pins in (("lan", "SCLK in", "MOSI in", "MISO out", "CS in"), ("radio", "SCK in", "SDI in", "SDO out", "CSN in"), ("wet", "DO out"), ("hot", "DO out"))]
@@ -159,6 +161,9 @@ FAULTS = {
     "a knob with its tap at ground": (([UNO, KNOB], ["mcu:5V pot:VCC", "mcu:GND pot:GND", "pot:OUT mcu:GND"], "wires.2", "Turned all the way, pot joins 5V of mcu and GND of mcu: a short circuit"), ([UNO, KNOB], ["mcu:GND pot:VCC", "mcu:5V pot:GND", "pot:OUT mcu:A0"])),          # the other way round it only turns the other way
     "a knob with its tap at ground behind switches": (([UNO, KNOB, SWITCH, BUTTON], ["mcu:5V s:COM", "s:1 pot:VCC", "pot:OUT b:1", "b:2 mcu:GND"], "wires.2", "Turned all the way, pot joins 5V of mcu and GND of mcu through s and b: a short circuit"),
                                                       ([UNO, BREAD, KNOB, SWITCH, R], ["mcu:5V s:1", "mcu:GND bb:tn", "bb:tn s:2", "s:COM bb:9t", "bb:9t pot:VCC", "bb:9t pot:OUT", "pot:GND r:1", "r:2 bb:tn"])),          # a switch is never at both sides
+    "two batteries in a row": (([UNO, *NINES], ["b1:- mcu:GND", "b1:+ b2:-", "b2:+ mcu:VIN"], "wires.2", "VIN of mcu gets 18 V and takes 12 V at most"), ([UNO, *NINES, R, LED], ["b1:- mcu:GND", "b1:+ b2:-", "b2:+ r:1", "r:2 led:A", "led:C mcu:GND"])),
+    "less than 0 V at a pin": (([UNO, BREAD, *NINES, {**OPAMP, "size": "TL072", "on": "bb"}, {**R, "value": "10k"}], [*SPLIT, "r:2 mcu:A0"], "wires.11", "A0 of mcu can get down to -9 V: OUT1 of amp comes through r. It takes no less than 0 V, and that can destroy it. Put a Schottky diode"),
+                               ([UNO, BREAD, *NINES, {**OPAMP, "size": "TL072", "on": "bb"}, {**R, "value": "18k"}, {**R2, "value": "10k"}, {**R, "id": "r3", "value": "22k"}], [*SPLIT, "r:2 bb:25t", "bb:25t mcu:A0", "r2:1 bb:25t", "r2:2 mcu:5V", "r3:1 bb:25t", "r3:2 bb:tn"])),         # three resistors make 0 to 5 V out of that
     "too many volts at a knob": (([PICO, KNOB, {**R, "value": "1k"}], ["mcu:VBUS r:1", "r:2 pot:VCC", "mcu:GND pot:GND", "pot:OUT mcu:GP26"], "wires.3", "4.17 V reaches GP26 of mcu, which can take 3.6 V: VBUS of mcu comes through r and pot"), ([PICO, KNOB, {**R, "value": "4.7k"}], ["mcu:VBUS r:1", "r:2 pot:VCC", "mcu:GND pot:GND", "pot:OUT mcu:GP26"])),
     "a motor at a pin": (([UNO, FAN], ["mcu:D7 fan:+", "fan:- mcu:GND"], "wires.0", "D7 of mcu is far too weak for fan and can burn out. Put a DRV8833 or a transistor with a diode in between"), ([PICO, NPN, FAN, DIODE, R], DRIVEN)),
     "a relay at an output of a chip": (([UNO, ANDS, RELAY], [*GATED[:4], "g:1Y k:COIL1", "k:COIL2 mcu:GND"], "wires.4", "1Y of g gives 25 mA at most, which is far too weak for k"), ([UNO, ANDS, RELAY, NPN, R, DIODE], [*GATED[:4], *(w.replace("mcu:D7", "g:1Y") for w in COILED)])),
@@ -172,7 +177,7 @@ FAULTS = {
     "a battery beside the pin for it": (([PICO, CHARGER], ["chg:OUT+ mcu:VBUS", "chg:OUT- mcu:GND"], "wires.0", "Wire OUT+ of chg to A of a Schottky diode (type diode), and K of that to VSYS of mcu"), ([PICO, CHARGER, DIODE], CHARGED[:3])),
     "a diode the wrong way round": (([PICO, CELL, DIODE], ["cell:+ d:K", "d:A mcu:VSYS", "cell:- mcu:GND"], "wires.1", "d is the wrong way round"), ([PICO, CELL, SWITCH, DIODE], GUARDED)),
     "a battery at the 5 V of a board with a charger": (([BREAD, XIAO, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "Wire + of cell to BAT+ of mcu instead"), ([BREAD, XIAO, CELL], IN_SOCKET)),       # pads on its back
-    "a battery the wrong way round in its socket": (([MKR, CELL], ["cell:+ mcu:BAT-", "cell:- mcu:BAT+"], "wires.0", "short circuit"), ([MKR, CELL], IN_SOCKET)),
+    "a battery the wrong way round in its socket": (([MKR, CELL], ["cell:+ mcu:BAT-", "cell:- mcu:BAT+"], "wires.1", "BAT+ of mcu is wired to - of cell, which is at -3.7 V. Power is the wrong way round, and that can destroy it"), ([MKR, CELL], IN_SOCKET)),
     "one of the two wires in the plug of a battery": (([MKR, CELL], IN_SOCKET[:1], "parts.1", "Wire - of cell to BAT- of mcu"), ([MKR, CELL], IN_SOCKET)),
     "12 V on a pin that gives 5 V": (([MINI_C3, {**CELL, "volts": 12}], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "(5 V). Put a converter to 5 V in between"), ([UNO, {**CELL, "volts": 12}], ["cell:+ mcu:VIN", "cell:- mcu:GND"])),
     "SDA and SCL swapped": (([PICO, OLED], I2C[:2] + ["mcu:GP5 oled:SDA", "mcu:GP4 oled:SCL"], "wires.3", "are swapped"), ([PICO, OLED], I2C)),
@@ -645,6 +650,7 @@ class Checks(unittest.TestCase):
                  wiring.complete(plan([BREAD, {"id": "mcu", "type": "waveshare-rp2040-zero", "on": "bb"}, BUTTON], ["mcu:GP9 b:1", "mcu:GND b:2"]))[0],        # and a row across the end of a board
                  wiring.complete(plan([BREAD, {**MKR, "type": "lilygo-t-display-s3", "on": "bb"}, CELL, SWITCH], ["cell:+ s:COM", "s:1 mcu:BAT+", "cell:- mcu:BAT-"]))[0],         # and the socket for a battery
                  wiring.complete(plan(FUSED, ["psu:+ f:1", "f:2 f2:1", "f2:2 mcu:VIN", "psu:- mcu:GND"]))[0],
+                 wiring.complete(plan([UNO, BREAD, *NINES, {**NINES[0], "id": "b3"}, {**OPAMP, "size": "TL072", "on": "bb"}, R, SWITCH, *FUSED[2:3], REG], [*SPLIT, "bb:tp s:COM", "s:1 f:1", "f:2 b3:-", "b3:+ r:2", "bb:bn reg:GND", "bb:tn reg:IN", "reg:OUT r:2"]))[0],          # 9 V more behind a switch and a fuse, and a regulator that stands below ground
                  wiring.complete(plan([PICO, CELL, SWITCH, DIODE], GUARDED))[0]]
         script = """import { Circuit, describe, numberOf, places, plugs, sizeOf } from %s; const { rows, whole, plans } = JSON.parse(process.argv[1]);
             const ink = new Proxy({}, { get: (o, key) => o[key] ?? (() => ({ addColorStop() {} })), set: (o, key, value) => ((o[key] = value), true) });

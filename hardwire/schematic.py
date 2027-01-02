@@ -468,7 +468,7 @@ POWER = re.compile(r"\+.+|(?:\w+_)?V?\d+(?:\.\d+)?V\d*(?:_\w+)?|V(?:CC|DD|BUS|BA
 # Words that make a signal of such a name: 3V3_EN switches 3.3 V on, VBUS_SENSE measures it and VSYNC belongs to a camera. And TXD_3V3 sends with 3.3 V, but 3V3_TX feeds a transmitter
 CONTROL = re.compile(r"N?EN(?:ABLE)?\d?|ON|OFF|PG(?:OOD)?|GOOD|OK|FLT|FAULT|FB|DIV|SENSE|SNS|MEAS|MON|DET(?:ECT)?|SEL|CTRL|REF|LOW|OC|V\w*(?:SENSE|SNS|MEAS|MON|DET|DIV|REF|SET|SYNC|MID|FB)\w*|V\w+EN|VSPI|V(?:BATT?|BUS|IN|SYS)_ADC\d?", re.I)
 SENDS = re.compile(r"[RT]XD?\d?|SDA|SCL|SCK|[MS]?CLK|MOSI|MISO|SD[IO]|CS|INT|IRQ|N?RST|N?RESET|PWM|SIG(?:NAL)?|DATA|DIN|DOUT|TRIG|ECHO|BTN|KEY|(?:GPIO|GP|IO|D|A)\d+", re.I)
-NEGATIVE = re.compile(r"-.+|VEE\w*|V-|VNEG\w*|\w+_NEG", re.I)
+NEGATIVE = re.compile(r"-(?:V(?!IN|OUT|REF|FB|SENSE)[A-Z]{0,3}|\d+(?:[.,]\d+)?V?\w*)|VEE\w*|V(?:CC|DD|S)?-|VNEG\w*|\w+_NEG", re.I)            # -12V, -VCC and VEE, but not -IN of a comparator
 SMD = re.compile(r"SO(?:IC|T|P|N)?-|QF[NP]|BGA|SMD|_\d{4}_\d{4}Metric|TSSOP|LGA|DFN|WLCSP")             # cases that go into no breadboard
 ROLES = {"input": "in", "output": "out", "tri_state": "out", "no_connect": "none", "io": "io"}         # the others are contact: nobody can say what such a pin does
 ALSO = {"VDD": "VCC", "VDDIO": "VCC", "VIN": "VCC", "V+": "VCC", "+": "VCC", "VSS": "GND", "V-": "GND", "-": "GND", "SDI": "SDA", "SCK": "SCL", "SCLK": "SCL", "DATA": "SDA", "CLK": "SCL", "RESET": "RST", "CHIP_PU": "EN"}
@@ -985,7 +985,8 @@ class Bill:
         weak = {minus if plus in self.ground else plus for part, plus, minus in feeds if self.says(part)[1]} | {net for net, level in self.above.items() if level < 1}              # a signal, or a few mV: no supply, also if the net is called Vin
         self.power = {net: next((v for name in some if (v := volts(name))), None) for net, some in names.items()
                       if net not in self.ground and net not in weak and not any(map(NEGATIVE.fullmatch, some)) and (net in strong or any(map(is_rail, some)))}
-        self.minus = {net: some[0] for net, some in names.items() if net not in self.ground and any(map(NEGATIVE.fullmatch, some))}
+        self.minus = {net: next(filter(NEGATIVE.fullmatch, some)) for net, some in names.items() if net not in self.ground and any(map(NEGATIVE.fullmatch, some))}
+        self.made = {self.net(pin): part["ref"] for part in parts for pin in part["pins"] if pin["type"] in ("power_out", "output")}             # who gives a voltage below ground, such as a charge pump
         self.called = {net: some[0] for net, some in names.items()}
         self.shorts = []
         for some in self.drawn.values():
@@ -1091,9 +1092,6 @@ class Bill:
             self.ask(part, BLOWS % "")
         if t.get("own"):
             return self.generic(part, row)
-        ends = self.sides(part, ("+",), ("-",)) if kind in ("battery", "supply") else None
-        if ends and self.above.get(self.net(ends[1]), 0) > 0 and self.source(part, kind, self.says(part)[0]):       # it stands on another one
-            return True
         there, legs, nets = Part(usual(row), 0), [], {}
         order = [*dict.fromkeys(split(pin)[0] for pin in there.places)]
         for i, pin in sorted(enumerate(part["pins"]), key=lambda one: self.users[self.net(one[1])] < 2):          # the used ones first
@@ -1131,7 +1129,7 @@ class Bill:
         if part["kind"] == "connector" and self.is_header(part) and not re.search(r"raspberry|\br?pi(?![a-z])", said, re.I):
             said = "Raspberry Pi"
         boards = boards_of(part, said)
-        fed = self.ground.keys() | self.power.keys()            # a power supply may still come to these
+        fed = self.ground.keys() | self.power.keys() | self.minus.keys()        # a power supply may still come to these
         used, missing = [pin for pin in part["pins"] if (self.users[self.net(pin)] > 1 or self.net(pin) in fed) and pin["type"] != "no_connect"], []
         smd = SMD.search(part["fields"].get("Footprint", ""))
         isPlain = PLUG.fullmatch(name.replace(" ", "_")) and all(re.fullmatch(r"Pin_\d+", pin["name"]) for pin in part["pins"])           # then its name only says where it leads
@@ -1376,18 +1374,10 @@ class Bill:
         return self.add(part, {**row, **({"value": spell(ohm, OHMS)} if ohm else {})}, [("GND", low), ("OUT", wiper), ("VCC", high)], self.fits(row))
 
     def source(self, part, kind, level, name=None):
-        """A battery or a power supply between two nets"""
+        """A battery or a power supply, if it stands on ground or on another one, or hangs below them. Else nobody knows how high it is"""
         ends = self.sides(part, ("+", "1"), ("-", "2"))
-        if not ends:
-            return False
-        plus, minus = map(self.net, ends)
-        if plus not in self.ground and minus in self.ground:
-            return self.add(part, {"type": kind, "volts": level, **(name or {})}, zip("+-", ends), False)
-        above = self.above.get(plus, 0)
-        if above < 1 or not self.above.get(minus, 0) > 0:
-            return False
-        self.tell(part["ref"], "It stands on another one, so its plus has %g V" % above)
-        return self.add(part, {"type": "module", "name": "%s %g V" % (kind.capitalize(), level), "pins": ["+ supply", "- contact"], "gives": {"+": above}}, zip("+-", ends), False)
+        nets = {*map(self.net, ends or ())}
+        return len(nets - self.ground.keys()) > 0 and bool(nets & self.ground.keys() or nets <= self.above.keys()) and self.add(part, {"type": kind, "volts": level, **(name or {})}, zip("+-", ends), False)
 
     def battery(self, part):
         said = "%s %s" % (part["value"], " ".join(self.called.get(self.net(pin), "") for pin in part["pins"][:1]))
@@ -1421,10 +1411,9 @@ class Bill:
         if level < 0:
             ends.reverse()
             level = -level
-        high, low = (self.net(pin) in self.ground for pin in ends)
         if level >= 1 and self.source({**part, "pins": [{**pin, "name": sign} for pin, sign in zip(ends, "+-")]}, "supply", level):
             return True
-        self.tell(part["ref"], "A source of %g V %s. Hardwire can show it, but not check it" % (level, "below ground" if high else "that doesn't stand on ground" if not low else "is very low"))
+        self.tell(part["ref"], "A source of %g V %s. Hardwire can show it, but not check it" % (level, "that doesn't stand on ground" if level >= 1 else "is very low"))
         return self.add(part, {"type": "module", "name": "Supply %g V" % level, "pins": ["+ contact", "- contact"]}, zip("+-", ends), False)
 
     def buzzer(self, part):
@@ -1589,6 +1578,7 @@ class Bill:
         gives, pins, ways = [(id, net) for (id, pin), net in self.at.items() if roles[id].get(split(pin)[0]) == "supply"], collections.defaultdict(dict), collections.defaultdict(list)
         for (id, pin), net in self.at.items():
             pins[id][split(pin)[0]] = net
+        lowest = {net for id, own in pins.items() for pin, net in own.items() if roles[id].get(pin) == "ground" or NEGATIVE.fullmatch(pin) or re.match("VSS", pin, re.I)}
         for row in self.rows:                       # where power goes on to: over a closed contact, and over a diode from A to K
             for a, b in [*TYPES[row["type"]].get("closes", ()), ("A", "K")] if row["type"] in ("switch", "button", "fuse", "diode") else ():
                 if a in pins[row["id"]] and b in pins[row["id"]]:
@@ -1619,8 +1609,23 @@ class Bill:
                 level = self.usual([net])
                 self.ask({"ref": None, "key": name}, "%s has no source in the schematic, and its name doesn't say how many volts it is. Taken as %g V. Correct it before you build this" % (name, level))
             self.add({"ref": "PSU", "key": name}, {"type": "supply", "name": ("Power supply for %s" % name)[:120], "volts": level}, [("+", {"net": net, "number": "+"}), ("-", {"net": grounds[0], "number": "-"})], False)
-        for name in dict.fromkeys(name for net, name in self.minus.items() if total[net]):
-            self.ask(None, "%s is below ground. Hardwire can't check a negative supply, so wire yours to it with care" % name)
+        cells = {row["id"] for row in self.rows if row["type"] in ("battery", "supply")}
+        fed = reached([net for (id, pin), net in self.at.items() if id in cells])
+        for net, name in self.minus.items() if grounds else ():
+            if not total[net] or net in fed:
+                continue
+            level = volts(re.sub("^-", "+", name))
+            if net in self.made:
+                self.tell(None, "%s is below ground and comes from %s. Hardwire doesn't check what that gives" % (name, self.made[net]))
+            elif level or net in lowest or re.search("VEE|NEG", name, re.I):        # V- is also what people call an input
+                fed |= reached([net])
+                if level is None or not 1 <= level <= MOST_VOLTS:
+                    twin = {"VEE": "VCC", "V-": "V+"}.get(name.upper(), "+" + name[1:].upper())
+                    level = next(filter(None, [v for other, v in self.power.items() if twin in map(str.upper, self.names.get(other, ()))] + [*self.power.values()]), 5)
+                    self.ask({"ref": None, "key": name}, "%s is below ground and has no source in the schematic, and its name doesn't say by how many volts. Taken as %g V. Correct it before you build this" % (name, level))
+                self.add({"ref": "PSU", "key": name}, {"type": "supply", "name": ("Power supply for %s" % name)[:120], "volts": level}, [("+", {"net": grounds[0], "number": "+"}), ("-", {"net": net, "number": "-"})], False)
+            else:
+                self.tell(None, "%s could be a supply below ground, but the schematic has no source for it. If it is one, add a power supply whose + is on ground" % name)
         grounds = [net for i, net in enumerate(grounds) if not self.beyond(grounds[:i]) & {net}]
         if grounds[1:]:
             self.tell(None, "%s aren't joined in the schematic, so they aren't joined here. Most circuits need them joined at one place" % listed([self.called.get(net, "two grounds") for net in grounds]))

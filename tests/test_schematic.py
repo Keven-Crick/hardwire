@@ -417,12 +417,20 @@ class Schematic(unittest.TestCase):
     def test_batteries_in_a_row(self):
         """Their volts add up. The plus of the last one gets no power supply beside it, and the check knows how much it has"""
         timer = "* row\nV1 A 0 %d\nV2 B A %d\nXU1 GND:0 TRIG:T OUT:OUT RESET:B CONT:C THRES:T DISCH:D VCC:B NE555\nR1 A L 1k\nD1 L 0 LED red\n"
-        for volts, given, said in ((9, {"V1": 9, "V2": {"+": 18}}, "gets 18 V and takes 16 V at most"), (50, {"V1": 50}, "can kill you")):
+        for volts, given, said in ((9, {"V1": 9, "V2": 9}, "gets 18 V and takes 16 V at most"), (50, {"V1": 50}, "can kill you")):
             r = made(timer % (volts, volts), "x.cir")
             self.assertEqual({p["id"]: p.get("volts") or p.get("gives") for p in r["wiring"]["parts"] if p["id"][:1] in "VP"}, given)
             self.assertIn(said, str(r["problems"] + r["review_items"]))
         r = made("* by their type\nXB1 +:A -:M battery size=9V\nXB2 -:0 +:M battery volts=6\nR1 A L 1k\nD1 L 0 LED red\n", "x.cir")
-        self.assertEqual(({p["id"]: p.get("volts") or p.get("gives") for p in r["wiring"]["parts"] if p["id"][0] == "B"}, r["problems"]), ({"B1": {"+": 15}, "B2": 6}, []))
+        c = wiring.Circuit(wiring.complete(r["wiring"])[0])
+        self.assertEqual(([c.level((id, "+"))[0] for id in ("B1", "B2")], r["problems"]), ([15, 6], []))
+        amp = "* an amplifier\n%s\nV3 IN 0 1\nR1 IN A 10k\nR2 A OUT 22k\nXU1 0 A VCC VEE OUT TL072\nR3 OUT L 1k\nD1 0 L LED red\n"
+        for text, given in ((amp % "V1 VCC 0 12\nV2 0 VEE 12", {"V1": 12, "V2": 12}), (amp % "V1 VCC 0 12\nV2 VEE 0 -12", {"V1": 12, "V2": 12}), (amp % "V1 VCC 0 12", {"V1": 12, "PSU": 12}),
+                            ((amp % "R4 VCC 0 10k").replace("VCC", "+12V").replace("VEE", "-12V"), {"PSU": 12, "PSU_2": 12})):           # below ground: a source either way round, or only the name of a net
+            r = made(text, "x.cir")
+            self.assertEqual(({p["id"]: p["volts"] for p in r["wiring"]["parts"] if p["type"] == "supply" and p["id"] != "V3"}, r["problems"]), (given, []))
+            c = wiring.Circuit(wiring.complete(r["wiring"])[0])
+            self.assertEqual([c.level(("U1", pin))[0] for pin in ("VCC", "GND")], [12, -12])
 
     def test_sources_add_up(self):
         """A signal is anywhere between its lowest and its highest volts, and what it stands on comes on top. What gets more than 60 V away from ground, or from something on the other side of it, stays off the breadboard. The rest hears of all its volts"""
@@ -447,7 +455,7 @@ class Schematic(unittest.TestCase):
         r = made("* 3 V on 10 V\nV1 A 0 10\nV2 B A PULSE(0 3)\nXU1 GND:0 D2:B uno\n", "x.cir")
         self.assertIn("13 V reaches D2 of U1", str(r["problems"]))
         r = made("* the 1 V is only for an analysis\nV1 A 0 12 AC 1\nV2 B A 6\nR1 B L 1k\nD1 L 0 LED red\n", "x.cir")
-        self.assertEqual(({p["id"]: p.get("volts") or p.get("gives") for p in r["wiring"]["parts"] if p["id"][0] in "VP"}, r["problems"]), ({"V1": 12, "V2": {"+": 18}}, []))
+        self.assertEqual(({p["id"]: p.get("volts") or p.get("gives") for p in r["wiring"]["parts"] if p["id"][0] in "VP"}, r["problems"]), ({"V1": 12, "V2": 6}, []))
         SYMBOLS["Simulation_SPICE:VSIN"] = [(1, "+", "passive", 0, 5.08), (2, "-", "passive", 0, -5.08)]
         s = blinker()                               # here no wire between mains and the resistor has a name
         s.part("Simulation_SPICE:VSIN", "V1", "VSIN", 200, 100, more='(property "Spice_Model" "sin(0 325 50)" (at 0 0 0))')
