@@ -22,7 +22,7 @@ class Posix:
         import fcntl
         import termios
         import tty
-        self.fcntl, self.termios = fcntl, termios
+        self.fcntl, self.termios, self.baud = fcntl, termios, baud
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
             fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -78,8 +78,18 @@ class Posix:
         for on, bit in ((dtr, t.TIOCM_DTR), (rts, t.TIOCM_RTS)):
             self.fcntl.ioctl(self.fd, t.TIOCMBIS if on else t.TIOCMBIC, struct.pack("I", bit))
 
+    def waiting(self):
+        """How many bytes haven't left yet"""
+        return struct.unpack("I", self.fcntl.ioctl(self.fd, self.termios.TIOCOUTQ, bytes(4)))[0]
+
     def close(self):
-        with contextlib.suppress(OSError):         # the board may be gone
+        gone = OSError, self.termios.error          # the board may be
+        with contextlib.suppress(*gone):
+            end = time.monotonic() + self.waiting() * 10 / self.baud + 0.5      # as long as the rest needs at this speed
+            while self.waiting() and time.monotonic() < end:
+                time.sleep(0.01)
+            self.termios.tcflush(self.fd, self.termios.TCOFLUSH)       # a board whose program doesn't read never takes it, and Linux would wait 30 s for that
+        with contextlib.suppress(*gone):
             self.fcntl.ioctl(self.fd, self.termios.TIOCNXCL)
         os.close(self.fd)
 
