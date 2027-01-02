@@ -1462,7 +1462,7 @@ class Circuit:
         asked, found, seen = [(row.needs, row.key) for row in (*best.values(), *self.lit)], [], set()
         for id in dict.fromkeys(id for id, *_ in best):
             for pin in min((dict.fromkeys(key[i] for key in best if key[0] == id) for i in (2, 1)), key=len):            # its cathodes or its anodes, whatever it has fewer of
-                rows = [row for row in best.values() if row.key[0] == id and pin in row.key]
+                rows = [row for row in best.values() if row.key[0] == id and pin in row.key[1:]]
                 state = frozenset().union(*(row.needs for row in rows))
                 asked += [(state, rows[0].key)] * (len(dict(state)) == len(state))
         for state, key in asked:
@@ -2345,7 +2345,7 @@ def called(c, rows):
     """The LEDs in these rows as people call them, in the order of the plan, and if it is only one. Of an RGB LED or a digit the pins, if not all that are wired are meant"""
     keys = [key for key in c.leds if any(key in row.leds for row in rows)]
     whole = [id for id in dict.fromkeys(id for id, *_ in keys) if all(row.key in keys for row in c.lit if row.key[0] == id)]
-    pins = [(id, minus if plus == "COM" else plus) for id, plus, minus in keys if id not in whole]
+    pins = [(id, minus if plus == "COM" or c.parts[id].row.get("common") == "anode" else plus) for id, plus, minus in keys if id not in whole]
     return listed(whole + ([name(*pins)] if pins else [])), len(whole) + len(pins) == 1
 
 
@@ -2360,7 +2360,8 @@ def shining(c):
             found[key] = much, problem(c.parts[row.leds[0][0]].field, words, "warning")
     for rows, ma, pins in c.scenes:
         limits = [(n, *strength(c, n)) for n in pins]
-        weak = next(((n, harm) for n, _, limit, harm in limits if pins[n] > limit), None)
+        over = [(n, harm, [row for row in rows if n in dict(row.needs) and ma[row.key] > 0.01 * pins[n]]) for n, _, limit, harm in limits if pins[n] > limit]
+        weak = next(((n, harm, some) for n, harm, some in over if some and sum(ma[leds[0]] for leds in {row.leds for row in some}) > 0.5 * pins[n]), None)
         most = min([20, *(0.8 * least for _, least, *_ in limits)]) if pins else math.inf            # mA. A fifth below the limit, because a real LED can need fewer volts than this one. And it doesn't count on the ohms of a pin and an LED, which are estimates
         bare = [row for row in rows if row.ohms < 1 and (not row.leds[1:] or ma[row.key] > ruins or weak)]          # enough of them in a row take all the volts themselves
         for row in bare:
@@ -2373,12 +2374,12 @@ def shining(c):
                 bright[row.behind].append(row)
         wrong = [(some, max(ma[row.key] for row in some), " each", "more than %d ruins a usual LED" % ruins) for some in bright.values()]
         if weak and not bare and not wrong:
-            wrong = [([row for row in rows if weak[0] in dict(row.needs) and ma[row.key] > 0.01 * pins[weak[0]]], pins[weak[0]], " together", weak[1])]
+            wrong = [(weak[2], pins[weak[0]], " together", weak[1])]
         for some, much, how, why in wrong:
             (who, one), first, left = called(c, some), some[0], {row.leds: row.left for row in some}
             shared = next((i for i in (1, 2) if how == " together" and all((row.key[0], row.key[i]) == (first.key[0], first.key[i]) for row in some[1:])), None) if some[1:] else None            # the LEDs are in one part and have this pin in common, as in a digit
             if all(row.behind == first.behind for row in some):
-                share = min((ma[key] for key in first.behind), default=much) / much             # so many of them share what comes through
+                share = max(1, min((ma[key] for key in first.behind), default=much) / much)             # so many of them share what comes through
                 fix = "%s in series instead of %.3g ohms" % (resistor(fits(max(left.values()), min(20 * share, most))), first.ohms)
             else:
                 fix = resistor(1e3 * sum(left.values()) / most) + " in series with each"
@@ -2397,12 +2398,12 @@ def starved(c):
     for rows, ma, _ in c.scenes:
         dim = collections.defaultdict(list)                     # the one that takes it -> those that get less than a third, of that and of what they would get alone
         for row in rows:
-            rivals = [other for other in rows if other.behind & row.behind and ma[other.key] > 3 * ma[row.key]]
+            rivals = [other for other in rows if other.behind & row.behind and other.volts < row.volts - 0.01 and ma[other.key] > 3 * ma[row.key]]
             if rivals and row == usual[row.key] and ma[row.key] < row.alone / 3:
                 dim[max(rivals, key=lambda other: ma[other.key])].append(row)
         for first, some in dim.items():
             (who, one), (top, _), got = called(c, some), called(c, [first]), max(ma[row.key] for row in some)
-            what = "stay%s dark while %s is on" % ("s" * one, top) if got < 1e-3 else "get%s only about %.2g mA while %s gets %.0f" % ("s" * one, got, top, ma[first.key])
+            what = "stay%s dark while %s is on" % ("s" * one, top) if got < 1e-3 else "get%s only about %.2g mA while %s gets %s" % ("s" * one, got, top, ("%.0f" if ma[first.key] >= 1 else "%.2g") % ma[first.key])
             need = "%s needs" % who if one else "the others need" + " together" * bool(some[0].leds[1:])
             found.setdefault(who, problem(c.parts[some[0].leds[0][0]].field, "%s %s. They share a resistor, %s takes only %.2g V, and %s %.2g. Give each of them a resistor of its own" % (who, what, top, first.volts, need, min(row.volts for row in some)), "warning"))
     yield from found.values()
