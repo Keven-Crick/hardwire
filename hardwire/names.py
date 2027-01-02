@@ -51,7 +51,7 @@ JUST = re.compile(r"(?<![\w.,-])V? ?(\d\d[05]?|9|3[.,]3)(?![\w.,-]| ?(?:%|x|[mk]
 WALL = re.compile(r"(?<!\w)(?:(AC[ :]*){0}(?!\w|[.,]\d| ?[-/~] ?\d| ?(?:{1}|m?A|k?W|VA|Hz)(?!\w))|(?<!\d )V ?{0}(?!\w|[.,]\d))".format(r"((?:\d{2,3} ?[-/~] ?)?(?:1[0-3]\d|2[0-6]\d))", SIGN), ANY)          # AC110-240, without any V, and V220
 # What stands around such volts: input 12V and AC 230V, 230V~ and 12VDC, 12V in and 5V output. And between two of them: 12V -> 5V, 12V to 5V, 0V-30V, 5V or 12V
 GOES_IN, COMES_OUT = r"(?:INPUTS?|PRIMARY)(?!\w)|输入|\(IN(?:PUTS?)?\)", r"(?:V?OUT(?:PUTS?)?|SECONDARY|(?:GIV|PROVID|DELIVER|PRODUC|GENERAT)(?:E?S|ING))(?!\w)|输出|\(V?OUT(?:PUTS?)?\)"
-BEFORE = re.compile(r"(?:(?:(?P<into>(?<![\w-])(?:V ?IN|IN|FROM)(?!\w)|(?<![\w-])(?:%s))|(?P<out>(?<![\w-])(?:%s)))(?: (?:voltage|range|of))*[ :=(]*)?(?:(?P<ac>(?<!\w)AC)|(?P<dc>(?<!\w)(?<!AC[-/ ])DC))?[ :]*$" % (GOES_IN, COMES_OUT), ANY)
+BEFORE = re.compile(r"(?:(?P<of>(?<!\w)AC|(?<!\w)(?<!AC[-/ ])DC) OUT(?:PUTS?)?(?: voltage)?[ ,:=(]*|(?:(?:(?P<into>(?<![\w-])(?:V ?IN|IN|FROM)(?!\w)|(?<![\w-])(?:%s))|(?P<out>(?<![\w-])(?:%s)))(?: (?:voltage|range|of))*[ :=(]*)?(?:(?P<ac>(?<!\w)AC)|(?P<dc>(?<!\w)(?<!AC[-/ ])DC))?[ :]*)$" % (GOES_IN, COMES_OUT), ANY)
 KIND = re.compile(r"(?: ?(?:(?P<ac>AC(?!\w)(?! ?(?:[-/]|to) ?DC(?!\w))|~(?! ?-?%s[ -]?V))|(?P<dc>DC(?!\w))))?" % N, ANY)
 WAY = re.compile(r"(?: ?(?:(?P<into>%s|IN(?!\w)(?= ?(?:$|[^\w\s-]|- |\d|V?OUT|AND|OR)))|(?P<out>%s)))?" % (GOES_IN, COMES_OUT), ANY)
 # In 220V output 12V, the output are the 12V. But not in 5V output 12V input, where the 12V have a word of their own
@@ -61,6 +61,8 @@ LINK = re.compile(r" ?(?:AC|DC)? ?(?:(?P<into>->|=>|\u2192|转)|(?P<to>to|到|�
 ADJUSTABLE = re.compile(r"(?<![a-z])(?:lab|bench|adjustable|variable)(?![a-z])|可调", ANY)
 CONVERTS = re.compile(r"(?<![a-z])(?:boost|buck|step|dc[ /-]?dc|convert\w*)(?![a-z])|[升降]压", ANY)            # is that what goes in, or what comes out?
 AC_TO_AC = re.compile(r"(?<!\w)AC ?(?:[-/]|->|\u2192|to) ?AC(?!\w)", ANY)                # what is called so gives AC, wherever its volts stand in the name
+AC_OUT = re.compile(r"(?<!\w)(?<!V )AC OUT(?:PUTS?)?(?!\w)(?!\W*\d[\d.,/ -]*V)", ANY)                # so does a 12V supply with AC output. But in 230V AC output, 12V that is only said about the 230
+ADAPTS = re.compile(r"(?<= AC)[ -](?:(?:power|supply|wall|mains|plug|travel|switching|usb)[ -])*(?:adapt[eo]r|charger)", ANY)                # most of those that are called 12V AC adapter give DC, and AC is what they are plugged into
 INVERTS = re.compile(r"(?<![a-z])(?:inverter|generator|(?-i:UPS)|power ?(?:station|bank))(?![a-z])|逆变", ANY)              # of these 110V/220V come out
 
 CELLS = re.compile(r"(?<!\w)(?:Ni-?(?:MH|Cd)|lead[ -]?acid|AGM|SLA|(?:coin|button)[ -]?cell|(?:car|truck|boat|bike|motorcycle|scooter|drill|laptop|UPS)[ -](?:battery|akku))(?!\w)", ANY)          # how many volts they have depends on how many cells are in them
@@ -178,22 +180,23 @@ def volts_said(one):
     return one if isinstance(one, str) else "%g to %g V" % one if isinstance(one, tuple) else "%g V" % one
 
 
-def volts_in(name):
+def volts_in(name, isSupply=False):
     """-> (the volts that a part of this name gives, those that go into it, and which of both no plan can have): ([12], [], []) for a 12V adapter, ([12, 72], [], ["72 V"]) for 12V or 72V, ([(0, 30)], [], []) for 0-30V, ([5], [12], []) for 12V to 5V, and ([12], ["230 V AC"], ["230 V AC"]) for AC 230V to DC 12V.
-    The words only decide between the first two. A text stands for what no plan can have, such as 2 x 12 V"""
+    The words only decide between the first two. A text stands for what no plan can have, such as 2 x 12 V. isSupply: no wall has 12 V AC, so that is what a supply gives, unless its name says that it goes in"""
     name, some, first, end = spread(GLUED.sub(r"\1 ", WALL.sub(r"\1\2\3V", name)), VOLT), [], 0, 0                 # first: where the last list begins, as in 12V/24V to 5V
-    inverts, isAC = INVERTS.search(name) is not None, AC_TO_AC.search(name) is not None
+    inverts, isAC = INVERTS.search(name) is not None, bool(AC_TO_AC.search(name) or isSupply and AC_OUT.search(name))
     ends = lambda one: one["is"] if isinstance(one["is"], tuple) else (one["is"],)
     is_mains = lambda one: not (one["dc"] or one["out"] or inverts) and all(not isinstance(volts, str) and (85 <= volts <= 130 or 180 <= volts <= 265) for volts in ends(one))
     for m in VOLTS.finditer(name):
         ahead, before, volts = name[:m.start()], name[end:m.start()], plain(float("%s.%s" % m.group(1, 2)) if m[1] else float(decimal(m[3] or m[4])) * (1000 if "kv" in m[0].lower() else 1))
         told, kind = BEFORE.search(before), KIND.match(name, m.end())
-        way = None if told["into"] or told["out"] else WAY.match(name, kind.end())           # either input 12V, output 5V or 12V in, 5V out
+        of = (told["of"] or "").upper()             # AC output: 12V
+        way = None if told["into"] or told["out"] or of else WAY.match(name, kind.end())           # either input 12V, output 5V or 12V in, 5V out
         if way and way["out"] and NEXT.match(name, way.end()):
             way = None
-        end, out = (way or kind).end(), bool(told["out"] or way and way["out"])
+        end, out = (way or kind).end(), bool(told["out"] or of or way and way["out"])
         into = told["into"] or way and way["into"] and (not re.match(r" ?\d", name[end:]) or GIVEN.search(name))             # 5V input 12V: nobody knows which one of them that is about
-        one = {"is": volts, "ac": bool(told["ac"] or kind["ac"] or isAC and not (told["dc"] or kind["dc"])), "dc": bool(told["dc"] or kind["dc"]), "out": out, "most": volts, "end": kind.end(), "shares": bool(told["into"] or told["out"] or told["ac"])}
+        one = {"is": volts, "ac": bool(told["ac"] or kind["ac"] or (isAC or of == "AC") and not (told["dc"] or kind["dc"])), "dc": bool(told["dc"] or kind["dc"] or of == "DC"), "out": out, "into": bool(into or not isAC and ADAPTS.match(name, kind.end())), "most": volts, "end": kind.end(), "shares": bool(told["into"] or told["out"] or told["ac"])}
         one["in"] = bool(into) or one["ac"] and not (out or inverts)
         last = link = None
         if times := re.search(r"(?<!\w)(\d\d?) ?x ?$", before, ANY) or re.match(r" ?x ?(\d\d?)(?![\w.,]| ?[AW](?!\w))", name[m.end():], ANY):
@@ -213,13 +216,16 @@ def volts_in(name):
             one.update({"in": bool(into), "out": not into, "shares": True})
             first = len(some)
         elif link in ("to", "up") and up:           # 0-30V, and also 5V to 12V: nobody knows whether that is made of it
-            last.update({"is": (last["is"], volts), "most": volts, "end": one["end"], **{key: last[key] or one[key] for key in ("in", "out", "ac", "dc")}})
+            last.update({"is": (last["is"], volts), "most": volts, "end": one["end"], **{key: last[key] or one[key] for key in ("in", "into", "out", "ac", "dc")}})
             last["in"] = last["in"] and not last["out"]
             continue
         elif link == "list":                        # what is said about one of them is so for all: 110V/220V AC, input 12V or 24V
-            one.update({"in": last["in"], **{key: one[key] or last[key] for key in ("out", "ac", "shares")}} if last["shares"] and not (out or into and last["out"]) else {})
-            for other in some[first:] if one["in"] else ():
-                other.update({} if other["out"] or one["ac"] and other["dc"] else {"in": True, "ac": one["ac"]})
+            one.update({"in": last["in"], **{key: one[key] or last[key] for key in ("into", "out", "ac", "shares")}} if last["shares"] and not (out or into and last["out"]) else {})
+            for other in some[first:]:
+                if one["in"]:
+                    other.update({} if other["out"] or one["ac"] and other["dc"] else {"in": True, "into": one["into"], "ac": one["ac"]})
+                elif one["ac"] and not other["dc"] and (other["most"] > MOST_VOLTS) == (volts > MOST_VOLTS):             # 12V/24V AC output. But the 12 of 12V/230V AC output can be DC
+                    other["ac"] = True
         else:
             first = len(some)
         either = re.search(r"(?:(?<!\w)or|或) ?$", before, ANY) is not None
@@ -231,6 +237,9 @@ def volts_in(name):
         isWall = from_a_wall(row) or from_a_wall(beside) and not any(other["or"] for other in beside)
         if isWall or is_mains(one) and len(row) == 1 and not all(map(is_mains, some)) and not CONVERTS.search(name):            # 12V supply 230V
             one.update({"in": True, "ac": one["ac"] or isWall})
+    if isSupply and all(one["in"] for one in some):
+        for one in some:
+            one["in"] = one["into"] or not one["ac"] or one["most"] > MOST_VOLTS
     shown = lambda these: [volts_said(one["is"]) + " AC" if one["ac"] else one["is"] for one in these if one["is"] != 0]
     gives, takes = (shown(one for one in some if one["in"] == goes_in) for goes_in in (False, True))
     never = distinct(shown(one for one in some if one["ac"] or one["most"] > MOST_VOLTS))
@@ -384,7 +393,7 @@ def heard(row):
             hints = ["%s LEDs per metre" % one for one in DENSE.findall(name)] or ["%s x %s LEDs" % one for one in TIMES.findall(name)] or ["that there are %s of them" % one for one in PIECES.findall(name)]
             some = [] if hints else list(dict.fromkeys(map(int, [*PIXELS.findall(spread(name, PIXEL)), *(one for some in RINGS.findall(name) for one in re.findall(r"\d+", some))])))
         elif key == "volts" and kind in GIVES:
-            some, takes, _ = volts_in(name)
+            some, takes, _ = volts_in(name, kind == "supply")
             just = [] if some or takes else JUST.findall(name)
             if kind == "battery":
                 some = battery_volts(name) or ["that it is a %s" % found[0] for found in CELLS.finditer(name) if key in row][:1]
@@ -451,11 +460,11 @@ def filled(row):
 def gives(name):
     """The volts of a supply or a battery that is called so: [12], [5, 9, 12] for one with a switch, [(0, 30)] for an adjustable one, and ["9 V AC"] for one that no plan can use. [] if its name doesn't say them, or only those of the socket in the wall. Cells made of NiMH have 1.2 V and go where others of 1.5 V go, so that is (1.2, 1.5)"""
     name = plainly(name)
+    ac = [one for one in volts_in(facts.head(name), True)[0] if isinstance(one, str) and one.endswith(" AC")]
     if CALLED_BATTERY.match(name) or CELLS.search(name):
         isMixed = any(cell.volts == 1.2 for cell in cells_in(name))
-        return [(one, plain(round(one * 1.25, 2))) if isMixed and not isinstance(one, tuple) else one for one in battery_volts(facts.head(name)) if not isinstance(one, str)]
+        return [(one, plain(round(one * 1.25, 2))) if isMixed and not isinstance(one, tuple) else one for one in battery_volts(facts.head(name)) if not isinstance(one, str)] or ac
     some, _, isSure = heard({"type": "supply", "name": name}).get("volts", ([], [], False))
-    ac = [one for one in some if isinstance(one, str) and one.endswith(" AC") and float(re.search(r"[\d.]+", one)[0]) <= MOST_VOLTS]
     return [(0, one) if ADJUSTABLE.search(name) and not isinstance(one, tuple) else one for one in some if isSure and not isinstance(one, str)] or ac
 
 
