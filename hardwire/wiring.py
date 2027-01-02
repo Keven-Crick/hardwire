@@ -1321,6 +1321,18 @@ def listening(c):
                               % (" and ".join(ways), name(n), name(out), name(n), "GND" if got[0] else "VCC", part.id), "warning")
 
 
+def contrast(c):
+    """A character display shows nothing with more than about 1 V at V0. Resistors inside, 7.5k together, lead from there to its supply, as analog-mna.js has it"""
+    for part in (p for p in c.parts.values() if "V0" in p.roles and p.type.get("chip") == "HD44780"):
+        n, supply = (part.id, "V0"), c.powered((part.id, "VDD"))
+        if n not in c.field or not supply:
+            continue
+        down = (0, 0) if c.level(n) and not c.level(n)[0] else c.between(c.nets.root(n), lambda net: c.levels.get(net, (1,))[0] == 0)
+        least = c.level(n)[0] if c.level(n) else supply[0] * down[0] / (down[0] + 7500) if down else 0
+        if least > max(supply[0] - 3.8, 0):
+            yield problem(c.field[n], "%s gets %.2g V, so nothing can be seen on %s. It needs about 0.5 V. Put 1k between %s and ground, and nothing else there" % (name(n), least, part.id, name(n)), "warning")
+
+
 def lamps(c):
     """A resistor for each LED and at the base of each transistor, and plus at the anode"""
     for part in c.parts.values():
@@ -1428,7 +1440,7 @@ def crowded(c):
 def check(plan):
     """What is wrong with a complete plan, as a circuit. Errors first."""
     c = Circuit(plan)
-    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, coils, lamps, crowded) for p in rule(c)]
+    found = [*unsettled(c), *plugged(c)] + c.shorts + [p for rule in (connected, supplied, voltages, sharing, buses, choice, one_way, carried, zeners, regulated, listening, coils, contrast, lamps, crowded) for p in rule(c)]
     return sorted(found, key=lambda p: p["level"] == "warning")
 
 

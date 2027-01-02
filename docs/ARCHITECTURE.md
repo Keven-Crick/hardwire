@@ -469,6 +469,9 @@ ends. So amplifiers, comparators, triggers and oscillators work, also with a tra
 An output of a logic gate has 45 ohms, as in the datasheet, and it turns when an input passes half of the supply. That of a 74HC14 turns at 55 % on the way up and at 35 % on the way down. So
 adders, latches, flip-flops and oscillators work. How long a signal needs through a gate is not part of that.
 
+A character display without a backpack is as readable as its `V0` makes it: clear at 0.3 to 0.6 V, with empty boxes at 0 V, and with nothing on it from about 1.3 V on. That follows from the 4.5 V
+that most datasheets have between its supply and `V0`, and how fast it fades is an estimate. If nobody can read it, the text for agents says so, and also what the program has written.
+
 A bare relay switches on at 75 % of its volts and off at a quarter, and its contacts are part of the circuit: what hangs on them runs or stands still. Those of a relay module only show whether they
 are open or closed.
 

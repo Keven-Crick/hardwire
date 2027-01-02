@@ -10,7 +10,7 @@ export function paint(canvas, part, look) {
 
 // A model can miss a single dot in a picture, and some can't see pictures at all.
 export function inWords({ text, image, w, h, note }) {
-  if (note) return `${inWords({ text, image, w, h })}. ${note}`;
+  if (note) return text ? note : `${inWords({ text, image, w, h })}. ${note}`;
   if (text !== undefined) return text;
   const at = (i) => `#${image.slice(i * 4, i * 4 + 3).reduce((hex, v) => hex + v.toString(16).padStart(2, '0'), '')}`;
   const pixels = new Uint32Array(image.buffer);
@@ -53,7 +53,8 @@ const GLASS = {
 
 const lcdSize = (cols, rows) => ({ w: cols * CELL.w - DOT + EDGE * 2, h: rows * CELL.h - DOT + EDGE * 2 });
 
-function paintCharacters(canvas, { color }, { dots, cols, rows, light }) {
+// contrast: how dark the dots are that are on, and those that are off
+function paintCharacters(canvas, { color }, { dots, cols, rows, light, contrast: [dark, pale] = [1, 0] }) {
   const { w, h } = lcdSize(cols, rows);
   const c = context(canvas, w, h);
   const glass = GLASS[color];
@@ -72,8 +73,13 @@ function paintCharacters(canvas, { color }, { dots, cols, rows, light }) {
   });
   c.fillStyle = glass.ghost;
   c.fill(off);
+  if (dark < 1) c.fill(on);
   c.fillStyle = light ? glass.ink : glass.darkInk;
-  c.fill(on);
+  for (const [some, share] of [[off, pale], [on, dark]]) {
+    c.globalAlpha = share;
+    c.fill(some);
+  }
+  c.globalAlpha = 1;
 }
 
 // ---- Digits --------------------------------------------------------------------------------

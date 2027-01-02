@@ -1451,7 +1451,7 @@
       "also": {"GND": "VSS", "VCC": "VDD", "VEE": "V0", "VO": "V0", "EN": "E", "LED+": "A", "LED-": "K"},
       "takes": [4.5, 5.5], "ma": 80, "needs": ["VSS", "VDD", "V0", "RS", "RW", "E", "D4", "D5", "D6", "D7"],
       "settings": {"size": ["16x2"], "color": ["blue", "green"]},
-      "notes": {"V0": "Contrast. To GND, or to the middle of a 10k knob", "RS": "Tells text from commands", "RW": "To GND. High would make the display put 5 V on D0 to D7", "E": "A pulse here takes the data in", "D0": "Leave it open in 4-bit mode", "D1": "Leave it open in 4-bit mode", "D2": "Leave it open in 4-bit mode", "D3": "Leave it open in 4-bit mode", "A": "Backlight +", "K": "Backlight -"},
+      "notes": {"V0": "Contrast. 1k from here to GND gives the 0.5 V that it needs. Or join it with the middle of a 10k knob or trimmer, and turn that nearly to its GND end", "RS": "Tells text from commands", "RW": "To GND. High would make the display put 5 V on D0 to D7", "E": "A pulse here takes the data in", "D0": "Leave it open in 4-bit mode", "D1": "Leave it open in 4-bit mode", "D2": "Leave it open in 4-bit mode", "D3": "Leave it open in 4-bit mode", "A": "Backlight +", "K": "Backlight -"},
       "about": ["Many of these have a resistor for the backlight. If R8 on the back is empty, put 220 ohms before A."]
     },
     "lcd1602-i2c": {

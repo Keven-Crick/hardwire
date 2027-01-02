@@ -472,7 +472,11 @@ export function netlistOf(circuit, { board, pins, volts }) {
     const { carries, print } = circuit.rating(part.id, setting('size'));
     return { id: part.id, type: part.type, ...Object.fromEntries(settings), ...(flow && { flow }), ...(carries && { carries, print }), pins: Object.fromEntries([...roles.keys()].map((pin) => [pin, netOf(`${part.id}:${pin}`)])) };
   });
-  const islands = islandsOf({ parts: [...known, ...fed.values()], rails, pins: {} })
+  // Inside a character display five resistors lead from its supply to V0. The datasheet of the C1602A has 0.6 mA with 4.5 V for them.
+  const isContrast = (end) => end.endsWith(':V0') && partOf(end).type.chip === 'HD44780';
+  const ladders = [...circuit.parts.values()].filter(({ part }) => isContrast(`${part.id}:V0`) && circuit.net(`${part.id}:V0`).length > 1)
+    .map(({ part: { id } }) => ({ id: `${id}:contrast`, type: 'resistor', value: '7.5k', pins: { 1: netOf(`${id}:VDD`), 2: netOf(`${id}:V0`) } }));
+  const islands = islandsOf({ parts: [...known, ...ladders, ...fed.values()], rails, pins: {} })
     .filter((island) => netsOf(island).every((net) => net in rails || !nets[net].some(isOther)))
     .filter((island) => !island.parts.some(isDriven) || island.parts.some((part) => isActive(part) || isContact(part)))
     .filter((island) => island.parts.map(isReadable).every(Boolean));
@@ -492,7 +496,7 @@ export function netlistOf(circuit, { board, pins, volts }) {
     }
     const [knob, by, other] = [(end) => circuit.role(end) === 'analog', (end) => isActive(partOf(end).part), isHeard].map((fits) => nets[net].find(fits));
     const hasLoad = nets[net].some((end) => isLoad(partOf(end).part) || isFed(partOf(end).part)); // it has to hear what a transistor does, also where a pin of the chip listens
-    const isNeeded = switched.has(net) ? hasLoad || (!mine.length && (knob || other)) : !mine.length && knob;
+    const isNeeded = switched.has(net) ? hasLoad || (!mine.length && (knob || other)) : !mine.length && (knob || nets[net].some(isContrast));
     return [...mine, ...(isNeeded ? [`@${knob ?? by ?? other}`] : [])].map((name) => [name, net]);
   });
   const isShort = ({ from, to }) => {

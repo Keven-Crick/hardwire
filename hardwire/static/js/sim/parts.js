@@ -18,12 +18,21 @@ import { Amplifier, I2sMicrophone, PdmMicrophone } from './sound.js';
 
 // ---- HD44780: character display, 16x2 or 20x4 ----------------------------------------------
 
+// How dark a dot is depends on the volts between its supply and V0. With 1/16 duty and 1/5 bias a dot that is on feels 0.316 of them on average and one that is off 0.245: the roots of 0.1 and 0.06. In the
+// datasheets of six modules the best are 4.2 to 5 V, mostly 4.5. That the one is 95 % dark there and the other 5 % is an estimate.
+const FEELS = [Math.sqrt(0.1), Math.sqrt(0.06)];
+const BEST = 4.5;
+const darkness = (volts) => FEELS.map((share) => 1 / (1 + Math.exp(((BEST * (FEELS[0] + FEELS[1])) / 2 - share * volts) / 0.0545)));
+
 // Wired directly (RS, E, D4-D7, perhaps D0-D3 and RW), or through the usual PCF8574 backpack on I2C.
 class CharLcd {
   used = false;
   phase = 0;
+  across = BEST; // the volts that its contrast comes from. A backpack has a knob of its own for that
 
-  constructor({ size, address }) {
+  // full: the volts of its supply
+  constructor({ size, address, full = 5 }) {
+    this.full = full;
     [this.cols, this.rows] = numbers(size);
     this.itsAddress = Number(address);
     this.power(true);
@@ -53,6 +62,7 @@ class CharLcd {
     this.backlight = new Meter();
     for (const end of [pins.A, pins.K]) board.watchDrive(end, check);
     check();
+    if ('V0' in pins) this.measure = this.contrast(board, pins.V0);
     // It reads its pins at the moment E falls.
     const data = ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7'];
     board.watch(pins.E, (level) => {
@@ -60,6 +70,21 @@ class CharLcd {
       this.used = true;
       this.latch(board.level(pins.RS), data.reduce((byte, name, bit) => byte | (board.level(pins[name]) << bit), 0));
     });
+  }
+
+  // Returns what tells the volts between its supply and V0, on average since the last time: with PWM there that is what counts. Resistors inside lead from V0 to the supply, so an open one has that, too. Where nobody calculates it, it is right.
+  contrast(board, end) {
+    const { full } = this;
+    const volts = () => (!end || end === 'VCC' ? full : end.startsWith('@') ? (board.wire(end).volts ?? full - BEST) : ({ true: board.bench.volts, false: 0 }[board.strong(end)] ?? full));
+    let [sum, from, since, now] = [0, board.nanos, board.nanos, volts()];
+    const add = (at = board.nanos) => ([sum, since, now] = [sum + now * (at - since), at, volts()]);
+    board.watchDrive(end, add);
+    return (at) => {
+      add(at);
+      const mean = at > from ? sum / (at - from) : now;
+      [sum, from] = [0, at];
+      return full - mean;
+    };
   }
 
   // The backpack puts each I2C byte on eight wires: D7-D4, backlight, E, RW, RS.
@@ -130,8 +155,9 @@ class CharLcd {
   look(ns) {
     const phase = this.on && this.blink ? Math.floor(ns / 409.6e6) & 1 : 0;
     const light = this.isOn && (this.backlight ? this.backlight.take(ns) > 0.02 : this.light);
-    if (!this.dirty && phase === this.phase && light === this.light) return undefined;
-    this.light = light;
+    const across = this.measure?.(ns) ?? this.across;
+    if (!this.dirty && phase === this.phase && light === this.light && Math.abs(across - this.across) < 0.01) return undefined;
+    Object.assign(this, { light, across });
     this.dirty = false;
     this.phase = phase;
     const { cols, rows } = this;
@@ -154,7 +180,11 @@ class CharLcd {
         if (phase) dots.fill(31, cell, cell + 8);
       }
     }
-    return { dots, cols, rows, light: this.light, text };
+    const contrast = this.measure ? darkness(across) : [1, 0];
+    const isHidden = this.isOn && contrast[0] < 0.25;
+    const written = text.map((row) => row.trim()).filter(Boolean).join(' / ');
+    const note = isHidden && `Nothing can be seen on it: V0 has ${(this.full - across).toFixed(1)} V and needs about ${Math.max(this.full - BEST, 0).toFixed(1)}${written && `. The program has written: ${written}`}`;
+    return { dots, cols, rows, light: this.light, contrast, text: isHidden ? text.map(() => '') : text, ...(note && { note }) };
   }
 }
 

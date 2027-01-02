@@ -834,6 +834,23 @@ const registers = file(BENCHES.uno.engine.registers);
   assert.deepEqual(second.map(({ lcd, clock }) => [lcd.text[0].includes('12:34'), lcd.light, clock.text]), [[true, true, '1234'], [false, false, '    '], [false, true, '1234']], 'an LCD and a clock');
   const light = seen([BENCHES.uno.demos[1], ['lcd:K'], []]);
   assert.deepEqual(light.map(({ lcd }) => [lcd.text[0].includes('12:34'), lcd.light]), [[true, true], [true, false], [true, true]], 'only the light of an LCD');
+
+  // Its contrast: with V0 at a trimmer, its text is only there near the GND end. Further up nobody can see it, and the words for an agent say so.
+  const plan = planOf(BENCHES.uno.demos[1]);
+  plan.parts = [...plan.parts.filter(({ id }) => id !== 'contrast'), { id: 'pot', type: 'trimmer', value: '10k', size: '3362P' }];
+  plan.wires = [...plan.wires.filter(({ from, to }) => ![from, to].some((end) => end.startsWith('contrast:'))), ...wires('pot:VCC bb:tp', 'pot:GND bb:tn', 'pot:OUT lcd:V0')];
+  const board = new Avr(BENCHES.uno, readImage('uno-displays.hex', file(BENCHES.uno.demos[1].url), BENCHES.uno), { registers: JSON.parse(registers) });
+  board.circuit = new LiveCircuit(circuitOf(plan, 'uno'), board);
+  const { lcd, pot } = Object.fromEntries(partsOf(plan, 'uno').parts.map((spec) => [spec.id, connect(board, spec)]));
+  board.run(0.5, Infinity);
+  lcd.look(board.nanos);
+  const turned = [0, 5, 10, 20, 50, 5].map((percent, i) => {
+    pot.set(percent);
+    board.run(0.6 + i / 10, Infinity);
+    return lcd.look(board.nanos);
+  });
+  assert.deepEqual(turned.map(({ contrast }) => contrast.map((share) => Math.round(share * 10))), [[10, 3], [9, 0], [5, 0], [0, 0], [0, 0], [9, 0]], 'how dark its dots are');
+  assert.deepEqual(turned.map(({ text, note }) => [text[0].includes('12:34'), /V0 has \d\.\d V and needs about 0\.5\..*12:34/.test(note)]), [[true, false], [true, false], [true, false], [false, true], [false, true], [true, false]]);
   console.log('ok   displays, a servo, a relay and a motor driver behind a switch lose their power, and a display has to be set up again');
 }
 

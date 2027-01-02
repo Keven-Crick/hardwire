@@ -18,7 +18,7 @@ export const boardOf = (plan, id) => plan.parts.find((part) => part.type === id)
 
 // -> { parts, missing }. Each of the parts is as in the plan, plus `pins`: its own pins and where they go, which is a pin of
 // the chip, VCC, GND, or @ and the pin of another part that gives a voltage. feed: the pin of the chip that it gets its power from, if it does. dead: it has none.
-// behind: it gets its power through a transistor or a switch: { plus, minus }, each in volts or the name of a voltage in the circuit, and the least volts that it needs. full: what a motor gets at most.
+// behind: it gets its power through a transistor or a switch: { plus, minus }, each in volts or the name of a voltage in the circuit, and the least volts that it needs. full: what a motor gets at most, or a character display with a pin for its contrast.
 // missing are the names of those that nobody emulates yet.
 // A module or chip that only the user knows also gets `gives`, its outputs: { pin: volts of a high signal, or [0, volts] if it can be anything in between }. Somebody
 // sets them by hand.
@@ -91,7 +91,7 @@ export function partsOf(drawn, id) {
   function specOf(part) {
     if (specs.has(part.id)) return specs.get(part.id);
     const pins = Object.fromEntries(Object.keys(wired.get(part.id)).map((pin) => [pin, goesTo(part, pin)]));
-    const full = netlist.supplies.find(({ motors }) => motors.some(({ id }) => id === part.id))?.volts;
+    const full = netlist.supplies.find(({ motors }) => motors.some(({ id }) => id === part.id))?.volts ?? ('V0' in pins ? circuit.level(`${part.id}:VDD`)?.volts : undefined);
     const spec = { ...part, pins, ...powerOf(part, pins), ...(full && { full }), ...(part.sim ? { i2c: i2cOf(part, pins) } : TYPES[part.type].own && { gives: givenBy(part) }) };
     specs.set(part.id, spec);
     // NeoPixel parts in a row: each takes its share of the data and passes on the rest.
