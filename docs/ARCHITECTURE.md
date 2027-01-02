@@ -545,7 +545,7 @@ If a resistor from the base to E takes so much that the pin has too little left 
 Some chips also name a limit for all pins together, 50 mA for that of a Pico. `TOGETHER` in `checks.py` has the numbers, and `shining()` compares them with what surely is on at once, such as the segments of a digit.
 A chip that is a part of its own, such as a 74HC595, has `together` in `parts.json`.
 How many volts an LED needs is an estimate. So there is a warning if it is too much even with `VARIES`, 0.3 V, more for each of them, and the suggested resistor is enough also with 0.3 V less.
-If several limits are crossed, each resistor still gets one number, which is enough for all of them. If other resistors at these pins take more than half of what the chip may give, the warning names them, because then no resistor of an LED can help.
+Each of these limits says which resistors it means and how many ohms they need at least (`advised()`). More ohms never break another limit, so `settled()` gives each resistor the most that anything asks for, and writes that into all warnings about it. If other resistors at these pins take more than half of what the chip may give, the warning names them, because then no resistor of an LED can help.
 
 The check of a plan solves the same circuit in Python, in `currents()` of `circuit.py`, because it also has to work where there is no Node.js. There it is only about what goes through LEDs, resistors
 and pins once everything has settled. Both have the same numbers for an LED, a diode and a pin. If you change one, change the other: `test_currents_are_those_of_the_virtual_board` holds them together.
