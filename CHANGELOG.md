@@ -2,6 +2,27 @@
 
 Release history for Hardwire. For earlier releases (`v1.1.26` and older), see [GitHub Releases](https://github.com/Keven-Crick/hardwire/releases).
 
+## [v1.4.0](https://github.com/Keven-Crick/hardwire/releases/tag/v1.4.0) (2027-01-02): Offline single-file Build Guide export, 22 new analog/logic parts, 7 newly wired boards, series & negative supplies, and part-name safety fixes
+
+### Important fixes for earlier releases
+- **The name of a part counts:** Plans that omit settings like `size`, `value`, `volts`, `common`, `active`, `count`, `color`, or `address` now read them from the part's name (such as `BC547B`, `10k`, `3S LiPo`, `4xAA`, `12V adapter`, `10A` fuse, `Common anode`, or `60 LEDs`) instead of silently falling back to defaults; unrecognized part numbers, ambiguous names, >60 V names, and auto-filled defaults from `v1.2.0` to `v1.3.0` plans surface `unresolved` warnings until settled. Explicit settings always win.
+- **Serial port close hang and busy-port detection fixed:** Closing a USB serial port after writing to a board whose program never reads now takes about `1 s` instead of `30 s` (`30.4 s` to `1.0 s` measured on an ESP32-S3) while preserving slow-baud writes; on Linux, Hardwire also names unlocked processes holding a serial port open before changing port settings.
+- **LTspice missing-symbol pin-swap fix:** Missing-symbol parts with guessed pins stay as unknown modules with a review note instead of mapping to chips like `NE555` with swapped legs.
+
+### What's better for you
+- **Share a build as one offline `.hardwire.html` file:** *Share* in the Build Guide packages Hardwire's own 3D view, steps, parts list, warnings, unresolved items, and optional program/schematic into one self-contained HTML file (1.7 to 1.9 MB) that opens offline in Chromium, Firefox, and WebKit under a strict SHA-256 CSP (`default-src 'none'`), with a plain-HTML + 3D/diagram fallback (server-rendered when the saving browser lacks WebGL), context-aware secret scrubbing + preview dialog for firmware, and safe inert JSON reimport via drag-and-drop or `import_file`.
+- **22 new analog, logic & electromechanical parts:** Adds voltage regulators (`L7805`, `L7809`, `L7812`, `LD1117V33`, `LM317`), dual op-amps (`LM358`, `MCP6002`, `TL072`, `NE5532`), logic gates (`74HC00`, `02`, `04`, `08`, `14`, `32`, `86`), level shifters (`74AHCT125`, `74HCT125`), trimmers (`3362P`, `3296W`), bare SPDT relays (`bare-relay`), and phototransistors (`TEPT5600`) across catalog, 3D models, thumbnails, checks, virtual-board simulation, and schematic import.
+- **7 newly wired boards:** Adds **BBC micro:bit V2** (3D crocodile clips or SparkFun `BOB-16446` breakout), **ESP32 DevKit V1 (30 pins)** (`Micro-USB` or `USB-C`), **NodeMCU (ESP8266)** (`V2` and `V3` LoLin), **LOLIN (WEMOS) D1 mini** (`Micro-USB` and `USB-C`), **Arduino Nano Every**, **Arduino Nano RP2040 Connect**, and **Seeed XIAO SAMD21**.
+- **Series batteries, negative supplies, knobs anywhere & stronger circuit checks:** Supports stacked batteries/supplies and negative rails below ground across checks, 3D (blue wires), virtual boards, and KiCad export (with sub-0 V pin hazard warnings); supports knobs/trimmers anywhere in a circuit with multi-knob voltage solving and wiper-short detection behind contacts; adds ESP8266/ESP32 boot-strapping pin pull checks across 23 boards, motor-on-GPIO errors, flyback-diode warnings, LCD `V0` contrast warnings + virtual contrast shading, `OE` disabled-output warnings, `TL072`/`NE5532` op-amp input floor warnings, open `VUSB` jumper explanations, and virtual relay-module contacts.
+- **KiCad unresolved round-trip & smarter import:** KiCad `.kicad_sch` export writes `unresolved` notes (including breadboard notes) on the sheet so they round-trip after KiCad edits; import recognizes maker order numbers (`113991254`, `A000066`, `SC0915`, `ESP32-DEVKITC-32E`), merges split-symbol boards (`U1A` + `U1B`), and flags alternate board-version hazards (`D1 mini` `USB-C` vs `Micro-USB`).
+- **Sharper Hardware Explorer & honest thumbnails:** Classifies IC order numbers (`SN74HC595N`, `LM2904N`, `PC817`, `TC4056A`), stops accessories/power supplies/books/kits from getting board thumbnails, labels family chips (`TL072`, `74HC08`) by their own number across 3D and parts lists, and removes wrong or part-specific numbers from fallback thumbnails.
+
+**How to update:** Run `hardwire update` in your terminal, press the in-app **Update** button, or run `git pull` if you run from a source checkout.
+
+**Desktop AppImages:** Both Ubuntu 22.04 AppImages (`amd64` and `aarch64`), their `.zsync` files, and `SHA256SUMS` are unchanged from `v1.1.13` because the AppImage is a thin desktop tray launcher that installs the latest tagged Hardwire release via `uv` and updates to `v1.4.0` when you click **Update** (or run `hardwire update`).
+
+**Open-source scope:** Hardwire is standalone, local-first, MIT-licensed open-source software with no new Python dependencies (pure Python 3.11+ standard library on macOS and Linux; `pyserial` only on Windows).
+
 ## [v1.3.0](https://github.com/Keven-Crick/hardwire/releases/tag/v1.3.0) (2027-01-02): Schematic & photo to 3D breadboard, step-by-step 3D build mode, virtual transistors/MOSFETs/NE555/74HC595, Raspberry Pi headers, and community multi-piece/perfboard cases
 
 Big thanks to `@chmoulds-source` for contributing perfboard-in-case support (`#16`) and multi-piece custom enclosures (`#17`), and to `@MartyEarthy` for reporting the virtual I2C stuck-low bus bug with external pull-ups enabled!
