@@ -469,7 +469,7 @@ POWER = re.compile(r"\+.+|(?:\w+_)?V?\d+(?:\.\d+)?V\d*(?:_\w+)?|V(?:CC|DD|BUS|BA
 # Words that make a signal of such a name: 3V3_EN switches 3.3 V on, VBUS_SENSE measures it and VSYNC belongs to a camera. And TXD_3V3 sends with 3.3 V, but 3V3_TX feeds a transmitter
 CONTROL = re.compile(r"N?EN(?:ABLE)?\d?|ON|OFF|PG(?:OOD)?|GOOD|OK|FLT|FAULT|FB|DIV|SENSE|SNS|MEAS|MON|DET(?:ECT)?|SEL|CTRL|REF|LOW|OC|V\w*(?:SENSE|SNS|MEAS|MON|DET|DIV|REF|SET|SYNC|MID|FB)\w*|V\w+EN|VSPI|V(?:BATT?|BUS|IN|SYS)_ADC\d?", re.I)
 SENDS = re.compile(r"[RT]XD?\d?|SDA|SCL|SCK|[MS]?CLK|MOSI|MISO|SD[IO]|CS|INT|IRQ|N?RST|N?RESET|PWM|SIG(?:NAL)?|DATA|DIN|DOUT|TRIG|ECHO|BTN|KEY|(?:GPIO|GP|IO|D|A)\d+", re.I)
-NEGATIVE = re.compile(r"-(?:V(?!IN|OUT|REF|FB|SENSE)[A-Z]{0,3}|\d+(?:[.,]\d+)?V?\w*)|VEE\w*|V(?:CC|DD|S)?-|VNEG\w*|\w+_NEG", re.I)            # -12V, -VCC and VEE, but not -IN of a comparator
+NEGATIVE = re.compile(r"-(?:V(?!IN|OUT|REF|FB|SENSE)[A-Z]{0,3}|\d+(?:[.,]\d+)?V?\w*)|VEE\w*|V(?:CC|DD|S)?-|VNEG\w*|(?!(?:B|V?BATT?(?:ERY)?|CELL|PACK)_NEG)\w+_NEG", re.I)            # -12V, -VCC and VEE, but not -IN of a comparator, and not BAT_NEG, the minus of a battery
 SMD = re.compile(r"SO(?:IC|T|P|N)?-|QF[NP]|BGA|SMD|_\d{4}_\d{4}Metric|TSSOP|LGA|DFN|WLCSP")             # cases that go into no breadboard
 ROLES = {"input": "in", "output": "out", "tri_state": "out", "no_connect": "none", "io": "io"}         # the others are contact: nobody can say what such a pin does
 ALSO = {"VDD": "VCC", "VDDIO": "VCC", "VIN": "VCC", "V+": "VCC", "+": "VCC", "VSS": "GND", "V-": "GND", "-": "GND", "SDI": "SDA", "SCK": "SCL", "SCLK": "SCL", "DATA": "SDA", "CLK": "SCL", "RESET": "RST", "CHIP_PU": "EN", "V5": "5V"}
@@ -1452,13 +1452,13 @@ class Bill:
             if (same := first.setdefault(pin["name"].upper() or pin["number"], pin)) is not pin and self.is_spare(self.net(pin), self.net(same)):
                 spare.add(pin["number"])            # a netlist names each leg, also the other GND of a board, which nothing uses. Inside it is the same pin
         pins = [{**first[pin["name"].upper()], "number": pin["number"]} if pin["number"] in spare else pin for pin in pins]
-        names, seen = {}, collections.defaultdict(set)
+        names, seen, sign = {}, collections.defaultdict(set), {pin["number"]: plain(pin["number"]) for pin in pins}            # P$12 -> P_12
         for pin in pins:
             name = plain(pin["name"])
             if several and pin["unit"] and pin["type"] != "power_in":
-                name = "%d%s" % (pin["unit"], {"+": "IN+", "-": "IN-", "": "OUT" if pin["type"] == "output" else "IN" + pin["number"]}.get(name, name))
-            name = {"+": "IN+", "-": "IN-"}.get(name, name) if len(pins) > 2 and pin["type"] == "input" else name or ("OUT" if pin["type"] == "output" and len(pins) > 2 else pin["number"])
-            names[pin["number"]] = name = name if re.match(r"[\w+-]", name, re.A) else pin["number"]
+                name = "%d%s" % (pin["unit"], {"+": "IN+", "-": "IN-", "": "OUT" if pin["type"] == "output" else "IN" + sign[pin["number"]]}.get(name, name))
+            name = {"+": "IN+", "-": "IN-"}.get(name, name) if len(pins) > 2 and pin["type"] == "input" else name or ("OUT" if pin["type"] == "output" and len(pins) > 2 else sign[pin["number"]])
+            names[pin["number"]] = name = name if re.match(r"[\w+-]", name, re.A) else sign[pin["number"]]
             role = self.role(part, pin, name)
             seen[name].add((role != "none" and self.net(pin), role))
         outputs = {name for name, some in seen.items() if len({net for net, _ in some}) == 1 and {role for _, role in some} == {"supply", "contact"}}             # one pin with several legs: a symbol calls the first power_out and the others passive
@@ -1466,7 +1466,7 @@ class Bill:
         for pin in pins:
             name = names[pin["number"]]
             if len(seen[name]) > 1 and name not in outputs:             # pins with the same name would be one pin
-                name = "%s_%s" % (name[:15 - len(pin["number"])], pin["number"])
+                name = "%s_%s" % (name[:15 - len(sign[pin["number"]])], sign[pin["number"]])
             lines[pin["number"]] = "%s %s" % (name, "supply" if name in outputs else self.role(part, pin, name))
             nets[pin["number"]] = name, pin
         given = {nets[pin["number"]][0]: level for pin in pins if self.role(part, pin, nets[pin["number"]][0]) == "supply" for level in [self.gives(part, pin)]}

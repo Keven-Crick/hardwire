@@ -339,6 +339,7 @@ class Schematic(unittest.TestCase):
             ("a part that Hardwire doesn't know", sheet("Wobbler", gnd, (1, "IN", "+5V")), {"GND": 0, "IN": 5}, (unknown,), []),
             ("a name without a plus", sheet("Wobbler", gnd, (1, "IN", "V3V3")), {"GND": 0, "IN": 3.3}, ("doesn't know whether J1 can take 3.3 V",), []),
             ("a second GND", sheet("Arduino_Uno", gnd, (7, "GND", "+5V")), {"GND_6": 0, "GND_7": 5}, ("GND, which is one pin there, leads to different nets here", unknown), []),
+            ("a second GND, with numbers as Eagle has them", sheet("Wobbler", ("P$6", "GND", "GND"), ("P$7", "GND", "+5V")), {"GND_P_6": 0, "GND_P_7": 5}, (unknown,), []),
             ("a second GND in a netlist", ("* t\nXJ1 GND:0 GND:+5V uno\nR1 +5V 0 1k\n", "x.cir"), {"GND": 0}, ("Its pins called GND are on two nets",), ["J1.GND"]),
             ("a plug with two voltages", sheet("Conn_01x03", (1, "Pin_1", "+5V"), (2, "Pin_2", "GND"), (3, "Pin_3", "+12V"), lib="Connector:Conn_01x03", load=True), {"Pin_1": 5, "Pin_2": 0, "Pin_3": 12}, (), []),
         ):
@@ -557,6 +558,7 @@ class Schematic(unittest.TestCase):
             ("two names, and only a diode in between", "D9 VIN VCC 1N5817\n", {"PSU": 5}, "D9.A PSU.+"),
             ("a regulator with a diode back to its input", "XU1 IN:VIN GND:0 OUT:VCC LM7805\nD9 VCC VIN 1N4001\n", {"U1": 5, "PSU": 9}, "D9.K PSU.+ U1.IN"),
             ("a header with one pin", "V1 VCC 0 5\nXJP1 1:VCC header\n", {"V1": 5}, "JP1.1 R1.1 V1.+"),
+            ("a charger, and the minus of its battery", "XU1 IN+:+5V IN-:0 BAT+:BAT_POS BAT-:BAT_NEG OUT+:VCC OUT-:0 tp4056\nXJ1 1:BAT_POS 2:BAT_NEG header\n", {"PSU": 5}, "J1.2 U1.BAT-"),             # no supply below ground
         ):
             r = made("* t\n" + text + lit, "x.cir")
             c = wiring.Circuit(wiring.complete(r["wiring"])[0])
