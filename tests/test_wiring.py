@@ -104,6 +104,7 @@ TIMES = ["mcu:5V amp:VCC", "mcu:GND amp:GND", "mcu:5V t:VCC", "mcu:GND t:GND", "
 BIAS = [UNO, OPAMP, CAN, *({"id": id, "type": "resistor", "value": "10k"} for id in ("r", "r2", "r3"))]
 BIASED = ["mcu:5V amp:VCC", "mcu:GND amp:GND", "mcu:5V r:1", "r:2 amp:IN1+", "r2:1 amp:IN1+", "r2:2 mcu:GND", "c:+ amp:IN1+", "c:- r3:1", "r3:2 mcu:GND", "amp:OUT1 amp:IN1-", "amp:OUT1 mcu:A0"]              # it follows a signal that stands at half of its supply
 CHIPS = [{"id": id, "type": "module", "name": id, "ma": 20, "pins": ["VCC power", "GND ground", *pins]} for id, *pins in (("lan", "SCLK in", "MOSI in", "MISO out", "CS in"), ("radio", "SCK in", "SDI in", "SDO out", "CSN in"), ("wet", "DO out"), ("hot", "DO out"))]
+PLUG = {"id": "j", "type": "module", "name": "Conn 01x02", "pins": ["1 contact", "2 contact"]}
 FED = lambda *ids: ["mcu:%s %s:%s" % (own, id, pin) for id in ids for own, pin in (("3V3", "VCC"), ("GND", "GND"))]
 FUSED = [UNO, {"id": "psu", "type": "supply", "volts": 12}, {"id": "f", "type": "fuse", "value": "1A"}, {"id": "f2", "type": "fuse", "size": "polyfuse"}]           # for every check a fuse is a wire, also two in a row
 BEHIND = [{"id": "psu", "type": "supply", "volts": 9}, {"id": "reg", "type": "module", "name": "LM317", "pins": ["ADJ contact", "OUT contact", "IN contact"]}, R, R2, LED]             # nobody here knows what its OUT gives
@@ -145,7 +146,7 @@ FAULTS = {
     "power to ground": (([UNO, BREAD], ["mcu:5V bb:3t.j", "mcu:GND bb:3t.i"], "wires.1", "short circuit"), ([UNO, BREAD], ["mcu:5V bb:3t.j", "mcu:GND bb:4t.i"])),
     "one pin for two": (([PICO, BUTTON, LED, R], ["mcu:GP6 b:1", "mcu:GND b:2", "mcu:GP6 r:1", "r:2 led:A", "led:C mcu:GND"], "wires.3", "GP6 of mcu is already used by 1 of b"),
                         ([PICO, BUTTON, LED, R], ["mcu:GP6 b:1", "mcu:GND b:2", "mcu:GP7 r:1", "r:2 led:A", "led:C mcu:GND"])),
-    "one pin for two outputs, but not on an SPI bus": (([PICO, *CHIPS[2:]], FED("wet", "hot") + ["mcu:GP5 wet:DO", "mcu:GP5 hot:DO"], "wires.5", "GP5 of mcu is already used by DO of wet"),
+    "one pin for two outputs, but not on an SPI bus": (([PICO, PLUG, *CHIPS[2:]], [*FED("wet", "hot"), "mcu:GP5 j:1", "mcu:GP5 wet:DO", "mcu:GP5 hot:DO"], "wires.6", "GP5 of mcu is already used by DO of wet"),
                                                        ([PICO, *CHIPS[:2]], FED("lan", "radio") + ["mcu:GP18 lan:SCLK", "mcu:GP18 radio:SCK", "mcu:GP19 lan:MOSI", "mcu:GP19 radio:SDI", "mcu:GP16 lan:MISO", "mcu:GP16 radio:SDO", "mcu:GP17 lan:CS", "mcu:GP15 radio:CSN"])),
     "too many volts for a regulator": (([FROM(24), LOW, CAN, PUMP], FEEDS + ["c:+ reg:OUT", "c:- reg:GND"], "wires.0", "IN of reg gets 24 V and takes 15 V at most"), ([FROM(5), LOW, CAN, PUMP], FEEDS + ["c:+ reg:OUT", "c:- reg:GND"])),
     "an LM317 with the wrong resistor": (([FROM(12), ADJ, {**R, "value": "240"}, {**R2, "value": "680"}], SETS, "parts.1", "reg gives 4.79 V and not 9 V: that follows from 240 ohms between OUT and ADJ and 680 ohms between ADJ and ground. Take 1.5k"),
@@ -240,6 +241,8 @@ FAULTS = {
 CAM = {"id": "mcu", "type": "esp32-cam"}
 WARNINGS = {
     "a board without a USB socket that nothing feeds": ([CAM, BUTTON], ["mcu:GPIO13 b:1", "b:2 mcu:GND"], "parts.0", "mcu has no USB socket, and nothing gives it power. Wire a supply to 5V of it"),
+    "a battery that nobody knows at a pin that has to be low": ([CAM, {"id": "psu", "type": "supply"}, {**R, "value": "2M"}, {**R2, "value": "1M"}, {**PLUG, "pins": ["BAT+ contact", "BAT- contact"]}],
+                                                                 ["psu:+ mcu:5V", "psu:- mcu:GND", "mcu:GPIO12 r:1", "r:2 j:BAT+", "mcu:GPIO12 r2:1", "r2:2 j:BAT-"], "wires.2", "GPIO12 of mcu must be low at power-up"),
     "a reset that looks like a ground": ([CAM, {"id": "psu", "type": "supply"}, BUTTON], ["psu:+ mcu:5V", "psu:- mcu:GND", "mcu:GPIO13 b:1", "b:2 mcu:GND/R"], "wires.3", "GND/R of mcu is the reset on newer boards"),
     "the address of a chip that only some of these boards have": ([{"id": "mcu", "type": "lilygo-t-display-s3", "size": "touch"}, {**GYRO, "address": "0x15"}], ON_SDA, "parts.1", "mcu's touch panel (if it is a CST816) and imu both have"),
     "a battery at a pin for 5 V, beside a socket for it": ([{**MKR, "type": "waveshare-s3-amoled-1-43"}, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "needs at least 4.5 V. Wire + of cell to BAT+ of mcu instead"),
@@ -379,6 +382,9 @@ class Checks(unittest.TestCase):
                              ([CAM, {"id": "ftdi", "type": "module", "name": "USB to serial", "logic": 3.3, "ma": 0, "gives": {"5V": 5}, "pins": ["5V supply", "GND ground", "TXD uart-tx", "RXD uart-rx"]}],
                               ["ftdi:5V mcu:5V", "ftdi:GND mcu:GND", "ftdi:TXD mcu:U0R", "ftdi:RXD mcu:U0T"]),                                  # where its programs come in
                              ([CAM, {"id": "psu", "type": "supply", "volts": 3.3}], ["psu:+ mcu:3V3", "psu:- mcu:GND"]),                       # or fed past its regulator
+                             ([PICO, PLUG, {**PLUG, "id": "j2"}], ["mcu:GP4 j:1", "mcu:GP5 j:2", "mcu:GP4 j2:1", "mcu:GP5 j2:2"]),                 # two sockets for one bus
+                             ([PICO, {**R, "value": "2M"}, {**R2, "value": "1M"}, {**PLUG, "id": "cell", "pins": ["P contact", "N contact"]}, {"id": "ldo", "type": "chip", "name": "REF35250", "pins": ["VIN contact", "EN in"]}, {"id": "chg", "type": "chip", "name": "CN3065", "pins": ["BAT contact", "FB in", "GND contact"]}],
+                              ["mcu:GP26 r:1", "r:2 cell:P", "mcu:GP26 r2:1", "r2:2 cell:N", "ldo:VIN cell:P", "ldo:EN cell:P", "chg:BAT cell:P", "chg:FB cell:P", "chg:GND cell:N"]),          # two resistors that measure a battery behind its protection
                              ([PICO], ["mcu:VBUS mcu:VSYS"]),                                                                              # a board that gives itself power
                              ([UNO, STRIP, SWITCH], ["mcu:5V s:COM", "s:1 strip:VCC", "mcu:GND strip:GND", "mcu:D6 strip:DIN"]),            # a switch in the power line
                              ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line

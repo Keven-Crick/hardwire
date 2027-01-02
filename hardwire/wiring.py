@@ -47,6 +47,7 @@ PITCH = 2.54
 PLUG = 13, 30                                                              # mm that the plug of a USB cable needs in front of its socket: across, and along with the start of the cable
 SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (1, 0, 180)}      # which way a side of a part is, and the turn that brings it to the left
 CLOSED = 0.01                                                              # ohms of a closed contact
+RAIL = re.compile(r"[ADPS]?GND\w*|V(?:CC|DD|SS|EE|IN|BAT|SYS|BUS)\w*[+-]?|(?:V|B|BAT)[+-]|BAT", re.I)        # what makers call a pin for a supply or a ground
 PULL = 1e4                                                                 # ohms. As hard as this a board can pull the pins that decide how it starts. Some do it with 10k or 12k, and on others there is only the 45k in the chip
 DROP = TYPES["diode"]["drops"]["1N5817"]                                    # of a Schottky diode
 GLOWS = 1.8                                                                # volts that a red LED takes, and any other more
@@ -1048,10 +1049,11 @@ class Circuit:
         for part, a, b in fuses:
             self.meet(a, b, part.field, part.id)
 
+        self.supply_nets = {self.nets.root((part.id, pin)) for part in self.parts.values() for pin, role in part.roles.items() if (part.id, pin) in self.field and (role in ("power", "supply") or role == "contact" and "own" in part.type and RAIL.fullmatch(pin))}          # also if nobody knows its volts
         for part in self.parts.values():
             for a, b in part.type.get("links", []) + [["1", "2"]] * (part.row["type"] in ("resistor", "fuse")):
                 a, b = (part.id, a), (part.id, b)
-                if "links" in part.type or not self.level(a) and not self.level(b):
+                if "links" in part.type or not any(self.level(n) or self.nets.root(n) in self.supply_nets for n in (a, b)):          # a resistor to a supply is a pull-up, or measures it
                     self.signals.join(self.nets.root(a), self.nets.root(b))
         self.lights = collections.defaultdict(list)             # the same as ways, through an LED
         self.zeners = collections.defaultdict(list)             # the same as ways, through a zener diode
@@ -1770,14 +1772,13 @@ def sharing(c):
             if n[0] == pins[0][0]:
                 yield problem(c.field[n], "%s and %s are joined. If one is high while the other is low, both can burn out" % (name(pins[0]), name(n)))
     for nodes in c.signal.values():
-        pins, users = c.with_role(nodes, "io"), c.users(nodes)
+        pins, users = c.with_role(nodes, "io"), [n for n in c.users(nodes) if not (c.role(n) == "contact" and c.parts[n[0]].type.get("own"))]          # nobody knows what is in a socket. It can be one more for the same bus
         for n in users[1:] if pins else ():
             first = users[0]
             sides = {bool((c.level((m[0], pin)) or [0])[0]) for m in (first, n) for pin in [c.parts[m[0]].type.get("pair")] if pin}       # of two microphones: left, right or both
             on_purpose = c.role(n) in SHARED and c.role(n) == c.role(first) or spi_line(c, n) and spi_line(c, n) == spi_line(c, first) or n[1] == first[1] and (c.role(n) in ("in", "anode", "cathode") or len(sides) == 2)
             if n[0] != first[0] and not on_purpose:
-                isOpen = c.role(n) == c.role(first) == "contact" or any(c.role(m) == "contact" and c.parts[m[0]].type.get("own") for m in (n, first))             # a socket of a shield: nobody knows what is in it
-                yield problem(c.field[n], "%s is already used by %s. Give %s a pin of its own" % (name(pins[0]), name(first), name(n)), "warning" if isOpen else "error", free(c, pins[0][0]))
+                yield problem(c.field[n], "%s is already used by %s. Give %s a pin of its own" % (name(pins[0]), name(first), name(n)), "warning" if c.role(n) == c.role(first) == "contact" else "error", free(c, pins[0][0]))
 
 
 def free(c, board, among=None):
@@ -1849,8 +1850,8 @@ def choice(c):
             back = c.held_back(pin)
             if back:
                 yield problem(c.field[pin], "%s %s. Here %s %s it %s" % (name(pin), t["careful"][pin[1]], listed(back), "pull" if back[1:] else "pulls", "low" if t["at_start"][pin[1]] == "high" else "high"), "warning", accepted=free(c, pin[0]))
-            elif users and pin[1] in t.get("careful", ()):
-                yield problem(c.field[users[0]], "%s %s" % (name(pin), t["careful"][pin[1]]), "warning")
+            elif pin[1] in t.get("careful", ()) and (users or any(net in c.supply_nets and net not in c.levels for _, net, _, _ in c.ways.get(c.nets.root(pin), ()))):          # or it measures a supply, and nobody knows its volts
+                yield problem(c.field[next(iter(users), pin)], "%s %s" % (name(pin), t["careful"][pin[1]]), "warning")
     for part in c.parts.values():                               # a supply with a catch, such as one that the program has to switch on, or an input that looks like a supply or a ground
         for pin in part.type.get("careful", ()):
             if part.roles.get(pin) in ("supply", "in") and (part.id, pin) in c.field:
