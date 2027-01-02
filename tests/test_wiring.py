@@ -1339,14 +1339,14 @@ class Checks(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_notes_about_a_board(self):
-        """Without its antenna the radio of a LoRa board can break, so whoever builds reads that above the first wire. What only matters for the plan or the program is for the agent, which hears both"""
+        """Without its antenna the radio of a LoRa board can break, so whoever builds reads that above the first wire, and before what there is to say about the breadboard. What only matters for the plan or the program is for the agent, which hears both"""
         lora, usb = {"id": "mcu", "type": "heltec-lora32-v4"}, "Unplug the USB cable first, and leave it out until the last wire is in."
-        builds = [[UNO], [lora], [{**lora, "name": "Sender", "note": "In the garden"}, {**lora, "id": "two", "name": "Receiver"}]]
+        builds = [[UNO], [lora], [{**lora, "name": "Sender", "note": "In the garden"}, {**lora, "id": "two", "name": "Receiver"}, {"id": "bb", "type": "breadboard-full"}]]
         script = "const { beforeWires } = await import(process.argv[1]); console.log(JSON.stringify(JSON.parse(process.argv[2]).map((parts) => beforeWires({ parts, wires: [] }))))"
         ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(builds)], capture_output=True, text=True, check=True)
         card = wiring.card("heltec-lora32-v4")
         antenna, *others = card["about"]
-        self.assertEqual(json.loads(ran.stdout), [[usb], [usb, "Heltec WiFi LoRa 32 V4: " + antenna, *others], [usb, "Sender: In the garden", antenna, *others, "Receiver: " + antenna]])
+        self.assertEqual(json.loads(ran.stdout), [[usb], [usb, "Heltec WiFi LoRa 32 V4: " + antenna, *others], [usb, "Sender: In the garden", antenna, *others, "Receiver: " + antenna, *wiring.TYPES["breadboard-full"]["about"]]])
         self.assertEqual(("Connect the LoRa antenna before the radio sends" in antenna, any("SPI.begin()" in line for line in card["planning"]), "planning" in wiring.card("nano-33-iot")), (True, True, False))
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")

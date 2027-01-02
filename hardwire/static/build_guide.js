@@ -34,6 +34,9 @@ export function buildSteps({ parts }, wires) {
 // A board without a USB socket, which needs a supply at its pins
 const isBare = (part) => TYPES[part.type].kind === 'board' && !TYPES[part.type].own && !typeOf(part).supply && !usbOf(part);
 
+// What somebody has to know who has this part in hand
+export const aboutOf = (part) => [part.note, ...(typeOf(part).about ?? [])].filter(Boolean);
+
 // What one has to know before the first wire goes in
 export const beforeWires = ({ parts, wires }) => [
   ...parts.filter((part) => typeOf(part).supply).map((part) => `Shut ${nameOf(part)} down and then unplug its power supply. Leave it out until the last wire is in.`),
@@ -42,9 +45,9 @@ export const beforeWires = ({ parts, wires }) => [
   ...parts.filter((part) => typeOf(part).numbers).map((part) => `Nothing is printed beside the pins of ${nameOf(part)}, so count them. ${typeOf(part).numbers}. Then it goes on from side to side.`),
   ...parts.filter((part) => hasRings(part) && wires.length).map((part) => `Each crocodile clip goes over the edge of ${nameOf(part)} and into one of its rings. It must not touch the clip or the gold beside it. Between 3V and GND that is a short circuit.`),
   ...parts.filter(extraOf).map((part) => `${nameOf(part)} goes into its breakout first, with its front up.`),
-  ...new Set(parts.filter(({ type }) => TYPES[type].kind === 'breadboard').flatMap((part) => typeOf(part).about ?? [])),
   // Of two boards of one kind, the second one only gets what begins with its name
-  ...new Set(parts.filter(({ type }) => TYPES[type].kind === 'board').flatMap((part) => [part.note, ...(typeOf(part).about ?? [])].filter(Boolean).map((line, i) => (i ? line : `${nameOf(part)}: ${line}`)))),
+  ...new Set(parts.filter(({ type }) => TYPES[type].kind === 'board').flatMap((part) => aboutOf(part).map((line, i) => (i ? line : `${nameOf(part)}: ${line}`)))),
+  ...new Set(parts.filter(({ type }) => TYPES[type].kind === 'breadboard').flatMap((part) => typeOf(part).about ?? [])),
 ];
 
 const FRONTS = { transistor: 'Flat side', tmp36: 'Flat side', mosfet: 'Printed side', regulator: 'Printed side', lm317: 'Printed side' }; // what looks towards you, if the part isn't turned
@@ -535,7 +538,7 @@ class Guide {
   group(part, wires, said) {
     const isNew = !said.has(part);
     said.add(part);
-    const about = part && isNew ? [part.note, ...(typeOf(part).about ?? [])].filter(Boolean) : [];
+    const about = part && isNew ? aboutOf(part) : [];
     const isFromBoard = wires.some(({ from, to }) => [from, to].some((end) => TYPES[this.parts.get(partOf(end)).type].kind === 'board'));
     return h(
       'tbody',

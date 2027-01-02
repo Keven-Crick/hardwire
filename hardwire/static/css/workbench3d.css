@@ -399,8 +399,9 @@
   bottom: 12px;
   left: 12px;
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template: auto minmax(0, 1fr) / 1fr auto;
   align-items: end; /* so the buttons stay where they are, however long the text is */
+  max-height: 50%; /* or there would be nothing to see of what it is about */
   gap: 4px 16px;
   padding: 10px 12px;
   border-radius: var(--r-panel);
@@ -448,8 +449,14 @@
 }
 .wiring3d-steps > .wiring3d-say {
   display: block;
+  max-height: 100%;
+  overflow-y: auto;
   color: var(--prose);
   line-height: 1.5;
+
+  p + p {
+    margin-top: 4px;
+  }
 
   p:first-child {
     font-size: var(--fs-4);
@@ -511,7 +518,7 @@
   .wiring3d-steps {
     right: 8px;
     left: 8px;
-    grid-template-columns: 1fr;
+    grid-template: auto minmax(0, 1fr) auto / 1fr;
 
     > div:last-child {
       margin-top: 4px;

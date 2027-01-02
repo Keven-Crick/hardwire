@@ -319,7 +319,8 @@ signals, and at the end those of a battery or a power supply. The 3D view always
 `place <id> <on> <turn>` or the id of its wire, and goes through `ticks` in `js/store.js`, so both views show it at once.
 
 Above the wires the guide says what comes first, such as to unplug the USB cable, and what the catalogue has in `about` of a board: what can break it, and where its pins are. The `about` of any
-other part stands beside its wires. What only matters for the plan, the program, the case or the virtual board is in `planning`, and only the agent gets that.
+other part stands beside its wires. *Build steps* says the same: about a board with the first wire, and about another part when it goes in or, if it is in no breadboard, with its first wire. That text
+never takes more than half of the picture. What only matters for the plan, the program, the case or the virtual board is in `planning`, and only the agent gets that.
 
 A photo takes the same way. The skill `schematic-to-breadboard` tells the agent how to read it into a netlist, and from there on no AI is involved. What the agent misreads, step 4 can't find. So it writes down what is drawn, mistakes too, because the check
 finds these. If it can't make out something that changes the circuit, it asks, and the title of the plan begins with Draft until that is settled. A part that Hardwire doesn't know gets its name, its volts and a note right in the netlist, so nobody has to
