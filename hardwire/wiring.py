@@ -2274,7 +2274,7 @@ def named(words):
     """The types with all these words in their name or their sizes, else in what their card says. If none has a word that begins like that, any part of a name will do: oled is not AMOLED,
     but pixel is NeoPixel."""
     names = {kind: " ".join([kind, t["name"], t.get("chip", ""), *t.get("settings", {}).get("size", ()), *t.get("alike", {}).values()]) for kind, t in TYPES.items()}
-    cards = {kind: " ".join(t.get("about", ())) for kind, t in TYPES.items()}
+    cards = {kind: " ".join([*t.get("about", ()), *(t.get("planning") or ())]) for kind, t in TYPES.items()}
     fits = lambda texts, start: [kind for kind, text in texts.items() if all(re.search(start + either(w), text, re.I) for w in words.split())]
     return fits(names, r"\b") or fits(names, "") or fits(cards, r"\b")
 
@@ -2321,7 +2321,7 @@ def fields(names):
 
 def card(kind):
     t = TYPES[kind]
-    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "sd", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "max", "pin_ma", "needs", "i2c", "on_i2c", "spi", "i2s", "analog", "input_only", "careful", "supply", "about") if t.get(k) not in (None, {})}}
+    out = {"name": t["name"], **{k: t[k] for k in ("mm", "thick", "glass", "usb_at", "buttons", "starts", "sd", "holes", "pads", "plug", "plus", "settings", "takes", "from_usb", "charges", "gives", "logic", "max", "pin_ma", "needs", "i2c", "on_i2c", "spi", "i2s", "analog", "input_only", "careful", "supply", "about", "planning") if t.get(k) not in (None, {})}}
     if t.get("own"):
         pin = SCHEMA["$defs"]["own_pin"]
         return {**out, **fields(OWN | set(t.get("settings", ()))), "roles": "%s. %s" % (pin["pattern"].partition(" (")[2].rstrip(")$").replace("|", ", "), pin["description"])}

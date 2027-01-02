@@ -1292,6 +1292,18 @@ class Checks(unittest.TestCase):
         self.assertEqual([line["detail"].rpartition(part)[1:] for line, part in ((glue, "OLED display, Button"), (tie, "SG90 micro servo"))], [("OLED display, Button", ""), ("SG90 micro servo", ", so that nobody can pull it out")])
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_notes_about_a_board(self):
+        """Without its antenna the radio of a LoRa board can break, so whoever builds reads that above the first wire. What only matters for the plan or the program is for the agent, which hears both"""
+        lora, usb = {"id": "mcu", "type": "heltec-lora32-v4"}, "Unplug the USB cable first, and leave it out until the last wire is in."
+        builds = [[UNO], [lora], [{**lora, "name": "Sender", "note": "In the garden"}, {**lora, "id": "two", "name": "Receiver"}]]
+        script = "const { beforeWires } = await import(process.argv[1]); console.log(JSON.stringify(JSON.parse(process.argv[2]).map((parts) => beforeWires({ parts, wires: [] }))))"
+        ran = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "build_guide.js").as_uri(), json.dumps(builds)], capture_output=True, text=True, check=True)
+        card = wiring.card("heltec-lora32-v4")
+        antenna, *others = card["about"]
+        self.assertEqual(json.loads(ran.stdout), [[usb], [usb, "Heltec WiFi LoRa 32 V4: " + antenna, *others], [usb, "Sender: In the garden", antenna, *others, "Receiver: " + antenna]])
+        self.assertEqual(("Connect the LoRa antenna before the radio sends" in antenna, any("SPI.begin()" in line for line in card["planning"]), "planning" in wiring.card("nano-33-iot")), (True, True, False))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_what_is_yours(self):
         """A search for an LED also finds a ring of 16 LEDs. The build guide doesn't take that for the LED, unless somebody has chosen it. Nor does it look for a 1N4001 if the plan needs a 1N4007, which withstands 1000 V and not 50.
         And a 1N4148W has no legs: what goes onto a circuit board doesn't count for a breadboard. Four gates that do AND are not the same as four that do NAND, although one type stands for both."""

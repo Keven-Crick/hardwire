@@ -345,7 +345,7 @@ class Jobs:
         rows += [("verb:" + n, v.get("hint", ""), v["does"]) for n, v in self.contract["verbs"].items()]
         rows += [("skill:" + n, s["title"], s["when"]) for n, s in skills.skills().items()]
         rows += [("skill:%s/%s" % (n, id), part["title"], "") for n, s in skills.skills().items() for id, part in s["sections"].items()]
-        parts = [("part:" + k, t["name"], " ".join([t.get("chip", ""), *t.get("about", ())])) for k, t in wired.items()]
+        parts = [("part:" + k, t["name"], " ".join([t.get("chip", ""), *t.get("about", ()), *(t.get("planning") or ())])) for k, t in wired.items()]
         others = {"board:" + b["id"]: variant for b, _, variant in enricher.known_boards(query)}
         best, note = ["%s  %s" % (ref, name) + (", not the " + others[ref] if others.get(ref) else "") for ref, name in rank(query, rows, 12) + rank(query, parts, 8)], []
         for program in self.app.outside.values():

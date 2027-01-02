@@ -3,6 +3,8 @@
   "about": {
     "file": "Every kind of part a wiring plan can use. The 3D view, the build guide, the virtual boards and the checks in wiring.py all read this file, so they can't disagree. To add a part, add an entry; if it needs a look of its own, add that in parts3d.js.",
     "like": "starts from another entry and says only what differs",
+    "about": "what somebody has to know who has this part in hand: what can break it, where its pins are and what fits them, and what comes first. The build guide shows it above the wires or beside them, and an agent hears it, too",
+    "planning": "what only matters for the plan, the program or the case, so the build guide leaves it out. Above all for boards",
     "mm": "width and depth of the part. x goes right and y towards you, from its far left corner, as seen from above",
     "holes": "[x, y, diameter] of each screw hole, in mm",
     "rows": "[x, y, right or down, pin names, pitch]: where the pins are, in mm. The pitch is 2.54 unless it says otherwise. A name that occurs more than once is numbered in this order: GND.1, GND.2. All pins that share the name before the dot are one pin inside the part. A sixth value says what else it is: pins a row of bare pins on a board that otherwise has sockets, screws one of terminals on top, rings one of large rings at the edge that take a crocodile clip, battery the two contacts of the socket for a battery, and short a row across the end of a board, whose pins would all be in one strip of a breadboard. The last three stay out of one",
@@ -154,7 +156,8 @@
       "other": {"BOOT": "low at power-up starts the loader in the chip instead of your program", "RST": "low restarts the board", "IOREF": "tells a shield that this board uses 5 V", "AREF": "reference for the analog pins", "OFF": "low switches off the supply from VIN"},
       "careful": {},
       "notes": {"D13": "The board's own LED is on this pin", "A0": "Can also put out a voltage, as a DAC", "VRTC": "For a small battery that keeps the clock running"},
-      "about": ["A pin gives less than on an Uno R3: Arduino allows 8 mA, and the datasheet of its chip only 4. So give an LED 1k.", "The pins take 5 V, but the six pins of the ESP header beside the USB socket belong to the ESP32-S3 and take 3.3 V only. They are not here."]
+      "about": ["A pin gives less than on an Uno R3: Arduino allows 8 mA, and the datasheet of its chip only 4. So give an LED 1k.", "The pins take 5 V, but the six pins of the ESP header beside the USB socket belong to the ESP32-S3 and take 3.3 V only."],
+      "planning": ["The six pins of the ESP header beside the USB socket are not here."]
     },
     "zero": {
       "like": "uno", "usb": "Micro-USB", "usb_at": [["micro", -1.4, 14.9, "left"], ["micro", -1.4, 30.8, "left"]], "name": "Arduino Zero", "chip": "ATSAMD21G18",
@@ -220,7 +223,8 @@
       "also": {"SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "TX": "D1", "RX": "D0", "TX1": "D1", "RX0": "D0", "RX1": "D0", "REF": "AREF", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13"},
       "input_only": [], "careful": {},
       "notes": {"D13": "The board's own LED is on this pin", "D0": "Serial1 in code. Unlike on a Nano, USB doesn't use it", "D1": "Serial1 in code. Unlike on a Nano, USB doesn't use it"},
-      "about": ["It fits where a Nano was: the same pins in the same places, and 5 V as well. But only D3, D5, D6, D9 and D10 can do PWM, so D11 can't.", "The board has no pull-ups for I2C.", "Its names are printed on the back only."]
+      "about": ["Its names are printed on the back only."],
+      "planning": ["It fits where a Nano was: the same pins in the same places, and 5 V as well. But only D3, D5, D6, D9 and D10 can do PWM, so D11 can't.", "The board has no pull-ups for I2C."]
     },
     "nano-33-ble": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 8.9, -1.6, "far"]], "name": "Arduino Nano 33 BLE", "chip": "nRF52840", "mm": [17.8, 44],
@@ -236,7 +240,8 @@
       "also": {"SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "D0": "TX", "D1": "RX", "5V": "VUSB", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13", "P0.13": "D13", "P1.08": "D12", "P1.01": "D11", "P1.02": "D10", "P0.27": "D9", "P0.21": "D8", "P0.23": "D7", "P1.14": "D6", "P1.13": "D5", "P1.15": "D4", "P1.12": "D3", "P1.11": "D2", "P1.10": "RX", "P1.03": "TX", "P0.04": "A0", "P0.05": "A1", "P0.30": "A2", "P0.29": "A3", "P0.31": "A4", "P0.02": "A5", "P0.28": "A6", "P0.03": "A7"},
       "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7"],
       "notes": {"D13": "The board's own LED is on this pin", "RX": "Pin 1 in code, although the print on the back says RX0", "TX": "Pin 0 in code, although the print on the back says TX1"},
-      "about": ["VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply.", "In code TX is pin 0 and RX is pin 1. The print on the back has it the other way round."]
+      "about": ["VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply."],
+      "planning": ["In code TX is pin 0 and RX is pin 1. The print on the back has it the other way round."]
     },
     "nano-33-iot": {
       "like": "nano-33-ble", "name": "Arduino Nano 33 IoT", "chip": "ATSAMD21G18",
@@ -245,7 +250,8 @@
       "i2c": [{"sda": ["A4"], "scl": ["A5"]}], "pullups": ["A4", "A5"], "on_i2c": {"A4": {"0x6A": "motion sensor", "0x60": "crypto chip"}}, "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}],
       "analog": ["A0", "A1", "A2", "A3", "A6", "A7"],
       "notes": {"D13": "The board's own LED is on this pin", "A0": "Can also put out a voltage, as a DAC", "A4": "The board pulls it up, so it is for I2C and not for measuring", "A5": "The board pulls it up, so it is for I2C and not for measuring"},
-      "about": ["VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply."]
+      "about": ["VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply."],
+      "planning": null
     },
     "mkr-wifi-1010": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 12.5, -1.4, "far"]], "name": "Arduino MKR WiFi 1010", "chip": "ATSAMD21G18", "mm": [25, 61.5],
@@ -281,7 +287,8 @@
       "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9"],
       "at_start": {"B0": "low", "B1": "high"}, "careful": {"B0": "is GPIO46, and the red of the board's RGB light. It must be low or open at power-up while you upload", "B1": "is GPIO0, and the green of the board's RGB light. Low at power-up starts the loader instead of your program"},
       "notes": {"D12": "GPIO47", "D11": "GPIO38", "D10": "GPIO21", "D9": "GPIO18", "D8": "GPIO17", "D7": "GPIO10", "D6": "GPIO9", "D5": "GPIO8", "D4": "GPIO7", "D3": "GPIO6", "D2": "GPIO5", "RX": "GPIO44", "A0": "GPIO1", "A1": "GPIO2", "A2": "GPIO3", "A3": "GPIO4", "A4": "GPIO11", "A5": "GPIO12", "A6": "GPIO13", "A7": "GPIO14", "D13": "GPIO48. The yellow light of the board is on this pin", "TX": "GPIO43. The chip prints here while it starts", "GND": "On the front it has no name, but a white field", "VBUS": "Has 5 V only while USB is plugged in", "VIN": "Arduino names 21 V as the highest voltage in its datasheet, but 18 V in its guide. USB feeds it, too, through a diode"},
-      "about": ["It has the shape of a 5 V Nano, but its pins take only 3.3 V.", "In Arduino code a plain number is the one on the board: 2 is D2, which is GPIO5.", "The board has no pull-ups for I2C."]
+      "about": ["It has the shape of a 5 V Nano, but its pins take only 3.3 V."],
+      "planning": ["In Arduino code a plain number is the one on the board: 2 is D2, which is GPIO5.", "The board has no pull-ups for I2C."]
     },
     "nano-r4": {
       "like": "nano", "usb": "USB-C", "usb_at": [["c", 8.89, -0.91, "far"]], "name": "Arduino Nano R4", "chip": "RA4M1", "pin_ma": 8, "mm": [17.78, 43.18], "holes": [[1.27, 1.27, 1.65], [16.51, 1.27, 1.65], [1.27, 41.91, 1.65], [16.51, 41.91, 1.65]],
@@ -290,7 +297,8 @@
       "other": {"RST": "low restarts the board", "BOOT": "low at power-up starts the loader in the chip instead of your program", "AREF": "reference for the analog pins"},
       "also": {"SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "TX": "D1", "RX": "D0", "TX1": "D1", "RX0": "D0", "B0": "AREF", "B1": "BOOT", "RESET": "RST", "3.3V": "3V3", "DAC": "A0"},
       "input_only": [], "careful": {}, "notes": {"D13": "Without an LED, unlike on other Nanos", "A0": "Can also put out a voltage, as a DAC", "D0": "Serial1 in code. Unlike on a Nano, USB doesn't use it", "D1": "Serial1 in code. Unlike on a Nano, USB doesn't use it"},
-      "about": ["A pin gives less than on a Nano: Arduino allows 8 mA, and the datasheet of its chip only 4. So give an LED 1k.", "A4 and A5 have no pull-ups on the board. Its Qwiic socket is a second I2C bus with 3.3 V and pull-ups, Wire1 in code. It isn't in the plan.", "Its names are printed on the back only. There AREF is B0 and BOOT is B1."]
+      "about": ["A pin gives less than on a Nano: Arduino allows 8 mA, and the datasheet of its chip only 4. So give an LED 1k.", "Its names are printed on the back only. There AREF is B0 and BOOT is B1."],
+      "planning": ["A4 and A5 have no pull-ups on the board. Its Qwiic socket is a second I2C bus with 3.3 V and pull-ups, Wire1 in code. It isn't in the plan."]
     },
     "nano-rp2040-connect": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 8.89, -1.7, "far"]], "name": "Arduino Nano RP2040 Connect", "chip": "RP2040", "mm": [17.78, 43.18],
@@ -309,7 +317,8 @@
       "uart": [{"tx": ["TX", "D4", "A2"], "rx": ["RX", "D5", "A3"]}],
       "analog": ["A0", "A1", "A2", "A3", "A6", "A7"], "input_only": ["A6", "A7"],
       "notes": {"D13": "GPIO6. The board's own LED is on this pin", "D12": "GPIO4", "D11": "GPIO7", "D10": "GPIO5", "D9": "GPIO21", "D8": "GPIO20", "D7": "GPIO19", "D6": "GPIO18", "D5": "GPIO17", "D4": "GPIO16", "D3": "GPIO15. With Arduino's own core its inner pull-up doesn't work, so a button here needs a resistor", "D2": "GPIO25", "RX": "GPIO1", "TX": "GPIO0", "A0": "GPIO26", "A1": "GPIO27", "A2": "GPIO28", "A3": "GPIO29", "A4": "GPIO12. The board pulls it up, so it is for I2C and not for measuring", "A5": "GPIO13. The board pulls it up, so it is for I2C and not for measuring", "A6": "Can only measure, and slowly, because it hangs on the radio module", "A7": "Can only measure, and slowly, because it hangs on the radio module", "VIN": "Arduino names 20 V as the highest voltage in its datasheet, but 18 V in its specs. USB feeds it, too, through a diode"},
-      "about": ["It has the shape of a 5 V Nano, but its pins take only 3.3 V.", "VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply.", "In code write D13 for the pin D13. With the core that Hardwire builds with, a plain 13 is GPIO13, and that is A5."]
+      "about": ["It has the shape of a 5 V Nano, but its pins take only 3.3 V.", "VUSB, where other Nanos have 5V, gives no voltage until you close a solder jumper on the back. A part that needs 5 V has to get it from another supply."],
+      "planning": ["In code write D13 for the pin D13. With the core that Hardwire builds with, a plain 13 is GPIO13, and that is A5."]
     },
     "feather-nrf52840": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 11.4, -1.4, "far"]], "name": "Adafruit Feather nRF52840", "chip": "nRF52840", "mm": [22.9, 50.8], "holes": [[2.6, 2.6, 2.5], [20.3, 2.6, 2.5]], "solder": "headers",
@@ -325,7 +334,7 @@
       "also": {"P0.04": "A0", "P0.05": "A1", "P0.30": "A2", "P0.28": "A3", "P0.02": "A4", "P0.03": "A5", "P0.14": "SCK", "P0.13": "MOSI", "P0.15": "MISO", "P0.24": "RX", "P0.25": "TX", "P0.10": "D2", "P1.09": "D13", "P0.08": "D12", "P0.06": "D11", "P0.27": "D10", "P0.26": "D9", "P0.07": "D6", "P1.08": "D5", "P0.11": "SCL", "P0.12": "SDA", "D0": "TX", "D1": "RX", "D14": "A0", "D15": "A1", "D16": "A2", "D17": "A3", "D18": "A4", "D19": "A5", "D22": "SDA", "D23": "SCL", "D24": "MISO", "D25": "MOSI", "D26": "SCK", "5V": "USB", "VBUS": "USB", "VBAT": "BAT", "B+": "BAT+", "B-": "BAT-", "3V": "3V3", "3.3V": "3V3", "RESET": "RST"},
       "analog": ["A0", "A1", "A2", "A3", "A4", "A5"],
       "notes": {"D2": "Also the second pin of the chip's NFC", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "BAT": "The same line as BAT+ in the socket beside it", "USB": "Has 5 V only while USB is plugged in"},
-      "about": ["The board has no pull-ups for I2C."]
+      "planning": ["The board has no pull-ups for I2C."]
     },
     "feather-rp2040": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 11.43, -1.2, "far"]], "name": "Adafruit Feather RP2040", "chip": "RP2040", "mm": [22.86, 50.8],
@@ -345,7 +354,7 @@
       "uart": [{"tx": ["TX", "D12", "A2"], "rx": ["RX", "D13", "A3"]}, {"tx": ["D24", "D6", "MISO"], "rx": ["D25", "D9"]}],
       "analog": ["A0", "A1", "A2", "A3"],
       "notes": {"A0": "GP26", "A1": "GP27", "A2": "GP28", "A3": "GP29", "D24": "GP24", "D25": "GP25", "SCK": "GP18", "MOSI": "GP19", "MISO": "GP20", "RX": "GP1", "TX": "GP0", "D4": "GP6", "D12": "GP12", "D11": "GP11", "D10": "GP10", "D9": "GP9", "D6": "GP8", "D5": "GP7", "SCL": "GP3", "SDA": "GP2", "D13": "GP13. The red light of the board is on this pin", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it with about 200 mA", "BAT-": "In the battery socket. It is the same as GND", "BAT": "The same line as BAT+ in the socket beside it", "USB": "Has 5 V only while USB is plugged in", "3V3": "500 mA for a moment, but not all the time: then its regulator gets too hot"},
-      "about": ["D4, D5 and D6 are GP6, GP7 and GP8. In Arduino code write D5, not 5.", "The board has no pull-ups for I2C."]
+      "planning": ["D4, D5 and D6 are GP6, GP7 and GP8. In Arduino code write D5, not 5.", "The board has no pull-ups for I2C."]
     },
     "feather-esp32-s3": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 11.43, -1.1, "far"]], "name": "Adafruit Feather ESP32-S3", "chip": "ESP32-S3", "mm": [22.86, 50.8],
@@ -364,7 +373,7 @@
       "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "SCL", "SDA", "D5", "D6", "D9", "D10", "D11", "D12", "D13"],
       "on_i2c": {"SDA": {"0x36": "battery gauge", "0x0B": "battery gauge (on boards from before February 2023)"}},
       "notes": {"A0": "GPIO18", "A1": "GPIO17", "A2": "GPIO16", "A3": "GPIO15", "A4": "GPIO14", "A5": "GPIO8", "SCK": "GPIO36", "MOSI": "GPIO35", "MISO": "GPIO37", "RX": "GPIO38", "TX": "GPIO39", "D12": "GPIO12", "D11": "GPIO11", "D10": "GPIO10", "D9": "GPIO9", "D6": "GPIO6", "D5": "GPIO5", "D13": "GPIO13. The red light of the board is on this pin", "DB": "GPIO43. The chip prints here while it starts", "SCL": "GPIO4. Its pull-up works while GPIO7 is high. Arduino and CircuitPython see to that", "SDA": "GPIO3. Its pull-up works while GPIO7 is high. Arduino and CircuitPython see to that", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it with about 200 mA", "BAT-": "In the battery socket. It is the same as GND", "BAT": "The same line as BAT+ in the socket beside it", "USB": "Has 5 V only while USB is plugged in", "3V3": "500 mA for a moment, but not all the time: then its regulator gets too hot"},
-      "about": ["A chip on the board measures the battery. It is on the same I2C lines."]
+      "planning": ["A chip on the board measures the battery. It is on the same I2C lines."]
     },
     "pico": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 10.5, -1.3, "far"]], "name": "Raspberry Pi Pico", "chip": "RP2040", "mm": [21, 51], "thick": 1,
@@ -402,10 +411,11 @@
       "i2s": [{"sck": ["GPIO18"], "ws": ["GPIO19"]}],
       "analog": [],
       "careful": {"GPIO0": "is only for the chip that tells a Raspberry Pi which board is on top of it", "GPIO1": "is only for the chip that tells a Raspberry Pi which board is on top of it"},
-      "about": [
+      "about": ["More than 3.3 V at a GPIO pin can destroy it. One gives 16 mA at most, and all of them together 50."],
+      "planning": [
         "A computer with Linux. Programs run on it, such as Python with gpiozero. Hardwire can't put one onto it over USB, and there is no virtual one.",
         "GPIO17 is pin 11 of its header, so 17 alone could be either. Write GPIO17 or PIN11.",
-        "More than 3.3 V at a GPIO pin can destroy it. One gives 16 mA at most, and all of them together 50. No pin can measure a voltage: put an ADS1115 in between.",
+        "No pin can measure a voltage: put an ADS1115 in between.",
         "I2C, SPI and the serial port stay off until somebody switches them on with raspi-config. Sound over I2S comes in on GPIO20 and goes out on GPIO21. A servo holds still only on GPIO12, 13, 18 or 19, which have PWM of their own.",
         "In a closed case it gets hot, and from 80 °C on it slows down. For air, make a cutout with vent in the lid above its chip."
       ]
@@ -477,7 +487,8 @@
         "GPIO2": "Lights the blue LED when it is high", "GPIO5": "The board pulls it up with 10k", "GPIO25": "Can also put out a voltage, as a DAC", "GPIO26": "Can also put out a voltage, as a DAC",
         "GPIO34": "Input only, without a pull-up", "GPIO35": "Input only, without a pull-up", "GPIO36": "Input only, without a pull-up", "GPIO39": "Input only, without a pull-up"
       },
-      "about": ["Count the pins: this board has 15 on each side. A longer one with the same name has 18, and the DevKitC has 19. Their pins are in other places.", "It is sold with a Micro-USB or a USB-C socket: that is its size. Pins and screw holes are the same. Several factories make it, and the distance between the holes can differ by 0.5 mm."]
+      "about": ["Count the pins: this board has 15 on each side. A longer one with the same name has 18, and the DevKitC has 19. Their pins are in other places."],
+      "planning": ["It is sold with a Micro-USB or a USB-C socket: that is its size. Pins and screw holes are the same. Several factories make it, and the distance between the holes can differ by 0.5 mm."]
     },
     "nodemcu": {
       "kind": "board", "name": "NodeMCU (ESP8266)", "chip": "ESP8266", "settings": {"size": ["V2", "V3"]}, "looks": ["size"], "alike": {"V2": "Amica V1\\.0 1\\.0", "V3": "LoLin"},
@@ -512,7 +523,7 @@
         "VIN": "Gives the 5 V of USB, a little less because of a diode. It also takes a supply, and the diode keeps that away from USB. 5 V is best, because with 9 V or more the regulator of the board gets hot",
         "VU": "The 5 V of USB, before that diode. Only V3 has it"
       },
-      "about": ["size says which of two boards it is. Measure across: V2 is 26 mm wide, and V3, often called LoLin, 31 mm. On V3 two more pins have a use: GND and VU, the 5 V of USB.", "V3 is so wide that its pins take the outer holes of a breadboard on both sides, and no hole beside them stays free. So it lies beside the breadboard, and its wires need a socket at one end.", "The names on the board are not the numbers of the chip: D5 is GPIO14. In Arduino code write D5. A plain 5 is GPIO5, which is D1.", "Take D1, D2, D5, D6 and D7 first. D3, D4 and D8 decide how the board starts, and A0 is the only pin that can measure a voltage."]
+      "planning": ["size says which of two boards it is. Measure across: V2 is 26 mm wide, and V3, often called LoLin, 31 mm. On V3 two more pins have a use: GND and VU, the 5 V of USB.", "V3 is so wide that its pins take the outer holes of a breadboard on both sides, and no hole beside them stays free. So it lies beside the breadboard, and its wires need a socket at one end.", "The names on the board are not the numbers of the chip: D5 is GPIO14. In Arduino code write D5. A plain 5 is GPIO5, which is D1.", "Take D1, D2, D5, D6 and D7 first. D3, D4 and D8 decide how the board starts, and A0 is the only pin that can measure a voltage."]
     },
     "d1-mini": {
       "kind": "board", "name": "LOLIN (WEMOS) D1 mini", "chip": "ESP8266", "settings": {"size": ["Micro-USB", "USB-C"]},
@@ -538,7 +549,8 @@
         "A0": "Measures 0 to 3.2 V. The chip takes only 1 V, so two resistors on the board divide that", "D0": "GPIO16. No interrupt and no pull-up. With a wire to RST the board can wake up from deep sleep", "D1": "GPIO5", "D2": "GPIO4", "D3": "GPIO0. The board pulls it up with 12k", "D4": "GPIO2. The board pulls it up with 12k. Low lights the blue LED", "D5": "GPIO14", "D6": "GPIO12", "D7": "GPIO13", "D8": "GPIO15. The board pulls it down with 12k", "RX": "GPIO3", "TX": "GPIO1",
         "5V": "Gives the 5 V of USB, and takes 3.5 to 6 V from outside. With Micro-USB the board of the maker has a diode that keeps such a supply away from USB. With USB-C it has none, and some copies have none either"
       },
-      "about": ["It is sold with a Micro-USB or a USB-C socket: that is its size. The pins are the same. With USB-C the board of the maker has no names on its front, and only GPIO numbers on its back: D5 is 14 there.", "The names on the board are not the numbers of the chip: D5 is GPIO14. In Arduino code write D5. A plain 5 is GPIO5, which is D1.", "Take D1, D2, D5, D6 and D7 first. D3, D4 and D8 decide how the board starts, and A0 is the only pin that can measure a voltage.", "A D1 mini Pro is longer, and a D1 mini with an ESP32 has four rows of pins. Both are other boards."]
+      "about": ["With a USB-C socket, the board of its maker has no names on its front, and only GPIO numbers on its back: D5 is 14 there.", "A D1 mini Pro is longer, and a D1 mini with an ESP32 has four rows of pins. Both are other boards."],
+      "planning": ["It is sold with a Micro-USB or a USB-C socket: that is its size. The pins are the same.", "The names on the board are not the numbers of the chip: D5 is GPIO14. In Arduino code write D5. A plain 5 is GPIO5, which is D1.", "Take D1, D2, D5, D6 and D7 first. D3, D4 and D8 decide how the board starts, and A0 is the only pin that can measure a voltage."]
     },
     "esp32-cam": {
       "kind": "board", "name": "ESP32-CAM (AI-Thinker)", "chip": "ESP32", "mm": [27, 40.5], "down": true, "sd": [13, -0.1, "far", 2.5],
@@ -563,7 +575,8 @@
         "GPIO13": "Also goes to the SD slot. Free while no card is in it", "GPIO14": "Also goes to the SD slot. Free while no card is in it", "GPIO15": "Also goes to the SD slot. Free while no card is in it",
         "GPIO3": "Programs come in here, from TX of an adapter", "GPIO1": "Sends the serial monitor, to RX of an adapter"
       },
-      "about": ["It has no USB socket. To put a program on it, set it on its programmer board, or join it to an adapter from USB to serial: TX to U0R, RX to U0T, 5 V and GND, and IO0 to GND while it starts.", "The camera lies loose on the SD slot, at the end of its cable. Measure how high its lens stands before you print a case.", "None of its pins can measure a voltage while Wi-Fi is on. Put an ADS1115 in between."]
+      "about": ["To put a program on it, set it on its programmer board, or join it to an adapter from USB to serial: TX to U0R, RX to U0T, 5 V and GND, and IO0 to GND while it starts.", "The camera lies loose on the SD slot, at the end of its cable. Measure how high its lens stands before you print a case."],
+      "planning": ["It has no USB socket.", "None of its pins can measure a voltage while Wi-Fi is on. Put an ADS1115 in between."]
     },
     "esp32-s3-devkitc-1": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 5.9, 63.6, "near"], ["micro", 19.4, 63.6, "near"]], "over": [18, 6.35], "down": true, "name": "ESP32-S3 DevKitC-1", "chip": "ESP32-S3", "mm": [25.4, 62.7],
@@ -658,7 +671,8 @@
       "analog": ["GPIO28", "GPIO29", "GPIO30", "GPIO31", "GPIO32"],
       "careful": {"GPIO38": "drives the board's own RGB light", "GPIO21": "is a data line of the USB socket", "GPIO22": "is a data line of the USB socket"},
       "notes": {"GPIO24": "Sends to the UART socket", "GPIO23": "Receives from the UART socket", "GPIO13": "A data line of the USB port with JTAG, which has no socket here", "GPIO14": "A data line of the USB port with JTAG, which has no socket here", "VIO": "The voltage that the pins work at, made by the chip"},
-      "about": ["Its pins work at the voltage of the pin VIO, which the board's schematic calls 1.8 V. 3.3 V on a pin can destroy it. Measure VIO before you connect anything.", "The chip has Bluetooth, Zigbee and Thread, but no WiFi."]
+      "about": ["Its pins work at the voltage of the pin VIO, which the board's schematic calls 1.8 V. 3.3 V on a pin can destroy it. Measure VIO before you connect anything."],
+      "planning": ["The chip has Bluetooth, Zigbee and Thread, but no WiFi."]
     },
     "esp8684-devkitm-1": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 12.7, 39.6, "near"]], "over": [13.2, 5.35], "down": true, "name": "ESP8684 DevKitM-1", "chip": "ESP32-C2", "mm": [25.4, 38.9],
@@ -736,7 +750,8 @@
       "takes": {"BAT+": [3, 4.2]}, "pads": {"BAT+": [10.92, 1.76], "BAT-": [7.11, 1.76]}, "same": {"BAT-": "GND"},
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO8", "SCL": "GPIO9", "SCK": "GPIO12", "MOSI": "GPIO11", "MISO": "GPIO13", "SS": "GPIO10", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V"},
       "notes": {"BAT+": "On the back, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "On the back. It is the same as GND", "5V": "Comes from USB. On battery it only has the voltage of the battery", "GPIO43": "Sends to a serial port. The USB socket has its own", "GPIO44": "Receives from a serial port. The USB socket has its own"},
-      "about": ["Several factories make it. Places and names here are from the drawings of Nologo, so compare the print on yours.", "GPIO14 to 18, 21, 33 to 42 and 45 to 48 are pads on its back. A plan doesn't have them."]
+      "about": ["Several factories make it. Places and names here are from the drawings of Nologo, so compare the print on yours."],
+      "planning": ["GPIO14 to 18, 21, 33 to 42 and 45 to 48 are pads on its back. A plan doesn't have them."]
     },
     "esp32-s2-saola-1": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 13.95, 54.9, "near"]], "over": [18, 6.3], "down": true, "name": "ESP32-S2 Saola-1", "chip": "ESP32-S2", "mm": [27.9, 53.9],
@@ -779,7 +794,7 @@
         "GPIO26": "is a data line of the USB socket", "GPIO27": "is a data line of the USB socket"
       },
       "notes": {"GPIO24": "Sends to the UART socket", "GPIO23": "Receives from the UART socket"},
-      "about": ["The chip has Bluetooth, Zigbee and Thread, but no WiFi."]
+      "planning": ["The chip has Bluetooth, Zigbee and Thread, but no WiFi."]
     },
     "esp32-p4-function-ev": {
       "kind": "board", "usb": "USB-C", "usb_at": [["a", 10, 74.6, "near"], ["c", 25.4, 74.6, "near"], ["c", 40.5, 74.6, "near"], ["c", 55.5, 74.6, "near"]], "name": "ESP32-P4 Function EV Board", "chip": "ESP32-P4", "mm": [88, 74], "sd": [89.2, 39.8, "right", -1],
@@ -895,7 +910,7 @@
       "spi": [{"sck": ["D4", "D8"], "mosi": ["D5", "D10"], "miso": ["D6", "D9"]}, {"sck": ["D0"], "mosi": ["D1"], "miso": ["D2"]}],
       "uart": [{"tx": ["D2", "D6"], "rx": ["D7"]}, {"tx": ["D9"], "rx": ["D3"]}],
       "notes": {"BAT+": "On the back, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "On the back. It is the same as GND", "5V": "Comes from USB, so on battery there is no voltage", "D0": "GP26", "D1": "GP27", "D2": "GP28", "D3": "GP5", "D4": "GP6", "D5": "GP7", "D6": "GP0", "D7": "GP1", "D8": "GP2", "D9": "GP4", "D10": "GP3"},
-      "about": ["D11 to D18 are pads on its back. A plan doesn't have them."]
+      "planning": ["D11 to D18 are pads on its back. A plan doesn't have them."]
     },
     "xiao-samd21": {
       "like": "xiao-esp32-c6", "name": "XIAO SAMD21", "chip": "ATSAMD21G18", "labels": {"5V": "VCC"}, "prefix": "D", "short": true,
@@ -904,7 +919,8 @@
       "i2c": [{"sda": ["D4"], "scl": ["D5"]}], "spi": [{"sck": ["D8"], "mosi": ["D10"], "miso": ["D9"]}],
       "analog": ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10"],
       "notes": {"5V": "Gives the 5 V of USB, and takes 3.6 to 6 V from outside. A diode keeps such a supply away from USB. VIN on the back is the same line", "D0": "PA02. Can also put out a voltage, as a DAC", "D1": "PA04", "D2": "PA10", "D3": "PA11", "D4": "PA08", "D5": "PA09", "D6": "PB08", "D7": "PB09", "D8": "PA07", "D9": "PA05", "D10": "PA06"},
-      "about": ["It has no charger, and the pad VIN on its back is not for a battery. It is the same line as 5V, so USB would charge a battery there without any control.", "The board has no pull-ups for I2C."]
+      "about": ["It has no charger, and the pad VIN on its back is not for a battery. It is the same line as 5V, so USB would charge a battery there without any control."],
+      "planning": ["The board has no pull-ups for I2C."]
     },
     "m5stack-cores3": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack CoreS3", "chip": "ESP32-S3", "mm": [54, 54], "sideways": true,
@@ -938,7 +954,8 @@
       "at_start": {"GPIO0": "high"}, "careful": {"GPIO0": "starts the loader instead of your program if it is low at power-up"},
       "notes": {"GPIO9": "In port A, yellow wire", "GPIO10": "In port A, white wire", "5V": "The program can switch it off, and then it is an input. The M5Unified library switches it on", "BAT": "The battery, 3.0 to 4.2 V"},
       "cable": "Grove cable with loose ends", "cable_colors": "black red yellow white",
-      "about": ["Display, keys, sound, motion sensor and infrared are wired inside and need no wires here.", "The double row of sockets at its far end takes jumper wires. Go by the names on the sticker on its back: which of the two rows is the upper one in the drawing isn't checked.", "Port A at the near end takes a Grove cable.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
+      "about": ["The double row of sockets at its far end takes jumper wires. Go by the names on the sticker on its back: which of the two rows is the upper one in the drawing isn't checked.", "Port A at the near end takes a Grove cable.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."],
+      "planning": ["Display, keys, sound, motion sensor and infrared are wired inside and need no wires here."]
     },
     "m5stack-atoms3": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack AtomS3", "chip": "ESP32-S3", "mm": [24, 24], "holes": [[12, 12, 2]], "sockets": true, "sideways": true,
@@ -954,7 +971,8 @@
       "analog": ["GPIO1", "GPIO2", "GPIO5", "GPIO6", "GPIO7", "GPIO8"],
       "notes": {"GPIO2": "In port A, yellow wire", "GPIO1": "In port A, white wire", "GPIO38": "SDA of the motion sensor. Other I2C parts can share it", "GPIO39": "SCL of the motion sensor. Other I2C parts can share it", "5V": "Comes from USB. In port A and on the back it is the same line"},
       "cable": "Grove cable with loose ends", "cable_colors": "black red yellow white",
-      "about": ["Display, button, motion sensor and infrared are wired inside and need no wires here.", "The two rows of sockets on its back take jumper wires. The drawing shows those wires at its left and right edge.", "Port A, below the USB socket, takes a Grove cable.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
+      "about": ["The two rows of sockets on its back take jumper wires. The drawing shows those wires at its left and right edge.", "Port A, below the USB socket, takes a Grove cable.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."],
+      "planning": ["Display, button, motion sensor and infrared are wired inside and need no wires here."]
     },
     "m5stack-cardputer": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "M5Stack Cardputer", "chip": "ESP32-S3", "mm": [84, 54], "sideways": true,
@@ -966,7 +984,8 @@
       "analog": ["GPIO1", "GPIO2"],
       "notes": {"GPIO2": "In port A, yellow wire", "GPIO1": "In port A, white wire", "5V": "Only while the switch beside port A is at 5VOUT. At 5VIN this pin takes 5 V instead"},
       "cable": "Grove cable with loose ends", "cable_colors": "black red yellow white",
-      "about": ["Display, keys, sound, SD slot and infrared are wired inside and need no wires here.", "Port A, at its left side, takes a Grove cable with 2 mm sockets, not jumper wires. Use one with loose ends.", "Slide the switch beside port A to 5VOUT, or there is no 5 V in it.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
+      "about": ["Port A, at its left side, takes a Grove cable with 2 mm sockets, not jumper wires. Use one with loose ends.", "Slide the switch beside port A to 5VOUT, or there is no 5 V in it.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."],
+      "planning": ["Display, keys, sound, SD slot and infrared are wired inside and need no wires here."]
     },
     "m5stack-cardputer-adv": {
       "like": "m5stack-cardputer", "name": "M5Stack Cardputer-Adv", "sockets": true,
@@ -984,7 +1003,8 @@
         "GPIO8": "SDA of the keys, the sound chip and the motion sensor. Only I2C parts can share it", "GPIO9": "SCL of the keys, the sound chip and the motion sensor. Only I2C parts can share it",
         "GPIO14": "MOSI of the SD slot", "GPIO39": "MISO of the SD slot", "GPIO40": "SCK of the SD slot"
       },
-      "about": ["Display, keys, sound, motion sensor, SD slot and infrared are wired inside and need no wires here.", "The double row of sockets at its far side takes jumper wires. Seen from there with the keys up, the upper row is G3 G4 G6 G40 G14 G39 G5 from left to right, and the lower one 5VIN GND 5VOUT G8 G9 G13 G15.", "G8 and G9 are the I2C lines of its keys, sound chip and motion sensor, so only I2C parts fit there. G14, G39 and G40 also go to its SD slot.", "Port A, at its left side, takes a Grove cable. Slide the switch beside it to 5VOUT, or there is no 5 V in it.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
+      "about": ["The double row of sockets at its far side takes jumper wires. Seen from there with the keys up, the upper row is G3 G4 G6 G40 G14 G39 G5 from left to right, and the lower one 5VIN GND 5VOUT G8 G9 G13 G15.", "Port A, at its left side, takes a Grove cable. Slide the switch beside it to 5VOUT, or there is no 5 V in it.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."],
+      "planning": ["Display, keys, sound, motion sensor, SD slot and infrared are wired inside and need no wires here.", "G8 and G9 are the I2C lines of its keys, sound chip and motion sensor, so only I2C parts fit there. G14, G39 and G40 also go to its SD slot."]
     },
     "waveshare-rp2040-zero": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 9, -1.2, "far"]], "name": "Waveshare RP2040-Zero", "chip": "RP2040", "mm": [18, 23.5], "thick": 1.1, "solder": "headers",
@@ -1000,7 +1020,8 @@
       "spi": [{"sck": ["GP2", "GP6"], "mosi": ["GP3", "GP7"], "miso": ["GP0", "GP4"]}, {"sck": ["GP10", "GP14", "GP26"], "mosi": ["GP11", "GP15", "GP27"], "miso": ["GP8", "GP12", "GP28"]}],
       "uart": [{"tx": ["GP0", "GP12", "GP28"], "rx": ["GP1", "GP13", "GP29"]}, {"tx": ["GP4", "GP8"], "rx": ["GP5", "GP9"]}],
       "analog": ["GP26", "GP27", "GP28", "GP29"],
-      "about": ["GP9 to GP13 are at its short end. In a breadboard they would all be in one strip, so there that end stays without pins, and wires are soldered to it.", "GP17 to GP25 are small pads on its back. A plan doesn't have them."]
+      "about": ["GP9 to GP13 are at its short end. In a breadboard they would all be in one strip, so there that end stays without pins, and wires are soldered to it."],
+      "planning": ["GP17 to GP25 are small pads on its back. A plan doesn't have them."]
     },
     "waveshare-s3-zero": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 9, -1.2, "far"]], "name": "Waveshare ESP32-S3-Zero", "chip": "ESP32-S3", "mm": [18, 23.5], "solder": "headers",
@@ -1015,7 +1036,7 @@
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9", "GPIO10", "GPIO11", "GPIO12", "GPIO13"],
       "notes": {"GPIO43": "Sends to a serial port. The USB socket has its own", "GPIO44": "Receives from a serial port. The USB socket has its own"},
-      "about": ["GPIO14 to 16 are pads on its front, and GPIO17, 18, 38 to 42 and 45 on its back. A plan doesn't have them."]
+      "planning": ["GPIO14 to 16 are pads on its front, and GPIO17, 18, 38 to 42 and 45 on its back. A plan doesn't have them."]
     },
     "waveshare-s3-amoled-1-43": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 23, 46, "near"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-1.43", "chip": "ESP32-S3", "mm": [46, 46], "sd": [43.2, 23.1, "right", -0.9], "thick": 1.2, "solder": "headers",
@@ -1030,7 +1051,8 @@
       "also": {"BAT": "VBAT", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO47", "SCL": "GPIO48", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO5", "GPIO6", "GPIO7", "GPIO16", "GPIO17", "GPIO18"],
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "VBAT": "The same line as BAT+ in the battery socket", "5V": "USB VBUS, not powered by the battery", "GPIO19": "USB D-", "GPIO20": "USB D+", "GPIO7": "May be wired to the touch interrupt", "GPIO0": "BOOT button"},
-      "about": ["The two double rows on the back have pins 1.27 mm apart. Leave GPIO19 and GPIO20 for USB and GPIO38 to GPIO41 for the SD card.", "From pin 1, J8 (I2C) has SCL, SDA, 3V3, GND and J10 (UART) has RX, TX, 3V3, GND. J1 pin 4 only supplies 5V with USB connected.", "Version 1.2 charges a battery with 0.5 A. The one before charges it with 2 A, so that needs a cell of 2000 mAh or more."]
+      "about": ["The two double rows on the back have pins 1.27 mm apart.", "From pin 1, J8 (I2C) has SCL, SDA, 3V3, GND and J10 (UART) has RX, TX, 3V3, GND. J1 pin 4 only supplies 5V with USB connected.", "Version 1.2 charges a battery with 0.5 A. The one before charges it with 2 A, so that needs a cell of 2000 mAh or more."],
+      "planning": ["Leave GPIO19 and GPIO20 for USB and GPIO38 to GPIO41 for the SD card."]
     },
     "waveshare-s3-amoled-1-75": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 0.68, 24.48, "left"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-1.75", "chip": "ESP32-S3", "mm": [48.96, 48.96], "sd": [46.5, 25.3, "right", -0.9], "thick": 1.2, "sockets": true,
@@ -1045,7 +1067,8 @@
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO16", "GPIO17", "GPIO18"],
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "5V": "Only while the USB cable is plugged in"},
-      "about": ["Round display, touch, sound, motion sensor, clock and SD slot are wired on the board and need no wires here. For I2C take two of the free pins, such as Wire1.begin(17, 18). But not on the version with GPS: there GPIO17 and GPIO18 go to its receiver, so leave them free.", "The row of sockets on its back takes jumper wires with pins. Seen from the back with USB on the right, VBUS is at its right end.", "Beside that row are round pads for wires to solder on: SDA and SCL, which are the board's own I2C lines GPIO15 and GPIO14, and EX0 to EX2 of its expander. A plan doesn't have them.", "By the data sheet of its charger it charges a battery with 0.3 A, until a program sets another current.", "There are two versions of it. From the back of the circuit board to the front of the glass, its maker's drawing of 2026 has 7.65 mm and that of 2025 has 6.9. Measure yours before you print a case that is level with it.", "GPIO16 to 18 can measure a voltage, but not well while Wi-Fi is on."]
+      "about": ["The row of sockets on its back takes jumper wires with pins. Seen from the back with USB on the right, VBUS is at its right end.", "There are two versions of it. From the back of the circuit board to the front of the glass, its maker's drawing of 2026 has 7.65 mm and that of 2025 has 6.9. Measure yours before you print a case that is level with it."],
+      "planning": ["Round display, touch, sound, motion sensor, clock and SD slot are wired on the board and need no wires here. For I2C take two of the free pins, such as Wire1.begin(17, 18). But not on the version with GPS: there GPIO17 and GPIO18 go to its receiver, so leave them free.", "Beside that row are round pads for wires to solder on: SDA and SCL, which are the board's own I2C lines GPIO15 and GPIO14, and EX0 to EX2 of its expander. A plan doesn't have them.", "By the data sheet of its charger it charges a battery with 0.3 A, until a program sets another current.", "GPIO16 to 18 can measure a voltage, but not well while Wi-Fi is on."]
     },
     "waveshare-s3-amoled-1-75c": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "Waveshare ESP32-S3-Touch-AMOLED-1.75C", "chip": "ESP32-S3", "mm": [55, 55], "solder": "wires", "sideways": true,
@@ -1061,7 +1084,8 @@
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO15", "SCL": "GPIO14", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO17", "GPIO18"],
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "5V": "Only while the USB cable is plugged in", "GPIO14": "The touch panel and other chips of the board are on the same I2C lines", "GPIO15": "The touch panel and other chips of the board are on the same I2C lines"},
-      "about": ["Sold in a metal case, with or without a battery in it. Display, touch, sound and motion sensor are wired inside and need no wires here.", "Its free pins are round pads for wires to solder on, 2 mm apart, on the back of the board. Open the back of its case to get to them.", "By the data sheet of its charger it charges a battery with 0.3 A, until a program sets another current.", "GPIO17 and GPIO18 can measure a voltage, but not well while Wi-Fi is on."]
+      "about": ["Its free pins are round pads for wires to solder on, 2 mm apart, on the back of the board. Open the back of its case to get to them."],
+      "planning": ["Sold in a metal case, with or without a battery in it. Display, touch, sound and motion sensor are wired inside and need no wires here.", "By the data sheet of its charger it charges a battery with 0.3 A, until a program sets another current.", "GPIO17 and GPIO18 can measure a voltage, but not well while Wi-Fi is on."]
     },
     "waveshare-s3-lcd-1-85": {
       "kind": "board", "name": "Waveshare ESP32-S3-LCD-1.85", "chip": "ESP32-S3", "mm": [48.1, 50.5], "sd": [2, 16.5, "left", -0.7], "usb": "USB-C", "usb_at": [["c", 24.2, 49.6, "near"]], "sideways": true,
@@ -1078,7 +1102,8 @@
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO11", "SCL": "GPIO10", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO10": "Expander, motion sensor and clock of the board are on the same I2C lines", "GPIO11": "Expander, motion sensor and clock of the board are on the same I2C lines", "GPIO43": "Flickers while the board starts"},
-      "about": ["Round display, SD slot, microphone, motion sensor and clock are wired on the board and need no wires here. The loudspeaker that comes with it goes into the socket SPK.", "Its sockets are on the back. I2C and UART take plugs with 1 mm between the pins, not jumper wires, and two such cables come with the board. Seen from the back with USB at the bottom, both have GND, 3V3 and then SDA, SCL or TXD, RXD, from left to right.", "The first version charges a battery with 2 A, so that needs a cell of 2000 mAh or more. A board that is marked 2.1 on its back charges it with 0.5 A."]
+      "about": ["The loudspeaker that comes with it goes into the socket SPK.", "Its sockets are on the back. I2C and UART take plugs with 1 mm between the pins, not jumper wires, and two such cables come with the board. Seen from the back with USB at the bottom, both have GND, 3V3 and then SDA, SCL or TXD, RXD, from left to right.", "The first version charges a battery with 2 A, so that needs a cell of 2000 mAh or more. A board that is marked 2.1 on its back charges it with 0.5 A."],
+      "planning": ["Round display, SD slot, microphone, motion sensor and clock are wired on the board and need no wires here."]
     },
     "hosyond-es3c35p": {
       "kind": "board", "name": "Hosyond ES3C35P", "chip": "ESP32-S3", "mm": [54.5, 101.5], "sd": [52, 30.9, "right", -1], "usb": "USB-C",
@@ -1097,7 +1122,8 @@
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
       "at_start": {"GPIO45": "low", "GPIO46": "low"}, "careful": {"GPIO45": "is read when the chip starts. High there can stop it", "GPIO46": "must be low or open at power-up while you upload"},
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO38": "The touch panel and the sound chip are on the same I2C lines", "GPIO39": "The touch panel and the sound chip are on the same I2C lines", "5V": "Comes from USB through a diode. On battery it only has the voltage of the battery"},
-      "about": ["3.5 inch IPS touch display. Holes and outline are from the maker's drawing of 2025-07-24.", "The front of its glass is 3.7 or 4.2 mm above the circuit board: its maker gives both. Measure it before you print a case that is level with it.", "Its sockets are on the back and take plugs with 1.25 mm between the pins, not jumper wires. From contact 1, which has a small triangle, I2C has 3V3, GND, SCL, SDA, IO has 3V3, GND, GPIO46, GPIO45, and UART has 5V, GND, TX, RX."]
+      "about": ["The front of its glass is 3.7 or 4.2 mm above the circuit board: its maker gives both. Measure it before you print a case that is level with it.", "Its sockets are on the back and take plugs with 1.25 mm between the pins, not jumper wires. From contact 1, which has a small triangle, I2C has 3V3, GND, SCL, SDA, IO has 3V3, GND, GPIO46, GPIO45, and UART has 5V, GND, TX, RX."],
+      "planning": ["3.5 inch IPS touch display. Holes and outline are from the maker's drawing of 2025-07-24."]
     },
     "waveshare-s3-amoled-2-41": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 44.72, 30.78, "right"]], "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41", "chip": "ESP32-S3", "mm": [44.72, 61.56], "sd": [43.9, 17.9, "right", 2.4], "thick": 1.2, "sockets": true,
@@ -1113,7 +1139,8 @@
       "also": {"SDA": "GPIO47", "SCL": "GPIO48", "TX": "GPIO43", "RX": "GPIO44", "3.3V": "3V3", "BAT": "VBAT", "B+": "BAT+", "B-": "BAT-", "VBUS": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}], "analog": ["GPIO1", "GPIO2", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO18"],
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "VBAT": "The same line as BAT+ in the battery socket", "5V": "USB VBUS, not powered by the battery", "GPIO19": "USB D-", "GPIO20": "USB D+", "GPIO18": "May carry display timing", "GPIO2": "SD card select"},
-      "about": ["The 2x17 socket on the back takes male jumpers at 2.54 mm pitch. Leave GPIO2, 4, 5 and 6 for the SD card.", "From pin 1 the I2C socket has SCL, SDA, 3V3, GND and the UART socket has RX, TX, 3V3, GND. The two battery pins are BAT and GND. J8 pin 31 only supplies 5V with USB connected.", "A board marked Rev2.0 charges a battery with 0.5 A. One without that mark charges it with 2 A, so that needs a cell of 2000 mAh or more."]
+      "about": ["The 2x17 socket on the back takes male jumpers at 2.54 mm pitch.", "From pin 1 the I2C socket has SCL, SDA, 3V3, GND and the UART socket has RX, TX, 3V3, GND. The two battery pins are BAT and GND. J8 pin 31 only supplies 5V with USB connected.", "A board marked Rev2.0 charges a battery with 0.5 A. One without that mark charges it with 2 A, so that needs a cell of 2000 mAh or more."],
+      "planning": ["Leave GPIO2, 4, 5 and 6 for the SD card."]
     },
     "waveshare-s3-amoled-1-8": {
       "kind": "board", "usb": "USB-C", "cased": true, "name": "Waveshare ESP32-S3-Touch-AMOLED-1.8", "chip": "ESP32-S3", "mm": [37.6, 45.2], "solder": "wires", "sideways": true,
@@ -1128,7 +1155,8 @@
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
       "analog": ["GPIO17", "GPIO18"],
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "5V": "Only while the USB cable is plugged in", "GPIO14": "The touch panel and other chips of the board are on the same I2C lines", "GPIO15": "The touch panel and other chips of the board are on the same I2C lines"},
-      "about": ["Display, touch, sound, motion sensor, clock and SD slot are wired inside and need no wires here.", "Its free pins are 15 small pads for wires to solder on, 1.27 mm apart, on the back of the board. Open the back of its case to get to them.", "GPIO17 and GPIO18 can measure a voltage, but not well while Wi-Fi is on."]
+      "about": ["Its free pins are 15 small pads for wires to solder on, 1.27 mm apart, on the back of the board. Open the back of its case to get to them."],
+      "planning": ["Display, touch, sound, motion sensor, clock and SD slot are wired inside and need no wires here.", "GPIO17 and GPIO18 can measure a voltage, but not well while Wi-Fi is on."]
     },
     "waveshare-c6-lcd-1-47": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 10.16, 37.6, "near"]], "name": "Waveshare ESP32-C6-LCD-1.47", "chip": "ESP32-C6", "mm": [20.32, 36.37], "sd": [9.8, 23, "far", -2], "thick": 0.8, "holes": [[3.52, 1.97, 2], [16.8, 1.97, 2], [2, 33.97, 2], [18.32, 33.97, 2]], "solder": "headers", "sideways": true,
@@ -1147,7 +1175,8 @@
         "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program",
         "GPIO12": "is a data line of the USB socket", "GPIO13": "is a data line of the USB socket"
       },
-      "about": ["The display, the SD slot and the RGB light are wired on the board and need no wires here.", "The pins are printed on the back, because the display covers the front. The screw holes are M2 threads on the back."]
+      "about": ["The pins are printed on the back, because the display covers the front."],
+      "planning": ["The display, the SD slot and the RGB light are wired on the board and need no wires here.", "The screw holes are M2 threads on the back."]
     },
     "waveshare-p4-touch-lcd-4-3": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 103.95, 21.4, "right"], ["c", 103.95, 38.6, "right"]], "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3", "chip": "ESP32-P4", "mm": [102.5, 60], "sd": [53.2, -0.2, "far", -0.9], "glass": [-8.2, -3.4, 106.2, 63.4], "holes": [[5.25, 5, 2.5], [97.25, 5, 2.5], [5.25, 55, 2.5], [97.25, 55, 2.5]], "sockets": true, "sideways": true,
@@ -1166,7 +1195,8 @@
       "analog": ["GPIO21", "GPIO22", "GPIO49", "GPIO50", "GPIO51", "GPIO52"],
       "at_start": {"GPIO35": "high"}, "careful": {"GPIO35": "is the boot button. Low at power-up starts the loader instead of your program"},
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO7": "Also the I2C of the touch panel and the audio chips on the board", "GPIO8": "Also the I2C of the touch panel and the audio chips on the board", "GPIO37": "Sends to the socket USB TO UART", "GPIO38": "Receives from the socket USB TO UART", "GPIO46": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO47": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO48": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does"},
-      "about": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here.", "Its 40-pin socket is on the back; the drawing shows it in front of the glass. It is not arranged like that of a Raspberry Pi.", "The screw holes are M2.5 threads on the back, 4 mm high.", "From the back of its circuit board to the front of the glass it is 7.15 mm in its maker's drawing, and 7.65 in photos of its sides. Measure yours before you print a case that is level with it."]
+      "about": ["Its 40-pin socket is on the back; the drawing shows it in front of the glass. It is not arranged like that of a Raspberry Pi.", "From the back of its circuit board to the front of the glass it is 7.15 mm in its maker's drawing, and 7.65 in photos of its sides. Measure yours before you print a case that is level with it."],
+      "planning": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here.", "The screw holes are M2.5 threads on the back, 4 mm high."]
     },
     "waveshare-p4-touch-lcd-7b": {
       "kind": "board", "usb": "USB-C", "usb_at": [["a", -1, 49.9, "left"], ["c", -1, 68.3, "left"], ["c", -1, 83.5, "left"]], "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-7B", "chip": "ESP32-P4", "mm": [164, 97], "sd": [78.8, 95.2, "near", -0.9], "glass": [-0.15, -0.6, 164.15, 98.6], "holes": [[4, 4, 2.5], [160, 4, 2.5], [4, 93, 2.5], [160, 93, 2.5]], "sideways": true,
@@ -1190,7 +1220,8 @@
       "careful": {"GPIO36": "is read when the chip starts", "GPIO34": "is read when the chip starts"},
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO7": "Also the I2C of the touch panel and the audio chips on the board", "GPIO8": "Also the I2C of the touch panel and the audio chips on the board", "GPIO37": "Sends to the socket USB TO UART", "GPIO38": "Receives from the socket USB TO UART", "GPIO46": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO47": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO48": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "VO4": "The chip's regulator VO4, off until the program switches it on", "BAT": "The battery, 3.0 to 4.2 V"},
       "cable": "PH 2.0 mm cable with loose ends",
-      "about": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here.", "Its sockets are on the back and take plugs with 2 mm between the pins, not jumper wires.", "The sockets I2C and UART give 3.3 V. A bridge on the board changes that to 5 V.", "The battery socket takes a single LiPo cell of 2000 mAh or more, because the board charges it with about 2 A."]
+      "about": ["Its sockets are on the back and take plugs with 2 mm between the pins, not jumper wires.", "The sockets I2C and UART give 3.3 V. A bridge on the board changes that to 5 V.", "The battery socket takes a single LiPo cell of 2000 mAh or more, because the board charges it with about 2 A."],
+      "planning": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here."]
     },
     "cyd": {
       "kind": "board", "name": "ESP32-2432S028R (Cheap Yellow Display)", "chip": "ESP32", "settings": {"size": ["1 USB socket", "2 USB sockets"]},
@@ -1211,7 +1242,8 @@
       "careful": {"GPIO1": "sends the serial monitor", "GPIO3": "receives from the serial monitor", "GPIO21": "switches the backlight of the display"},
       "notes": {"5V": "Comes from the USB socket through a diode, so it is a little below 5 V", "GPIO22": "On CN1 and on P3. The oldest boards have it on P3 only", "GPIO27": "The board pulls it up with 10k", "GPIO35": "Input only, without a pull-up"},
       "cable": "JST 1.25 mm cable, 4 wires with loose ends",
-      "about": ["Display, touch, SD card, light sensor and RGB LED are wired on the board and need no wires here.", "Its sockets P1, P3 and CN1 are on the back and take plugs with 1.25 mm between the pins, not jumper wires.", "I2C goes to CN1: GPIO27 for SDA and GPIO22 for SCL.", "It comes in two versions with the same pins. The newer one has two USB sockets on its back instead of one: that is size 2 USB sockets. The oval one of them only works with a cable from a USB-A port."]
+      "about": ["Its sockets P1, P3 and CN1 are on the back and take plugs with 1.25 mm between the pins, not jumper wires.", "If it has two USB sockets, the oval one only works with a cable from a USB-A port."],
+      "planning": ["Display, touch, SD card, light sensor and RGB LED are wired on the board and need no wires here.", "I2C goes to CN1: GPIO27 for SDA and GPIO22 for SCL.", "It comes in two versions with the same pins. The newer one has two USB sockets on its back instead of one: that is size 2 USB sockets."]
     },
     "lilygo-t-display-s3": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 12.75, 62, "near"]], "name": "LilyGO T-Display-S3", "chip": "ESP32-S3", "mm": [25.5, 60.8], "thick": 1.2, "holes": [[2.83, 3.12, 1.9], [22.67, 3.12, 1.9]], "solder": "headers", "sideways": true,
@@ -1230,7 +1262,8 @@
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO16", "GPIO17", "GPIO18"],
       "careful": {"GPIO16": "belongs to the touch panel, if your board has one", "GPIO21": "belongs to the touch panel, if your board has one"},
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO17": "If your board has a touch panel, it is on the same I2C lines", "GPIO18": "If your board has a touch panel, it is on the same I2C lines"},
-      "about": ["The display and the two buttons (GPIO0 and GPIO14) are wired on the board and need no wires here. GPIO15 has to be high, or the display stays dark on battery or 5V pin power.", "The pins are printed on the back, because the display covers the front.", "It comes in two versions with the same pins. The one with a touch panel is size touch: its glass is 32 x 55 mm, larger than the board, and lies 1.4 mm higher, so it needs a printed case of its own. The circle below its picture is a touch key."]
+      "about": ["The pins are printed on the back, because the display covers the front."],
+      "planning": ["The display and the two buttons (GPIO0 and GPIO14) are wired on the board and need no wires here. GPIO15 has to be high, or the display stays dark on battery or 5V pin power.", "It comes in two versions with the same pins. The one with a touch panel is size touch: its glass is 32 x 55 mm, larger than the board, and lies 1.4 mm higher, so it needs a printed case of its own. The circle below its picture is a touch key."]
     },
     "heltec-lora32-v3": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 12.7, 52.06, "near"]], "name": "Heltec WiFi LoRa 32 V3", "chip": "ESP32-S3", "mm": [25.4, 51.69], "thick": 1.1, "solder": "headers", "sideways": true,
@@ -1253,7 +1286,8 @@
         "GPIO45": "sets the voltage of the memory at power-up. High there stops the board from starting", "GPIO46": "must be low or open at power-up while you upload", "Ve": "has no voltage until the program holds GPIO36 low"
       },
       "notes": {"GPIO35": "The white light of the board is on this pin", "GPIO19": "D- of the chip's own USB, which the socket doesn't use", "GPIO20": "D+ of the chip's own USB, which the socket doesn't use", "5V": "Comes from USB, so on battery there is no voltage", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it with about 500 mA. Heltec doesn't say which of the two contacts this is", "BAT-": "In the battery socket. On the board it goes to ground"},
-      "about": ["Connect the LoRa antenna before the radio sends. Without it the radio can break. In a printed case it needs an opening of its own.", "The display (I2C on GPIO17 and 18) and the radio (SPI on GPIO8 to 14) are wired on the board and need no wires here. A part of your own on SPI needs other pins, so name them in SPI.begin().", "The pins are printed on the back, because the display covers the front."]
+      "about": ["Connect the LoRa antenna before the radio sends. Without it the radio can break.", "The pins are printed on the back, because the display covers the front."],
+      "planning": ["In a printed case the LoRa antenna needs an opening of its own.", "The display (I2C on GPIO17 and 18) and the radio (SPI on GPIO8 to 14) are wired on the board and need no wires here. A part of your own on SPI needs other pins, so name them in SPI.begin()."]
     },
     "heltec-lora32-v4": {
       "like": "heltec-lora32-v3", "usb_at": [["c", 12.7, 52.66, "near"]], "name": "Heltec WiFi LoRa 32 V4", "thick": 1.6,
@@ -1280,7 +1314,8 @@
       },
       "on_i2c": {"GPIO17": {"0x3C": "display"}},
       "notes": {"GPIO35": "The white light of the board is on this pin", "GPIO43": "Sends to a serial port. The USB socket has its own", "GPIO44": "Receives from a serial port. The USB socket has its own", "5V": "Comes from USB, so on battery there is no voltage", "BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB or a solar panel charges it with up to 500 mA", "BAT-": "In the battery socket. On the board it goes to ground", "SOL+": "In the solar socket, for a panel of 5 V. It only charges the battery. It takes 6 V at most, and a panel sold as 6 V gives more than that in the sun", "SOL-": "In the solar socket. On the board it goes to ground"},
-      "about": ["Connect the LoRa antenna before the radio sends. Without it the amplifier can break. In a printed case it needs an opening of its own.", "The display (I2C on GPIO17 and 18) and the radio (SPI on GPIO8 to 14, its amplifier on GPIO2, 5, 7 and 46) are wired on the board and need no wires here. A part of your own on SPI needs other pins, so name them in SPI.begin().", "The GNSS socket on the back uses GPIO34 and GPIO38 to 42. They are free as long as nothing is plugged in there.", "The pins are printed on the back, because the display covers the front."]
+      "about": ["Connect the LoRa antenna before the radio sends. Without it the amplifier can break.", "The pins are printed on the back, because the display covers the front."],
+      "planning": ["In a printed case the LoRa antenna needs an opening of its own.", "The display (I2C on GPIO17 and 18) and the radio (SPI on GPIO8 to 14, its amplifier on GPIO2, 5, 7 and 46) are wired on the board and need no wires here. A part of your own on SPI needs other pins, so name them in SPI.begin().", "The GNSS socket on the back uses GPIO34 and GPIO38 to 42. They are free as long as nothing is plugged in there."]
     },
     "bluepill": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 11.45, -1.2, "far"]], "name": "STM32 Blue Pill", "chip": "STM32F103C8", "mm": [22.9, 53.3], "solder": "headers",
@@ -1385,7 +1420,8 @@
         "PA1": "has no connection to the chip until you solder in R5, because the crystal uses it", "PA2": "has no connection to the chip until you solder in R4, because the crystal uses it",
         "PD1": "is needed to load programs"
       },
-      "about": ["The USB socket only supplies power. To load programs you need a WCH-LinkE at PD1, VCC and GND.", "No LED is wired to the chip: connect LED1 or LED2 to a pin."]
+      "about": ["The USB socket only supplies power. To load programs you need a WCH-LinkE at PD1, VCC and GND."],
+      "planning": ["No LED is wired to the chip: connect LED1 or LED2 to a pin."]
     },
     "ch32v203-evt": {
       "kind": "board", "usb": "USB-C", "usb_at": [["a", 17.9, -1, "far"], ["a", 17.9, 57, "near"], ["c", 32.3, 57, "near"]], "name": "CH32V203 EVT", "chip": "CH32V203C8T6", "mm": [45.8, 56],
@@ -1405,7 +1441,8 @@
       "uart": [{"tx": ["PA9", "PB6", "PB15", "PA6"], "rx": ["PA10", "PB7", "PA8", "PA7"]}, {"tx": ["PA2"], "rx": ["PA3"]}, {"tx": ["PB10"], "rx": ["PB11"]}, {"tx": ["PB0", "PA5"], "rx": ["PB1", "PB5"]}],
       "analog": ["PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PB0", "PB1"],
       "careful": {"PA11": "is a data line of a USB socket", "PA12": "is a data line of a USB socket", "PB6": "is a data line of a USB socket", "PB7": "is a data line of a USB socket", "PA13": "is needed to load programs", "PA14": "is needed to load programs"},
-      "about": ["To load programs you need a WCH-Link at PA13, PA14, 3V3 and GND.", "No LED is wired to the chip: connect LED1 or LED2 to a pin."]
+      "about": ["To load programs you need a WCH-Link at PA13, PA14, 3V3 and GND."],
+      "planning": ["No LED is wired to the chip: connect LED1 or LED2 to a pin."]
     },
     "ch32v307-evt": {
       "kind": "board", "usb": "USB-C", "usb_at": [["c", 37, -1.2, "far"], ["c", 19.2, 104.4, "near"], ["c", 54.8, 104.4, "near"]], "name": "CH32V307 EVT", "chip": "CH32V307VCT6", "mm": [74, 103.4],
@@ -1437,7 +1474,8 @@
         "PA9": "also sends to the serial monitor, as long as its jumper beside the USB socket is in place", "PA10": "also receives from the serial monitor, as long as its jumper beside the USB socket is in place"
       },
       "notes": {"PB2": "Also BOOT1"},
-      "about": ["The part of the board at the far edge is a WCH-Link. Load programs through its USB socket, not through the two at the near edge.", "No LED or button is wired to the chip: connect LED1, LED2 or KEY to a pin.", "A jumper cap at P11 joins VBAT with 3V3. Take it off before a battery comes to VBAT."]
+      "about": ["The part of the board at the far edge is a WCH-Link. Load programs through its USB socket, not through the two at the near edge.", "A jumper cap at P11 joins VBAT with 3V3. Take it off before a battery comes to VBAT."],
+      "planning": ["No LED or button is wired to the chip: connect LED1, LED2 or KEY to a pin."]
     },
     "nrf52840-dk": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 32, -1.2, "far"], ["micro", -1.2, 90.2, "left"]], "name": "nRF52840 DK", "chip": "nRF52840", "mm": [63.5, 136.7],
@@ -1457,7 +1495,8 @@
       "analog": ["P0.02", "P0.03", "P0.04", "P0.05", "P0.28", "P0.29", "P0.30", "P0.31"],
       "careful": {"P0.00": "has no connection to the chip until you close the solder bridge SB4, because the clock crystal uses it", "P0.01": "has no connection to the chip until you close the solder bridge SB3, because the clock crystal uses it", "P0.09": "has no connection to the chip until you move a resistor on the board, because NFC uses it", "P0.10": "has no connection to the chip until you move a resistor on the board, because NFC uses it", "P0.17": "has no connection to the chip until you close the solder bridge SB23, because the memory uses it", "P0.19": "has no connection to the chip until you close the solder bridge SB21, because the memory uses it", "P0.20": "has no connection to the chip until you close the solder bridge SB22, because the memory uses it", "P0.21": "has no connection to the chip until you close the solder bridge SB24, because the memory uses it", "P0.22": "has no connection to the chip until you close the solder bridge SB25, because the memory uses it", "P0.23": "has no connection to the chip until you close the solder bridge SB20, because the memory uses it", "P0.18": "is the reset pin of the chip", "P0.06": "sends to the serial monitor", "P0.08": "receives from the serial monitor"},
       "notes": {"P0.13": "The board's LED1 is on this pin and lights when it is low", "P0.14": "The board's LED2 is on this pin and lights when it is low", "P0.15": "The board's LED3 is on this pin and lights when it is low", "P0.16": "The board's LED4 is on this pin and lights when it is low", "P0.11": "Button 1 on the board connects it to ground", "P0.12": "Button 2 on the board connects it to ground", "P0.24": "Button 3 on the board connects it to ground", "P0.25": "Button 4 on the board connects it to ground"},
-      "about": ["It runs at 3.0 V, and so do all its pins.", "Load programs through the USB socket at the far edge, not through the one marked nRF USB."]
+      "about": ["Load programs through the USB socket at the far edge, not through the one marked nRF USB."],
+      "planning": ["It runs at 3.0 V, and so do all its pins."]
     },
     "nrf5340-dk": {
       "like": "nrf52840-dk", "usb_at": [["micro", 32, -1.2, "far"], ["micro", 64.7, 109.2, "right"]], "name": "nRF5340 DK", "chip": "nRF5340",
@@ -1506,7 +1545,8 @@
         "3V": "Gives 3.3 V while USB powers the board. It also takes 1.7 to 3.6 V from outside, and more destroys the chips", "BAT+": "For two AA or AAA cells. The maker advises against a LiPo, because that can have more than the chips take",
         "P5": "Button A. The board pulls it up with 10k", "P11": "Button B. The board pulls it up with 10k", "P19": "The board pulls it up with 4.7k", "P20": "The board pulls it up with 4.7k"
       },
-      "about": ["size says how its wires are connected. With crocodile clips it has its five large rings: 0, 1, 2, 3V and GND. In a breakout it has all of its pins in one row, for a breadboard or for wires with sockets.", "Take crocodile clips if three pins are enough. There is room for one clip on each ring, so with several parts lead 3V and GND to a breadboard first. A lead with two clips also holds the long legs of an LED or of a motor.", "The breakout is the one of SparkFun, BOB-16446. Others can have their pins in another order.", "3V gives 190 mA at most. A servo, a motor or many NeoPixels need a supply of their own.", "A pin gives about 5 mA, so an LED needs 220 ohms or more."]
+      "about": ["3V gives 190 mA at most. A servo, a motor or many NeoPixels need a supply of their own.", "A pin gives about 5 mA, so an LED needs 220 ohms or more."],
+      "planning": ["size says how its wires are connected. With crocodile clips it has its five large rings: 0, 1, 2, 3V and GND. In a breakout it has all of its pins in one row, for a breadboard or for wires with sockets.", "Take crocodile clips if three pins are enough. There is room for one clip on each ring, so with several parts lead 3V and GND to a breadboard first. A lead with two clips also holds the long legs of an LED or of a motor.", "The breakout is the one of SparkFun, BOB-16446. Others can have their pins in another order."]
     },
     "teensy40": {
       "kind": "board", "usb": "Micro-USB", "usb_at": [["micro", 8.9, -1.4, "far"]], "name": "Teensy 4.0", "chip": "IMXRT1062", "mm": [17.8, 35.6], "solder": "headers",
@@ -1523,7 +1563,7 @@
       "uart": [{"tx": ["D1"], "rx": ["D0"]}, {"tx": ["D8"], "rx": ["D7"]}, {"tx": ["D14"], "rx": ["D15"]}, {"tx": ["D17"], "rx": ["D16"]}, {"tx": ["D20"], "rx": ["D21"]}],
       "analog": ["D14", "D15", "D16", "D17", "D18", "D19", "D20", "D21", "D22", "D23"],
       "notes": {"D13": "The board's own LED is on this pin"},
-      "about": ["Only the two long rows of pins are here, not the short row beside the button and the pads on the back."]
+      "planning": ["Only the two long rows of pins are here, not the short row beside the button and the pads on the back."]
     },
     "teensy41": {
       "like": "teensy40", "name": "Teensy 4.1", "mm": [17.8, 61], "sd": [8.9, 60.4, "near", 2.4],
@@ -1536,7 +1576,7 @@
       "spi": [{"sck": ["D13"], "mosi": ["D11"], "miso": ["D12"]}, {"sck": ["D27"], "mosi": ["D26"], "miso": ["D1", "D39"]}],
       "uart": [{"tx": ["D1"], "rx": ["D0"]}, {"tx": ["D8"], "rx": ["D7"]}, {"tx": ["D14"], "rx": ["D15"]}, {"tx": ["D17"], "rx": ["D16"]}, {"tx": ["D20"], "rx": ["D21"]}, {"tx": ["D24"], "rx": ["D25"]}, {"tx": ["D29"], "rx": ["D28"]}, {"tx": ["D35"], "rx": ["D34"]}],
       "analog": ["D14", "D15", "D16", "D17", "D18", "D19", "D20", "D21", "D22", "D23", "D24", "D25", "D26", "D27", "D38", "D39", "D40", "D41"],
-      "about": ["Only the two long rows of pins are here, not the holes for Ethernet, a USB host socket, VBAT and ON/OFF."]
+      "planning": ["Only the two long rows of pins are here, not the holes for Ethernet, a USB host socket, VBAT and ON/OFF."]
     },
     "teensy32": {
       "like": "teensy40", "pin_ma": 10, "name": "Teensy 3.2", "chip": "MK20DX256", "labels": {"3V3": "3V", "GND.2": "AGND"},
