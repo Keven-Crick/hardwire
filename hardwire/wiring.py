@@ -1772,7 +1772,7 @@ def sharing(c):
         if level and level[0] <= (c.limit(pins[0]) or 99):      # else it is in voltages() already
             stuck = next((pin for pin in pins if c.held_back(pin) == []), None)          # with 1k in between the board wouldn't start either
             pin, why = (stuck, "It " + c.parts[stuck[0]].type["careful"][stuck[1]]) if stuck else (pins[0], "If the program drives it the other way it can burn out. Put 1k in between")
-            yield problem(c.field[pin], "%s is wired straight to %s. %s" % (name(pin), name(level[1]), why), "warning", accepted=stuck and free(c, pin[0]))
+            yield problem(c.field[pin], "%s is wired straight to %s. %s" % (name(pin), name(level[1]), why), "warning")          # on another pin such a wire is no better
         for n in pins[1:]:
             if n[0] == pins[0][0]:
                 yield problem(c.field[n], "%s and %s are joined. If one is high while the other is low, both can burn out" % (name(pins[0]), name(n)))

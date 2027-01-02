@@ -8,6 +8,7 @@ import base64
 import collections
 import concurrent.futures
 import contextlib
+import copy
 import csv
 import importlib.util
 import io
@@ -239,10 +240,13 @@ FAULTS = {
     "a 5 V part at the pin of a Nano that gives none": (([{"id": "mcu", "type": "nano-rp2040-connect"}, SENSOR], ["mcu:5V far:VCC", "mcu:GND far:GND"], "wires.0", "VCC of far isn't connected to a supply. VUSB of mcu gives no voltage until you close the solder jumper VUSB"), ([{"id": "mcu", "type": "nano-rp2040-connect"}, SENSOR, {"id": "psu", "type": "supply"}], ["psu:+ far:VCC", "psu:- far:GND", "mcu:GND far:GND"])),
 }
 CAM = {"id": "mcu", "type": "esp32-cam"}
+FTDI = {"id": "ftdi", "type": "module", "name": "USB to serial", "logic": 3.3, "ma": 0, "gives": {"5V": 5}, "pins": ["5V supply", "GND ground", "TXD uart-tx", "RXD uart-rx"]}
+UPLOAD = ["ftdi:5V mcu:5V", "ftdi:GND mcu:GND", "ftdi:TXD mcu:U0R", "ftdi:RXD mcu:U0T"]
 WARNINGS = {
     "a board without a USB socket that nothing feeds": ([CAM, BUTTON], ["mcu:GPIO13 b:1", "b:2 mcu:GND"], "parts.0", "mcu has no USB socket, and nothing gives it power. Wire a supply to 5V of it"),
     "a battery that nobody knows at a pin that has to be low": ([CAM, {"id": "psu", "type": "supply"}, {**R, "value": "2M"}, {**R2, "value": "1M"}, {**PLUG, "pins": ["BAT+ contact", "BAT- contact"]}],
                                                                  ["psu:+ mcu:5V", "psu:- mcu:GND", "mcu:GPIO12 r:1", "r:2 j:BAT+", "mcu:GPIO12 r2:1", "r2:2 j:BAT-"], "wires.2", "GPIO12 of mcu must be low at power-up"),
+    "the wire that an upload needs": ([CAM, FTDI], [*UPLOAD, "mcu:IO0 mcu:GND"], "wires.4", "Lead it to ground only for an upload, and leave it open afterwards"),
     "a reset that looks like a ground": ([CAM, {"id": "psu", "type": "supply"}, BUTTON], ["psu:+ mcu:5V", "psu:- mcu:GND", "mcu:GPIO13 b:1", "b:2 mcu:GND/R"], "wires.3", "GND/R of mcu is the reset on newer boards"),
     "the address of a chip that only some of these boards have": ([{"id": "mcu", "type": "lilygo-t-display-s3", "size": "touch"}, {**GYRO, "address": "0x15"}], ON_SDA, "parts.1", "mcu's touch panel (if it is a CST816) and imu both have"),
     "a battery at a pin for 5 V, beside a socket for it": ([{**MKR, "type": "waveshare-s3-amoled-1-43"}, CELL], ["cell:+ mcu:5V", "cell:- mcu:GND"], "wires.0", "needs at least 4.5 V. Wire + of cell to BAT+ of mcu instead"),
@@ -366,6 +370,23 @@ class Checks(unittest.TestCase):
             with self.subTest(title):
                 self.finds(*case, "warning")
 
+    def test_what_it_suggests_works(self):
+        """Whoever follows a suggestion, another pin, address or place, doesn't run into the next finding"""
+        says = lambda done: {(p["field"], p["message"]) for p in wiring.check(done) if "room for" not in p["message"]}
+        for title, (parts, wires, *_) in [*((title, wrong) for title, (wrong, _) in FAULTS.items()), *WARNINGS.items()]:
+            done, _ = wiring.complete(plan(parts, wires))
+            for p in wiring.check(done) if done else ():
+                kind, i = p["field"].split(".")[:2]
+                for other in p.get("accepted", ())[::5]:
+                    tried = copy.deepcopy(done)
+                    row = tried[kind][int(i)]
+                    if kind == "parts":
+                        row.update(other if isinstance(other, dict) else {"address": other})
+                    else:                                   # unless a resistor or a breadboard is between the board and this wire
+                        row.update(next(({end: "mcu:" + other} for end in ("to", "from") if row[end].startswith("mcu:")), {}))
+                    with self.subTest(title, suggestion=other):
+                        self.assertEqual(says(tried) - says(done), set())
+
     def test_no_false_alarms(self):
         self.assertEqual(look([BREAD, PICO, {**OLED, "on": "bb:3b.a"}, {**AIR, "on": "bb:12t.j"}], BUS), [])     # two parts share a bus
         self.assertEqual(look([BREAD, {**PICO, "on": "bb:20t.h", "turn": 90}, OLED], I2C), [])           # plugged in, most pins unused
@@ -379,8 +400,7 @@ class Checks(unittest.TestCase):
                                for source, plus, minus in (({"id": "psu", "type": "supply"}, "psu:+", "psu:-"), ({"id": "x", "type": "module", "name": "Terminal", "pins": ["1 contact", "2 ground"]}, "x:1", "x:2"))),      # two resistors that measure a supply hold the pin high, also if nobody knows its volts
                              ([{"id": "mcu", "type": "lilygo-t-display-s3", "size": "basic"}, {**GYRO, "address": "0x15"}], ON_SDA),                 # without a touch panel nothing else is there
                              ([{"id": "mcu", "type": "m5stack-cardputer-adv"}, {**GYRO, "address": "0x18"}], ["mcu:5V.1 imu:VCC", *ON_SDA[1:2], "mcu:GPIO2 imu:SDA", "mcu:GPIO1 imu:SCL"]),          # its sound chip is on other pins
-                             ([CAM, {"id": "ftdi", "type": "module", "name": "USB to serial", "logic": 3.3, "ma": 0, "gives": {"5V": 5}, "pins": ["5V supply", "GND ground", "TXD uart-tx", "RXD uart-rx"]}],
-                              ["ftdi:5V mcu:5V", "ftdi:GND mcu:GND", "ftdi:TXD mcu:U0R", "ftdi:RXD mcu:U0T"]),                                  # where its programs come in
+                             ([CAM, FTDI], UPLOAD),                                                                                        # where its programs come in
                              ([CAM, {"id": "psu", "type": "supply", "volts": 3.3}], ["psu:+ mcu:3V3", "psu:- mcu:GND"]),                       # or fed past its regulator
                              ([PICO, PLUG, {**PLUG, "id": "j2"}], ["mcu:GP4 j:1", "mcu:GP5 j:2", "mcu:GP4 j2:1", "mcu:GP5 j2:2"]),                 # two sockets for one bus
                              ([PICO, {**R, "value": "2M"}, {**R2, "value": "1M"}, {**PLUG, "id": "cell", "pins": ["P contact", "N contact"]}, {"id": "ldo", "type": "chip", "name": "REF35250", "pins": ["VIN contact", "EN in"]}, {"id": "chg", "type": "chip", "name": "CN3065", "pins": ["BAT contact", "FB in", "GND contact"]}],

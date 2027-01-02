@@ -542,7 +542,7 @@
       "uart": [{"tx": ["GPIO1"], "rx": ["GPIO3"]}],
       "analog": ["GPIO2", "GPIO4", "GPIO12", "GPIO13", "GPIO14", "GPIO15"],
       "at_start": {"GPIO0": "high", "GPIO2": "low", "GPIO12": "low"}, "careful": {
-        "GPIO0": "is the clock of the camera, and low at power-up starts the loader instead of your program",
+        "GPIO0": "is the clock of the camera, and low at power-up starts the loader instead of your program. Lead it to ground only for an upload, and leave it open afterwards",
         "GPIO2": "also goes to the SD slot, and must be low or open while you upload",
         "GPIO4": "lights the flash LED of the board when it is high, and also goes to the SD slot",
         "GPIO12": "must be low at power-up, or the board doesn't start, and also goes to the SD slot",
