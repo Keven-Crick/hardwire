@@ -261,6 +261,10 @@ WARNINGS = {
     "an op-amp with its input at ground": ([UNO, BREAD, NINES[0], {**OPAMP, "size": "TL072", "on": "bb"}, R], SINGLE, "parts.3", "IN1+ of amp gets 0 V, but the inputs of an op-amp like TL072 have to be at least 4 V above its GND. Take an LM358 instead"),
     "an op-amp that wants more than a board gives": ([PICO, BREAD, NINES[0], {**OPAMP, "size": "TL072", "on": "bb"}, R], [*(w.replace("bb:tn amp:IN1+", "mcu:GP4 amp:IN1+") for w in SINGLE)], "parts.3", "IN1+ of amp gets 3.3 V at most"),
     "a supply at a board that has nothing between that pin and USB": ([{"id": "mcu", "type": "d1-mini", "size": "USB-C"}, {"id": "psu", "type": "supply"}], ["psu:+ mcu:5V", "psu:- mcu:GND"], "wires.0", "While USB is plugged in, 5V of mcu has 5.25 V, and that flows back into + of psu"),
+    "a resistor that keeps a board from starting": ([{"id": "mcu", "type": "d1-mini"}, {**R, "value": "10k"}], ["mcu:D3 r:1", "r:2 mcu:GND"], "wires.0", "D3 of mcu must be high or open at power-up, or the loader starts instead of your program. Here r pulls it low"),
+    "one that pulls the other way": ([{"id": "mcu", "type": "esp32-devkitc"}, {**R, "value": "4.7k"}], ["mcu:GPIO12 r:1", "r:2 mcu:3V3"], "wires.0", "GPIO12 of mcu must be low at power-up, or the board doesn't start. Here r pulls it high"),
+    "a transistor at such a pin": ([{"id": "mcu", "type": "d1-mini"}, {**R, "value": "1k"}, NPN, {**LED, "id": "far"}, R2], ["mcu:D4 r:1", "r:2 q:B", "q:E mcu:GND", "mcu:3V3 r2:1", "r2:2 far:A", "far:C q:C"], "wires.0", "or the board doesn't start. Here r and q pull it low"),
+    "such a pin that is wired to the wrong side": ([{"id": "mcu", "type": "nodemcu"}], ["mcu:D8 mcu:3V3"], "wires.0", "D8 of mcu is wired straight to 3V3 of mcu. It must be low or open at power-up, or the board doesn't start"),
     "I2C at the pin of an ESP8266 that can't do it": ([{"id": "mcu", "type": "d1-mini"}, OLED], ["mcu:3V3 oled:VCC", "mcu:GND oled:GND", "mcu:D0 oled:SDA", "mcu:D1 oled:SCL"], "wires.3", "mcu can't do I2C by itself on D0. It has SCL and SDA on any of D2, D1, D5,"),
     "an op-amp that needs more volts": ([UNO, {**OPAMP, "size": "TL072"}, WARM, R, R2], TIMES, "wires.0", "VCC of amp gets 5 V and needs at least 8 V"),
     "a second supply pin that is open": ([UNO, {**RADIO, "pins": [*RADIO["pins"], "VBAT power"]}], ["mcu:3V3 radio:VCC", "mcu:GND radio:GND"], "parts.1", "VBAT of radio isn't connected"),
@@ -358,6 +362,9 @@ class Checks(unittest.TestCase):
                              ([BLINK[0], LED, R, {**R2, "value": "47k"}, {"id": "chg", "type": "module", "name": "Charger", "pins": ["VCC power", "GND ground", "STAT in"]}],
                               ["psu:+ r:1", "r:2 led:A", "led:C chg:STAT", "psu:+ r2:1", "r2:2 chg:STAT", "psu:+ chg:VCC", "psu:- chg:GND"]),      # a status pin that pulls low, with a pull-up
                              ([UNO, BREAD, NINES[0], {**OPAMP, "on": "bb"}, R], SINGLE),                                                   # an LM358 hears what is at its GND
+                             *(([{"id": "mcu", "type": "d1-mini"}, {**R, "value": ohms}], ["mcu:%s r:1" % pin, "r:2 mcu:%s" % to]) for ohms, pin, to in (("47k", "D3", "GND"), ("1k", "D3", "3V3"), ("1k", "D8", "GND"), ("1k", "D5", "GND"))),      # too weak to keep the board from starting, the right way, and a pin that doesn't decide that
+                             *(([{"id": "mcu", "type": "d1-mini"}, {**R, "value": "18k"}, {**R2, "value": "10k"}, DIODE, source], ["mcu:D3 r:1", "r:2 mcu:GND", "mcu:D3 r2:1", "r2:2 d:K", "d:A %s" % plus, "%s mcu:GND" % minus])
+                               for source, plus, minus in (({"id": "psu", "type": "supply"}, "psu:+", "psu:-"), ({"id": "x", "type": "module", "name": "Terminal", "pins": ["1 contact", "2 ground"]}, "x:1", "x:2"))),      # two resistors that measure a supply hold the pin high, also if nobody knows its volts
                              ([PICO], ["mcu:VBUS mcu:VSYS"]),                                                                              # a board that gives itself power
                              ([UNO, STRIP, SWITCH], ["mcu:5V s:COM", "s:1 strip:VCC", "mcu:GND strip:GND", "mcu:D6 strip:DIN"]),            # a switch in the power line
                              ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line
@@ -631,6 +638,7 @@ class Checks(unittest.TestCase):
                 named = [*t.get("also", {}).values(), *t.get("notes", ()), *t.get("careful", ()), *t.get("pullups", ()), *t.get("needs", ()), *t.get("analog", ()), *t.get("tolerant", ()), *t.get("gives", ())]
                 named += [pin for bus in ("i2c", "spi", "uart") for lines in t.get(bus, ()) for pins in lines.values() for pin in pins] + [*t.get("same", {}), *t.get("same", {}).values()]
                 self.assertTrue(all(0 < x < part.size[0] and 0 < y < part.size[1] for x, y in t.get("pads", {}).values()))
+                self.assertLessEqual(set(t.get("at_start", ())), set(t.get("careful", ())))
                 self.assertLessEqual(set(named), set(part.roles))
 
     def test_example(self):

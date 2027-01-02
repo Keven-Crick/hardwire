@@ -27,6 +27,7 @@
     "i2c, spi, uart, i2s": "pins of the chip's own controllers. Without the list, any io pin will do. Pins in one entry can be mixed. Pins that the chip can only move together need one entry for each set",
     "analog": "pins that can measure a voltage",
     "careful": "a pin that works, but with a catch. The check warns about it",
+    "at_start": "high or low: what such a pin has to be while the board starts or gets a new program. Open is fine, because the board or its chip pulls it there, but only weakly. So the check warns about a resistor that leads the other way",
     "closes": "contacts that a press or a flip joins, or a transistor while it is switched on, or the protection of a battery, or a fuse until it blows",
     "isolates": "its contacts share no ground with the rest of it, as in a relay. What they switch can be a circuit of its own",
     "higher": "[a, b]: pin a must never get fewer volts than pin b, or the part is the wrong way round. harm: what happens then",
@@ -277,7 +278,7 @@
       "also": {"GPIO48": "D13", "GPIO47": "D12", "GPIO38": "D11", "GPIO21": "D10", "GPIO18": "D9", "GPIO17": "D8", "GPIO10": "D7", "GPIO9": "D6", "GPIO8": "D5", "GPIO7": "D4", "GPIO6": "D3", "GPIO5": "D2", "GPIO44": "RX", "GPIO43": "TX", "GPIO1": "A0", "GPIO2": "A1", "GPIO3": "A2", "GPIO4": "A3", "GPIO11": "A4", "GPIO12": "A5", "GPIO13": "A6", "GPIO14": "A7", "GPIO46": "B0", "GPIO0": "B1", "SDA": "A4", "SCL": "A5", "SCK": "D13", "MISO": "D12", "MOSI": "D11", "SS": "D10", "D0": "RX", "D1": "TX", "BOOT0": "B0", "BOOT1": "B1", "5V": "VBUS", "VUSB": "VBUS", "RESET": "RST", "3.3V": "3V3", "LED_BUILTIN": "D13", "LED_RED": "B0", "LED_GREEN": "B1"},
       "uart": [{"tx": ["TX"], "rx": ["RX"]}],
       "analog": ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9"],
-      "careful": {"B0": "is GPIO46, and the red of the board's RGB light. It must be low or open at power-up while you upload", "B1": "is GPIO0, and the green of the board's RGB light. Low at power-up starts the loader instead of your program"},
+      "at_start": {"B0": "low", "B1": "high"}, "careful": {"B0": "is GPIO46, and the red of the board's RGB light. It must be low or open at power-up while you upload", "B1": "is GPIO0, and the green of the board's RGB light. Low at power-up starts the loader instead of your program"},
       "notes": {"D12": "GPIO47", "D11": "GPIO38", "D10": "GPIO21", "D9": "GPIO18", "D8": "GPIO17", "D7": "GPIO10", "D6": "GPIO9", "D5": "GPIO8", "D4": "GPIO7", "D3": "GPIO6", "D2": "GPIO5", "RX": "GPIO44", "A0": "GPIO1", "A1": "GPIO2", "A2": "GPIO3", "A3": "GPIO4", "A4": "GPIO11", "A5": "GPIO12", "A6": "GPIO13", "A7": "GPIO14", "D13": "GPIO48. The yellow light of the board is on this pin", "TX": "GPIO43. The chip prints here while it starts", "GND": "On the front it has no name, but a white field", "VBUS": "Has 5 V only while USB is plugged in", "VIN": "Arduino names 21 V as the highest voltage in its datasheet, but 18 V in its guide. USB feeds it, too, through a diode"},
       "about": ["It has the shape of a 5 V Nano, but its pins take only 3.3 V.", "In Arduino code a plain number is the one on the board: 2 is D2, which is GPIO5.", "The board has no pull-ups for I2C."]
     },
@@ -429,7 +430,7 @@
       "uart": [{"tx": ["GPIO1"], "rx": ["GPIO3"]}],
       "analog": ["GPIO32", "GPIO33", "GPIO34", "GPIO35", "GPIO36", "GPIO39", "GPIO0", "GPIO2", "GPIO4", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO25", "GPIO26", "GPIO27"],
       "input_only": ["GPIO34", "GPIO35", "GPIO36", "GPIO39"],
-      "careful": {
+      "at_start": {"GPIO0": "high", "GPIO2": "low", "GPIO12": "low"}, "careful": {
         "GPIO0": "is the boot button. Low at power-up starts the loader instead of your program",
         "GPIO2": "must be low or open while you upload",
         "GPIO12": "must be low at power-up, or the board doesn't start",
@@ -455,7 +456,7 @@
       "uart": [{"tx": ["GPIO1"], "rx": ["GPIO3"]}],
       "analog": ["GPIO32", "GPIO33", "GPIO34", "GPIO35", "GPIO36", "GPIO39", "GPIO2", "GPIO4", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO25", "GPIO26", "GPIO27"],
       "input_only": ["GPIO34", "GPIO35", "GPIO36", "GPIO39"],
-      "careful": {
+      "at_start": {"GPIO2": "low", "GPIO12": "low"}, "careful": {
         "GPIO2": "has the blue LED of the board, and must be low or open while you upload",
         "GPIO12": "must be low at power-up, or the board doesn't start",
         "GPIO1": "sends the serial monitor", "GPIO3": "receives from the serial monitor"
@@ -489,7 +490,7 @@
       "also": {"GPIO16": "D0", "GPIO5": "D1", "GPIO4": "D2", "GPIO0": "D3", "GPIO2": "D4", "GPIO14": "D5", "GPIO12": "D6", "GPIO13": "D7", "GPIO15": "D8", "GPIO3": "RX", "GPIO1": "TX", "D9": "RX", "D10": "TX", "16": "D0", "14": "D5", "12": "D6", "13": "D7", "15": "D8", "RXD": "RX", "TXD": "TX", "RXD0": "RX", "TXD0": "TX", "SDA": "D2", "SCL": "D1", "SCK": "D5", "MISO": "D6", "MOSI": "D7", "SS": "D8", "CS": "D8", "ADC": "A0", "ADC0": "A0", "LED": "D4", "LED_BUILTIN": "D4", "RESET": "RST", "3V": "3V3", "3.3V": "3V3", "G": "GND", "GPIO10": "SD3", "GPIO9": "SD2", "GPIO8": "SD1", "GPIO11": "CMD", "GPIO7": "SD0", "GPIO6": "CLK", "S3": "SD3", "S2": "SD2", "S1": "SD1", "SC": "CMD", "S0": "SD0", "SK": "CLK", "5V": "VIN", "VUSB": "VU", "VV": "VU"},
       "i2c": [{"sda": ["D2", "D1", "D5", "D6", "D7", "D3", "D4", "D8", "RX", "TX"], "scl": ["D2", "D1", "D5", "D6", "D7", "D3", "D4", "D8", "RX", "TX"]}], "spi": [{"sck": ["D5"], "mosi": ["D7"], "miso": ["D6"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}, {"tx": ["D8"], "rx": ["D7"]}],
       "analog": ["A0"], "input_only": ["A0"],
-      "careful": {
+      "at_start": {"D3": "high", "D4": "high", "D8": "low"}, "careful": {
         "D3": "is the FLASH button. Low at power-up starts the loader instead of your program", "D4": "has the blue LED of the board, and must be high or open at power-up, or the board doesn't start", "D8": "must be low or open at power-up, or the board doesn't start",
         "TX": "sends the serial monitor", "RX": "receives from the serial monitor",
         "SD3": "is wired to the flash memory. Using it can crash the program", "SD2": "is wired to the flash memory. Using it can crash the program", "SD1": "is wired to the flash memory. Using it can crash the program",
@@ -518,7 +519,7 @@
       "also": {"GPIO16": "D0", "GPIO5": "D1", "GPIO4": "D2", "GPIO0": "D3", "GPIO2": "D4", "GPIO14": "D5", "GPIO12": "D6", "GPIO13": "D7", "GPIO15": "D8", "GPIO3": "RX", "GPIO1": "TX", "D9": "RX", "D10": "TX", "16": "D0", "14": "D5", "12": "D6", "13": "D7", "15": "D8", "RXD": "RX", "TXD": "TX", "RXD0": "RX", "TXD0": "TX", "SDA": "D2", "SCL": "D1", "SCK": "D5", "MISO": "D6", "MOSI": "D7", "SS": "D8", "CS": "D8", "ADC": "A0", "ADC0": "A0", "LED": "D4", "LED_BUILTIN": "D4", "RESET": "RST", "3V": "3V3", "3.3V": "3V3", "G": "GND", "VIN": "5V", "VBUS": "5V", "VUSB": "5V"},
       "i2c": [{"sda": ["D2", "D1", "D5", "D6", "D7", "D3", "D4", "D8", "RX", "TX"], "scl": ["D2", "D1", "D5", "D6", "D7", "D3", "D4", "D8", "RX", "TX"]}], "spi": [{"sck": ["D5"], "mosi": ["D7"], "miso": ["D6"]}], "uart": [{"tx": ["TX"], "rx": ["RX"]}, {"tx": ["D8"], "rx": ["D7"]}],
       "analog": ["A0"], "input_only": ["A0"],
-      "careful": {
+      "at_start": {"D3": "high", "D4": "high", "D8": "low"}, "careful": {
         "D3": "must be high or open at power-up, or the loader starts instead of your program", "D4": "has the blue LED of the board, and must be high or open at power-up, or the board doesn't start", "D8": "must be low or open at power-up, or the board doesn't start",
         "TX": "sends the serial monitor", "RX": "receives from the serial monitor"
       },
@@ -540,7 +541,7 @@
       "also": {"SDA": "GPIO8", "SCL": "GPIO9", "SCK": "GPIO12", "MOSI": "GPIO11", "MISO": "GPIO13", "SS": "GPIO10", "TX": "GPIO43", "RX": "GPIO44", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9", "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18"],
-      "careful": {
+      "at_start": {"GPIO0": "high", "GPIO45": "low", "GPIO46": "low"}, "careful": {
         "GPIO0": "is the boot button. Low at power-up starts the loader instead of your program",
         "GPIO45": "sets the voltage of the memory at power-up. High there stops the board from starting",
         "GPIO46": "must be low or open at power-up while you upload",
@@ -561,7 +562,7 @@
       "also": {"SDA": "GPIO23", "SCL": "GPIO22", "SCK": "GPIO21", "MOSI": "GPIO19", "MISO": "GPIO20", "SS": "GPIO18", "TX": "GPIO16", "RX": "GPIO17", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
       "uart": [{"tx": ["GPIO16"], "rx": ["GPIO17"]}],
       "analog": ["GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6"],
-      "careful": {
+      "at_start": {"GPIO9": "high", "GPIO8": "high"}, "careful": {
         "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program",
         "GPIO8": "drives the board's own RGB light, and must not be low at power-up while you upload",
         "GPIO12": "is a data line of the USB socket", "GPIO13": "is a data line of the USB socket"
@@ -580,7 +581,7 @@
       "also": {"SDA": "GPIO0", "SCL": "GPIO1", "SCK": "GPIO10", "MOSI": "GPIO8", "MISO": "GPIO9", "SS": "GPIO6", "TX": "GPIO11", "RX": "GPIO12", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
       "uart": [{"tx": ["GPIO11"], "rx": ["GPIO12"]}],
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6"],
-      "careful": {
+      "at_start": {"GPIO28": "high", "GPIO27": "high"}, "careful": {
         "GPIO28": "is the boot button. Low at power-up starts the loader instead of your program",
         "GPIO27": "drives the board's own RGB light, and must not be low at power-up while you upload",
         "GPIO13": "is a data line of the USB socket", "GPIO14": "is a data line of the USB socket"
@@ -600,7 +601,7 @@
       "also": {"SDA": "GPIO23", "SCL": "GPIO22", "SCK": "GPIO28", "MOSI": "GPIO26", "MISO": "GPIO27", "SS": "GPIO25", "TX": "GPIO11", "RX": "GPIO10", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
       "uart": [{"tx": ["GPIO11"], "rx": ["GPIO10"]}],
       "analog": ["GPIO1", "GPIO3", "GPIO4", "GPIO5"],
-      "careful": {
+      "at_start": {"GPIO9": "high", "GPIO8": "high"}, "careful": {
         "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program",
         "GPIO8": "drives the board's own RGB light, and must not be low at power-up while you upload",
         "GPIO12": "is a data line of the USB socket", "GPIO13": "is a data line of the USB socket"
@@ -635,7 +636,7 @@
       "also": {"SDA": "GPIO5", "SCL": "GPIO4", "SCK": "GPIO6", "MOSI": "GPIO7", "MISO": "GPIO2", "SS": "GPIO10", "TX": "GPIO20", "RX": "GPIO19", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
       "uart": [{"tx": ["GPIO20"], "rx": ["GPIO19"]}],
       "analog": ["GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4"],
-      "careful": {
+      "at_start": {"GPIO9": "high", "GPIO8": "high"}, "careful": {
         "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program",
         "GPIO8": "drives the blue part of the board's own light, and must not be low at power-up while you upload",
         "GPIO0": "drives the red part of the board's own light", "GPIO1": "drives the green part of the board's own light"
@@ -662,7 +663,7 @@
       "also": {"SDA": "GPIO8", "SCL": "GPIO9", "SCK": "GPIO4", "MOSI": "GPIO6", "MISO": "GPIO5", "SS": "GPIO7", "TX": "GPIO21", "RX": "GPIO20", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
       "uart": [{"tx": ["GPIO21"], "rx": ["GPIO20"]}],
       "analog": ["GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4"],
-      "careful": {
+      "at_start": {"GPIO2": "high", "GPIO8": "high", "GPIO9": "high"}, "careful": {
         "GPIO2": "should be high or open at power-up, or the board may not start",
         "GPIO8": "drives the board's own RGB light, and must not be low at power-up while you upload",
         "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program"
@@ -682,7 +683,7 @@
       "also": {"SDA": "GPIO8", "SCL": "GPIO9", "SCK": "GPIO4", "MOSI": "GPIO6", "MISO": "GPIO5", "SS": "GPIO7", "TX": "GPIO21", "RX": "GPIO20", "LED": "GPIO8", "BOOT": "GPIO9", "3.3V": "3V3", "VIN": "5V"},
       "uart": [{"tx": ["GPIO21"], "rx": ["GPIO20"]}],
       "analog": ["GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5"],
-      "careful": {
+      "at_start": {"GPIO2": "high", "GPIO8": "high", "GPIO9": "high"}, "careful": {
         "GPIO2": "should be high or open at power-up, or the board may not start",
         "GPIO8": "drives the onboard blue LED (active low) and must stay high or open at boot",
         "GPIO9": "is the BOOT button. Low at power-up starts the loader instead of your program"
@@ -714,7 +715,7 @@
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9", "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO20"],
       "input_only": ["GPIO46"],
-      "careful": {
+      "at_start": {"GPIO0": "high", "GPIO45": "low", "GPIO46": "low"}, "careful": {
         "GPIO0": "is the boot button. Low at power-up starts the loader instead of your program",
         "GPIO45": "sets the voltage of the memory at power-up. High there stops the board from starting",
         "GPIO46": "must be low or open at power-up while you upload",
@@ -735,7 +736,7 @@
       "also": {"SDA": "GPIO12", "SCL": "GPIO22", "SCK": "GPIO10", "MOSI": "GPIO25", "MISO": "GPIO11", "SS": "GPIO0", "TX": "GPIO24", "RX": "GPIO23", "EN": "RST", "3.3V": "3V3", "VIN": "5V"},
       "uart": [{"tx": ["GPIO24"], "rx": ["GPIO23"]}],
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5"],
-      "careful": {
+      "at_start": {"GPIO9": "high", "GPIO8": "high"}, "careful": {
         "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program",
         "GPIO8": "drives the board's own RGB light, and must not be low at power-up while you upload",
         "GPIO13": "has no connection to the chip on boards from 2024 on, because the clock crystal uses it", "GPIO14": "has no connection to the chip on boards from 2024 on, because the clock crystal uses it",
@@ -779,7 +780,7 @@
       "also": {"SDA": "GPIO2", "SCL": "GPIO3", "SCK": "GPIO40", "MOSI": "GPIO38", "MISO": "GPIO39", "SS": "GPIO37", "TX": "GPIO58", "RX": "GPIO59", "3.3V": "3V3"},
       "uart": [{"tx": ["GPIO58"], "rx": ["GPIO59"]}],
       "analog": ["GPIO42", "GPIO43", "GPIO44", "GPIO45", "GPIO46", "GPIO47", "GPIO48", "GPIO49"],
-      "careful": {
+      "at_start": {"GPIO61": "high", "GPIO60": "high", "GPIO36": "high"}, "careful": {
         "GPIO61": "is the boot button. Low at power-up starts the loader instead of your program",
         "GPIO60": "drives the board's own RGB light, and must not be low at power-up while you upload",
         "GPIO36": "sets the voltage of the memory at power-up. Low there stops the board from starting",
@@ -814,7 +815,7 @@
       "like": "xiao-esp32-c6", "name": "XIAO ESP32-C3", "chip": "ESP32-C3", "thick": 1, "labels": {"5V": "VUSB"},
       "pads": {"BAT+": [4.45, 10.12], "BAT-": [4.45, 8.21]},
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "GPIO2": "D0", "GPIO3": "D1", "GPIO4": "D2", "GPIO5": "D3", "GPIO6": "D4", "GPIO7": "D5", "GPIO21": "D6", "GPIO20": "D7", "GPIO8": "D8", "GPIO9": "D9", "GPIO10": "D10", "A0": "D0", "A1": "D1", "A2": "D2", "SDA": "D4", "SCL": "D5", "TX": "D6", "RX": "D7", "SCK": "D8", "MISO": "D9", "MOSI": "D10", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V", "VUSB": "5V"},
-      "careful": {"D0": "should be high or open at power-up, or the board may not start", "D9": "is the boot button. Low at power-up starts the loader instead of your program"},
+      "at_start": {"D0": "high", "D9": "high"}, "careful": {"D0": "should be high or open at power-up, or the board may not start", "D9": "is the boot button. Low at power-up starts the loader instead of your program"},
       "notes": {"BAT+": "On the back, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "On the back. It is the same as GND", "5V": "Comes from USB, so on battery there is no voltage", "D0": "GPIO2", "D1": "GPIO3", "D2": "GPIO4", "D3": "GPIO5", "D4": "GPIO6", "D5": "GPIO7", "D6": "GPIO21", "D7": "GPIO20", "D8": "GPIO8. It must not be low at power-up while you upload", "D9": "GPIO9", "D10": "GPIO10"}
     },
     "xiao-esp32-c5": {
@@ -898,7 +899,7 @@
       "also": {"SDA": "GPIO9", "SCL": "GPIO10", "TX": "GPIO43", "RX": "GPIO44", "5VIN": "VIN", "3.3V": "3V3", "EXT_5V": "5V"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9", "GPIO10"],
-      "careful": {"GPIO0": "starts the loader instead of your program if it is low at power-up"},
+      "at_start": {"GPIO0": "high"}, "careful": {"GPIO0": "starts the loader instead of your program if it is low at power-up"},
       "notes": {"GPIO9": "In port A, yellow wire", "GPIO10": "In port A, white wire", "5V": "The program can switch it off, and then it is an input. The M5Unified library switches it on", "BAT": "The battery, 3.0 to 4.2 V"},
       "cable": "Grove cable with loose ends", "cable_colors": "black red yellow white",
       "about": ["Display, keys, sound, motion sensor and infrared are wired inside and need no wires here.", "The double row of sockets at its far end takes jumper wires. Go by the names on the sticker on its back: which of the two rows is the upper one in the drawing isn't checked.", "Port A at the near end takes a Grove cable.", "In M5Stack's own cable the signal beside 5V is yellow and the other one white. In Seeed's it is the other way round."]
@@ -1058,7 +1059,7 @@
       "cable": "JST 1.25 mm cable, 4 wires with loose ends", "plug": "JST 1.25 mm", "plus": "the contact at the + on the board",
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO38", "SCL": "GPIO39", "TX": "GPIO43", "RX": "GPIO44", "TXD": "GPIO43", "RXD": "GPIO44", "3.3V": "3V3", "VCC": "3V3"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
-      "careful": {"GPIO45": "is read when the chip starts. High there can stop it", "GPIO46": "must be low or open at power-up while you upload"},
+      "at_start": {"GPIO45": "low", "GPIO46": "low"}, "careful": {"GPIO45": "is read when the chip starts. High there can stop it", "GPIO46": "must be low or open at power-up while you upload"},
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO38": "The touch panel and the sound chip are on the same I2C lines", "GPIO39": "The touch panel and the sound chip are on the same I2C lines", "5V": "Comes from USB through a diode. On battery it only has the voltage of the battery"},
       "about": ["3.5 inch IPS touch display. Holes and outline are from the maker's drawing of 2025-07-24.", "The front of its glass is 3.7 or 4.2 mm above the circuit board: its maker gives both. Measure it before you print a case that is level with it.", "Its sockets are on the back and take plugs with 1.25 mm between the pins, not jumper wires. From contact 1, which has a small triangle, I2C has 3V3, GND, SCL, SDA, IO has 3V3, GND, GPIO46, GPIO45, and UART has 5V, GND, TX, RX."]
     },
@@ -1105,7 +1106,7 @@
       "also": {"SDA": "GPIO0", "SCL": "GPIO1", "TX": "GPIO16", "RX": "GPIO17", "3.3V": "3V3", "VIN": "5V"},
       "uart": [{"tx": ["GPIO16"], "rx": ["GPIO17"]}],
       "analog": ["GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5"],
-      "careful": {
+      "at_start": {"GPIO9": "high"}, "careful": {
         "GPIO4": "selects the SD card on the board", "GPIO5": "is the data line of the SD card on the board",
         "GPIO9": "is the boot button. Low at power-up starts the loader instead of your program",
         "GPIO12": "is a data line of the USB socket", "GPIO13": "is a data line of the USB socket"
@@ -1127,7 +1128,7 @@
       "also": {"BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SDA": "GPIO7", "SCL": "GPIO8", "TX": "GPIO37", "RX": "GPIO38", "MOSI": "GPIO49", "MISO": "GPIO50", "SCK": "GPIO51", "SS": "GPIO52", "3.3V": "3V3", "DM": "USB_N", "DP": "USB_P"},
       "uart": [{"tx": ["GPIO37"], "rx": ["GPIO38"]}],
       "analog": ["GPIO21", "GPIO22", "GPIO49", "GPIO50", "GPIO51", "GPIO52"],
-      "careful": {"GPIO35": "is the boot button. Low at power-up starts the loader instead of your program"},
+      "at_start": {"GPIO35": "high"}, "careful": {"GPIO35": "is the boot button. Low at power-up starts the loader instead of your program"},
       "notes": {"BAT+": "In the battery socket, for one LiPo cell of 3.7 V. USB charges it", "BAT-": "In the battery socket. It is the same as GND", "GPIO7": "Also the I2C of the touch panel and the audio chips on the board", "GPIO8": "Also the I2C of the touch panel and the audio chips on the board", "GPIO37": "Sends to the socket USB TO UART", "GPIO38": "Receives from the socket USB TO UART", "GPIO46": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO47": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does", "GPIO48": "Works only after the program has switched on the chip's regulator VO4, as the Arduino core does"},
       "about": ["The display with touch, the SD slot, the microphones and the radio chip are wired on the board and need no wires here.", "Its 40-pin socket is on the back; the drawing shows it in front of the glass. It is not arranged like that of a Raspberry Pi.", "The screw holes are M2.5 threads on the back, 4 mm high.", "From the back of its circuit board to the front of the glass it is 7.15 mm in its maker's drawing, and 7.65 in photos of its sides. Measure yours before you print a case that is level with it."]
     },
@@ -1210,7 +1211,7 @@
       "also": {"SDA": "GPIO41", "SCL": "GPIO42", "TX": "GPIO43", "RX": "GPIO44", "PRG": "GPIO0", "LED_BUILTIN": "GPIO35", "VE": "Ve", "VEXT": "Ve", "EN": "RST", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V", "BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-"},
       "uart": [{"tx": ["GPIO43"], "rx": ["GPIO44"]}],
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO19", "GPIO20"],
-      "careful": {
+      "at_start": {"GPIO0": "high", "GPIO45": "low", "GPIO46": "low"}, "careful": {
         "GPIO0": "is the button PRG. Low at power-up starts the loader instead of your program", "GPIO1": "measures the battery of the board, and a resistor of 100 kΩ joins it to ground", "GPIO21": "resets the display of the board",
         "GPIO36": "switches the supply of the display and of Ve. That is on while it is low", "GPIO37": "switches the measuring of the battery on", "GPIO43": "sends the serial monitor", "GPIO44": "receives from the serial monitor",
         "GPIO45": "sets the voltage of the memory at power-up. High there stops the board from starting", "GPIO46": "must be low or open at power-up while you upload", "Ve": "has no voltage until the program holds GPIO36 low"
@@ -1233,7 +1234,7 @@
       "plus": "printed as a small + beside the socket, at the contact nearer to the button RST",
       "also": {"SDA": "GPIO3", "SCL": "GPIO4", "TX": "GPIO43", "RX": "GPIO44", "PRG": "GPIO0", "LED_BUILTIN": "GPIO35", "VE": "Ve", "VEXT": "Ve", "EN": "RST", "3.3V": "3V3", "VIN": "5V", "VBUS": "5V", "BAT": "BAT+", "VBAT": "BAT+", "B+": "BAT+", "B-": "BAT-", "SOL": "SOL+", "SOLAR": "SOL+", "SOLAR+": "SOL+", "SOLAR-": "SOL-"},
       "analog": ["GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO20"],
-      "careful": {
+      "at_start": {"GPIO0": "high", "GPIO45": "low", "GPIO46": "low"}, "careful": {
         "GPIO0": "is the button PRG. Low at power-up starts the loader instead of your program", "GPIO1": "measures the battery of the board, and a resistor of 100 kΩ joins it to ground",
         "GPIO2": "switches the amplifier of the LoRa radio on", "GPIO5": "sets the mode of the LoRa amplifier on V4.3", "GPIO7": "switches the supply of the LoRa amplifier on",
         "GPIO17": "is SDA of the display on the board", "GPIO18": "is SCL of the display on the board", "GPIO19": "is a data line of the USB socket", "GPIO20": "is a data line of the USB socket", "GPIO21": "resets the display of the board",

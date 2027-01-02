@@ -44,6 +44,7 @@ PITCH = 2.54
 PLUG = 13, 30                                                              # mm that the plug of a USB cable needs in front of its socket: across, and along with the start of the cable
 SIDES = {"far": (0, -1, 270), "near": (0, 1, 90), "left": (-1, 0, 0), "right": (1, 0, 180)}      # which way a side of a part is, and the turn that brings it to the left
 CLOSED = 0.01                                                              # ohms of a closed contact
+PULL = 1e4                                                                 # ohms. As hard as this a board can pull the pins that decide how it starts. Some do it with 10k or 12k, and on others there is only the 45k in the chip
 DROP = TYPES["diode"]["drops"]["1N5817"]                                    # of a Schottky diode
 GLOWS = 1.8                                                                # volts that a red LED takes, and any other more
 CALM = {"resistor", "capacitor", "capacitor-ceramic", "button", "switch", "zener", "fuse"}        # they bring no voltage of their own
@@ -983,7 +984,7 @@ class Circuit:
         for m in self.net.get(net, ()):
             role = self.role(m)
             # the lines of I2C are only ever pulled low, so a board doesn't put its own voltage on them
-            sends = role in ("out", "analog", "uart-tx", "spi-miso", "io") and not (role == "io" and self.role(n).startswith("i2c"))
+            sends = role in SENDS and not (role == "io" and self.role(n).startswith("i2c"))
             if m != n and (sends or m[1] in self.parts[m[0]].type.get("pullups", ())) and self.logic(m):
                 out.append((self.logic(m), m, "sends it" if sends else "is pulled up to it", 0 if sends else 1e4))
         return out
@@ -1081,6 +1082,36 @@ class Circuit:
         return next(((id, self.level((id, "E"))[0]) for id in bases if self.level((id, "E"))), None)
 
 
+    def held_back(self, n):
+        """What keeps this pin of a board from the level that it needs while the board starts, when nothing drives it yet: the ids of the resistors that lead it the other way, and of the transistor whose B they end at.
+        [] if a wire alone does that. None if nothing does, if the pull of the board wins, or if nobody knows, because an output, a module or a supply behind a contact or a diode can hold the pin where it has to be"""
+        t = self.parts[n[0]].type
+        want, plus = t.get("at_start", {}).get(n[1]), 0.75 * t.get("logic", 0)              # a pin is surely high above three quarters of the supply, and low below one
+        ends, been = {}, set()                                  # low or high -> (ohms, ids) of the shortest way there through resistors alone
+        ways = [(0, (), self.nets.root(n), True)] if want else []
+        while ways:
+            ohms, ids, at, isSure = heapq.heappop(ways)
+            if (at, isSure) in been:
+                continue
+            been.add((at, isSure))
+            if at in self.levels:
+                level = "low" if self.levels[at][0] <= 0 else "high" if self.levels[at][0] >= plus else None
+                if isSure:
+                    ends.setdefault(level, (ohms, ids))
+                elif level == want:
+                    return None
+                continue
+            if any(self.role(m) in SENDS or self.role(m) == "contact" and self.parts[m[0]].type.get("own") for m in self.net.get(at, ()) if m[0] != n[0]):
+                return None
+            low, high = self.base(at, "NPN"), self.base(at, "PNP")              # a base stays near its E
+            if isSure and (low and low[1] <= 0 or high and high[1] >= plus):
+                ends.setdefault("low" if low else "high", (ohms, (*ids, (low or high)[0])))
+            for id, other, r, _ in self.ways.get(at, ()):
+                heapq.heappush(ways, (ohms + r, (*ids, id), other, isSure and self.parts[id].row["type"] == "resistor"))
+        against, along = ends.get("low" if want == "high" else "high"), ends.get(want)
+        return [*against[1]] if against and against[0] < 3 / (1 / PULL + (1 / max(along[0], CLOSED) if along else 0)) else None
+
+
 class Below(Circuit):
     """A circuit upside down: each of its voltages is the negative one. So arrives() says how far below ground a pin can get"""
 
@@ -1127,6 +1158,7 @@ BUSES = {"i2c": {"i2c-sda": "sda", "i2c-scl": "scl"}, "spi": {"spi-sck": "sck", 
 SHARED = ("i2c-sda", "i2c-scl", "spi-sck", "spi-mosi", "spi-miso", "i2s-sck", "i2s-ws")
 # What a signal is called at a module or a chip that only the plan knows. Its other pins can be contacts of a relay or the outputs of a motor driver, and these take what they switch
 SIGNAL = re.compile(r"(?:U?[RT]XD?|SDA|SCL|SDI|SDO|SCK|[BMS]?CLK|MOSI|MISO|N?CS|N?SS|CE|DC|DIN?|DOUT?|DQ|DATA|SIG(?:NAL)?|INT|IRQ|N?RST|N?RESET|PWM|TRIG|ECHO|EN|ENABLE|IN|LRC?K?|WS|D(?=\d)|GPIO|IO)[-_]?\d{0,2}", re.I)
+SENDS = ("out", "analog", "uart-tx", "spi-miso", "io")              # puts a voltage on its net by itself
 HEARS = ("in", "i2c-sda", "i2c-scl", "spi-sck", "spi-mosi", "spi-cs", "uart-rx", "i2s-sck", "i2s-ws")         # takes a signal
 
 
@@ -1421,7 +1453,9 @@ def sharing(c):
         pins = c.with_role(nodes, "io")
         level = pins and c.level(pins[0])
         if level and level[0] <= (c.limit(pins[0]) or 99):      # else it is in voltages() already
-            yield problem(c.field[pins[0]], "%s is wired straight to %s. If the program drives it the other way it can burn out. Put 1k in between" % (name(pins[0]), name(level[1])), "warning")
+            stuck = next((pin for pin in pins if c.held_back(pin) == []), None)          # with 1k in between the board wouldn't start either
+            pin, why = (stuck, "It " + c.parts[stuck[0]].type["careful"][stuck[1]]) if stuck else (pins[0], "If the program drives it the other way it can burn out. Put 1k in between")
+            yield problem(c.field[pin], "%s is wired straight to %s. %s" % (name(pin), name(level[1]), why), "warning", accepted=stuck and free(c, pin[0]))
         for n in pins[1:]:
             if n[0] == pins[0][0]:
                 yield problem(c.field[n], "%s and %s are joined. If one is high while the other is low, both can burn out" % (name(pins[0]), name(n)))
@@ -1499,7 +1533,10 @@ def choice(c):
                     yield problem(c.field[n], "%s can only be an input, but %s needs a signal from it" % (name(pin), name(n)), accepted=free(c, pin[0]))
                 elif "driver" in c.parts[n[0]].type:
                     yield problem(c.field[n], "%s is far too weak for %s and can burn out. Put a %s in between" % (name(pin), n[0], c.parts[n[0]].type["driver"]))
-            if users and pin[1] in t.get("careful", ()):
+            back = c.held_back(pin)
+            if back:
+                yield problem(c.field[pin], "%s %s. Here %s %s it %s" % (name(pin), t["careful"][pin[1]], listed(back), "pull" if back[1:] else "pulls", "low" if t["at_start"][pin[1]] == "high" else "high"), "warning", accepted=free(c, pin[0]))
+            elif users and pin[1] in t.get("careful", ()):
                 yield problem(c.field[users[0]], "%s %s" % (name(pin), t["careful"][pin[1]]), "warning")
     for part in c.parts.values():                               # a supply with a catch, such as one that the program has to switch on
         for pin in part.type.get("careful", ()):
