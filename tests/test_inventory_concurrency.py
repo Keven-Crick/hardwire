@@ -332,6 +332,14 @@ class InventoryTest(unittest.TestCase):
             self.assertEqual(enricher.in_wikipedia("MG996R servo", False)["images"], ["https://wiki.example/servo.jpg"])
             with self.assertRaises(enricher.Later):         # and not "there is none"
                 enricher.in_wikipedia("KY-040 rotary encoder", False)
+        # Much else has the number of a part, too. Its title or a category says whether it is electronics
+        pages = {"en": [("Boeing 777", "Twinjets")], "commons": [("File:Baden-Baden-B772-Lilienmattstr.jpg", "Houses in Lilienmattstra\u00dfe (Baden-Baden)"), ("File:SGS B772.jpg", "Bipolar transistors")]}
+        photo = {"imageinfo": [{"thumburl": "https://wiki.example/b772.jpg", "mime": "image/jpeg", "descriptionurl": "https://wiki.example/b772"}], "thumbnail": {"source": "https://wiki.example/plane.jpg"}, "fullurl": "https://wiki.example/777"}
+        said = lambda url, *_: (json.dumps({"query": {"pages": [{**photo, "title": title, "index": i, "categories": [{"title": "Category:" + category}]} for i, (title, category) in enumerate(pages[url.split("/")[2].split(".")[0]])]}}).encode(), url)
+        with mock.patch.object(enricher, "ask", said):
+            self.assertEqual(enricher.in_wikipedia("Transistor B772", True)["title"], "SGS B772.jpg, Wikimedia Commons")
+            pages["commons"].pop()
+            self.assertIsNone(enricher.in_wikipedia("Transistor B772", True))
         product, asked = {"title": "KY-040 Rotary Encoder", "url": "/products/ky-040", "image": "https://shop.example/ky.jpg"}, []
 
         def shops(url, *_):         # one turns programs away, one answers with a page for people. The next one still gets asked

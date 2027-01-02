@@ -965,27 +965,37 @@ def wiki(site, **query):
     return answer.get("query", {}).get("pages", [])
 
 
-def article(*titles):
-    """The picture of the first of these articles in Wikipedia that has one"""
-    for page in wiki("en.wikipedia.org", redirects=1, titles="|".join(titles), prop="pageimages|info", piprop="thumbnail", pithumbsize=500, inprop="url"):
-        if page.get("thumbnail"):
+# What is in the title of a page about electronics, or in its categories
+ELECTRONIC = re.compile(r"transistor|diode|thyristor|rectifier|resistor|capacitor|semiconductor|integrated circuit|circuit board|breakout|electronics\b|electronic (?:component|circuit)|microcontroller|microprocessor|development board|arduino|"
+                        r"sensor|transceiver|amplifier|opto-?isolator|stepper|servo\b|\bm[o\u00f3]dul[eo]\b|\blcd\b|\((?:ttl|cmos)\)|(?:button|coin) cell|lithium", re.I)
+
+
+def is_electronic(page):
+    """Much else has the number of a part: L7812 is also a house in Baden-Baden, S8050 a survey mark and MQ-9 a drone"""
+    return any(ELECTRONIC.search(p["title"]) for p in (page, *page.get("categories", ())))
+
+
+def article(*titles, numbers=False):
+    """The picture of the first of these articles in Wikipedia that has one. numbers: the titles are those of parts, so it could be about anything"""
+    for page in wiki("en.wikipedia.org", redirects=1, titles="|".join(titles), prop="pageimages|info|categories", piprop="thumbnail", pithumbsize=500, inprop="url", clshow="!hidden", cllimit="max"):
+        if page.get("thumbnail") and (is_electronic(page) or not numbers):
             return {"title": page["title"] + ", Wikipedia", "url": page["fullurl"], "images": [page["thumbnail"]["source"]]}
     return None
 
 
 def commons(model):
     """Pictures with this part number in their name, in Wikimedia Commons"""
-    found = wiki("commons.wikimedia.org", generator="search", gsrnamespace=6, gsrsearch='intitle:"%s" filetype:bitmap' % model, gsrlimit=5, prop="imageinfo", iiprop="url|mime", iiurlwidth=500)
+    found = wiki("commons.wikimedia.org", generator="search", gsrnamespace=6, gsrsearch='intitle:"%s" filetype:bitmap' % model, gsrlimit=5, prop="imageinfo|categories", iiprop="url|mime", iiurlwidth=500, clshow="!hidden", cllimit="max")
     for page in sorted(found, key=lambda p: p["index"]):
         info = (page.get("imageinfo") or [{}])[0]
-        if info.get("thumburl") and info["mime"] in ("image/jpeg", "image/png") and fit(model, page["title"]):
+        if info.get("thumburl") and info["mime"] in ("image/jpeg", "image/png") and fit(model, page["title"]) and is_electronic(page):
             yield {"title": page["title"].removeprefix("File:") + ", Wikimedia Commons", "url": info["descriptionurl"], "images": [info["thumburl"]]}
 
 
 def in_wikipedia(name, drawn):
     known, late = [m.upper() for m in models(name)[:2]], None
     try:
-        found = known and (article(*known) or next(commons(known[0]), None))
+        found = known and (article(*known, numbers=True) or next(commons(known[0]), None))
     except Later as e:
         found, late = None, e
     if not found and not drawn and kind_of(name)[0] != "board":
