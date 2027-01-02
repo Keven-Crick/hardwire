@@ -482,6 +482,7 @@ const SIDE = { board: 0, breadboard: 1 };
 
 // For each wire of a plan: { id, from, to, flip, note, carries, volts, color, gpio, pullups, also }. flip: it reads better from `to` to
 // `from`, because that is the side of the board. gpio: the pin of the board that has this signal. also: the other pins that get it.
+// note: that of the plan, and with the first wire that feeds a board what its card says about this inlet, such as a jumper to move
 // spots: from plugs(). A wire that is part of a cable has the colour that it has there
 export function describe(plan, spots = []) {
   const c = new Circuit(plan);
@@ -505,8 +506,12 @@ export function describe(plan, spots = []) {
     colors.set(key, turns.find((color) => !users.some((n) => taken.get(partOf(n)).has(color))) ?? turns[0]);
     take(users, colors.get(key));
   }
+  const fed = new Set();
   return plan.wires.map((wire, i) => {
-    const { from, to, note } = wire;
+    const { from, to } = wire;
+    const inlet = [from, to].map(node).find((n) => c.kind(n) === 'board' && c.role(n) === 'power' && !fed.has(n));
+    fed.add(inlet);
+    const note = [wire.note, inlet && c.parts.get(partOf(inlet)).type.notes?.[pinOf(inlet)]].filter(Boolean).join('. ') || undefined;
     const { level, all, users, role, words, fixed } = signals[i];
     const bridge = users.find((n) => c.bridges(n)); // it says the volts of a motor, and the motor says what the wire is for
     const chief = users.find((n) => c.role(n) === role && n !== bridge) ?? bridge;

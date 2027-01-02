@@ -1552,7 +1552,8 @@ class Checks(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_notes_about_each_part(self):
-        """What protects a part is said with its first wire, also if the guide lists that wire under another part: a motor can have all of its wires at its driver, and a charger at its battery. And a motor gets the volts of the supply of that driver, not those of its signals"""
+        """What protects a part is said with its first wire, also if the guide lists that wire under another part: a motor can have all of its wires at its driver, and a charger at its battery. And a motor gets the volts of the supply of that driver, not those of its signals.
+        What the card of a board says about an inlet stands beside the wire that feeds it, and beside none if the board gives its 5 V to others there"""
         done, _ = wiring.complete(plan([UNO, {"id": "motor", "type": "dc-motor"}, {"id": "driver", "type": "drv8833"}, {"id": "charger", "type": "tp4056"}, {"id": "cell", "type": "battery"}],
                                        ["cell:+ charger:BAT+", "cell:- charger:BAT-", "driver:AOUT1 motor:+", "driver:AOUT2 motor:-", "mcu:5V driver:VM", "mcu:GND driver:GND"]))
         script = "const [{ buildSteps }, { describe }] = await Promise.all(process.argv.slice(1, 3).map((file) => import(file))); const plan = JSON.parse(process.argv[3]); " \
@@ -1562,6 +1563,10 @@ class Checks(unittest.TestCase):
         row, _ = wiring.complete(plan([R4, SHT, SCREEN, LED, R], ["mcu:D5 r:1", "r:2 led:A", "led:C mcu:GND", *chain("mcu", "sht", "oled")]))
         steps = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, *((ROOT / "hardwire" / "static" / name).as_uri() for name in ("build_guide.js", "netlist.js")), json.dumps(row)], capture_output=True, text=True, check=True).stdout)
         self.assertEqual(steps, [["led", 1, 1, "power"], ["sht", 1, 4, "signal"], ["oled", 1, 4, "signal"], ["r", 1, 1, "signal"], ["r", 0, 1, "signal"]])         # a cable with two plugs is one step
+        plans = [wiring.complete(plan([{"id": "mcu", "type": "d1-mini"}, *parts], wires))[0] for parts, wires in (([FROM(5), SWITCH], ["psu:+ s:COM", "s:1 mcu:5V", "psu:- mcu:GND"]), ([SENSOR], ["mcu:5V far:VCC", "mcu:GND far:GND"]))]
+        script = "const { describe } = await import(process.argv[1]); console.log(JSON.stringify(JSON.parse(process.argv[2]).map((plan) => describe(plan).map(({ note }) => note ?? null))))"
+        notes = json.loads(subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "hardwire" / "static" / "netlist.js").as_uri(), json.dumps(plans)], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(notes, [[None, wiring.TYPES["d1-mini"]["notes"]["5V"], None], [None, None]])
         self.assertEqual(json.loads(ran.stdout), [["driver", "driver", "power", 5], ["driver", "", "ground", 0], ["driver", "motor", "DC motor (N20)", 5], ["driver", "", "DC motor (N20)", 5], ["cell", "cell charger", "power", 3.7], ["cell", "", "ground", 0]])
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")

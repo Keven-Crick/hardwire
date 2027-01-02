@@ -34,6 +34,7 @@
     "i2c, spi, uart, i2s": "pins of the chip's own controllers. Without the list, any io pin will do. Pins in one entry can be mixed. Pins that the chip can only move together need one entry for each set",
     "analog": "pins that can measure a voltage",
     "careful": "a pin that works, but with a catch. The check warns about it",
+    "notes": "what one should know about a pin. The 3D view shows it at the pin, and an agent hears it. At a pin that feeds a board it stands beside the wire in the build guide, too, so it says what a supply there needs",
     "at_start": "high or low: what such a pin has to be while the board starts or gets a new program. Open is fine, because the board or its chip pulls it there, but only weakly. So the check warns about a resistor that leads the other way",
     "closes": "contacts that a press or a flip joins, or a transistor while it is switched on, or the protection of a battery, or a fuse until it blows",
     "isolates": "its contacts share no ground with the rest of it, as in a relay. What they switch can be a circuit of its own",
