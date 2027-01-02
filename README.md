@@ -23,6 +23,8 @@ This project has no coin or token. Any that uses its name or links here isn't ou
   [The traps of real electronics](#the-traps-of-real-electronics) are in there, too: a pin that keeps the chip from starting, a missing pull-up, a motor that pulls the supply down.
 - **All the way to the thing.** *Build steps* shows in 3D what goes where, one part or wire at a time. There is a build guide to print, a schematic for KiCad, a shopping list for what is missing, and a case that fits itself around the parts and opens in your
   slicer. Your agent can [check that case](#a-case-that-your-agent-checks) by itself.
+- **Hand it on as one file.** *Share* in the Build Guide saves the 3D view, every step and the parts list as [one .html file](#share-a-build). It opens in any browser, without Hardwire and without the Internet, and whoever has
+  Hardwire drops it there and goes on with the build.
 - **Talk with it while your hands are busy.** Press the telephone in the message box and speak. [Any voice goes with any agent](#voice-calls), and Chrome's own needs no key.
 - **Change your mind while it works.** Write another message, and your agent [takes it in](#redirect-it-while-it-works) without starting over. What is just being written to a
   board is always finished first.
@@ -368,6 +370,17 @@ Open *Virtual Wi-Fi / Web Page* at the bottom right of the Virtual Screen, on an
 program, and press *Apply*. The board starts again and joins a network that exists only in the page, with an address, DNS and the time. *GET :80* shows the web page that your
 program serves. For a network that your program opens itself, choose *SoftAP*. ESP-NOW works, too, with a partner that sends back what it gets. There is no Internet in there, so
 make up a name and a password for the test.
+
+### Share a build
+
+*Share* in the Build Guide gives you one `.hardwire.html` file of about 2 MB. Send it like a PDF. A double click opens it in the browser: the build in 3D, step by step, with the parts list, the warnings, and what nobody has settled yet.
+Each of them can tick off steps, save a schematic for KiCad and print the guide, and if the build has a printed case, save that for a slicer. Where no script may run, such as in the preview of a phone, the whole guide is there as plain text with a picture.
+
+The file loads nothing and sends nothing. Your inventory, your chats and the names of your folders stay out of it. Your program goes in only if you tick it, and then without what looks like a password, a key or the name of a Wi-Fi. Hardwire
+can't know every one, so look through it first.
+
+To go on with a build that somebody has sent you, drop the file on *3D Wiring*. Hardwire takes only its data, never runs anything of it, and checks the circuit again by itself. A program in it goes into a new folder of your project. Somebody
+else wrote it, so read it before it goes onto a board.
 
 ### KiCad and LTspice
 

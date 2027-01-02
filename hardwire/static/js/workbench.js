@@ -135,7 +135,7 @@ export class Workbench {
       this.views[id].highlight?.(this.picked); // it may have been picked before this tab was there
       this.tell();
       this.reveal(id);
-      if (id !== 'parts') this.takeDrops(id, 'Drop a schematic, a photo or a drawing');
+      if (id !== 'parts') this.takeDrops(id, 'Drop a schematic, a photo, a drawing or a shared guide');
     } catch (error) {
       console.error(error);
       delete this.views[id];
@@ -152,6 +152,7 @@ export class Workbench {
       select: (item) => this.highlight(item, id),
       open: (tab, item) => this.bring(tab, item),
       ask: this.actions.ask,
+      share: (build) => attempt(async () => (await import('./share.js')).openShare(build)),
       live: () => (this.isLive ? this.screen.live() : null),
       // Moves a control of the virtual board: true or false for a button, a number for a knob or a sensor.
       set: (part, value) => this.isLive && this.screen.board.parts.has(part) && this.screen.board.set(part, value),

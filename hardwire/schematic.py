@@ -21,6 +21,7 @@ import re
 
 from . import enricher, wiring
 from .contract import Refused
+from .media import MAX_FILE
 from .wiring import COLUMN, PITCH, TYPES, Groups, Part, apart, clear, split
 
 SHEETS = 200                                        # a file that wants more of them has a loop or is an attack
@@ -2067,6 +2068,14 @@ def unchecked(plan, bill):
     return found
 
 
+def verdict(problems, review):
+    """What the check has found and what is left to do, in words -> [sentence, ...]"""
+    errors, first = sum(p["level"] != "warning" for p in problems), sum("unresolved" in item for item in review)
+    found = [count(n, one) for n, one in ((errors, "mistake"), (len(problems) - errors, "warning")) if n]
+    words = ["%s %s%s" % (verb, "one" if n == 1 else n, noun) for verb, n, noun in (("settle", first, " thing" + "s" * (first > 1)), ("look at", len(review) - first, " more" if first else " thing" + "s" * (len(review) > 1))) if n]
+    return ["The wiring check finds %s." % (" and ".join(found) or "no mistake")] + ["%s before you build it." % " and ".join(words).capitalize()] * bool(words)
+
+
 def plan(name, read, folder=None):
     """The schematic in this file as a wiring plan. read(name) -> the text of a file beside it, or None -> {wiring, summary, equivalence, review_items, problems}"""
     drawn = read_any(name, read)
@@ -2106,12 +2115,7 @@ def plan(name, read, folder=None):
                "Not everything is as in the %s: %s. The rest is joined exactly as it is there." % (source, "; ".join(other)) if other else "The breadboard joins exactly what the %s joins." % source]
     if bill.out:
         summary.append("Not on it: %s." % listed(bill.out.values(), 12))
-    errors = sum(p["level"] != "warning" for p in problems)
-    found = [count(n, one) for n, one in ((errors, "mistake"), (len(problems) - errors, "warning")) if n]
-    summary.append("The wiring check finds %s." % (" and ".join(found) or "no mistake"))
-    first = sum("unresolved" in item for item in bill.review)
-    words = ["%s %s%s" % (verb, "one" if n == 1 else n, noun) for verb, n, noun in (("settle", first, " thing" + "s" * (first > 1)), ("look at", len(bill.review) - first, " more" if first else " thing" + "s" * (len(bill.review) > 1))) if n]
-    summary += ["%s before you build it." % " and ".join(words).capitalize()] * bool(words)
+    summary += verdict(problems, bill.review)
     return {"wiring": made, "summary": " ".join(summary), "equivalence": same, "review_items": bill.review, "problems": problems}
 
 
@@ -2126,11 +2130,18 @@ def keep(folder, name, read):
 
 
 def import_file(call):
-    """The verb wiring with import_file: a schematic in the folder of the chat, or one that the user has attached"""
+    """The verb wiring with import_file: a schematic or a shared build guide in the folder of the chat, or one that the user has attached"""
     if call.args.keys() - {"import_file", "device"}:
         raise Refused("invalid_arguments", "import_file makes the whole plan, so send it alone and change the plan afterwards.", problems=[wiring.problem("import_file", "goes without other arguments")])
     path, name = call.path(call.args["import_file"]), pathlib.PurePath(call.args["import_file"]).name
     here = path.is_relative_to(call.folder)
+    if name.lower().endswith((".html", ".htm")):
+        from . import guide
+        if not path.is_file():
+            raise Refused("not_found", "There is no file %s." % name, 404)
+        if path.stat().st_size > MAX_FILE:
+            raise Refused("too_large", "%s is too large for a build guide. The most is %d MB." % (name, MAX_FILE >> 20), 413)
+        return guide.take(call.folder, name, path.read_bytes())
 
     def read(wanted):                               # call.path() refuses what leads out of the folder, also if a sheet names it
         file = path if wanted == name else call.path(str(path.parent / wanted) if here else wanted)

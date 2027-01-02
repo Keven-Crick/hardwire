@@ -1,0 +1,30 @@
+{
+  "about": "A build guide as one .html file that somebody can share. Merged into api-contract.json; the code is hardwire/guide.py. The page makes the file, see static/js/share.js, and guide.schema.json says what is in it. An agent reads one back with import_file of the verb wiring.",
+  "rest": {
+    "GET /api/wiring/guide": {
+      "does": "What of the folder of chat ?session= can go into such a file besides the plan, if the user wants it: the source code of the program, and the schematic. What looks like a password, a key or the name of a Wi-Fi is taken out of a program here already, so the page never sees it.",
+      "returns": {
+        "type": "object", "required": ["program", "schematic"],
+        "properties": {
+          "program": {"type": "array", "items": {"type": "object", "required": ["name", "text", "hidden"], "properties": {"name": {"type": "string", "description": "its path in the folder"}, "text": {"type": "string"}, "hidden": {"type": "array", "items": {"type": "integer"}, "description": "numbers of the lines in which something was taken out"}}}},
+          "schematic": {"type": "array", "items": {"type": "object", "description": "as in program"}}
+        }
+      }
+    },
+    "POST /api/wiring/guide": {
+      "does": "Such a file becomes the wiring plan of chat ?session=: its raw bytes as the body, up to 64 MiB, its name in ?name=. Only its one block of JSON is read, and nothing of it ever runs. Hardwire checks the plan itself. Programs and 3D models that come along go into a new folder of the project. If there is a plan already, the answer is the error exists, until ?replace=1 is there.",
+      "raw_body": true,
+      "returns": {
+        "type": "object", "required": ["path", "wiring", "summary", "review_items", "problems"],
+        "description": "as from POST /api/wiring/import, without equivalence, because there is no schematic to compare the plan with",
+        "properties": {
+          "path": {"type": "string", "description": "of wiring.json"},
+          "wiring": {"type": "object", "description": "the plan, see wiring.schema.json"},
+          "summary": {"type": "string", "description": "what was made, for people"},
+          "review_items": {"type": "array", "items": {"type": "object", "required": ["message"], "properties": {"part": {"type": "string"}, "message": {"type": "string"}, "unresolved": {"const": true}}}},
+          "problems": {"type": "array", "items": {"$ref": "#/$defs/problem"}}
+        }
+      }
+    }
+  }
+}

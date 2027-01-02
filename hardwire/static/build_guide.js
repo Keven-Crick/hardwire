@@ -1,5 +1,6 @@
 // The build guide: what you need, what to solder, and one line for every wire, all from the same plan as the 3D view. Ticks are
 // kept in this browser, by wire, so a changed wire is open again and the others stay done.
+import { fitCase } from './js/api.js';
 import { attempt, button, copyText, h, iconButton, keep, openMenu, thumb, zoom } from './js/dom.js';
 import { icon } from './js/icons.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
@@ -76,7 +77,8 @@ class Guide {
   plan = null;
   lines = []; // what you need: { name, detail, type?, drawing?, glyph, count, queries, kits?, item?, packs?, printed?, encases? }. kits: an assortment that can have it. packs: sold by the pack, so nobody counts them. printed: nobody sells it. encases: it is for the printed case
   caseLines = []; // those for the printed case, see linesForCase()
-  fitted = ''; // the plan that they are for, or will be once a worker has fitted a case around it
+  told = []; // every step in words, in its order: { id, title, detail? }
+  fitted = ''; // the plan that they are for, or will be once a case is fitted around it
   fitting = null; // until then
   selected = null;
 
@@ -86,9 +88,9 @@ class Guide {
     this.body = h('div.guide-body');
     element.classList.add('guide');
     element.replaceChildren(this.body);
-    host.on('inventory', () => this.look());
-    watch('ticks', () => this.hear());
-    watch('settings casing', () => this.fitCase()); // such as another printer
+    host.on?.('inventory', () => this.look());
+    const ends = [watch('ticks', () => this.hear()), watch('settings casing', () => this.fitCase())]; // such as another printer
+    this.unwatch = () => ends.forEach((end) => end());
   }
 
   // ---- What the shell calls ----------------------------------------------------------------
@@ -143,11 +145,16 @@ class Guide {
     this.host.select(now);
   }
 
+  dispose() {
+    this.stop?.abort();
+    this.unwatch();
+  }
+
   // ---- The page ----------------------------------------------------------------------------
 
   draw(problems, drawn, example) {
     const { plan } = this;
-    this.steps = [];
+    [this.steps, this.told] = [[], []];
     if (!plan) {
       this.lines = [];
       const wrong = problems.length > 0;
@@ -167,7 +174,7 @@ class Guide {
       h(
         'header.guide-head',
         h('div', h('h1', plan.title ?? 'Build guide', example && h('span.pill', 'Demo')), this.tally),
-        h('div.guide-tools', drawn && !problems.some(isError) && this.kicad(plan, problems), button('Print', () => this.settled().then(() => print()), { name: 'print' }), this.again),
+        h('div.guide-tools', drawn && this.host.share && button('Share', () => this.host.share({ plan, problems, session: this.session }), { name: 'send', title: 'Save it as one file that opens in any browser, also without Hardwire' }), drawn && !problems.some(isError) && this.kicad(plan, problems), button('Print', () => this.settled().then(() => print()), { name: 'print' }), this.again),
         h('div.meter', this.bar),
       ),
       ...[problems.length > 0 && this.problemCard(problems, drawn), this.needs(), this.solder(), this.placing(), this.wiring(), this.switchOn()].filter(Boolean),
@@ -211,6 +218,7 @@ class Guide {
   // place: the part that the step is about, if it is about one
   step(id, title, detail, place, note) {
     const part = this.parts.get(place);
+    this.told.push({ id, title, ...((detail || note) && { detail: [detail, note].filter(Boolean).join('. ') }) });
     return h('li', { dataset: { id: place } }, h('label', this.tick(id), part && tile(lookOf(part)), h('span', h('span', title), detail && h('small', detail), note && h('small', note))));
   }
 
@@ -264,7 +272,7 @@ class Guide {
     );
   }
 
-  fixer = (problems) => button(problems.some(isError) ? 'Ask the agent to fix it' : 'Ask the agent', () => this.host.ask(askToFix(problems)), { name: 'message' });
+  fixer = (problems) => this.host.ask && button(problems.some(isError) ? 'Ask the agent to fix it' : 'Ask the agent', () => this.host.ask(askToFix(problems)), { name: 'message' });
 
   problemList(problems, drawn) {
     return h('ul', problems.map((p) => {
@@ -335,11 +343,11 @@ class Guide {
       'What you need',
       h(
         'table.guide-needs',
-        h('thead', h('tr', h('th.guide-count', 'How many'), h('th', 'Part'), h('th.guide-have', 'Yours'))),
+        h('thead', h('tr', h('th.guide-count', 'How many'), h('th', 'Part'), h('th.guide-have', this.host.run ? 'Yours' : ''))),
         all,
         this.caseBody,
       ),
-      h('div.guide-tools', button('Save as a parts list', () => attempt(() => this.save()), { name: 'parts' }), this.copier()),
+      h('div.guide-tools', this.host.run && button('Save as a parts list', () => attempt(() => this.save()), { name: 'parts' }), this.copier()),
     );
   }
 
@@ -350,7 +358,7 @@ class Guide {
 
   // Does the device get a printed case? The plan says so, or somebody looks at it in the 3D view.
   get isCased() {
-    return (!!this.plan.enclosure || state.casing !== 'off') && partsInside(this.plan).length > 0;
+    return (!!this.plan.enclosure || (this.host.casing ?? state.casing) !== 'off') && partsInside(this.plan).length > 0;
   }
 
   // What that needs, below all the rest
@@ -360,7 +368,7 @@ class Guide {
     this.caseBody.replaceChildren(...(lines.length ? [h('tr.guide-group', h('th', { colSpan: 3, scope: 'rowgroup' }, 'For the printed case')), ...lines.map((line) => this.lineRow(line))] : []));
   }
 
-  // That is only known once the case is fitted around the parts. It takes a moment, so a worker does it, and what was there for the plan before stays until then.
+  // That is only known once the case is fitted around the parts. What was there for the plan before stays until then.
   fitCase() {
     const { plan, session } = this;
     const { bench } = state.settings;
@@ -368,17 +376,11 @@ class Guide {
     const key = this.isCased ? JSON.stringify([session, plan, bench]) : '';
     if (key === this.fitted) return;
     this.fitted = key;
-    this.stop?.();
+    this.stop?.abort();
     this.fitting = null;
     if (!key) return this.listCase();
-    this.fitting = new Promise((done) => {
-      const worker = new Worker(new URL('./enclosure_worker.js', import.meta.url), { type: 'module' });
-      const stop = (this.stop = (answer = {}) => (worker.terminate(), done(answer)));
-      worker.onmessage = ({ data }) => stop(data);
-      worker.onerror = ({ message }) => stop({ error: message });
-      const more = Object.fromEntries(Object.entries(plan.enclosure?.pieces ?? {}).map(([name, { file }]) => [name, file]));
-      worker.postMessage({ session, plan, bench, files: { base: plan.enclosure?.base, lid: plan.enclosure?.lid, more } });
-    }).then(({ extras, error }) => {
+    this.stop = new AbortController();
+    this.fitting = fitCase(caseJob(session, plan, bench), this.stop.signal).then(({ extras, error }) => {
       if (this.fitted !== key) return; // there is another plan by now
       if (error) console.info('What the case needs can\u2019t be found out:', error);
       this.caseLines = extras ? linesForCase(plan, extras) : [];
@@ -413,7 +415,7 @@ class Guide {
 
   // Asks the Hardware Explorer what of it is there already. Without the Explorer the column stays empty.
   async look() {
-    if (!this.visible || !this.lines.length) return;
+    if (!this.visible || !this.lines.length || !this.host.run) return;
     const { lines } = this;
     const [first, ...rest] = lines.filter((line) => !line.printed);
     if (!first) return;
@@ -530,7 +532,9 @@ class Guide {
     const [from, to] = wire.flip ? sides.toReversed() : sides;
     const cell = (end) =>
       h('td', h('b.mono', end.hole ? `${/^\w\d+$/.test(end.hole) ? 'hole ' : ''}${end.hole}` : end.pin), end.print && !end.hole && h('i', `printed ${end.print}`), end.number && h('i', `pin ${end.number}`), h('small', end.hole && end.hole !== end.pin ? `${end.pin} of ${end.part}` : end.part));
+    const where = ({ part, pin, hole }) => (hole ? `${/^\w\d+$/.test(hole) ? 'hole ' : ''}${hole}${hole === pin ? '' : ` (${pin} of ${part})`}` : `${pin} of ${part}`);
     const what = `${wire.carries}${wire.volts && wire.carries !== 'ground' ? `, ${wire.carries === 'analog voltage' ? '0 to ' : ''}${wire.volts} V` : ''}`;
+    this.told.push({ id: wire.id, title: `${capital(wire.color)} wire from ${where(from)} to ${where(to)}`, detail: [capital(what), wire.note].filter(Boolean).join('. ') });
     return h(
       'tr.guide-wire',
       { dataset: { id: wire.id }, onclick: () => this.pick(wire.id) },
@@ -624,6 +628,12 @@ export function shoppingList(title, lines) {
 const lookOf = (part) => ({ type: part.type, drawing: drawingOf(part), glyph: part.type === 'module' ? 'cube' : 'cpu' });
 const tile = (look) => thumb(h('span.thumb'), look, look.glyph);
 const shown = (look, ...words) => h('div.guide-part', tile(look), h('div', words));
+
+// What a worker has to know to fit the case of a plan, see enclosure_worker.js
+export function caseJob(session, plan, bench) {
+  const { base, lid, pieces = {} } = plan.enclosure ?? {};
+  return { session, plan, bench, files: { base, lid, more: Object.fromEntries(Object.entries(pieces).map(([name, { file }]) => [name, file])) } };
+}
 
 // What a printed case needs, as lines for the list. extras: from extrasOf() in enclosure.js
 export function linesForCase(plan, { size, grams, filament, screws, wires, hung, sockets, covers, holed, outside }) {

@@ -27,6 +27,25 @@ export async function download(url) {
 
 const q = encodeURIComponent;
 
+// ---- Where things are that the 3D view and the build guide show. In a guide that was saved as one file all of it is in there, and packed.js stands in the place of this file
+
+export const ours = (path) => `/static/${path}`; // a file of this page
+export const pictureAt = (drawing) => drawing; // our own picture of a part, from drawingOf()
+export const photoAt = (image) => `/api/attachments/${image}`;
+export const fileAt = (session, path) => `/api/wiring/file?session=${q(session)}&path=${q(path)}`; // a 3D model in the folder of a chat
+
+// What the printed case of a plan needs: { extras } from extrasOf() in enclosure.js, or { error }. It takes a moment, so a worker does it. signal: an AbortSignal that ends it, and then the answer is empty.
+export function fitCase(job, signal) {
+  return new Promise((done) => {
+    const worker = new Worker(new URL('../enclosure_worker.js', import.meta.url), { type: 'module' });
+    const stop = (answer) => (worker.terminate(), done(answer));
+    worker.onmessage = ({ data }) => stop(data);
+    worker.onerror = ({ message }) => stop({ error: message });
+    signal?.addEventListener('abort', () => stop({}));
+    worker.postMessage(job);
+  });
+}
+
 async function smaller(file) {
   const picture = await createImageBitmap(file);
   const { width, height } = picture;
@@ -57,6 +76,9 @@ export const api = {
     const pack = async (file) => ({ name: file.name, data: new Uint8Array(await file.arrayBuffer()).toBase64() });
     return request('POST', '/api/wiring/import', { session, replace, files: await Promise.all(files.map(pack)) });
   },
+  // What of the folder of a chat can go into a build guide that somebody saves as one file, and the way back: such a file becomes the plan
+  sharable: (session) => request('GET', `/api/wiring/guide?session=${q(session)}`),
+  importGuide: (session, file, replace) => request('POST', `/api/wiring/guide?session=${q(session)}&name=${q(file.name)}${replace ? '&replace=1' : ''}`, file.slice()), // without its type
   findFiles: async (session, text) => (await request('GET', `/api/files?session=${q(session)}&q=${q(text)}`)).files,
   folder: (path) => request('GET', path ? `/api/fs?path=${q(path)}` : '/api/fs'),
   makeFolder: (path, name) => request('POST', '/api/fs', { path, name }),

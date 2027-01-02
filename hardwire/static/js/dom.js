@@ -1,4 +1,5 @@
 // Building blocks for the interface: elements, menus, dialogs, and how numbers and times are written.
+import { photoAt, pictureAt } from './api.js';
 import { icon } from './icons.js';
 
 export { s } from './svg.js';
@@ -204,7 +205,7 @@ function moveFocus(event, rows) {
 
 // Shows what a part looks like: a photo that its owner has of it, else our own picture of such a part, else an icon.
 export function thumb(element, { image, drawing, enrichment_status: status }, glyph) {
-  const src = image ? `/api/attachments/${image}` : drawing;
+  const src = image ? photoAt(image) : pictureAt(drawing);
   element.dataset.photo = !!image;
   element.dataset.waiting = status === 'wanted' && !src;
   keep(element, src ?? glyph, () => (src ? h('img', { src, alt: '', loading: 'lazy', decoding: 'async' }) : icon(glyph, 18)));

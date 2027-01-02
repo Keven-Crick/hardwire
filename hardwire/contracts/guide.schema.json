@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "hardwire-guide/1",
+  "title": "Hardwire build guide",
+  "description": "What is in a build guide that somebody has saved as one .html file: the only JSON block of that file, <script type=\"application/json\" id=\"hardwire-guide\">, in which each < is written as \\u003c. static/js/share.js writes it, static/js/viewer.js shows it, and guide.py reads it back. It reads nothing else of the file, and of this block only what is marked as read back. All of it is data, and nothing of it ever runs.",
+  "type": "object", "additionalProperties": false,
+  "required": ["format", "version", "id", "made_with", "wiring", "catalog", "steps", "bom", "review", "assets"],
+  "properties": {
+    "format": {"const": "hardwire-guide"},
+    "version": {"const": 1},
+    "id": {"type": "string", "pattern": "^[0-9a-f]{16}$", "description": "begins like the SHA-256 of the plan. Under this name a browser keeps which steps are done"},
+    "made_with": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+[0-9A-Za-z.+-]{0,40}$", "description": "the version of Hardwire that saved it. Read back, so that an older one can say why it doesn't know something"},
+    "wiring": {"type": "object", "description": "Read back: the wiring plan, see wiring.schema.json, with what is unresolved in it. Without item, which names a part in somebody's inventory, and without sim, which is JavaScript"},
+    "catalog": {"type": "object", "description": "of static/parts.json, the types that this plan uses"},
+    "steps": {
+      "type": "array", "maxItems": 2000, "description": "how to build it, in words and in this order, as in the build guide",
+      "items": {"type": "object", "required": ["id", "title"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "detail": {"type": "string"}}}
+    },
+    "bom": {
+      "type": "array", "maxItems": 1000, "description": "what one needs for it, as in the build guide",
+      "items": {"type": "object", "required": ["count", "name"], "additionalProperties": false, "properties": {"count": {"type": "integer", "minimum": 1}, "name": {"type": "string"}, "detail": {"type": "string"}}}
+    },
+    "review": {
+      "type": "object", "required": ["problems"], "additionalProperties": false, "description": "What the wiring check said when it was saved, with a warning for each line of unresolved. Hardwire checks the plan itself when it comes back",
+      "properties": {"problems": {"type": "array", "maxItems": 1000, "items": {"type": "object", "required": ["field", "message", "level"], "additionalProperties": false, "properties": {"field": {"type": "string"}, "message": {"type": "string"}, "level": {"enum": ["error", "warning"]}}}}}
+    },
+    "firmware": {
+      "type": "array", "minItems": 1, "maxItems": 40, "description": "Read back: the program, if the user wanted it in there. Only source code, because a file such as platformio.ini can start programs when somebody builds it",
+      "items": {"type": "object", "required": ["name", "text"], "additionalProperties": false, "properties": {"name": {"type": "string", "maxLength": 200, "pattern": "\\.(ino|c|cc|cpp|cxx|h|hh|hpp|S|s|py)$"}, "text": {"type": "string", "maxLength": 1000000}}}
+    },
+    "schematic": {
+      "type": "array", "minItems": 1, "maxItems": 40, "description": "Read back: the schematic that the plan was made from, if the user wanted it in there",
+      "items": {"type": "object", "required": ["name", "text"], "additionalProperties": false, "properties": {"name": {"type": "string", "maxLength": 200, "pattern": "\\.(kicad_sch|asc|asy|cir|ckt|net|sp|spice)$"}, "text": {"type": "string", "maxLength": 8000000}}}
+    },
+    "case": {"type": ["object", "null"], "description": "what the printed case of it needs, from extrasOf() in static/enclosure.js"},
+    "bench": {"type": "object", "additionalProperties": false, "description": "what that case was made for", "properties": {"nozzle_mm": {"type": "number"}, "filament": {"type": "string", "maxLength": 20}}},
+    "measured": {"type": "object", "description": "how large the .stl models are, by part: {min, max, size}. Hardwire measures them itself when they come back"},
+    "assets": {
+      "type": "object", "required": ["pictures", "files"], "additionalProperties": false,
+      "properties": {
+        "pictures": {"type": "object", "description": "our own pictures of these parts, such as led-red.webp, as data: addresses"},
+        "files": {"type": "object", "description": "Read back: the 3D models that the plan names, with what a .gltf needs beside it, as {name in the folder: data: address}", "propertyNames": {"maxLength": 200, "pattern": "\\.(glb|gltf|stl|bin|png|jpg|jpeg|webp)$"}, "additionalProperties": {"type": "string", "pattern": "^data:[a-z]+/[a-z0-9+.-]+;base64,[A-Za-z0-9+/]*={0,2}$"}}
+      }
+    }
+  }
+}

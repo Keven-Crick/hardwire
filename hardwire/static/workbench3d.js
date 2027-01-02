@@ -8,9 +8,10 @@ import {
   TextureLoader, Vector2, Vector3, WebGLRenderer, mergeGeometries,
 } from './vendor/three.js';
 import { beforeWires, buildSteps, inWords, keepTicks, seatOf, ticksKey, ticksOf } from './build_guide.js';
-import { api, download } from './js/api.js';
+import { api, download, fileAt } from './js/api.js';
 import { attempt, button, fill, h, iconButton, notify, openMenu, segmented } from './js/dom.js';
 import { icon } from './js/icons.js';
+import { beside } from './js/paths.js';
 import { remember, remembered, set, state, watch } from './js/store.js';
 import { Case, PIECE } from './case3d.js';
 import { cellsIn, extrasOf, fit, given, isBattery, partsInside, partsOutside, wishes } from './enclosure.js';
@@ -120,7 +121,7 @@ export class Desk {
     this.back = button('Prev', () => this.walk(-1), { title: 'The step before this one: left arrow key' });
     this.next = button('Next', () => this.walk(1), { title: 'The step after this one: right arrow key' });
     this.finish = button('', () => (this.tickOff(true), this.walk(1)), { kind: 'primary' });
-    const asker = button('Ask about this step', () => this.askAboutStep(), { kind: 'ghost', name: 'message', title: 'Puts it into the message box. Add your question there, typed or spoken' });
+    const asker = host.ask && button('Ask about this step', () => this.askAboutStep(), { kind: 'ghost', name: 'message', title: 'Puts it into the message box. Add your question there, typed or spoken' });
     this.guide = h('div.wiring3d-steps', { hidden: true, role: 'group', 'aria-label': 'Build steps' }, h('div', this.tally, h('label', this.tick, 'Done'), asker), this.say, h('div', this.back, this.next, this.finish));
     this.empty = h(
       'div.empty',
@@ -128,7 +129,7 @@ export class Desk {
       icon('cable', 28),
       h('strong', 'Nothing is wired yet'),
       h('p', 'Tell the agent what you want to build. Its parts and wires appear here as it plans them.'),
-      button('Plan the wiring', () => host.ask('Plan the wiring for this project: which parts it needs and what is wired to what. Save it with the wiring verb.')),
+      host.ask && button('Plan the wiring', () => host.ask('Plan the wiring for this project: which parts it needs and what is wired to what. Save it with the wiring verb.')),
     );
     element.classList.add('wiring3d');
     element.replaceChildren(this.canvas, this.signs, ...this.tags, this.head, this.trouble, this.bar, this.guide, this.tip, this.empty);
@@ -408,7 +409,7 @@ export class Desk {
       model.narrow = 0.44 * Math.min(...model.pins.slice(1).map((p, i) => Math.hypot(p.x - model.pins[i].x, p.y - model.pins[i].y, p.up - model.pins[i].up)), 2); // half as thick as a wire can be, so that those side by side don't touch
       if (!state) model.group.add((model.name = nameOnDesk([nameOf(part), model.type.kind !== 'board' && model.type.chip], model.w)));
       if (!state && model.type.numbers) model.card();
-      if (part.model && (part.model_mm || state !== 'boxed')) this.loadOwn(model);
+      if (part.model && (part.model_mm || state !== 'boxed')) model.ready = this.loadOwn(model);
     }
     this.models.set(key, model);
     return model;
@@ -751,7 +752,7 @@ export class Desk {
     const names = JSON.stringify([this.session, base, lid, files]);
     if (this.files?.plan !== plan) {
       const mine = (this.files = { plan, names, found: this.files?.names === names ? this.files.found : null });
-      const read = async (path) => surfaceIn((await download(addressOf(this.session, path))).buffer);
+      const read = async (path) => surfaceIn((await download(fileAt(this.session, path))).buffer);
       Promise.all([read(base), lid && read(lid), ...files.map(([, file]) => read(file))]).then(
         ([base, lid, ...more]) => {
           if (this.files !== mine) return; // another plan has come
@@ -770,7 +771,7 @@ export class Desk {
   }
 
   get casing() {
-    return state.casing;
+    return this.host.casing ?? state.casing;
   }
 
   encase(casing) {
@@ -886,7 +887,7 @@ export class Desk {
     if (!this.case) return;
     const { fit, size } = this.case;
     const { nozzle_mm: nozzle, filament } = state.settings.bench;
-    this.eye.hidden = !fit.screws; // a case that an agent made is as it is
+    this.eye.hidden = !fit.screws || !this.host.run; // a case that an agent made is as it is
     this.eye.ariaPressed = String(wishes(this.plan).ring);
     this.size.textContent = `${times(size.map(Math.round))} mm`;
     const [mood, word, advice] = this.bedRoom();
@@ -937,7 +938,7 @@ export class Desk {
       ...(lid ? [...alone('base', 'Only the base', 'Its floor lies on the bed'), ...alone('lid', 'Only the lid', 'Its face lies on the bed')] : pieces.some(({ inside }) => !inside) ? alone('base', 'Only the base', 'Its floor lies on the bed') : []),
       ...pieces.filter(({ inside }) => !inside).flatMap(({ name, over }) => alone(name, `Only the ${name}`, over ? 'Its top lies on the bed' : 'It lies on the bed as it does in the case')),
       ...(this.session ? state.slicers : []).filter(({ id }) => id !== this.slicer.id).map((slicer) => ({ label: `Open in ${slicer.name}`, detail: 'Then the button does that, too', icon: icon('open', 14), pick: () => this.toSlicer(slicer) })),
-      !state.slicers.length && { heading: 'Install OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, and a button here opens the case in it' },
+      !state.slicers.length && this.host.run && { heading: 'Install OrcaSlicer, Bambu Studio, PrusaSlicer, Cura or SuperSlicer, and a button here opens the case in it' },
       screws && { heading: `You also need 4 ${screws.heads === 'cap' ? 'cap head' : 'countersunk'} screws ${screws.thread} \u00d7 ${screws.long}${screws.insert ? ` and 4 inserts ${screws.thread} \u00d7 ${screws.insert}, ${screws.wide} mm wide outside` : ''}` },
       screws && this.wires.length > 0 && { heading: `Inside is room for soldered wires, not for a breadboard or the plugs of jumper wires${loose.length ? `. Leave the pin headers of ${loose.length > 3 ? 'all its parts' : names(loose)} off` : ''}${sockets.length ? `. Into the socket on the back of ${names(sockets)} goes solid wire of 0.5 to 0.6 mm, bent right at the opening` : ''}` },
       holed.length && { heading: `${holed.map((part) => `${nameOf(part)} becomes a board with holes of ${times(part.mm.slice(0, 2))} mm`).join(', ')}. Solder its parts to it where they are on the breadboard` },
@@ -1283,6 +1284,29 @@ export class Desk {
     for (const { at, element } of this.marks) this.pin(element, at);
     for (const tag of this.tags) if (!tag.hidden) this.pin(tag, tag.at);
     if (this.tip.at && !this.tip.hidden) this.placeTip(...this.onScreen(this.tip.at));
+  }
+
+  // One picture of everything, as soon as all of it is there, for somebody who doesn't look at the 3D view itself -> a canvas with it, as large as the element
+  async photo(exposures = EXPOSURES) {
+    await Promise.all([...this.placed.values()].map(({ ready }) => ready));
+    this.resize();
+    this.fly(this.view, false);
+    for (const { step } of this.motions.splice(0)) step(1); // nobody sees how the parts come down and the wires grow
+    this.renderer.shadowMap.needsUpdate = true;
+    while (!this.renderer.info.programs.every(isReady)) await new Promise((done) => setTimeout(done, 50));
+    this.controls.update();
+    this.exposed = -1;
+    for (let i = 0; i < exposures; i++) this.expose();
+    const gl = this.renderer.getContext(); // the browser empties the picture once it is on the screen, so its pixels are read at once, from the bottom to the top
+    const [wide, high] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+    const [dots, picture] = [new Uint8Array(4 * wide * high), new ImageData(wide, high)];
+    gl.readPixels(0, 0, wide, high, gl.RGBA, gl.UNSIGNED_BYTE, dots);
+    for (let y = 0; y < high; y++) picture.data.set(dots.subarray(4 * wide * (high - 1 - y), 4 * wide * (high - y)), 4 * wide * y);
+    for (let i = 3; i < picture.data.length; i += 4) picture.data[i] = 255;
+    if (picture.data.every((value, i) => i % 4 === 3 || value === picture.data[i % 4])) throw new Error('its picture was empty');
+    const paper = h('canvas', { width: wide, height: high });
+    paper.getContext('2d').putImageData(picture, 0, 0);
+    return paper;
   }
 
   // Draws the picture. While nothing changes, it is exposed again and again, each time through another place of the lens and with other samples of the shadows, and all that is
@@ -1791,13 +1815,14 @@ export class Desk {
     this.trouble.hidden = !problems.length;
     if (!this.plan) this.trouble.open = true; // there is nothing else to see
     this.trouble.dataset.level = errors ? 'error' : 'warning';
-    this.trouble.replaceChildren(
+    fill(
+      this.trouble,
       h('summary', icon('warn', 14), !drawn ? 'wiring.json has a mistake' : [errors && `${count(errors, 'mistake')} to fix`, problems.length > errors && `${count(problems.length - errors, 'thing')} to know`].filter(Boolean).join(', '), icon('chevron', 14)),
       h('ul', problems.map((p) => {
         const id = drawn && placeOf(this.plan, p);
         return h('li', { dataset: { level: isError(p) ? 'error' : 'warning' } }, id ? h('button', { type: 'button', onclick: () => (this.step ? this.highlight(id) : this.choose(id)) }, p.message) : h('p', !drawn && h('code', p.field), !drawn && ' ', p.message));
       })),
-      button('Ask the agent to fix it', () => this.host.ask(askToFix(problems)), { name: 'message' }),
+      this.host.ask && button('Ask the agent to fix it', () => this.host.ask(askToFix(problems)), { name: 'message' }),
     );
     if (this.step) this.tellStep();
     if (this.plan) this.light();
@@ -1812,11 +1837,11 @@ export class Desk {
     try {
       let scene;
       if (part.model.endsWith('.stl')) {
-        const { buffer } = await download(addressOf(this.session, part.model));
+        const { buffer } = await download(fileAt(this.session, part.model));
         if (!placed()) return;
         scene = stlPart(buffer, part.model_mm);
       } else {
-        ({ scene } = await loaderFor(this.session).loadAsync(part.model));
+        ({ scene } = await loaderFor(this.session, part.model).loadAsync(part.model));
         if (!placed()) return;
         scene.scale.setScalar(1000); // glTF is in metres
       }
@@ -1848,9 +1873,6 @@ export class Desk {
   }
 }
 
-// Where the server has a file of the project folder
-const addressOf = (session, path) => `/api/wiring/file?session=${encodeURIComponent(session)}&path=${encodeURIComponent(path)}`;
-
 // Check the file again: it may have changed since the case was sized. Move it near zero before rounding to the graphics card's precision.
 function stlPart(buffer, measured) {
   if (buffer.byteLength > (24 << 20)) throw new Error('It is larger than 24 MiB.');
@@ -1870,9 +1892,9 @@ function stlPart(buffer, measured) {
 
 const slug = (text) => text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
 
-function loaderFor(session) {
+function loaderFor(session, model) {
   const manager = new LoadingManager();
-  manager.setURLModifier((file) => (/^(blob|data):/.test(file) ? file : addressOf(session, file))); // the files beside a .gltf are named relative to it
+  manager.setURLModifier((file) => (/^(blob|data):/.test(file) ? file : fileAt(session, file === model ? file : beside(model, file.slice(model.lastIndexOf('/') + 1))))); // the files beside a .gltf are named relative to it
   const loader = new GLTFLoader(manager);
   // The page may not fetch() blob: and data: addresses, so pictures go through <img> and embedded data is unpacked here.
   loader.register((parser) => {

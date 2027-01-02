@@ -425,11 +425,7 @@ SCENE = """<!doctype html><meta charset="utf-8"><title>Hardwire</title>
 <div id="desk"></div><script type="application/json" id="job">@JOB@</script>
 <script type="module">
 const { plan, session, largest } = JSON.parse(document.getElementById('job').textContent);
-const send = (type, body) => post(location.pathname, { method: 'POST', headers: { 'content-type': type }, body });
-const pause = (ms) => new Promise((done) => setTimeout(done, ms));
-const post = window.fetch.bind(window);
-let loading = 0;
-window.fetch = (...what) => (loading++, post(...what).finally(() => loading--));
+const send = (type, body) => fetch(location.pathname, { method: 'POST', headers: { 'content-type': type }, body });
 try {
   const [{ Desk, makeStudio, mountWiring3D }, { PMREMGenerator }] = await Promise.all(['workbench3d', 'vendor/three'].map((name) => import(`/static/${name}.js`)));
   const test = document.createElement('canvas').getContext('webgl2');
@@ -444,29 +440,16 @@ try {
     };
   }
   await document.fonts.ready;
-  const desk = mountWiring3D(document.getElementById('desk'), { live: () => null, select() {}, open() {}, ask() {}, run() {}, on() {} });
-  if (!desk.renderer) throw new Error('it has no WebGL');
-  desk.wake = () => {}; // nobody watches, so it draws once, when everything is there
+  const desk = mountWiring3D(document.getElementById('desk'), { live: () => null });
+  if (!desk.photo) throw new Error('it has no WebGL');
   desk.set({ session: { id: session }, wiring: plan });
-  desk.show(true);
-  for (let calm = 0; calm < 3; calm = loading || !desk.renderer.info.programs.every((program) => program.isReady()) ? 0 : calm + 1) await pause(50);
-  desk.controls.update();
-  for (let i = 0; i < (isSlow ? 1 : 16); i++) desk.expose();
-  const gl = desk.renderer.getContext(); // the browser empties the picture once it is on the screen, so its pixels are read at once, from the bottom to the top
-  const [wide, high] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
-  const [dots, picture] = [new Uint8Array(4 * wide * high), new ImageData(wide, high)];
-  gl.readPixels(0, 0, wide, high, gl.RGBA, gl.UNSIGNED_BYTE, dots);
-  for (let y = 0; y < high; y++) picture.data.set(dots.subarray(4 * wide * (high - 1 - y), 4 * wide * (high - y)), 4 * wide * y);
-  for (let i = 3; i < picture.data.length; i += 4) picture.data[i] = 255;
-  if (picture.data.every((value, i) => i % 4 === 3 || value === picture.data[i % 4])) throw new Error('its picture was empty');
-  const paper = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
-  const whole = paper(wide, high);
-  whole.putImageData(picture, 0, 0);
+  const whole = await desk.photo(isSlow ? 1 : 16);
   for (let size = 1; ; size *= 0.85) {
-    const ink = paper(Math.round(wide * size), Math.round(high * size));
+    const paper = Object.assign(document.createElement('canvas'), { width: Math.round(whole.width * size), height: Math.round(whole.height * size) });
+    const ink = paper.getContext('2d');
     ink.imageSmoothingQuality = 'high';
-    ink.drawImage(whole.canvas, 0, 0, ink.canvas.width, ink.canvas.height);
-    const image = await new Promise((done) => ink.canvas.toBlob(done, 'image/png'));
+    ink.drawImage(whole, 0, 0, paper.width, paper.height);
+    const image = await new Promise((done) => paper.toBlob(done, 'image/png'));
     if (image.size > largest && size > 0.4) continue;
     await send('image/png', image);
     break;

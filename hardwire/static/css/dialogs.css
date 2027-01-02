@@ -15,6 +15,53 @@
   gap: 8px;
 }
 
+/* What else goes into a guide that somebody saves as a file */
+.share-more {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a long line of a program scrolls in its own box */
+  gap: 6px;
+  padding: 9px 0;
+  border-top: 1px solid var(--hairline);
+
+  label {
+    display: flex;
+    gap: 10px;
+    cursor: pointer;
+  }
+  small,
+  .share-gone {
+    display: block;
+    color: var(--muted);
+    font-size: var(--fs-3);
+  }
+  details,
+  .share-gone {
+    margin-left: 28px;
+  }
+  summary {
+    color: var(--muted);
+    font-size: var(--fs-3);
+    cursor: pointer;
+  }
+  h3 {
+    margin: 8px 0 4px;
+    font-size: var(--fs-2);
+  }
+  pre {
+    max-height: 220px;
+    padding: 8px 10px;
+    overflow: auto;
+    border-radius: var(--r-control);
+    background: var(--code-fill);
+    font-size: var(--fs-2);
+    tab-size: 2;
+  }
+}
+.share-not {
+  color: var(--muted);
+  font-size: var(--fs-3);
+}
+
 /* What became of a schematic */
 .import-report {
   display: grid;
