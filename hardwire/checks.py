@@ -182,12 +182,25 @@ def supplied(c):
 
     def behind(source, been=()):
         """All that hangs on this supply, as (mA, part), and the parts of which nobody knows it. What a regulator gives it also takes. Resistors, LEDs and diodes count as one, without a part"""
-        known, un = [(loads[source].ma, None)] if source in loads else [], [*unknown[source]]
-        for ma, part in draw[source]:
+        known, un = [(loads[source].ma, None)] if source in loads else [], [*unknown.get(source, ())]
+        for ma, part in draw.get(source, ()):                   # asking mustn't add an entry, or the order of the messages changes
             more, others = behind((part.id, "OUT"), (*been, source)) if part.type.get("loses") and source not in been else ((), ())
             known.append((ma + sum(each for each, _ in more), part))
             un += others
         return known, un
+
+    for board in (part for part in c.parts.values() if "linear" in part.type):
+        (inlet, watts), = board.type["linear"].items()
+        outs = [(board.id, pin) for pin in board.gives if pin != inlet and pin not in board.type.get("without_usb", ())]
+        comes, known = c.powered((board.id, inlet)), [(ma, part, out) for out in outs for ma, part in behind(out)[0]]
+        total, made = sum(ma for ma, *_ in known), max(board.gives[pin] for _, pin in outs)
+        heat = lambda volts: (volts - made) * total / 1000
+        if comes and comes[1][0] != board.id and heat(comes[0]) > watts + 0.05:
+            _, part, out = max(known, key=lambda one: one[0])
+            who, one = (part.id, True) if part else eased(c, loads[out], 0)[:2]
+            fewer = next((volts for volts in (9, 7.5, 6, 5) if needs(board, inlet)[0] <= volts < comes[0] and heat(volts) <= watts), None)
+            yield problem(board.field, "The regulator of %s has to turn up to %.2g W into heat, because %.2g V are lost in it with up to %d mA. It can take about %g W, and then it switches itself off. %s %s a supply of %s own and join the grounds"
+                          % (board.id, heat(comes[0]), comes[0] - made, round(total), watts, "Feed %s with %g V, or give" % (inlet, fewer) if fewer else "Give", who, "its" if one else "their"), "warning")
 
     for source in dict.fromkeys((*draw, *unknown, *loads)):
         giver, (known, un) = c.parts[source[0]], behind(source)

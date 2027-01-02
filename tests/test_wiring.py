@@ -356,6 +356,7 @@ WARNINGS = {
     "a zener diode with too small a resistor": ([HELD[1], {**R, "value": "47"}, {**HELD[3], "volts": 9.1}], ["psu:+ r:1", "r:2 z:K", "z:A psu:-"], "parts.2", "z would get 0.56 W, and many zener diodes take only 0.5 W: + of psu comes through r. Use a larger resistor there, such as 680 ohms"),
     "too few volts for a regulator": ([FROM(6), REG, PUMP], FEEDS, "wires.0", "IN of reg gets 6 V and needs at least 7 V"),
     "too much heat in a regulator": ([FROM(12), REG, PUMP], FEEDS, "parts.1", "reg has to turn up to 2.1 W into heat, because 7 V are lost in it with up to 300 mA"),
+    "too much heat in the regulator of a board": ([UNO, FROM(12), {**PUMP, "ma": 400}], ["psu:+ mcu:VIN", "psu:- mcu:GND", "mcu:5V pump:+", "mcu:GND pump:-"], "parts.0", "The regulator of mcu has to turn up to 2.8 W into heat, because 7 V are lost in it with up to 400 mA. It can take about 1.8 W, and then it switches itself off. Feed VIN with 9 V, or give pump a supply of its own and join the grounds"),
     "more behind a regulator than its supply gives": ([UNO, LOW, CAN, {**PUMP, "ma": 600}], ["mcu:5V reg:IN", "mcu:GND reg:GND", *FEEDS[2:], "c:+ reg:OUT", "c:- reg:GND"], "parts.1", "5V of mcu can give 450 mA, but up to 608 mA are needed"),
     "a bare relay without a diode": ([UNO, RELAY, NPN, R], COILED[:5], "parts.1", "k has no diode beside its coil. Each time q switches it off, the coil gives a spike that can destroy q"),
     "a phototransistor without a resistor": ([UNO, EYE], ["mcu:5V eye:C", "eye:E mcu:A0"], "parts.1", "Nothing leads from E of eye to ground, so A0 of mcu stays high, whatever the light is"),
@@ -531,6 +532,15 @@ class Checks(unittest.TestCase):
                 self.assertEqual([len(load("%.3g" % (share * edge))) for share in (0.96, 1.04)], [1, 0])
                 value, = re.findall(r"ake ([\d.]+k?)(?: ohms)? or more", load("%.3g" % (edge / 10))[0]["message"])
                 self.assertEqual(load(value), [])
+        for kind, t in wiring.TYPES.items():                # with too many volts the regulator of a board gets too hot, and with those that it suggests it doesn't
+            for inlet, watts in t.get("linear", {}).items():
+                out, made = ("5V", 5) if "5V" in t["gives"] else ("3V3", 3.3)
+                edge, load = 1000 * watts / (12 - made), lambda volts, ma: [p for p in look([{"id": "mcu", "type": kind}, FROM(volts), {"id": "far", "type": "module", "name": "Servo", "ma": ma, "takes": [3, 6], "pins": ["+ power", "- ground"]}],
+                                                                                         ["psu:+ mcu:" + inlet, "psu:- mcu:GND", "mcu:%s far:+" % out, "mcu:GND far:-"]) if "room for" not in p["message"]]
+                with self.subTest(kind, inlet=inlet):
+                    self.assertEqual([len(load(12, round(share * edge))) for share in (0.96, 1.05)], [0, 1])
+                    volts, = re.findall(r"Feed \w+ with ([\d.]+) V", load(12, round(1.05 * edge))[0]["message"])
+                    self.assertEqual(load(float(volts), round(1.05 * edge)), [])
         alike = {str([t[what] for what in ("gives", "takes", "without_usb")]): (kind, t) for kind, t in wiring.TYPES.items() if "without_usb" in t}
         for kind, t in alike.values():                      # a part that has its volts from USB, while the board also gets power at another pin
             (pin, other), = t["without_usb"].items()
@@ -634,6 +644,7 @@ class Checks(unittest.TestCase):
                              ([UNO, STRIP, SWITCH], ["mcu:5V strip:VCC", "strip:GND s:COM", "s:1 mcu:GND", "mcu:D6 strip:DIN"]),            # and in the ground line
                              ([UNO, LED, {**R, "value": "100"}], ["mcu:D2 r:1", "r:2 led:A", "led:C mcu:GND"]),                             # the pin takes a part of the 5 V
                              ([UNO, *ROW, *({**R, "id": "r%d" % i, "value": "100"} for i in range(3))], [wire for i, one in enumerate(ROW) for wire in ("mcu:3V3 r%d:1" % i, *in_row("r%d:2" % i, [one], "mcu:GND"))]),          # 43 of the 50 mA that this pin gives
+                             ([R4, FROM(12), {**PUMP, "ma": 400}], ["psu:+ mcu:VIN", "psu:- mcu:GND", "mcu:5V pump:+", "mcu:GND pump:-"]),                      # a converter makes its 5 V, and that loses next to nothing
                              ([UNO, {"id": "psu", "type": "supply", "name": "5V 20A"}, {**STRIP, "count": 300}], ["psu:+ strip:VCC", "psu:- strip:GND", "mcu:GND psu:-", "mcu:D6 strip:DIN"]),               # its name says that it gives enough
                              ([UNO, {"id": "rgb", "type": "rgb-led"}, {**R, "value": "150"}, {**R2, "value": "100"}], ["mcu:5V r:1", "r:2 rgb:R", "mcu:5V r2:1", "r2:2 rgb:B", "rgb:COM mcu:GND"]),           # blue takes more of it than red
                              ([{**part, "value": "220"} if part["id"] == "r3" else part for part in BLINK], BLINKS),                         # an NE555 loses 1.4 V
